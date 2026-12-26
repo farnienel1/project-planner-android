@@ -62,13 +62,16 @@ suspend fun RulebookEngine.userDeleteRefusalText(refusal: String, firstName: Str
     call("userDeleteRefusalText", JsonArray(listOf(JsonPrimitive(refusal), JsonPrimitive(firstName)))).valueOrNull().udText()
 
 /**
- * A `UserDeletePerson { id, email, role, formerUserIds, sameEmailUserIds, ghost, homeOrganizationId }` from the person as `parseUserDocument`
+ * A `UserDeletePerson { id, email, role, formerUserIds, sameEmailUserIds, ghost, homeOrganizationId, passwordSet }` from the person as `parseUserDocument`
  * reads them ([person], with its `id`) and the rulebook's role for their stored document ([role]: `taskViewerRole`'s
  * `{ isSuperAdmin, isAdmin, isManager, isOperativeMode }`). Only the reader's values are copied; the rulebook reads them
- * (`personIdSet`). [homeOrganizationId]: the company their account names, as it is stored, for the person being deleted.
+ * (`personIdSet`). [homeOrganizationId]: the company their account names, as it is stored, for the person being deleted;
+ * [passwordSet]: whether they have signed in, as stored, for `userDeleteWrites` (1.186.0).
  * iOS: `UserStore.userDeletePerson` (from `AppUser`, the iOS reader's person).
  */
-fun userDeletePerson(person: JsonObject, role: JsonObject, homeOrganizationId: JsonElement? = null): JsonObject = JsonObject(mapOf(
+fun userDeletePerson(
+    person: JsonObject, role: JsonObject, homeOrganizationId: JsonElement? = null, passwordSet: JsonElement? = null,
+): JsonObject = JsonObject(mapOf(
     "id" to (person["id"] ?: JsonNull),
     "email" to (person["email"] ?: JsonPrimitive("")),
     "role" to role,
@@ -76,6 +79,7 @@ fun userDeletePerson(person: JsonObject, role: JsonObject, homeOrganizationId: J
     "sameEmailUserIds" to (person["sameEmailUserIds"] as? JsonArray ?: JsonArray(emptyList())),
     "ghost" to JsonPrimitive(person["ghost"].udBool() == true),
     "homeOrganizationId" to (homeOrganizationId ?: JsonNull),
+    "passwordSet" to (passwordSet?.udBool()?.let { JsonPrimitive(it) } ?: JsonNull),
 ))
 
 /** One write of a [userDeleteWrites] step: `delete`, `update` (only `deleteFields`) or `set` (fields + server times). */
@@ -100,11 +104,10 @@ data class UserDeleteStep(val step: String, val writes: List<UserDeleteWrite>)
 
 /**
  * `userDeleteWrites(input)`: the ordered delete plan (RULEBOOK §11). [input] is `{ orgId, user, actorUserId, platform,
- * roster, bookings, managerSiteBookings, operativeRows, managerRows, invitations, emailClaimUserId, accountIds,
+ * roster, bookings, managerSiteBookings, operativeRows, managerRows, invitations, accounts, emailClaimUserId,
  * listedInMembers, actorManagesOperatives, nowIso, tz, formerPerson, formerRows }`, as iOS `UserStore.userDeleteInput`
- * builds it. `emailClaimUserId` (1.182.0, P812): whose the company's claim on their email is, null for nobody's; `accountIds`:
- * every account of the company, the person's too (a list without them counts as none). An
- * empty list is the rulebook's "nothing can be deleted" (an unusable organisation or person id). Null without an
+ * builds it. `accounts` and `emailClaimUserId` (1.186.0, P812): [AccountsOnEmail]; the rows with their names, so that somebody
+ * else on the same email keeps what is theirs. An empty list is the rulebook's "nothing can be deleted" (an unusable organisation or person id). Null without an
  * answer, or when any write has a shape this app does not know. iOS: `UserStore.deleteUser`.
  */
 suspend fun RulebookEngine.userDeleteWrites(input: JsonObject): List<UserDeleteStep>? {
@@ -114,24 +117,85 @@ suspend fun RulebookEngine.userDeleteWrites(input: JsonObject): List<UserDeleteS
         val writes = step["writes"] as? JsonArray ?: return null
         UserDeleteStep(
             step = step["step"].udText() ?: return null,
-            writes = writes.map { w ->
-                val write = w as? JsonObject ?: return null
-                val op = write["op"].udText() ?: return null
-                val path = write["path"].udText()?.takeIf { it.isNotBlank() } ?: return null
-                val optional = write["optional"].udBool() == true
-                when (op) {
-                    UserDeleteWrite.DELETE -> UserDeleteWrite(op, path, optional = optional)
-                    UserDeleteWrite.UPDATE -> UserDeleteWrite(op, path, deleteFields = write["deleteFields"].udTexts() ?: return null, optional = optional)
-                    UserDeleteWrite.SET -> UserDeleteWrite(
-                        op, path,
-                        fields = write["fields"] as? JsonObject ?: return null,
-                        serverTimestampFields = write["serverTimestampFields"]?.let { it.udTexts() ?: return null }.orEmpty(),
-                        optional = optional,
-                    )
-                    else -> return null
-                }
-            },
+            writes = writes.map { deleteWrite(it) ?: return null },
         )
+    }
+}
+
+private fun deleteWrite(raw: JsonElement): UserDeleteWrite? {
+    val write = raw as? JsonObject ?: return null
+    val op = write["op"].udText() ?: return null
+    val path = write["path"].udText()?.takeIf { it.isNotBlank() } ?: return null
+    val optional = write["optional"].udBool() == true
+    return when (op) {
+        UserDeleteWrite.DELETE -> UserDeleteWrite(op, path, optional = optional)
+        UserDeleteWrite.UPDATE -> UserDeleteWrite(op, path, deleteFields = write["deleteFields"].udTexts() ?: return null, optional = optional)
+        UserDeleteWrite.SET -> UserDeleteWrite(
+            op, path,
+            fields = write["fields"] as? JsonObject ?: return null,
+            serverTimestampFields = write["serverTimestampFields"]?.let { it.udTexts() ?: return null }.orEmpty(),
+            optional = optional,
+        )
+        else -> null
+    }
+}
+
+// MARK: - A step whose answer was lost (1.186.0, web lib/canonical/lostAnswer.ts)
+
+/** [write] as the rulebook gave it. */
+private fun deleteWriteJson(write: UserDeleteWrite) = JsonObject(buildMap {
+    put("op", JsonPrimitive(write.op))
+    put("path", JsonPrimitive(write.path))
+    if (write.op == UserDeleteWrite.UPDATE) put("deleteFields", JsonArray(write.deleteFields.map(::JsonPrimitive)))
+    if (write.op == UserDeleteWrite.SET) {
+        put("fields", write.fields)
+        put("serverTimestampFields", JsonArray(write.serverTimestampFields.map(::JsonPrimitive)))
+    }
+    if (write.optional) put("optional", JsonPrimitive(true))
+})
+
+/**
+ * One document of a step as the server has it: [state], and its [fields] when it was found. [unsent]: this phone still holds a
+ * write of its own to it, so what is read may be that write and not the server's copy (`ServerCopy.unsent`).
+ */
+data class UserDeleteLook(val write: UserDeleteWrite, val state: State, val fields: JsonObject? = null, val unsent: Boolean = false) {
+    /** [REFUSED]: the security rules do not show it, as they often do for one that is gone. [UNREACHED]: no answer. */
+    enum class State(val token: String) { FOUND("found"), MISSING("missing"), REFUSED("refused"), UNREACHED("unreached") }
+}
+
+/** What became of a step: [DONE], [NOT_DONE] (the server refused it) or [UNKNOWN]. */
+enum class UserDeleteStepOutcome(val token: String) { DONE("done"), NOT_DONE("notDone"), UNKNOWN("unknown") }
+
+/** `userDeleteLookBack(writes)`: the documents to look at on the server after a step of [writes] was refused or got no answer. */
+suspend fun RulebookEngine.userDeleteLookBack(writes: List<UserDeleteWrite>): List<UserDeleteWrite>? =
+    (call("userDeleteLookBack", JsonArray(listOf(JsonArray(writes.map(::deleteWriteJson))))).valueOrNull() as? JsonArray)?.map { deleteWrite(it) ?: return null }
+
+/** `userDeleteStepOutcome(looked)`: what became of the step, from what was found for each write of [userDeleteLookBack]. */
+suspend fun RulebookEngine.userDeleteStepOutcome(looked: List<UserDeleteLook>): UserDeleteStepOutcome? {
+    val input = JsonArray(looked.map { look ->
+        val read = JsonObject(mapOf("state" to JsonPrimitive(look.state.token)) + look.fields?.let { mapOf("fields" to it) }.orEmpty() +
+            if (look.unsent) mapOf("unsent" to JsonPrimitive(true)) else emptyMap())
+        JsonObject(mapOf("write" to deleteWriteJson(look.write), "read" to read))
+    })
+    val token = call("userDeleteStepOutcome", JsonArray(listOf(input))).valueOrNull().udText()
+    return UserDeleteStepOutcome.entries.firstOrNull { it.token == token }
+}
+
+/**
+ * `userDeleteLeftMessage({ name, gone, left, outcome, reason, canPressAgain })`: what is said when the plan did not get to its
+ * end. [gone]: the account is known to be deleted; [left]: the step that stopped and those after it; [canPressAgain]: the page
+ * still has their Delete button. `Answered(null)`: nothing is left. Null without an answer.
+ */
+suspend fun RulebookEngine.userDeleteLeftMessage(
+    name: String, gone: Boolean, left: List<String>, outcome: UserDeleteStepOutcome, reason: String?, canPressAgain: Boolean,
+): Answered<String>? {
+    val input = JsonObject(mapOf(
+        "name" to JsonPrimitive(name), "gone" to JsonPrimitive(gone), "left" to JsonArray(left.map(::JsonPrimitive)),
+        "outcome" to JsonPrimitive(outcome.token), "reason" to JsonPrimitive(reason), "canPressAgain" to JsonPrimitive(canPressAgain),
+    ))
+    return when (val answer = call("userDeleteLeftMessage", JsonArray(listOf(input))).valueOrNull()) {
+        JsonNull -> Answered(null)
+        else -> answer.udText()?.let { Answered(it) }
     }
 }
 

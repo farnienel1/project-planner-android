@@ -21,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.offline.ReplaySessionContext
+import us.projectplanner.android.rulebook.AccountsOnEmail
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.parseUserDocument
@@ -72,7 +73,8 @@ class UserDeleterRulesEmulatorTest {
     }
 
     private object NoJobs : ManagedJobsRemoval {
-        override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave = UserEditSave.NothingToSave
+        override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail, only: Set<String>?): UserEditSave = UserEditSave.NothingToSave
+        override suspend fun naming(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail) = emptySet<String>()
     }
 
     /** The company's `members`: the three above, and the operative [id]. */
@@ -117,7 +119,7 @@ class UserDeleterRulesEmulatorTest {
             lineManagerOptions = LineManagerOptions(required = true, allowsNoLineManager = false, noLineManagerLabel = "", noLineManagerHelp = ""),
             outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("", "", "", on = true), sensitive = SensitiveFields.HeldByAdmin(""),
             active = true, lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "", onlineOnlyMessage = "", pendingSyncLabel = "",
-            offline = false, rosterWhole = true,
+            offline = false,
         )
     }
 
@@ -178,19 +180,31 @@ class UserDeleterRulesEmulatorTest {
         assertTrue("nor a manager", inbox(mia, id).isEmpty())
     }
 
-    /** 1.182.0 (P812): two people on one address. The company's claim on it is Kim's, and stays hers when Olly is deleted. */
+    /**
+     * 1.182.0, 1.186.0 (P812): two people on one address. The company's claim on it is Kim's, and stays hers when Olly is
+     * deleted, with her row and the booking under it; what is Olly's goes. A row that names neither of them ("Olly", no
+     * surname) is whose the claim is.
+     */
     @Test fun aSharedEmailStaysWithTheOneItNames() = runBlocking<Unit> {
         val olly = operative("shared")
         val id = olly.text("id")!!
         val kim = JsonObject(olly - "id" + ("firstName" to JsonPrimitive("Kim")))
         rig().seed("users", "kim-$id", kim)
-        rig().seed("organizations/${rig().org}/userEmails", olly.text("email")!!, rigObj("userId" to "kim-$id"))
+        val company = "organizations/${rig().org}"
+        val email = olly.text("email")!!
+        rig().seed("$company/userEmails", email, rigObj("userId" to "kim-$id"))
+        rig().seed("$company/operatives", "shared-hers", rigObj("email" to email, "linkedUserId" to "kim-$id", "firstName" to "Kim", "lastName" to "Older"))
+        rig().seed("$company/operatives", "shared-his", rigObj("email" to email, "firstName" to "Olly", "lastName" to "Older"))
+        val soon = mapOf("__seconds" to System.currentTimeMillis() / 1000 + 3 * 24 * 3_600)
+        for (row in listOf("shared-hers", "shared-his")) rig().seed("$company/bookings", row, rigObj("operativeId" to row, "date" to soon))
 
         val result = delete(ada, olly, colleagues = listOf(JsonObject(kim + ("id" to JsonPrimitive("kim-$id")))))
         assertTrue("$result", result is UserDeleteResult.Deleted)
         assertFalse("the account is gone", id in accounts())
         assertTrue("hers is not", "kim-$id" in accounts())
         assertEquals("kim-$id", claim(olly))
+        assertEquals("her row stays, his go", listOf("shared-email", "shared-hers", "shared-kim"), rows("operatives", "shared"))
+        assertEquals("so does the booking under it", listOf("shared-hers"), rows("bookings", "shared"))
     }
 
     /** RULEBOOK §11, 1.31.0: the account step is several single writes, and `managers` rows are for admins alone. */

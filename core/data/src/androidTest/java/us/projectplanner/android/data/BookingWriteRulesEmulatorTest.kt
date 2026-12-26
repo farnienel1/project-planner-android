@@ -193,7 +193,7 @@ class BookingWriteRulesEmulatorTest {
         val r = rig()
         val id = booking()
         val session = r.session(otherManager)
-        assertEquals(BookingEditResult.NotAllowed, editor(otherManager).saveEdit(session, access(otherManager), editable(otherManager, id), newHours))
+        assertEquals(BookingEditResult.NotAllowed("You can only change bookings on jobs you manage."), editor(otherManager).saveEdit(session, access(otherManager), editable(otherManager, id), newHours))
         val sent = editor(otherManager).saveEdit(session, access(otherManager, viewerOf = admin), editable(otherManager, id), newHours)
         assertEquals("permission-denied", (sent as BookingEditResult.Failed).code)
         assertEquals("08:00", admin.db.document(path(id)).get().await().getString("workStartTime"))
@@ -203,7 +203,7 @@ class BookingWriteRulesEmulatorTest {
     @Test fun theOperativeCannotEditTheirBooking() = runBlocking<Unit> {
         val r = rig()
         val id = booking()
-        assertEquals(BookingEditResult.NotAllowed, editor(operative).saveEdit(r.session(operative), access(operative), editable(operative, id), newHours))
+        assertEquals(BookingEditResult.NotAllowed("Only admins and the job's managers can change bookings."), editor(operative).saveEdit(r.session(operative), access(operative), editable(operative, id), newHours))
         val write = RulebookWrite.fromAnswer(engine.bookingUpdateWriteFields(editable(operative, id).stored, newHours))!!
         val sent = r.writer(operative.db).update(path(id), write, operative.uid, SyncWriteTrigger.USER_ACTION, withMetadata = true)
         assertEquals("permission-denied", (sent as WriteResult.Failed).code)
@@ -250,7 +250,7 @@ class BookingWriteRulesEmulatorTest {
         val r = rig()
         for (who in listOf(operative, otherManager)) {
             val id = booking()
-            assertEquals(BookingEditResult.NotAllowed, editor(who).delete(r.session(who), access(who), editable(who, id)))
+            assertEquals(BookingEditResult.NotAllowed(if (who == operative) "Only admins and the job's managers can change bookings." else "You can only change bookings on jobs you manage."), editor(who).delete(r.session(who), access(who), editable(who, id)))
             val sent = editor(who).delete(r.session(who), access(who, viewerOf = admin), editable(who, id))
             assertEquals("${who.key}: $sent", "permission-denied", (sent as BookingEditResult.Failed).code)
             assertTrue(admin.db.document(path(id)).get().await().exists())

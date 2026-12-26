@@ -1,6 +1,8 @@
 package us.projectplanner.android.data.write
 
+import com.google.android.gms.tasks.Task
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -8,6 +10,8 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.FirestoreJson
+import us.projectplanner.android.rulebook.ServerCopy
+import us.projectplanner.android.rulebook.ServerCopyState
 
 /**
  * [WriteSink] on Firestore: a partial `update` of one document, a `set` (merged or whole) where the rules ask, one
@@ -84,13 +88,26 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
         db.waitForPendingWrites().addOnCompleteListener { done -> onComplete(done.exception) }
     }
 
-    override fun readFromServer(path: String, onRead: (JsonObject?) -> Unit) {
-        db.document(path).get(Source.SERVER).addOnCompleteListener { task ->
-            val snapshot = if (task.isSuccessful) task.result else null
-            // Firestore lays this phone's own unsent writes over the server's copy: such a copy proves nothing.
-            val servers = snapshot != null && snapshot.exists() && !snapshot.metadata.hasPendingWrites()
-            onRead(if (servers) FirestoreJson.document(snapshot.data) else null)
+    override fun serverCopy(path: String, by: LookBy?, onRead: (ServerCopy) -> Unit) {
+        val document = db.document(path)
+        if (by == null) {
+            document.get(Source.SERVER).addOnCompleteListener { onRead(copyOf(it, it.takeIf { read -> read.isSuccessful }?.result)) }
+        } else {
+            document.parent.whereEqualTo(by.field, by.value).get(Source.SERVER).addOnCompleteListener {
+                onRead(copyOf(it, it.takeIf { read -> read.isSuccessful }?.result?.documents?.firstOrNull { row -> row.id == document.id }))
+            }
         }
+    }
+
+    private fun copyOf(read: Task<*>, row: DocumentSnapshot?): ServerCopy {
+        if (!read.isSuccessful) {
+            val refused = read.exception?.let(::errorCode) == "permission-denied"
+            return ServerCopy(if (refused) ServerCopyState.REFUSED else ServerCopyState.UNREACHED)
+        }
+        // Firestore lays this phone's own unsent writes over the server's copy: such a copy proves nothing.
+        val unsent = row?.metadata?.hasPendingWrites() == true
+        val fields = row?.takeIf { it.exists() }?.let { FirestoreJson.document(it.data) } ?: return ServerCopy(ServerCopyState.MISSING, unsent = unsent)
+        return ServerCopy(ServerCopyState.FOUND, fields, unsent)
     }
 
     /** `NOT_FOUND` → `not-found`, the code text web and the rulebook use. */

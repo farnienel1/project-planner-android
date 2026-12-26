@@ -20,9 +20,6 @@ import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.FileReportTarget
 import us.projectplanner.android.data.FileReports
 import us.projectplanner.android.data.offline.ActionGate
-import us.projectplanner.android.data.write.FirestoreWriter
-import us.projectplanner.android.data.write.ServerConfirmation
-import us.projectplanner.android.ui.components.ServerWaitState
 
 /**
  * The report sheet's state (iOS `FileReportSheet`): choosing a reason, the details limit, one send at a time, the sent
@@ -43,6 +40,8 @@ class FileReportControllerTest {
         detailsMax = 1000,
         sentCopy = "Thanks — an admin will review this.",
         pendingLabel = "Pending sync",
+        notSentMessage = "The report could not be sent. Try again.",
+        unknownMessage = "It is not known whether your report was sent. You can send it again: the same report is never made twice.",
     )
     private val target = FileReportTarget("task_attachment", "task1", "organizations/org1/tasks/task1/files/quote.pdf", "quote.pdf")
     private val offlineMessage = "Connect to the internet to change this"
@@ -131,53 +130,33 @@ class FileReportControllerTest {
     }
 
     /**
-     * Known issue #128 (owner decisions 17 and 23 Nov): a report the server has not answered in 15 s stays on the sheet,
-     * locked, with the amber note; red at 90 s after Send; a late answer clears the note and shows as usual.
+     * RULEBOOK §1 "A save whose answer was lost" (1.186.0; before, the sheet stayed locked until the server answered): nobody
+     * can tell, so the sheet stays open with everything on it, says so, and may send the same report again or be left.
      */
-    @Test fun aReportWaitingForTheServerSaysSoGoesRedThenShowsTheLateAnswer() = runTest {
-        val reports = FakeReports(form)
+    @Test fun aReportNobodyCanTellAboutMayBeSentAgain() = runTest {
+        val reports = FakeReports(form).apply { outcome = FileReportOutcome.Unknown }
         val closer = Closer()
         val c = controller(reports, closer)
         c.load()
         runCurrent()
         c.choose("wrong_file")
-        val late = CompletableDeferred<FileReportOutcome>()
-        reports.outcome = FileReportOutcome.WaitingForServer(ServerConfirmation { late.await() })
+        c.editDetails("Not this job")
         c.send()
         runCurrent()
-        assertEquals(ServerWaitState.WAITING, c.form().serverWait)
-        assertFalse(c.form().sending)
-        assertFalse("Send stays off while the server has not answered", c.form().canSend)
-        advanceTimeBy(ServerConfirmation.NOT_CONFIRMED_AFTER_MILLIS - FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
+        assertTrue(c.form().unknown)
+        assertFalse("not a failure", c.form().failed)
+        assertEquals("wrong_file" to "Not this job", c.form().reason to c.form().details)
+        assertTrue(c.form().canSend)
+        assertEquals(0, closer.closed)
+        reports.outcome = FileReportOutcome.NotSent("permission-denied")
+        c.send()
         runCurrent()
-        assertEquals(ServerWaitState.WAITING, c.form().serverWait)
-        advanceTimeBy(2)
-        runCurrent()
-        assertEquals(ServerWaitState.NOT_CONFIRMED, c.form().serverWait)
-        late.complete(FileReportOutcome.Sent)
+        assertEquals("one or the other", false to true, c.form().unknown to c.form().failed)
+        reports.outcome = FileReportOutcome.Sent
+        c.send()
         runCurrent()
         assertEquals(FileReportPhase.Sent("Thanks — an admin will review this.", null), c.phase.value)
-        advanceTimeBy(1_501)
-        runCurrent()
-        assertEquals(1, closer.closed)
-    }
-
-    @Test fun aLateRefusalClearsTheNoteAndLetsThePersonSendAgain() = runTest {
-        val reports = FakeReports(form)
-        val c = controller(reports)
-        c.load()
-        runCurrent()
-        c.choose("wrong_file")
-        val late = CompletableDeferred<FileReportOutcome>()
-        reports.outcome = FileReportOutcome.WaitingForServer(ServerConfirmation { late.await() })
-        c.send()
-        runCurrent()
-        assertEquals(ServerWaitState.WAITING, c.form().serverWait)
-        late.complete(FileReportOutcome.NotSent("permission-denied"))
-        runCurrent()
-        assertNull(c.form().serverWait)
-        assertTrue(c.form().failed)
-        assertTrue(c.form().canSend)
+        assertEquals(List(3) { Triple("org1/u1/task1", "wrong_file", "Not this job") }, reports.sent)
     }
 
     @Test fun aSentReportShowsTheSentCopyAndClosesAfterOneAndAHalfSeconds() = runTest {

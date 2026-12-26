@@ -391,15 +391,13 @@ class TasksDataTest {
         assertEquals(listOf("d1"), data.list(state, state.words.noFilters.copy(tab = "thisWeek"))!!.listed())
     }
 
-    /** What the New deadline form offers: "General" and the rulebook's trades, and the people, those on the job first (1.181.0, P631, P632). */
+    /** What the New deadline form offers: the people, those on the job first (1.181.0, P631, P632). */
     @Test fun theDeadlineFormsChoices() = runTest(timeout = 120.seconds) {
         // On the clock: the form waits so long for its lists, and a test's own time would run out before the rules answer.
         suspend fun DeadlinesData.choices(state: DeadlinesState.Ready) = withContext(Dispatchers.Default) { formChoices(state) }
         val data = deadlines(world("admin-uid", "admin"), "p-booked")
         val state = data.ready()
         val choices = data.choices(state)!!
-        assertEquals("General", choices.trades.first())
-        assertTrue("Electrician" in choices.trades)
         // Al has a booking and a task here under his Operatives row.
         assertEquals(listOf(DeadlinePerson("op-uid", "Al Op", "On this job", isLive = true), DeadlinePerson("admin-uid", "Bo Boss", "Staff")), choices.people)
         // Their trade when they have one.

@@ -33,7 +33,7 @@ class AccountDeletionHandoverTest {
     private val visitor = json("""{"id":"v1","email":"v@x.test","organizationId":"org2","displayName":"Vic Visitor"}""")
     // The session's own copy still says Super Admin after it was passed on.
     private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", ada, ada)
-    private val change = SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test")), "NOBODY")
+    private val change = SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test")), "NOBODY", "SUBTITLE")
 
     private inner class Server(var creator: String? = "a1") : UserDeleteReads {
         var company: ServerRead<JsonObject?>? = null
@@ -75,6 +75,7 @@ class AccountDeletionHandoverTest {
         "canChangeSuperAdmin" to { a -> JsonPrimitive(a[2].jsonObject["creatorUserId"] == a[0].jsonObject["id"]) },
         "superAdminSuccessors" to { a -> JsonArray(a[0].jsonArray.filter { it.jsonObject["id"] != a[1] && it.jsonObject["organizationId"] == a[2].jsonObject["organizationId"] }) },
         "SUPER_ADMIN_SUCCESSOR_EMPTY" to { _ -> JsonPrimitive("NOBODY") },
+        "SUPER_ADMIN_CHANGE_SUBTITLE" to { _ -> JsonPrimitive("SUBTITLE") },
         "ACCOUNT_HANDOVER_REQUIRED_MESSAGE" to { _ -> JsonPrimitive("HAND OVER") },
         "accountDeletionPath" to { a ->
             pathAsked += a

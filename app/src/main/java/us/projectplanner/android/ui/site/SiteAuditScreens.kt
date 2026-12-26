@@ -275,7 +275,7 @@ class PersonalSiteAuditsViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         data.value = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
-        val copies = AuditCopyPdf(shared.engine, fetcher, session.timeZone) { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
+        val copies = AuditCopyPdf(shared.engine, fetcher, session.timeZone, folder = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) })
         _share.value = PersonalAuditShareController(viewModelScope, copies::makeChecked)
         // The photos on the page: the PDF's own fetch (`fetchAuditPhoto`) and decoder (`PdfPages.decode`), drawn small.
         _photos.value = PersonalAuditPhotos(
@@ -772,7 +772,7 @@ internal fun SiteAuditDetailContent(
     report.missingPhotos?.let { MissingPhotosQuestion(it, onShareAnyway, onCancelShare) }
 }
 
-/** iOS's alert before a PDF with grey boxes is shared: [message] is `siteAuditPhotosNotLoadedText`. It opens once the PDF is made: after the unlock. */
+/** iOS's alert before a PDF with grey boxes is shared: [message] is `siteAuditPdfPhotosNotice`. It opens once the PDF is made: after the unlock. */
 @Composable
 internal fun MissingPhotosQuestion(message: String, onShareAnyway: () -> Unit, onCancel: () -> Unit) {
     if (LocalAppLockCovering.current) return

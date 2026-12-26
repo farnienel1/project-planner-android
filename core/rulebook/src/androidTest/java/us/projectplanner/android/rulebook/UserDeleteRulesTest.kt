@@ -185,6 +185,45 @@ class UserDeleteRulesTest {
         }
     }
 
+    private fun write(value: JsonElement) = value.jsonObject.let { w ->
+        UserDeleteWrite(
+            w.text("op")!!, w.text("path")!!, w["fields"] as? JsonObject ?: JsonObject(emptyMap()), texts(w["serverTimestampFields"] ?: JsonArray(emptyList())),
+            texts(w["deleteFields"] ?: JsonArray(emptyList())), optional = w["optional"] == JsonPrimitive(true),
+        )
+    }
+
+    /** 1.186.0: a step whose answer was lost: what is looked at, what it came to, and what is said. Every contract sample through the wrappers. */
+    @Test fun aLostAnswerIsTheContracts() = runTest {
+        for (call in contract("userDeleteLookBack")) {
+            val looks = engine.userDeleteLookBack(call.getValue("input").jsonArray.map(::write))
+            assertEquals("${call["name"]}", call.getValue("expected").jsonArray.map(::write), looks)
+        }
+        val outcomes = mutableSetOf<UserDeleteStepOutcome>()
+        for (call in contract("userDeleteStepOutcome")) {
+            val looked = call.getValue("input").jsonArray.map { it.jsonObject }.map { look ->
+                val read = look.getValue("read").jsonObject
+                UserDeleteLook(write(look.getValue("write")), UserDeleteLook.State.entries.single { it.token == read.text("state") }, read["fields"] as? JsonObject, unsent = read["unsent"] == JsonPrimitive(true))
+            }
+            val outcome = answered(engine.userDeleteStepOutcome(looked))
+            assertEquals("${call["name"]}", call.text("expected"), outcome.token)
+            outcomes += outcome
+        }
+        assertEquals("each of the three", UserDeleteStepOutcome.entries.toSet(), outcomes)
+        // This phone's own delete, not sent yet, reads as gone: nobody knows.
+        val gone = UserDeleteLook(UserDeleteWrite(UserDeleteWrite.DELETE, "users/o1"), UserDeleteLook.State.MISSING)
+        assertEquals(UserDeleteStepOutcome.DONE, engine.userDeleteStepOutcome(listOf(gone)))
+        assertEquals(UserDeleteStepOutcome.UNKNOWN, engine.userDeleteStepOutcome(listOf(gone.copy(unsent = true))))
+        assertEquals(UserDeleteStepOutcome.UNKNOWN, engine.userDeleteStepOutcome(listOf(gone.copy(state = UserDeleteLook.State.UNREACHED, unsent = true))))
+        for (call in contract("userDeleteLeftMessage")) {
+            val input = call.getValue("input").jsonObject
+            val said = engine.userDeleteLeftMessage(
+                input.text("name")!!, input["gone"] == JsonPrimitive(true), texts(input["left"]), UserDeleteStepOutcome.entries.single { it.token == input.text("outcome") },
+                input.text("reason"), input["canPressAgain"] == JsonPrimitive(true),
+            )
+            assertEquals("${call["name"]}", Answered(call.getValue("expected").jsonPrimitive.contentOrNull), said)
+        }
+    }
+
     /** A person with no email is never matched to the rows that have none. */
     @Test fun aBlankEmailMatchesNobodysRow() = runTest {
         val none = StoredDocument("r9", objOf("""{"email":"","firstName":"Kim"}"""))

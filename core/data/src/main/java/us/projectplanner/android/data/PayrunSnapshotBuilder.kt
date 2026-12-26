@@ -59,8 +59,9 @@ data class PayrunSnapshot(
     /** The rulebook gave no answer for moving the booking download ([OrganizationData.downloadStartUnanswered]). */
     val downloadUnanswered: Boolean = false,
     /**
-     * The server has answered for this download's bookings and for the jobs. False while they are only the ones saved on
-     * this phone, which cannot say that a signed sheet changed: the rows then wait, and the page stops when no answer comes.
+     * The server has answered for this download's bookings, the jobs, the operatives and the company's settings. False while
+     * one of them is only what is saved on this phone, which cannot say that a signed sheet changed or which payment runs
+     * there are: the rows then wait, and the page stops when no answer comes.
      */
     val bookingsAnswered: Boolean = true,
     /** Everyone's stored timesheets, as they were read: a cell that names none may still have one ([PayrunSnapshotBuilder.rows]). */

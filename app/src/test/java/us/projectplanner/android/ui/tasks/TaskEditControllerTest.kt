@@ -519,7 +519,7 @@ class TaskEditControllerTest {
     private val uploads = FakeTaskUploads()
     private fun TestScope.withFiles(editing: FakeEditing, rules: RulebookEngine = TaskFilesEngine(engine())) = TaskEditController(
         rules, editing, CoroutineScope(backgroundScope.coroutineContext), session, newId = { "NEW" }, nowMs = { clock },
-        attaching = TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), "not uploaded", null),
+        attaching = TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), "not uploaded", { _, _, _ -> error("no camera here") }, null),
     )
     private fun TestScope.pick(c: TaskEditController, name: String) {
         c.files!!.pick(UploadSource(File.createTempFile("pick", ".bin").apply { deleteOnExit(); writeBytes(ByteArray(10)) }, name, null, photo = false))

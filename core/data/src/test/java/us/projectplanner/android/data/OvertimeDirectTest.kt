@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -16,6 +18,7 @@ import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -106,8 +109,9 @@ class OvertimeDirectTest {
         sink.docs[bookingPath] = stored
         val told = Told()
         var notice = 0
+        val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         val actions = OvertimeActions(
-            engine, session, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), OfflineGate(engine), MutableStateFlow(online),
+            engine, session, writer, NewRecordSaver(engine, writer, CoroutineScope(Dispatchers.Unconfined)), OfflineGate(engine), MutableStateFlow(online),
             nowMs = { 1_796_600_000_000 }, newNoticeId = { "NOTICE-${++notice}" }, cancelled = told,
         )
         return Writes(sink, actions, told)

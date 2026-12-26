@@ -82,6 +82,8 @@ import us.projectplanner.android.ui.materials.JobMaterialHistoryScreen
 import us.projectplanner.android.ui.materials.JobMaterialsScreen
 import us.projectplanner.android.ui.materials.MaterialSendListScreen
 import us.projectplanner.android.ui.materials.MaterialCatalogueScreen
+import us.projectplanner.android.ui.materials.materialLinesArg
+import us.projectplanner.android.ui.materials.materialLinesOf
 import us.projectplanner.android.ui.materials.WholesalerScreen
 import us.projectplanner.android.ui.materials.WholesalersScreen
 import us.projectplanner.android.ui.qualifications.MyQualificationsScreen
@@ -283,13 +285,16 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
             session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), page.arg("id").orEmpty(), onBack = nav::back,
             onHistory = { nav.open(Routes.JOB_MATERIAL_HISTORY, "id" to page.arg("id"), "kind" to page.arg("kind")) },
             onSend = { day -> nav.open(Routes.JOB_MATERIAL_SEND_LIST, "id" to page.arg("id"), "kind" to page.arg("kind"), "day" to day) },
+            onSendDraft = { day, lines ->
+                nav.open(Routes.JOB_MATERIAL_SEND_LIST, "id" to page.arg("id"), "kind" to page.arg("kind"), "day" to day, "lines" to materialLinesArg(lines))
+            },
             kind = page.arg("kind"),
         )
         Routes.JOB_MATERIAL_SEND_LIST -> {
             val id = page.arg("id")
             val day = page.arg("day")
             if (id == null || day == null) PageNotOpened(page)
-            else MaterialSendListScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), id, day, onBack = nav::back, kind = page.arg("kind"))
+            else MaterialSendListScreen(session, shared, sayingWhatFailed(page, shared, session, hiltViewModel(key = page.encode())), id, day, onBack = nav::back, kind = page.arg("kind"), ticked = page.arg("lines")?.let(::materialLinesOf))
         }
         Routes.JOB_MATERIAL_HISTORY -> JobMaterialHistoryScreen(session, shared, hiltViewModel(key = page.encode()), page.arg("id").orEmpty(), onBack = nav::back)
         Routes.MATERIAL_CATALOGUE -> MaterialCatalogueScreen(

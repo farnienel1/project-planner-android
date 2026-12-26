@@ -54,6 +54,7 @@ class AccountDeleterTest {
         put("rosterPeople") { a -> JsonObject(mapOf("people" to a[0], "aliasToCanonicalId" to JsonObject(emptyMap()))) }
         put("superAdminSuccessors") { a -> JsonArray((a[0] as JsonArray).filter { it.jsonObject["id"] != a[1] }) }
         put("SUPER_ADMIN_SUCCESSOR_EMPTY") { _ -> s("NOBODY") }
+        put("SUPER_ADMIN_CHANGE_SUBTITLE") { _ -> s("SUBTITLE") }
         // Web: the name without case or surrounding spaces, then DELETE.
         put("organizationDeleteConfirmationError") { a ->
             val o = a[0].jsonObject
@@ -110,7 +111,7 @@ class AccountDeleterTest {
     }
 
     @Test fun aSuperAdminWithOthersHandsOverFirst() = runTest {
-        assertEquals(DeletionStart.Handover(handover, SuperAdminChange(emptyList(), "NOBODY")), deleter("handover_required").startHere())
+        assertEquals(DeletionStart.Handover(handover, SuperAdminChange(emptyList(), "NOBODY", "SUBTITLE")), deleter("handover_required").startHere())
     }
 
     /** Edit user's own list and checks, asked about the same people. */
@@ -118,7 +119,7 @@ class AccountDeleterTest {
         val ann = obj("id" to s("u1"), "displayName" to s("Ann"), "email" to s("ann@x.test"))
         val bea = obj("id" to s("u2"), "displayName" to s("Bea Boss"), "email" to s("bea@x.test"))
         assertEquals(
-            DeletionStart.Handover(handover, SuperAdminChange(listOf(SuperAdminSuccessor("u2", "Bea Boss", "bea@x.test")), "NOBODY")),
+            DeletionStart.Handover(handover, SuperAdminChange(listOf(SuperAdminSuccessor("u2", "Bea Boss", "bea@x.test")), "NOBODY", "SUBTITLE")),
             deleter("handover_required").startHere(listOf(ann, bea)),
         )
         // Their own record is another company's, so it is not passed on from this one: the sentence stands alone, as on Edit user.

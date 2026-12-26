@@ -70,6 +70,25 @@ class PlainWrappersRulesTest {
         assertEquals(3, writes("""{"kind":"deactivate"}""").size)
     }
 
+    /** 1.186.0 (P812): a manager is deleted; whoever shares their email keeps their jobs. The contract's samples through the wrapper. */
+    @Test fun aSharedEmailKeepsItsJobs() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("jobManagerRemovalWrites") }
+        assertEquals("with the others on it, and without", setOf(true, false), samples.map { "accounts" in it.getValue("args").jsonArray[0].jsonObject }.toSet())
+        for (sample in samples) {
+            val input = sample.getValue("args").jsonArray[0].jsonObject
+            fun rows(key: String) = input.getValue(key).jsonArray.map { it.jsonObject }
+            val expected = sample.getValue("expected").jsonArray.map { it.jsonObject }.map { w ->
+                JobManagerRemoval(w.text("path")!!, w.getValue("set").jsonObject, w.getValue("remove").jsonArray.map { it.jsonPrimitive.content })
+            }
+            val answer = engine.jobManagerRemovalWrites(
+                input.text("organizationId")!!, input.getValue("person").jsonObject, input.getValue("change").jsonObject, rows("jobs"), rows("roster"), rows("managers"),
+                onEmail = if ("accounts" in input) AccountsOnEmail(rows("accounts"), input.text("emailClaimUserId")) else null,
+            )
+            assertEquals("${sample["name"]}", expected, answer)
+        }
+    }
+
     /** Web: `payProfileWriteFieldsFromProfileWrite('U1', …)` in the pay profile cases: only the pay fields, or nothing. */
     @Test fun onlyThePayFieldsGoToThePayProfile() = runTest {
         assertEquals(
@@ -143,6 +162,14 @@ class PlainWrappersRulesTest {
             objOf("""{"set":{"id":"L1","quantity":2},"remove":[]}"""),
             engine.materialLineWriteFields(null, objOf("""{"id":"L1","quantity":2,"brand":null}""")),
         )
+    }
+
+    /** RULEBOOK §28 (1.187.0): a line with no day is saved without one, never today's; a day picked is written with its date. */
+    @Test fun aLineWithNoDayIsSavedWithoutOne() = runTest {
+        suspend fun fields(more: String) = answered(engine.materialLineFields(objOf("""{"id":"L1","projectId":"P1","quantity":2,"orderUnit":"Box","material":"Cable",$more}"""), "Europe/London"))
+        val opened = fields(""""dayKey":""""")
+        assertEquals(objOf("""{"set":{"notes":"Level 3"},"remove":[]}"""), engine.materialLineWriteFields(opened, fields(""""dayKey":"","notes":"Level 3"""")))
+        assertEquals(setOf("dayKey", "date"), answered(engine.materialLineWriteFields(opened, fields(""""dayKey":"2026-12-22""""))).jsonObject.getValue("set").jsonObject.keys)
     }
 
     /** `materialIdentityKey`: the same name and code whatever the case and the spaces. */

@@ -99,6 +99,7 @@ import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.figure
@@ -137,6 +138,8 @@ fun JobMaterialsScreen(
     onBack: () -> Unit,
     onHistory: () -> Unit,
     onSend: (String) -> Unit,
+    /** "Draft ready to send": the Send list of that day with only those lines ticked. */
+    onSendDraft: (day: String, lineIds: List<String>) -> Unit,
     /** The job's collection, `projects` or `smallWorks` (a job stored in both under one id). */
     kind: String? = null,
     refresher: ConnectionRefreshViewModel = hiltViewModel(key = "materials.refresh.$jobId"),
@@ -164,6 +167,10 @@ fun JobMaterialsScreen(
     PageUnderSheet(covered = open != null) {
         JobMaterialsContent(
             ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory, onSend = onSend,
+            onSendDraft = { day, lineIds ->
+                viewModel.show(day)
+                onSendDraft(day, lineIds)
+            },
             refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::refresh) },
             onAdd = c::openNew, onEdit = c::openEdit, onDelete = c::delete,
         )
@@ -184,7 +191,7 @@ internal fun PageUnderSheet(covered: Boolean, page: @Composable () -> Unit) {
 /**
  * The page for one state, with no live data (tests). [onSend] opens the selected day's Send list (iOS
  * `AdminManagerMaterialsView` paper plane: staff outside operative mode, greyed out on a day with no lines), and
- * "Draft ready to send" the one of [JobMaterialsUi.draftDay]. [onAdd] is iOS's "Add" on the day's header (both
+ * [onSendDraft], "Draft ready to send", goes to [JobMaterialsUi.draftDay] with its drafts ticked. [onAdd] is iOS's "Add" on the day's header (both
  * panels) and "Add material" on an empty day (staff outside operative mode); [onEdit] a line's card and [onDelete] its
  * long-press Delete, on the lines this person may change ([MaterialLineUi.mayManage]: in operative mode only their own).
  * Null leaves each out (tests).
@@ -197,6 +204,7 @@ internal fun JobMaterialsContent(
     onDay: (Int) -> Unit,
     onHistory: () -> Unit,
     onSend: (String) -> Unit = {},
+    onSendDraft: (day: String, lineIds: List<String>) -> Unit = { _, _ -> },
     /** iOS `.refreshable`: pull to refresh on the whole page; null (tests) leaves the page without it. */
     refresh: PageRefresh? = null,
     onAdd: ((String) -> Unit)? = null,
@@ -300,16 +308,14 @@ internal fun JobMaterialsContent(
                     }
                 }
             } else {
-                items(m.lines, key = { it.id }) { line ->
-                    val opened = line.opened
-                    MaterialLineCard(
-                        line,
-                        onEdit = if (line.mayManage && onEdit != null && opened != null) { { onEdit(opened) } } else null,
-                        onDelete = if (line.mayManage && onDelete != null) { { onDelete(line.id, line.name) } } else null,
-                    )
-                }
+                items(m.lines, key = { it.id }) { line -> MaterialLineCard(line, onEdit, onDelete) }
             }
-            m.draftDay?.let { day -> item { DraftSendBanner(m.cutOff) { onSend(day) } } }
+            // Lines with no day at all are in no week: under "No date" below the day (RULEBOOK §28; web `ProjectMaterialsSection`).
+            if (m.noDateLines.isNotEmpty()) {
+                item { SectionTitle(m.noDateText, Modifier.testTag("materials.noDate")) }
+                items(m.noDateLines, key = { it.id }) { line -> MaterialLineCard(line, onEdit, onDelete) }
+            }
+            m.draftDay?.let { day -> item { DraftSendBanner(m.cutOff) { onSendDraft(day, m.draftLineIds) } } }
         }
     }
 }
@@ -393,12 +399,23 @@ private fun NavyCircle(icon: androidx.compose.ui.graphics.vector.ImageVector, la
     ) { Icon(icon, contentDescription = null, tint = Color.White) }
 }
 
+/** [line] with what this person may do to it: only a line they may change ([MaterialLineUi.mayManage]) opens or is deleted. */
+@Composable
+private fun MaterialLineCard(line: MaterialLineUi, onEdit: ((MaterialLineOpened) -> Unit)?, onDelete: ((id: String, name: String) -> Unit)?) {
+    val opened = line.opened
+    LineCard(
+        line,
+        onEdit = if (line.mayManage && onEdit != null && opened != null) { { onEdit(opened) } } else null,
+        onDelete = if (line.mayManage && onDelete != null) { { onDelete(line.id, line.name) } } else null,
+    )
+}
+
 /**
  * iOS `MaterialsLineCard`: a tap opens Edit material ([onEdit]) and a long press offers Delete ([onDelete], iOS
  * `.contextMenu`, no question first). Without them the card is read only.
  */
 @Composable
-private fun MaterialLineCard(line: MaterialLineUi, onEdit: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
+private fun LineCard(line: MaterialLineUi, onEdit: (() -> Unit)?, onDelete: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     val deleteLabel = stringResource(R.string.materials_delete)
     Box {

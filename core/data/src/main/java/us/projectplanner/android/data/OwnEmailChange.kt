@@ -9,13 +9,17 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SelfEmailChangeAction
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.newEmailRefusal
 import us.projectplanner.android.rulebook.organizationIdFromValue
 import us.projectplanner.android.rulebook.parseUserEmailClaim
 import us.projectplanner.android.rulebook.selfEmailChangeAction
@@ -68,7 +72,7 @@ fun interface OwnEmailAsking {
  * `FirebaseBackend.sendVerifyBeforeUpdateEmail` and `syncSignedInEmailToProfileIfNeeded`), in two steps:
  *
  * 1. [ask], from Save on their own page: `selfEmailChangeAction` says whether Firebase is asked to have the new address
- *    confirmed. No document changes for it.
+ *    confirmed, and `newEmailRefusal` that nobody else in the company has it (1.186.0). No document changes for it.
  * 2. [follow], once they have confirmed it and signed in with it: `signInEmailSyncWrites` moves their record and the
  *    company's claim, in one batch. As on the iPhone only when this phone asked for that very address, so an address an
  *    administrator typed for them is never undone; the website does it whenever the two differ (known issue #1431).
@@ -90,6 +94,8 @@ class OwnEmailChange(
             SelfEmailChangeAction.VERIFY_BEFORE_UPDATE -> Unit
         }
         val address = typed.asAddress()
+        val refusal = refusal(session, storedEmail, address) ?: return OwnEmailRequest.RulesUnavailable
+        refusal.value?.let { return OwnEmailRequest.Refused(it) }
         // The words come first: with none to say, nothing is sent.
         val told = engine.selfEmailChangeSentMessage(address) ?: return OwnEmailRequest.RulesUnavailable
         // A page closed meanwhile does not part the email from this phone's note of it.
@@ -103,6 +109,18 @@ class OwnEmailChange(
                 is AuthResult.Failed -> OwnEmailRequest.Refused(sent.message)
             }
         }
+    }
+
+    /** Why [address] may not be theirs (web `ownNewEmailRefusal`): one email belongs to one user of a company. Null: no rulebook answer. */
+    private suspend fun refusal(session: Session, storedEmail: String, address: String): Answered<String>? {
+        val name = storedTexts(session.user, listOf("firstName", "surname"))
+        fun identity(email: String) = JsonObject(mapOf("firstName" to JsonPrimitive(""), "surname" to JsonPrimitive("")) + name + ("email" to JsonPrimitive(email)))
+        val person = JsonObject(mapOf(
+            "id" to JsonPrimitive(session.uid), "formerUserIds" to (session.user["formerUserIds"] ?: JsonNull),
+            "accountName" to JsonObject(storedTexts(session.userDocument, NAME_FIELDS)),
+        ))
+        val onAddress = whoIsOn(engine, writer, reads, session.organizationId, address, session.uid) ?: return null
+        return engine.newEmailRefusal(JsonObject(mapOf("person" to person, "before" to identity(storedEmail), "next" to identity(address)) + onAddress))
     }
 
     /** [follow] at launch with an account signed in and on every sign-in, in the background: no page waits for it. */

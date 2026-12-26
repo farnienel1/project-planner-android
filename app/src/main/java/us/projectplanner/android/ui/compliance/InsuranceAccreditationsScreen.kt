@@ -546,7 +546,7 @@ private fun CreatedLinkCard(url: String, words: ComplianceShareCard, busy: Boole
 @Composable
 private fun LinksBlock(ui: ComplianceUi, actions: ComplianceActionsUi) {
     Column(Modifier.fillMaxWidth().testTag("orgCompliance.links")) {
-        GroupTitle(if (ui.linksRead) stringResource(R.string.compliance_active_links, ui.links.size) else stringResource(R.string.compliance_active_links_unread))
+        GroupTitle(ui.linksHeading ?: stringResource(R.string.compliance_active_links_unread))
         when (val problem = ui.linksProblem) {
             null -> Unit
             ComplianceProblem.RulesUnavailable -> RulesUnavailableRow("orgCompliance.links", onRetry = actions.onReloadLinks)

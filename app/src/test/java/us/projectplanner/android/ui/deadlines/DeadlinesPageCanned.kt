@@ -76,6 +76,11 @@ internal class DeadlinesPageCanned {
     fun dayStart(dayKey: String): JsonElement =
         calls.first { it.text("function") == "organizationDayStartMs" && it.getValue("args").jsonArray[0].jsonPrimitive.content == dayKey }.getValue("answer")
 
+    /** `deadlineFormTrades` of [current], as recorded. */
+    fun trades(current: String?): List<String> =
+        calls.first { it.text("function") == "deadlineFormTrades" && it.getValue("args").jsonArray[0].jsonPrimitive.contentOrNull == current }
+            .getValue("answer").jsonArray.map { it.jsonPrimitive.content }
+
     fun answer(function: String): JsonElement = calls.first { it.text("function") == function }.getValue("answer")
 
     /** Answers only what was recorded, with exactly those arguments; [without] have no answer. */

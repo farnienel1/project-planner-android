@@ -682,7 +682,7 @@ class PayData(
 
     private val organizationDocument: Flow<Live> = listener.listenOrganization(orgId)
         .distinctUntilChanged()
-        .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources) }
+        .map { rows -> Live.Rows(rows.documents.map { it.data }, rows.fromCache, rows.failedSources, serverAnswered = rows.serverAnswered) }
         .shareIn(scope, sharing, 1)
 
     private val midnight: Flow<Long> = organizationMidnights(engine, zone, nowMs).shareIn(scope, sharing, 1)
@@ -717,12 +717,21 @@ class PayData(
         val rosterLoaded: Boolean = false,
         /** Nobody is in [users] because the list of people was not read. */
         val rosterUnread: NotRead? = null,
+        /**
+         * Whether [organization] is only what this phone remembers ([Live.Rows.readFailed]): false once the server answered it
+         * and has not refused it since, true after a failed or refused read, null while the server may still answer. Only in
+         * [baseWithAnswers]; null in [base].
+         */
+        val settingsFailed: Boolean? = null,
+        /** The same of [operatives]. */
+        val operativesFailed: Boolean? = null,
     ) {
         fun user(id: String): JsonObject? = users.firstOrNull { it.text("id") == id }
         fun member(id: String): JsonObject? = members.firstOrNull { it.text("id") == id }
     }
 
-    internal val base: Flow<PayLoad<Base>> = combine(org.viewer, org.users, org.operatives, organizationDocument, midnight) { viewer, users, operatives, orgDoc, now ->
+    /** [base] with whether the server answered what it was made of, for the Payrun Snapshot ([Base.settingsFailed]). */
+    internal val baseWithAnswers: Flow<PayLoad<Base>> = combine(org.viewer, org.users, org.operatives, organizationDocument, midnight) { viewer, users, operatives, orgDoc, now ->
         Inputs(viewer, users, operatives, orgDoc, now)
     }.transformLatest { input ->
         // Offline with no organisation document cached, the listener gives only this cache snapshot: wait for the
@@ -736,6 +745,11 @@ class PayData(
             emit(buildBase(input, orgTimedOut = false))
         }
     }.startedAgain(listener.retryAsks) { it == PayLoad.RulesUnavailable }.distinctUntilChanged().shareIn(scope, sharing, 1)
+
+    /** What every pay page reads: the server saying that nothing changed is no news to them, and opens nothing anew. */
+    internal val base: Flow<PayLoad<Base>> = baseWithAnswers.map { load ->
+        if (load is PayLoad.Ready) load.copy(value = load.value.copy(settingsFailed = null, operativesFailed = null)) else load
+    }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
     private data class Inputs(val viewer: ViewerState, val users: Live, val operatives: Live, val orgDoc: Live, val now: Long)
 
@@ -774,7 +788,7 @@ class PayData(
         val bookingPlan = viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads, it.ownManagerBookingIds) }
         val offline = orgTimedOut || listOf(users, operatives, orgDoc).any { it.failedSources > 0 }
         return PayLoad.Ready(
-            Base(nowIso, today, organization, organizationLoaded, currency, invoicing, run, role, timesheetViewer, users.items, members, operativeRows, bookingPlan, offline, rosterLoaded = !users.fromCache && users.failedSources == 0, rosterUnread = users.notRead()),
+            Base(nowIso, today, organization, organizationLoaded, currency, invoicing, run, role, timesheetViewer, users.items, members, operativeRows, bookingPlan, offline, rosterLoaded = !users.fromCache && users.failedSources == 0, rosterUnread = users.notRead(), settingsFailed = orgDoc.readFailed, operativesFailed = operatives.readFailed),
             offline = offline,
         )
     }

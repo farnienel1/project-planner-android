@@ -190,6 +190,16 @@ suspend fun RulebookEngine.canChangeSuperAdmin(viewer: JsonObject, target: JsonO
 suspend fun RulebookEngine.superAdminSuccessors(roster: List<JsonObject>, currentUserId: String, organizationId: String): List<JsonObject>? =
     answer("superAdminSuccessors", JsonArray(roster), JsonPrimitive(currentUserId), JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId)))).asObjects()
 
+/** `SUPER_ADMIN_CHANGE_SUBTITLE` (1.187.0, #156): the line under "Change Super Admin". */
+suspend fun RulebookEngine.superAdminChangeSubtitle(): String? = textConstant("SUPER_ADMIN_CHANGE_SUBTITLE")
+
+/**
+ * `superAdminChangedText({ firstName, surname, email })` (1.187.0, #156): what is said once it has passed to [person], as
+ * `parseUserDocument` reads them. iOS: `CanonicalBusinessEngine.superAdminChangedText`.
+ */
+suspend fun RulebookEngine.superAdminChangedText(person: JsonObject): String? =
+    answer("superAdminChangedText", JsonObject(listOf("firstName", "surname", "email").associateWith { person[it] ?: JsonNull })).asText()
+
 /** `SUPER_ADMIN_SUCCESSOR_EMPTY`: what the list says when nobody may take over. */
 suspend fun RulebookEngine.superAdminSuccessorEmptyMessage(): String? = textConstant("SUPER_ADMIN_SUCCESSOR_EMPTY")
 
@@ -403,7 +413,9 @@ data class JobManagerRemoval(val path: String, val set: JsonObject, val remove: 
  * `jobManagerRemovalWrites({ organizationId, person, change, jobs, roster, managers })`: when [change] takes the person
  * off the jobs they manage (made an operative, deactivated), every job naming any of their ids loses them. [jobs] are
  * `{ id, collection, managerId, managerIds, managerUserIds, assignedManagerUserIds }` as stored; [managers] the
- * `managers` rows (`id`, `email`). iOS: `CanonicalBusinessEngine.jobManagerRemovalWrites` (`UserStore.removeFromManagedJobs`).
+ * `managers` rows (`id`, `email`, the names, and in `userId` the account the row names, [personRosterRowLink]). [onEmail], after
+ * a delete: somebody else on the same email keeps their jobs (1.186.0). iOS: `CanonicalBusinessEngine.jobManagerRemovalWrites`
+ * (`UserStore.removeFromManagedJobs`).
  */
 suspend fun RulebookEngine.jobManagerRemovalWrites(
     organizationId: String,
@@ -412,6 +424,7 @@ suspend fun RulebookEngine.jobManagerRemovalWrites(
     jobs: List<JsonObject>,
     roster: List<JsonObject>,
     managers: List<JsonObject>,
+    onEmail: AccountsOnEmail? = null,
 ): List<JobManagerRemoval>? =
     answer(
         "jobManagerRemovalWrites",
@@ -422,7 +435,7 @@ suspend fun RulebookEngine.jobManagerRemovalWrites(
             "jobs" to JsonArray(jobs),
             "roster" to JsonArray(roster),
             "managers" to JsonArray(managers),
-        )),
+        ) + onEmail?.input().orEmpty()),
     ).asObjects()?.map { w ->
         JobManagerRemoval(w["path"].asText() ?: return null, w["set"] as? JsonObject ?: return null, w["remove"].asTexts() ?: return null)
     }

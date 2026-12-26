@@ -89,11 +89,20 @@ suspend fun RulebookEngine.overtimeLineChoices(lines: List<JsonObject>, choices:
 
 /**
  * `overtimeLineDetailText(line, slotText)` for every line: "Tue 4 Nov · 07:30–18:00 (asked 07:30–17:00) · day 07:30–16:00".
- * The slot goes as it is stored, for a line with no times.
+ * A line with no times says its shift in words, [bookingShiftLabels] of its `timeSlot`, never the word as stored (1.187.0).
  * iOS: `OvertimeLinesView.lineDetail` (its own copy of the words).
  */
-suspend fun RulebookEngine.overtimeLineDetailTexts(lines: List<JsonObject>): List<String>? =
-    answers("overtimeLineDetailText", lines.map { args(it, JsonPrimitive(it.text("timeSlot").orEmpty())) })?.map { it.textOf() ?: return null }
+suspend fun RulebookEngine.overtimeLineDetailTexts(lines: List<JsonObject>): List<String>? {
+    val shifts = bookingShiftLabels(lines.map { it.text("timeSlot") }) ?: return null
+    return answers("overtimeLineDetailText", lines.zip(shifts) { line, shift -> args(line, JsonPrimitive(shift)) })?.map { it.textOf() ?: return null }
+}
+
+/**
+ * `bookingShiftLabel(timeSlot)` for every stored shift: "Morning (AM)", "Full day", "Custom hours"; none is a full day.
+ * iOS: none yet.
+ */
+suspend fun RulebookEngine.bookingShiftLabels(timeSlots: List<String?>): List<String>? =
+    answers("bookingShiftLabel", timeSlots.map { args(it?.let(::JsonPrimitive) ?: JsonNull) })?.map { it.textOf() ?: return null }
 
 /**
  * `overtimeRequestLineText(line)` for every line of a request (`parseOvertimeRequestDocument`): "Changed to 07:30–17:00 at

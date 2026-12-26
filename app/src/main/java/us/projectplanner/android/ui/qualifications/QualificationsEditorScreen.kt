@@ -496,8 +496,8 @@ private fun QualificationRow(row: QualificationDraftRow, form: QualificationsFor
                 style = small, color = if (url != null) PPInk.GreenText else PPInk.Ink2, modifier = Modifier.weight(1f, fill = false).testTag("$tag.certificate"),
             )
             if (url != null) Box {
-                // iOS: a long press on somebody else's certificate offers "Report a problem with this file"; the rulebook
-                // says whose it is (`fileReportAllowed`), so one's own is not offered, on any page.
+                // iOS: a long press on a certificate offers "Report a problem with this file", on one's own too (1.187.0,
+                // `fileReportAllowed`). One picked but not stored yet has no View, and so nothing to report.
                 val menu = rememberFileReportMenu(FileReportTarget(CERTIFICATE_SURFACE, form.operativeId, url), form.certificatePeople)
                 Text(
                     stringResource(R.string.qualifications_edit_view), style = small, fontWeight = FontWeight.SemiBold, color = PPInk.GreenText,

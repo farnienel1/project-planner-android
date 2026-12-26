@@ -667,6 +667,38 @@ class MaterialLineEditorControllerTest {
         assertNull(opened.editedByUserId)
     }
 
+    /** RULEBOOK §28 (1.187.0): a stored line with no day says "No date", and is saved without one unless a day is picked. */
+    @Test fun aStoredLineWithNoDayKeepsNone() = runTest(UnconfinedTestDispatcher()) {
+        val noDate = JsonObject(mapOf("function" to JsonPrimitive("MATERIAL_NO_DATE_TEXT"), "args" to JsonArray(emptyList()), "answer" to JsonPrimitive("No date")))
+        val rules = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + noDate)
+        val opened = materialLineOpened(Json.parseToJsonElement("""{"id":"line1","material":"Glue","dayKey":null,"quantity":1,"orderUnit":"Each","status":"draft","category":"Other"}""").jsonObject)
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Saved; answers += MaterialLineSave.Saved }
+        val c = controller(editing, rules)
+        c.openEdit(opened)
+        advanceUntilIdle()
+        assertEquals("No date" to "", c.editor.value!!.let { it.noDateText to it.form.dayKey })
+        c.change(c.editor.value!!.form.copy(notes = "Level 3"))
+        c.save()
+        advanceUntilIdle()
+        assertEquals("" to "", editing.updated.single().let { (it[1] as MaterialLineInput).dayKey to (it[2] as MaterialLineInput).dayKey })
+        assertEquals("the page stays where it is", emptyList<String>(), savedDays)
+
+        c.openEdit(opened)
+        advanceUntilIdle()
+        c.pickDay("2026-12-23")
+        c.save()
+        advanceUntilIdle()
+        assertEquals("2026-12-23", (editing.updated.last()[1] as MaterialLineInput).dayKey)
+        assertEquals(listOf("2026-12-23"), savedDays)
+
+        // No word for it: the rules did not load, and nothing is saved.
+        val silent = controller(FakeEditing(), engine())
+        silent.openEdit(opened)
+        advanceUntilIdle()
+        assertNull(silent.editor.value!!.units)
+        assertFalse(silent.editor.value!!.saveEnabled)
+    }
+
     /** The rulebook with a search answer once [answers]. */
     private class Ranking(private val rules: RulebookEngine) : RulebookEngine by rules {
         var answers = false

@@ -13,17 +13,22 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.LateServerAnswer
+import us.projectplanner.android.data.write.NewRecordSave
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canWritePayeClaim
 import us.projectplanner.android.rulebook.claimEvidenceRemoved
+import us.projectplanner.android.rulebook.claimReportNotSavedMessage
+import us.projectplanner.android.rulebook.claimReportUnknownMessage
 import us.projectplanner.android.rulebook.expenseUpdateWriteFields
 import us.projectplanner.android.rulebook.expenseValidationError
 import us.projectplanner.android.rulebook.expenseWriteFields
@@ -97,8 +102,11 @@ sealed interface ClaimReportOutcome {
 
     data class NotSaved(val outcome: ClaimOutcome) : ClaimReportOutcome
 
-    /** The report's save is waiting for the server (known issue #128); [confirmation] reads it back once it lands. */
-    data class WaitingForServer(val confirmation: ServerConfirmation<ClaimReportOutcome>) : ClaimReportOutcome
+    /**
+     * It is not known yet whether it was saved: [message] is `CLAIM_REPORT_UNKNOWN_MESSAGE`. Generating the same report
+     * again never saves a second one.
+     */
+    data class Unknown(val message: String) : ClaimReportOutcome
 }
 
 /**
@@ -118,6 +126,8 @@ sealed interface ClaimReportOutcome {
 class PayeClaimEditor(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
+    /** Saves the reports: written once, never changed, so a lost answer is looked into. */
+    private val records: NewRecordSaver,
     private val reader: DocumentReader,
     uploader: StorageUploader,
     private val gate: OfflineGate,
@@ -357,6 +367,9 @@ class PayeClaimEditor(
      * Generate report: saves the frozen copy (`payeClaimReportSnapshot`, written once, `generatedAt` server time) and
      * reads it back from the server, so the PDF is drawn from the saved copy. The name is the person's
      * `personSignatureName` (first name and surname, else their email). iOS: `savePayeClaimReport`.
+     *
+     * One document for the same lines and dates until its answer was seen (RULEBOOK §1 "A save whose answer was lost"):
+     * [onScreen] is false once the page it was asked on has closed, and then the next Generate of that report gets it.
      */
     suspend fun saveReport(
         session: Session,
@@ -366,6 +379,7 @@ class PayeClaimEditor(
         rangeStart: String,
         rangeEnd: String,
         items: List<JsonObject>,
+        onScreen: () -> Boolean = { true },
     ): ClaimReportOutcome {
         gateOutcome(PayeClaimActions.REPORT)?.let { return ClaimReportOutcome.NotSaved(it) }
         val unavailable = ClaimReportOutcome.NotSaved(ClaimOutcome.RulesUnavailable)
@@ -389,25 +403,17 @@ class PayeClaimEditor(
             ),
         )
         val snapshot = engine.payeClaimReportSnapshot(input) ?: return unavailable
-        val id = newId()
-        val path = "organizations/${session.organizationId}/$collection/$id"
-        val late = LateServerAnswer()
-        val written = writer.create(
-            path, snapshot, session.uid, SyncWriteTrigger.USER_ACTION,
-            withMetadata = true, serverTimeFields = listOf("generatedAt"), wait = null, onSettledAfterTimeout = late.onSettled,
-        )
-        return when (val outcome = outcomeOf(written, late, isCreate = true)) {
-            ClaimOutcome.Saved -> readBack(path, id)
-            // Known issue #128: read back once the server has it.
-            is ClaimOutcome.WaitingForServer -> ClaimReportOutcome.WaitingForServer(
-                ServerConfirmation {
-                    when (val final = outcome.confirmation.outcome()) {
-                        ClaimOutcome.Saved -> readBack(path, id)
-                        else -> ClaimReportOutcome.NotSaved(final)
-                    }
-                },
-            )
-            else -> ClaimReportOutcome.NotSaved(outcome)
+        val folder = "organizations/${session.organizationId}/$collection"
+        val answer = when (val saved = records.saveOwnReport(folder, snapshot, session.uid)) {
+            NewRecordSave.RulesUnavailable -> return unavailable
+            NewRecordSave.NotAllowed -> return ClaimReportOutcome.NotSaved(outcomeOf(WriteResult.NotAllowed))
+            is NewRecordSave.Answer -> saved
+        }
+        return when (answer.outcome) {
+            NewRecordOutcome.SAVED, NewRecordOutcome.OTHER_SAVED ->
+                readBack("$folder/${answer.id}", answer.id).also { if (onScreen()) answer.seen() }
+            NewRecordOutcome.NOT_SAVED -> ClaimReportOutcome.NotSaved(engine.claimReportNotSavedMessage()?.let(ClaimOutcome::Refused) ?: ClaimOutcome.RulesUnavailable)
+            NewRecordOutcome.UNKNOWN -> engine.claimReportUnknownMessage()?.let(ClaimReportOutcome::Unknown) ?: unavailable
         }
     }
 

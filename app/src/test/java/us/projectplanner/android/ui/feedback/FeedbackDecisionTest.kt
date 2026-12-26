@@ -87,7 +87,7 @@ class FeedbackDecisionTest {
         assertNull(FeedbackDecision.booking(BookingEditResult.NothingToSave, e))
         assertNull("the account that asked is gone: no sound for the one signed in now", FeedbackDecision.booking(BookingEditResult.AccountChanged, e))
         listOf(
-            BookingEditResult.NotAllowed,
+            BookingEditResult.NotAllowed("not yours"),
             BookingEditResult.RulesUnavailable,
             BookingEditResult.Refused("no"),
             BookingEditResult.OnlineOnly("offline"),
@@ -208,6 +208,8 @@ class FeedbackDecisionTest {
         assertEquals(savedHaptic, FeedbackOutcomes.fileReport(FileReportOutcome.Sent))
         assertEquals(offline, FeedbackOutcomes.fileReport(FileReportOutcome.PendingSync))
         assertEquals(refused, FeedbackOutcomes.fileReport(FileReportOutcome.NotSent(null)))
+        assertNull("nobody can tell yet", FeedbackOutcomes.fileReport(FileReportOutcome.Unknown))
+        assertNull(FeedbackOutcomes.overtime(OvertimeWriteResult.Unknown("x"), FeedbackEvent.TIMESHEET_SAVED))
         assertEquals(savedHaptic, FeedbackOutcomes.orgSettings(SettingsSave.Saved))
         assertNull(FeedbackOutcomes.orgSettings(SettingsSave.NothingToSave))
         assertEquals(refused, FeedbackOutcomes.orgSettings(SettingsSave.Invalid("x")))

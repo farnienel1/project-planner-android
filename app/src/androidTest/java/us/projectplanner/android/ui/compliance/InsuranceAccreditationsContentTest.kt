@@ -141,7 +141,7 @@ class InsuranceAccreditationsContentTest {
         ComplianceShareLinkRow("link-1", ComplianceShareLinkLine("3 documents", "Expires 18 Dec 2026, 14:05 · Opened 2 times", null)),
         ComplianceShareLinkRow("link-2", ComplianceShareLinkLine("1 document", "Opened 1 time", "Stopped — creator is no longer an admin")),
     )
-    private val shared = ComplianceUi(createdLink = ComplianceShareLink("link-1", "https://projectplanner.us/shared/compliance/token-1"), links = links, linksRead = true)
+    private val shared = ComplianceUi(createdLink = ComplianceShareLink("link-1", "https://projectplanner.us/shared/compliance/token-1"), links = links, linksRead = true, linksHeading = "Links that are on: 2")
 
     @Test fun aShareLinkIsMadeCopiedSharedAndTurnedOff() {
         val asked = mutableListOf<String>()
@@ -170,7 +170,7 @@ class InsuranceAccreditationsContentTest {
         // Each says which link it turns off.
         for (link in links) rule.onNodeWithTag("orgCompliance.link.${link.id}.turnOff").assertContentDescriptionEquals("Turn off, ${link.line.title}")
         rule.onNodeWithTag("orgCompliance.link.link-2.turnOff").assertUsable().performClick()
-        rule.onNodeWithText("ACTIVE SHARE LINKS · 2").assertExists()
+        rule.onNodeWithText("LINKS THAT ARE ON: 2").assertExists()
         rule.onNodeWithText("3 documents").assertExists()
         rule.onNodeWithText("Expires 18 Dec 2026, 14:05 · Opened 2 times").assertExists()
         rule.onNodeWithText("1 document").assertExists()
