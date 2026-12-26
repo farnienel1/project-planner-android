@@ -112,6 +112,9 @@ import us.projectplanner.android.ui.works.WorksKind
 import us.projectplanner.android.ui.works.WorksListScreen
 import us.projectplanner.android.ui.components.LocalAskAgain
 import java.util.UUID
+import us.projectplanner.android.data.LateReason
+import androidx.compose.runtime.snapshotFlow
+import us.projectplanner.android.ui.nav.saysWhatFailedOnTab
 
 /**
  * The gates, in iOS `ProjectPlannerRootView` order: the rules engine, then the forced update over everything (signed
@@ -393,6 +396,8 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
             val quickCreateModel: QuickCreateViewModel = hiltViewModel(key = "quickCreate")
             val sessionData: SessionDataViewModel = hiltViewModel()
             LaunchedEffect(session) { quickCreateModel.open(session, sessionData) }
+            // Which tab is open: what a tab that was left could not save is said over the app.
+            LaunchedEffect(sessionData, place) { snapshotFlow { place.tab }.collect { sessionData.openPages.nowOnTab(it.name) } }
             // The More rows' details (`mainMenuRowDetails`) from the session's own lists.
             LaunchedEffect(session) { menuModel.openDetails(session, sessionData) }
             val menuRefresher: ConnectionRefreshViewModel = hiltViewModel(key = "menu.refresh")
@@ -468,11 +473,16 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                                         onAdd = if (shown == MainTab.Operatives) ({ nav.open(Routes.ADD_USER, "mode" to "operative") }) else null,
                                     )
                                 }
-                                MainTab.AnnualLeave -> AnnualLeaveScreen(
-                                    session, hiltViewModel(), hiltViewModel<AnnualLeaveViewModel>(key = "leave").startsAgainOnTab(sessionData.openPages, rebuilt),
-                                    decisionsViewModel = hiltViewModel<LeaveDecisionsViewModel>(key = "leave.decisions").startsAgainOnTab(sessionData.openPages, rebuilt),
-                                    onBack = home,
-                                )
+                                MainTab.AnnualLeave -> {
+                                    val late = { why: LateReason -> sessionData.lateRefusals.refusedFor(session.uid, why) }
+                                    AnnualLeaveScreen(
+                                        session, hiltViewModel(),
+                                        hiltViewModel<AnnualLeaveViewModel>(key = "leave").startsAgainOnTab(sessionData.openPages, rebuilt).saysWhatFailedOnTab(shown.name, sessionData.openPages, late),
+                                        decisionsViewModel = hiltViewModel<LeaveDecisionsViewModel>(key = "leave.decisions").startsAgainOnTab(sessionData.openPages, rebuilt)
+                                            .saysWhatFailedOnTab(shown.name, sessionData.openPages, late),
+                                        onBack = home,
+                                    )
+                                }
                                 MainTab.Wholesalers -> WholesalersScreen(
                                     session, hiltViewModel(), hiltViewModel<WholesalersViewModel>(key = "tab.wholesalers").startsAgainOnTab(sessionData.openPages, rebuilt), onBack = home,
                                     onWholesaler = { nav.open(Routes.WHOLESALER, "id" to it) },

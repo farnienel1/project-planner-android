@@ -48,6 +48,7 @@ class OpenPages {
     private data class Open(val page: Page, val visit: String)
 
     private val open = MutableStateFlow<List<Open>>(emptyList())
+    private val openTab = MutableStateFlow<String?>(null)
     private val watched = HashSet<StartsAgain>()
     private val saying = HashSet<SaysWhatFailed>()
     private val tabVisits = HashMap<StartsAgain, String>()
@@ -55,6 +56,11 @@ class OpenPages {
     /** The pages open now, first to last. */
     fun now(pages: List<Page>) {
         open.value = pages.map { Open(it, it.visit) }
+    }
+
+    /** The tab chosen now, also while a page covers it. */
+    fun nowOnTab(tab: String) {
+        openTab.value = tab
     }
 
     /** The visits open now ([Page.visit]). */
@@ -86,11 +92,22 @@ class OpenPages {
      * Gives [late] what [model] could not save ([SaysWhatFailed.failed]) when its [page] has closed by the time it is known,
      * until [scope] ends. What comes while the page is open is the page's own to say, and is left to it.
      */
-    fun sayWhatFailed(model: SaysWhatFailed, scope: CoroutineScope, page: Page, late: (LateReason) -> Unit) {
+    fun sayWhatFailed(model: SaysWhatFailed, scope: CoroutineScope, page: Page, late: (LateReason) -> Unit) =
+        sayWhatFailed(model, scope, { it == page }, late)
+
+    /** The same for a [model] that belongs to every page [its] says: one view model behind a page opened on different days. */
+    fun sayWhatFailed(model: SaysWhatFailed, scope: CoroutineScope, its: (Page) -> Boolean, late: (LateReason) -> Unit) =
+        sayUnless({ open.value.any { its(it.page) } }, model, scope, late)
+
+    /** The same for a [tab]'s own [model], which is not a page: said over the app while another tab is open. */
+    fun sayWhatFailedOnTab(model: SaysWhatFailed, scope: CoroutineScope, tab: String, late: (LateReason) -> Unit) =
+        sayUnless({ openTab.value == tab }, model, scope, late)
+
+    private fun sayUnless(isOpen: () -> Boolean, model: SaysWhatFailed, scope: CoroutineScope, late: (LateReason) -> Unit) {
         if (!saying.add(model)) return
         scope.launch {
             model.failed.distinctUntilChanged().collect { why ->
-                if (why == null || open.value.any { it.page == page }) return@collect
+                if (why == null || isOpen()) return@collect
                 late(why)
                 model.failedTold()
             }
@@ -117,6 +134,14 @@ internal fun <M> M.startsAgainAfter(pages: OpenPages, its: (Page) -> Boolean): M
 internal fun <M> M.startsAgainOnTab(pages: OpenPages, visit: String): M where M : ViewModel, M : StartsAgain {
     val model = this
     LaunchedEffect(model, visit) { pages.tabVisit(model, visit) }
+    return model
+}
+
+/** [this] tab's model; what it could not save is said over the app when another tab is open by then ([OpenPages.sayWhatFailedOnTab]). */
+@Composable
+internal fun <M> M.saysWhatFailedOnTab(tab: String, pages: OpenPages, late: (LateReason) -> Unit): M where M : ViewModel, M : SaysWhatFailed {
+    val model = this
+    LaunchedEffect(model) { pages.sayWhatFailedOnTab(model, model.viewModelScope, tab, late) }
     return model
 }
 

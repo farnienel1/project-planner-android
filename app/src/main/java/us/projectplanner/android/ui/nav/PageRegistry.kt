@@ -118,11 +118,11 @@ import us.projectplanner.android.ui.jobview.JobVisibilityScreen
 private inline fun <reified M> listModel(page: Page, shared: SessionDataViewModel, part: String = "", noinline its: (Page) -> Boolean = { it == page }): M
     where M : ViewModel, M : StartsAgain = hiltViewModel<M>(key = page.encode() + part).startsAgainAfter(shared.openPages, its)
 
-/** [model], and what it could not save is said over the app when its [page] has closed by then ([SaysWhatFailed]). */
+/** [model], and what it could not save is said over the app when its [page] has closed by then ([SaysWhatFailed]); [its]: every page it belongs to. */
 @Composable
-private fun <M> sayingWhatFailed(page: Page, shared: SessionDataViewModel, session: Session, model: M): M where M : ViewModel, M : SaysWhatFailed {
+private fun <M> sayingWhatFailed(page: Page, shared: SessionDataViewModel, session: Session, model: M, its: (Page) -> Boolean = { it == page }): M where M : ViewModel, M : SaysWhatFailed {
     LaunchedEffect(model) {
-        shared.openPages.sayWhatFailed(model, model.viewModelScope, page) { why -> shared.lateRefusals.refusedFor(session.uid, why) }
+        shared.openPages.sayWhatFailed(model, model.viewModelScope, its) { why -> shared.lateRefusals.refusedFor(session.uid, why) }
     }
     return model
 }
@@ -137,7 +137,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
     val shared: SessionDataViewModel = hiltViewModel()
     when (page.route) {
         Routes.DAILY_OVERVIEW -> {
-            val overview: DailyOverviewViewModel = hiltViewModel()
+            val overview: DailyOverviewViewModel = sayingWhatFailed(page, shared, session, hiltViewModel()) { it.route == Routes.DAILY_OVERVIEW }
             // The same view model as Home's card (one Daily Overview); `open` only starts it once.
             LaunchedEffect(session) { overview.open(session, shared) }
             // Each visit opens on the page's `dayKey` (Not synced's "Open day", a notification's day; known issue #52)
@@ -310,7 +310,7 @@ fun PageRegistry(page: Page, session: Session, onSignOut: () -> Unit = {}) {
         )
         Routes.MY_QUALIFICATIONS -> MyQualificationsScreen(session, shared, sayingWhatFailed(page, shared, session, listModel(page, shared)), onBack = nav::back)
         Routes.MY_SCHEDULE -> MyScheduleScreen(
-            session, shared, hiltViewModel(), dayKey = page.arg("dayKey"),
+            session, shared, sayingWhatFailed(page, shared, session, hiltViewModel()) { it.route == Routes.MY_SCHEDULE }, dayKey = page.arg("dayKey"),
             onClose = nav::back, onOpenWarnings = { nav.open(Routes.WARNINGS) },
             onAddBooking = { days -> nav.open(Routes.BOOK_YOURSELF, "dayKey" to days.first(), "days" to days.joinToString(",")) },
             onOpenLeave = { nav.showTab(MainTab.AnnualLeave.name) },

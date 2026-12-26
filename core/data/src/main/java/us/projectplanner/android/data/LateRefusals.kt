@@ -19,6 +19,12 @@ sealed interface LateReason {
 
     /** No rulebook answer: "Couldn't load the rules — try again". */
     data class NoRules(val about: String? = null) : LateReason
+
+    /**
+     * The change did go through, with a warning to read (a signed timesheet's day): its page's own title, the string
+     * [title], in place of "Change not saved" (iOS `OfflineStatusBanner`'s app-wide "Booking deleted").
+     */
+    data class Warning(val title: Int, val text: String) : LateReason
 }
 
 /**

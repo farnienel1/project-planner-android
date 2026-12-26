@@ -70,6 +70,8 @@ import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 import us.projectplanner.android.ui.booking.PendingChangeUi
 import us.projectplanner.android.ui.booking.pendingChange
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 
 /** `myScheduleClashMarkers`' marker for a booking: red while not approved, grey once approved. */
 data class ClashMarkerUi(val approved: Boolean, val title: String, val message: String, val actionLabel: String?) {
@@ -198,7 +200,7 @@ class MyScheduleViewModel @Inject constructor(
     outbox: OutboxStore,
     calendarFiles: WeekCalendarWriter,
     connectivity: Connectivity,
-) : ViewModel() {
+) : ViewModel(), SaysWhatFailed {
     /**
      * The queue's bookings, for the rows' "Pending sync" (iOS `PendingSyncIndicator(entityId:)` on My Schedule reads the
      * outbox only, not Firestore's held writes).
@@ -514,7 +516,12 @@ class MyScheduleViewModel @Inject constructor(
     /** What the last save or delete came to, until the screen has shown it (owner question Q23); a new id each time. */
     val notice: StateFlow<BookingEditRouting.Notice?> = notices.shown
 
-    private fun post(outcome: BookingEditRouting.Outcome) = notices.post(outcome)
+    private fun post(outcome: BookingEditRouting.Outcome, about: String? = null) = notices.post(outcome, about)
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = notices.failed(leaveGate)
+
+    override fun failedTold() = notices.failedTold(leaveGate)
 
     /** Set while a row's editor is being opened, so two quick taps open one editor. */
     private val opening = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -585,6 +592,11 @@ class MyScheduleViewModel @Inject constructor(
         if (!_editor.compareAndSet(controller, null)) return
         editorScopes.remove(controller)?.cancel()
         if (request == null) return
+        change(session, target, request)
+    }
+
+    /** Saves or deletes [target]'s booking, to its end also when the page is left, and says what came of it. */
+    internal fun change(session: Session, target: BookingEditTarget, request: BookingEditRequest) {
         // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
         // the launch is cancelled before it starts.
         if (request is BookingEditRequest.Save) leaveGate.hold()
@@ -598,18 +610,19 @@ class MyScheduleViewModel @Inject constructor(
                     request = request,
                     people = shown?.state?.let { LeavePeople(leave = it.leave, users = it.users, operatives = it.operatives) },
                     timeZone = session.timeZone,
-                    rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)) },
+                    rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE), target.about) },
+                    notAsked = { post(BookingEditRouting.notAsked(target), target.about) },
                 ) {
                     viewModelScope.launch {
                         post(BookingEditRouting.editOutcome(
                             bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             target,
-                        ))
+                        ), target.about)
                     }
                 }
                 // iOS `labourBookingDeleteAction` (`MyScheduleView.swift:839–850`): Edit booking's delete reports a refusal.
-                BookingEditRequest.Delete -> post(deleteNow(session, target.access, target.booking, target.dayKey, target.place, reportsRefusal = true))
+                BookingEditRequest.Delete -> post(deleteNow(session, target.access, target.booking, target.dayKey, target.place, reportsRefusal = true), target.about)
             }
         }.invokeOnCompletion { if (request is BookingEditRequest.Save) leaveGate.release() }
     }
@@ -626,7 +639,7 @@ class MyScheduleViewModel @Inject constructor(
         if (!deleting.add(bookingId)) return
         viewModelScope.launch {
             try {
-                post(deleteNow(session, edit.access, edit.booking, edit.priced.dayKey, edit.place, reportsRefusal = false))
+                post(deleteNow(session, edit.access, edit.booking, edit.priced.dayKey, edit.place, reportsRefusal = false), edit.place)
             } finally {
                 deleting.remove(bookingId)
             }

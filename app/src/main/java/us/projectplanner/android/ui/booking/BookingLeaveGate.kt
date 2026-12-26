@@ -137,7 +137,8 @@ class BookingLeaveGate {
      * `leaveGate.runSingle(rows:afterDismiss:)`). [save] runs the write and shows its outcome; [rulesUnavailable] shows
      * "Couldn't load the rules — try again" (nothing is saved). [people] is null when the screen has no leave, roster or
      * catalogue loaded (then nothing is saved either, rather than saving unchecked). The gate stays busy ([isOpen]) for
-     * the whole check, then while any question is up.
+     * the whole check, then while any question is up. [notAsked]: there is leave to ask about but the page has been left (its
+     * next visit is open, or [mayAsk] says no), so nothing is saved.
      */
     suspend fun runSingle(
         check: BookingLeaveCheck,
@@ -146,11 +147,13 @@ class BookingLeaveGate {
         people: LeavePeople?,
         timeZone: String,
         rulesUnavailable: () -> Unit,
+        mayAsk: () -> Boolean = { true },
+        notAsked: () -> Unit = {},
         save: () -> Unit,
     ) {
         hold()
         try {
-            runCheck(check, target, request, people, timeZone, rulesUnavailable, save)
+            runCheck(check, target, request, people, timeZone, rulesUnavailable, mayAsk, notAsked, save)
         } finally {
             // The question (if any) is already up, so the gate stays busy without a gap.
             release()
@@ -164,6 +167,8 @@ class BookingLeaveGate {
         people: LeavePeople?,
         timeZone: String,
         rulesUnavailable: () -> Unit,
+        mayAsk: () -> Boolean,
+        notAsked: () -> Unit,
         save: () -> Unit,
     ) {
         if (!BookingEditRouting.leaveGateRuns(target.booking.collection, request)) return save()
@@ -184,7 +189,8 @@ class BookingLeaveGate {
             LeaveCheck.RulesUnavailable -> rulesUnavailable()
             // Defensive: a question already up would mean a second save got past the hosts' open guards ([isOpen]).
             // Nothing is saved unasked.
-            is LeaveCheck.Ask -> if (savedIn.get() == visits.get() && !ask(answer.heading, answer.rows, answer.bookedLabel, save)) rulesUnavailable()
+            is LeaveCheck.Ask -> if (savedIn.get() != visits.get() || !mayAsk()) notAsked()
+            else if (!ask(answer.heading, answer.rows, answer.bookedLabel, save)) rulesUnavailable()
         }
     }
 

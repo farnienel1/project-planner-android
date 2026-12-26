@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -272,26 +273,12 @@ class JobSchedulingViewModel @Inject constructor(
      * or on [startDay]'s (a booking notice's day; iOS `applyCatalogueDeepLinkFocus`).
      */
     fun open(session: Session, shared: SessionDataViewModel, jobId: String, kind: String?, visit: String, startDay: String? = null, pageOpen: Flow<Boolean> = flowOf(true)) {
-        val started = visits.start(visit) {
-            gate.value = Gate.Asking
-            data.value = null
-            week.value = null
-            neededDays.value = emptyList()
-            quickAddDays.value = emptyList()
-            shown = null
-            _chooser.value = null
-            _quickAdd.value?.let { open -> if (_quickAdd.compareAndSet(open, null)) quickAddScope?.cancel() }
-            _notice.value = null
-            _editor.value?.let { open -> if (_editor.compareAndSet(open, null)) editorScopes.remove(open)?.cancel() }
-            leaveGate.closeForNewVisit()
-        }
-        if (!started) return
+        if (!startVisit(visit, pageOpen)) return
         retryAsks = shared.listener.retryAsks
         this.session = session
         this.jobId = jobId
         smallWorks = kind == "smallWorks"
         val scope = visits.scope
-        stillOpen = pageOpen.stateIn(scope, SharingStarted.Eagerly, true)
         scope.launch {
             val may = askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) { engine.canScheduleOperatives(session.userDocument) }
             if (!may) {
@@ -309,6 +296,32 @@ class JobSchedulingViewModel @Inject constructor(
             }
             gate.value = Gate.Open
         }
+    }
+
+    /** Starts the visit [visit] of a page that is open while [pageOpen] says so. False: it is the one shown already. */
+    internal fun startVisit(visit: String, pageOpen: Flow<Boolean>): Boolean {
+        val started = visits.start(visit) {
+            gate.value = Gate.Asking
+            data.value = null
+            week.value = null
+            neededDays.value = emptyList()
+            quickAddDays.value = emptyList()
+            shown = null
+            _chooser.value = null
+            _quickAdd.value?.let { open -> if (_quickAdd.compareAndSet(open, null)) quickAddScope?.cancel() }
+            _notice.value = null
+            _editor.value?.let { open -> if (_editor.compareAndSet(open, null)) editorScopes.remove(open)?.cancel() }
+            leaveGate.closeForNewVisit()
+        }
+        if (started) stillOpen = pageOpen.stateIn(visits.scope, SharingStarted.Eagerly, true)
+        return started
+    }
+
+    /** Answers, whenever it is asked later, whether the visit open now still is: its page has not closed, nor been opened again. */
+    private fun thisVisit(): () -> Boolean {
+        val visit = visits.scope
+        val open = stillOpen
+        return { visit.isActive && open.value }
     }
 
     /** Shows the week holding [dayKey] (after Schedule booking saved, iOS `onBooked`: the first day booked). */
@@ -473,11 +486,8 @@ class JobSchedulingViewModel @Inject constructor(
      * `ScheduleBookingSaveAlert.forEdit` until it syncs). No answer: the notice carries no words and the screen says
      * "Couldn't load the rules — try again".
      */
-    private suspend fun postSave(outcome: GridEditRouting.Outcome) {
-        val result = GridEditRouting.saveResult(outcome)
-        val words = result?.let { engine.bookingSaveOutcome(listOf(it), everyClashingDayDropped = false, edit = true)?.value }
-        post(outcome, words)
-    }
+    private suspend fun saveWords(outcome: GridEditRouting.Outcome): BookingSaveOutcomeText? =
+        GridEditRouting.saveResult(outcome)?.let { engine.bookingSaveOutcome(listOf(it), everyClashingDayDropped = false, edit = true)?.value }
 
     /** The screen has shown the notice [id] (a newer one stays). */
     fun noticeShown(id: Long) {
@@ -690,15 +700,15 @@ class JobSchedulingViewModel @Inject constructor(
             },
             firm = row.firm,
             leaveGroup = leaveGroup,
+            dayLabel = dayLabel,
         )
         val parent = visits.scope
         val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
         // A firm's booking is deleted with its editor open, which closes only once the booking is gone (iOS
-        // `SubcontractorBookingEditSheet.deleteBooking`, `SubcontractorBookingEditSheet.swift:150–166`). The delete runs in the
-        // screen's scope, so closing the editor meanwhile does not stop it.
+        // `SubcontractorBookingEditSheet.deleteBooking`, `SubcontractorBookingEditSheet.swift:150–166`).
         val deleteInPlace: (suspend () -> BookingEditResult)? = if (target.booking.collection == BookingCollection.SUBCONTRACTOR) {
-            { visits.scope.async { bookingEditor.delete(session, target.access, target.booking, deleteSummary(target)).withFeedback(FeedbackEvent.BOOKING_DELETED) }.await() }
+            { deleteFirmBooking(session, target) }
         } else {
             null
         }
@@ -711,6 +721,20 @@ class JobSchedulingViewModel @Inject constructor(
         }
         followDeleteGate(scope, engine, offlineGate, connectivity.isOnline, controller)
         followPayeNote(scope, engine, personPay, session, state.users, state.operatives, controller)
+    }
+
+    /**
+     * Deletes a firm's booking while its editor stays open, which says itself what came of it. It runs in the session's scope,
+     * so closing the editor or the page, or opening the page again, does not stop it; a refusal with that page left is said
+     * over the app.
+     */
+    internal suspend fun deleteFirmBooking(session: Session, target: BookingEditTarget): BookingEditResult {
+        val here = thisVisit()
+        return viewModelScope.async {
+            bookingEditor.delete(session, target.access, target.booking, deleteSummary(target)).withFeedback(FeedbackEvent.BOOKING_DELETED).also { result ->
+                if (!here()) GridEditRouting.lateReason(GridEditRouting.deleteOutcome(result, target.booking.collection), null, target.about)?.let { lateRefusals.refusedFor(session.uid, it) }
+            }
+        }.await()
     }
 
     /** The sync list's summary of a deleted booking (its day, place and stored times). */
@@ -730,10 +754,26 @@ class JobSchedulingViewModel @Inject constructor(
         if (!_editor.compareAndSet(controller, null)) return
         editorScopes.remove(controller)?.cancel()
         if (request == null) return
+        change(session, target, request)
+    }
+
+    /**
+     * Saves or deletes [target]'s booking, and says what came of it: on the grid while the page it was made on is still open,
+     * else over the app (known issue 1341). It runs in the session's scope to its end, so leaving the page or opening it again
+     * never stops it part-way.
+     */
+    internal fun change(session: Session, target: BookingEditTarget, request: BookingEditRequest) {
+        val here = thisVisit()
+        fun say(outcome: GridEditRouting.Outcome, words: BookingSaveOutcomeText? = null) {
+            if (here()) post(outcome, words)
+            else GridEditRouting.lateReason(outcome, words, target.about)?.let { lateRefusals.refusedFor(session.uid, it) }
+        }
+        // The week it was made on: the next visit starts with none.
+        val people = shown?.state
         // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
         // the launch is cancelled before it starts.
         if (request is BookingEditRequest.Save) leaveGate.hold()
-        visits.scope.launch {
+        viewModelScope.launch {
             val outcome = when (request) {
                 // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
                 // (iOS `saveScheduleLabourEdit` / `saveScheduleManagerEdit`, `leaveGate.runSingle`). The save posts its
@@ -743,15 +783,18 @@ class JobSchedulingViewModel @Inject constructor(
                         check = leaveCheck,
                         target = target,
                         request = request,
-                        people = shown?.state?.let { LeavePeople(leave = it.leave, users = it.users, operatives = it.operatives) },
+                        people = people?.let { LeavePeople(leave = it.leave, users = it.users, operatives = it.operatives) },
                         timeZone = session.timeZone,
-                        rulesUnavailable = { post(GridEditRouting.Outcome.RulesUnavailable) },
+                        rulesUnavailable = { say(GridEditRouting.Outcome.RulesUnavailable) },
+                        mayAsk = here,
+                        notAsked = { lateRefusals.refusedFor(session.uid) },
                     ) {
-                        visits.scope.launch {
-                            postSave(GridEditRouting.saveOutcome(
+                        viewModelScope.launch {
+                            val saved = GridEditRouting.saveOutcome(
                                 bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary, target.leaveGroup)
-                                .withFeedback(FeedbackEvent.BOOKING_EDITED),
-                            ))
+                                    .withFeedback(FeedbackEvent.BOOKING_EDITED),
+                            )
+                            say(saved, saveWords(saved))
                         }
                     }
                     return@launch
@@ -760,7 +803,6 @@ class JobSchedulingViewModel @Inject constructor(
                     val summary = deleteSummary(target)
                     // A delete that went ahead on a day of the person's signed timesheet is iOS's "Booking deleted" alert
                     // with `bookingDeleteSignedTimesheetWarning` (known issue #57; the sheets read while the delete runs).
-                    val people = shown?.state
                     GridEditRouting.Outcome.Deleted(BookingDeleteWarning.deleteOutcome(
                         delete = { bookingEditor.delete(session, target.access, target.booking, summary).withFeedback(FeedbackEvent.BOOKING_DELETED) },
                         outcome = { GridEditRouting.deleted(it, target.booking.collection) },
@@ -771,7 +813,7 @@ class JobSchedulingViewModel @Inject constructor(
                     ))
                 }
             }
-            post(outcome)
+            say(outcome)
         }.invokeOnCompletion { if (request is BookingEditRequest.Save) leaveGate.release() }
     }
 

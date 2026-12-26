@@ -80,6 +80,8 @@ import java.time.Instant
 import javax.inject.Inject
 import us.projectplanner.android.ui.booking.PendingChangeUi
 import us.projectplanner.android.ui.booking.pendingChange
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 
 /** What the Daily Overview screen and Home's today card show. */
 sealed interface OverviewUi {
@@ -116,7 +118,7 @@ class DailyOverviewViewModel @Inject constructor(
     private val personPay: BookingPersonPay,
     outbox: OutboxStore,
     pendingWrites: PendingWrites,
-) : ViewModel() {
+) : ViewModel(), SaysWhatFailed {
     /** Which bookings still have a change on this phone the server has not confirmed (the rows' "Pending sync"). */
     private val pending = BookingPendingSync.snapshots(outbox, pendingWrites)
 
@@ -177,7 +179,12 @@ class DailyOverviewViewModel @Inject constructor(
      */
     val notice: StateFlow<BookingEditRouting.Notice?> = notices.shown
 
-    private fun post(outcome: BookingEditRouting.Outcome) = notices.post(outcome)
+    private fun post(outcome: BookingEditRouting.Outcome, about: String? = null) = notices.post(outcome, about)
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = notices.failed(leaveGate)
+
+    override fun failedTold() = notices.failedTold(leaveGate)
 
     /** Set while a row's editor is being opened, so two quick taps open one editor. */
     private val opening = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -503,10 +510,9 @@ class DailyOverviewViewModel @Inject constructor(
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
         // A firm's booking is deleted with its editor open, which closes only once the booking is gone (iOS
-        // `SubcontractorBookingEditSheet.deleteBooking`, `SubcontractorBookingEditSheet.swift:150–166`). The delete runs in the
-        // screen's scope, so closing the editor meanwhile does not stop it.
+        // `SubcontractorBookingEditSheet.deleteBooking`, `SubcontractorBookingEditSheet.swift:150–166`).
         val deleteInPlace: (suspend () -> BookingEditResult)? = if (target.booking.collection == BookingCollection.SUBCONTRACTOR) {
-            { viewModelScope.async { bookingEditor.delete(session, target.access, target.booking, deleteSummary(target)).withFeedback(FeedbackEvent.BOOKING_DELETED) }.await() }
+            { deleteFirmBooking(session, target) }
         } else {
             null
         }
@@ -534,6 +540,19 @@ class DailyOverviewViewModel @Inject constructor(
         return state.subcontractors.firstOrNull { f -> f.text("id")?.let { engine.normalizeDocumentId(it) } == wanted }
     }
 
+    /**
+     * Deletes a firm's booking while its editor stays open, which says itself what came of it. It runs in the session's scope,
+     * so closing the editor or the page does not stop it; a refusal with the page left is said over the app.
+     */
+    internal suspend fun deleteFirmBooking(session: Session, target: BookingEditTarget): BookingEditResult = viewModelScope.async {
+        bookingEditor.delete(session, target.access, target.booking, deleteSummary(target)).withFeedback(FeedbackEvent.BOOKING_DELETED).also { result ->
+            val said = BookingEditRouting.deleteOutcome(result, labour = false) as? BookingEditRouting.Outcome.Message
+            if (said != null && said.kind in BookingEditRouting.REFUSED + BookingEditRouting.MessageKind.RULES_UNAVAILABLE) {
+                post(BookingEditRouting.Outcome.NotDeletedInEditor(said), target.about)
+            }
+        }
+    }.await()
+
     /** The sync list's summary of a deleted booking (its day, place and stored times). */
     private fun deleteSummary(target: BookingEditTarget): SyncSummaryBooking {
         val stored = target.booking.stored
@@ -552,6 +571,11 @@ class DailyOverviewViewModel @Inject constructor(
         if (!_editor.compareAndSet(controller, null)) return
         editorScopes.remove(controller)?.cancel()
         if (request == null) return
+        change(session, target, request, historic)
+    }
+
+    /** Saves or deletes [target]'s booking, to its end also when the page is left, and says what came of it. */
+    internal fun change(session: Session, target: BookingEditTarget, request: BookingEditRequest, historic: Boolean) {
         // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
         // the launch is cancelled before it starts.
         if (request is BookingEditRequest.Save) leaveGate.hold()
@@ -565,14 +589,15 @@ class DailyOverviewViewModel @Inject constructor(
                     request = request,
                     people = leavePeople(session, historic),
                     timeZone = session.timeZone,
-                    rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)) },
+                    rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE), target.about) },
+                    notAsked = { post(BookingEditRouting.notAsked(target), target.about) },
                 ) {
                     viewModelScope.launch {
                         post(BookingEditRouting.editOutcome(
                             bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             target,
-                        ))
+                        ), target.about)
                     }
                 }
                 BookingEditRequest.Delete -> {
@@ -589,7 +614,7 @@ class DailyOverviewViewModel @Inject constructor(
                             people?.let { signedTimesheets.sheets(session.organizationId, target.booking, it.users, it.operatives, session.timeZone) }
                         },
                         warning = { sheets -> bookingEditor.deleteWarning(target.booking, session.timeZone, sheets)?.value },
-                    ))
+                    ), target.about)
                 }
             }
         }.invokeOnCompletion { if (request is BookingEditRequest.Save) leaveGate.release() }

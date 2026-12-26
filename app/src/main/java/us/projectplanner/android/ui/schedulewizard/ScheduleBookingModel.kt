@@ -86,6 +86,7 @@ import us.projectplanner.android.ui.dates.OrganizationCalendar
 import us.projectplanner.android.ui.dates.PickerMonth
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
+import us.projectplanner.android.R
 
 /**
  * The time slots on the wizard's control (`allowedTimeSlotsOnDay` words). Names only: which are offered is the rulebook's,
@@ -903,9 +904,10 @@ class ScheduleBookingModel(
             }
             Feedback.play(FeedbackDecision.bookingSave(report.outcome))
             // This visit is over, or its page has closed: a page opened since is left alone, and what was not saved is said
-            // over the app, with the reason.
-            if (!left && isActive && pageOpen()) finished(report, d)
-            else (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
+            // over the app, with the reason, and so is a Replace's signed-timesheet warning.
+            if (!left && isActive && pageOpen()) return@launch finished(report, d)
+            (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
+            report.replaceWarning?.let { refusedAfterLeaving(LateReason.Warning(R.string.booking_deleted, it)) }
         }
     }
 

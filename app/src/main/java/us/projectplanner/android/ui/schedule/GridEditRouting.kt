@@ -1,11 +1,13 @@
 package us.projectplanner.android.ui.schedule
 
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSaveResultInput
 import us.projectplanner.android.rulebook.BookingSaveResultStatus
 import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.booking.lateReason
 
 /**
  * The job grid's Edit booking routing, with no rulebook call (JVM-tested): what a tile tap opens, and which alert a
@@ -105,6 +107,21 @@ object GridEditRouting {
             outcome.reason.text?.takeIf { outcome.reason.kind == BookingEditRouting.MessageKind.TEXT },
         )
         else -> null
+    }
+
+    /**
+     * What the app says of [outcome] once the grid's page has closed, in the words the grid would have had ([Notice.words]
+     * for a save); [about]: whose booking and which day. Null: it went through.
+     */
+    fun lateReason(outcome: Outcome, words: BookingSaveOutcomeText?, about: String): LateReason? = when (outcome) {
+        Outcome.Saved, Outcome.PendingSync -> null
+        Outcome.RulesUnavailable -> LateReason.NoRules(about)
+        is Outcome.NotSaved -> when {
+            words == null -> LateReason.NoRules(about)
+            outcome.reason.kind == BookingEditRouting.MessageKind.NOT_SAVED || outcome.reason.kind == BookingEditRouting.MessageKind.TEXT -> LateReason.Words(words.message, about)
+            else -> BookingEditRouting.Outcome.NotSaved(about, outcome.reason).lateReason(about)
+        }
+        is Outcome.Deleted -> outcome.outcome.lateReason(about)
     }
 
     /** iOS `ScheduleBookingSaveAlert.forEdit(result)`. */
