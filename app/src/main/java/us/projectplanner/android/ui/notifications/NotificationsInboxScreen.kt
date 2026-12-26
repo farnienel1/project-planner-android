@@ -113,6 +113,7 @@ class NotificationsInboxViewModel @Inject constructor(
     val markAllNoRules: StateFlow<Boolean> = noRules
 
     fun open(session: Session, shared: SessionDataViewModel) {
+        noRules.value = false
         if (data.value != null) return
         this.session = session
         data.value = accountData(session, shared, config, viewModelScope)

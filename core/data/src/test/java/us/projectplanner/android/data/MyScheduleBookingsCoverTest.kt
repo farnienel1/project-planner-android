@@ -126,6 +126,7 @@ class MyScheduleBookingsCoverTest {
             "normalizeDocumentId" -> a[0]
             "bookingJobId" -> a[0].jsonObject.let { b -> json(b.text(if (b.text("collection") == "managerSiteBookings") "locationId" else "projectId")) }
             "payrollMultipliedHours", "slotInterval" -> JsonNull
+            "bookingStandardDayOn" -> a[0]
             // Carries its booking's start, so a test can tell whose answer goes where.
             "payrollHoursResult" -> obj("totalPaidHours" to 8, "from" to a[0].jsonObject.getValue("booking").jsonObject["workStartTime"])
             "bookingHoursLabel" -> obj("label" to "8h")
