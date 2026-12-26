@@ -53,17 +53,40 @@ class NotificationReadWriter(
     }
 
     suspend fun markRead(organizationId: String, notificationId: String, wasRead: Boolean, uid: String): Result {
+        val ask = ask(wasRead)
+        return ask.write?.let { send(organizationId, notificationId, it, uid) } ?: ask.result
+    }
+
+    /**
+     * "Mark all read" (web `NotificationsPopover`, iOS `NotificationService.markAllAsRead`): every row of [rows] not read
+     * yet, each written as [markRead] writes it. The rulebook is asked once, as its answer is the same for every unread row.
+     */
+    suspend fun markAllRead(organizationId: String, rows: List<InboxRow>, uid: String): Result {
+        val unread = rows.filterNot { it.isRead }.ifEmpty { return Result.AlreadyRead }
+        val ask = ask(wasRead = false)
+        val write = ask.write ?: return ask.result
+        unread.forEach { send(organizationId, it.id, write, uid) }
+        return ask.result
+    }
+
+    /** What the rulebook lets a row write now: [write], or why there is none ([result]). */
+    private class Ask(val result: Result, val write: RulebookWrite? = null)
+
+    private suspend fun ask(wasRead: Boolean): Ask {
         val fields = when (val answer = engine.notificationReadWriteFields(wasRead)) {
-            null -> return Result.RulesUnavailable
-            NotificationReadWrite.AlreadyRead -> return Result.AlreadyRead
+            null -> return Ask(Result.RulesUnavailable)
+            NotificationReadWrite.AlreadyRead -> return Ask(Result.AlreadyRead)
             is NotificationReadWrite.Write -> answer.fields
         }
         when (gate.gate(MARK_READ_ACTION, online.value)) {
             ActionGate.Enabled -> Unit
-            is ActionGate.Disabled -> return Result.Offline
-            ActionGate.RulesUnavailable -> return Result.RulesUnavailable
+            is ActionGate.Disabled -> return Ask(Result.Offline)
+            ActionGate.RulesUnavailable -> return Ask(Result.RulesUnavailable)
         }
-        val write = RulebookWrite.fromAnswer(fields) ?: return Result.RulesUnavailable
+        return RulebookWrite.fromAnswer(fields)?.let { Ask(Result.Sending, it) } ?: Ask(Result.RulesUnavailable)
+    }
+
+    private fun send(organizationId: String, notificationId: String, write: RulebookWrite, uid: String): Result {
         if (organizationId.isBlank() || notificationId.isBlank() || '/' in notificationId) return Result.Invalid
         scope.launch {
             try {
