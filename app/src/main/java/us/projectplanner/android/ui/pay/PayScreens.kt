@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.OvertimeReportItem
 import us.projectplanner.android.data.OvertimeWaiting
 import us.projectplanner.android.data.SavedReports
+import us.projectplanner.android.rulebook.OvertimeReportCheck
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -1655,13 +1656,13 @@ internal fun LazyListScope.overtimeReportItems(
             if (saved.failed) item { Note(words.savedReportsFailed, "pay.past.reports.failed") }
             if (saved.items.isNotEmpty()) {
                 item { GroupTitle(words.savedOvertimeReports) }
+                if (saved.items.any { it.check == OvertimeReportCheck.Unread }) item { Note(words.savedReportsUnchecked, "pay.past.reports.unchecked") }
                 items(saved.items.size) { i ->
                     val report = saved.items[i]
-                    OvertimeTile(
-                        report.rangeTitle, "pay.past.reports.${report.id}", { if (!busy) onShare(report) },
-                        subtitle = listOf(stringResource(R.string.ot_report_hours, report.rows.text("totalValue").orEmpty()), report.generated, stringResource(R.string.ot_share_pdf))
-                            .filter(String::isNotBlank).joinToString(" · "),
-                    )
+                    CheckedReportTile(
+                        report.rangeTitle, listOf(stringResource(R.string.ot_report_hours, report.rows.text("totalValue").orEmpty()), report.generated), report.check,
+                        checking = words.savedReportChecking, outOfDate = report.outOfDateLabel, tag = "pay.past.reports.${report.id}", outOfDateTag = "pay.past.reports.outOfDate",
+                    ) { if (!busy) onShare(report) }
                 }
             }
         }

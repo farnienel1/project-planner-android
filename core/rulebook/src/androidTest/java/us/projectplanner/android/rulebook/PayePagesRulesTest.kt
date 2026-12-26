@@ -24,7 +24,9 @@ class PayePagesRulesTest {
             PayePagesCopy(
                 currentPayrun = "Current PAYE payrun", pastPayruns = "Past PAYE payruns", customRange = "Custom date range", noPastPayruns = "No past PAYE payruns yet.",
                 rangeStart = "Start", rangeEnd = "End", savedOvertimeReports = "Saved overtime reports", savedReportsForRange = "Saved reports for this range",
-                savedReportsFailed = "Saved reports could not be loaded.", savedReportSaving = "saving…", waitingForApproval = "Waiting for approval",
+                savedReportsFailed = "Saved reports could not be loaded.", savedReportSaving = "saving…",
+                savedReportChecking = "Checking for changes…",
+                savedReportsUnchecked = "We could not check whether bookings have changed since these reports were made. You can still download them.", waitingForApproval = "Waiting for approval",
             ),
             engine.payePagesCopy(),
         )
