@@ -7,7 +7,7 @@ package us.projectplanner.android.walk
 
 internal fun WalkRig.openAll(vararg tags: String) {
     home()
-    tags.forEach(::open)
+    tags.forEach { open(it) }
 }
 
 /** More, Timesheets, My Timesheets, the current pay run. */

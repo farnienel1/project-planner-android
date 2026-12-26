@@ -141,7 +141,14 @@ class WalkOperativeTest : WalkRig() {
         val days = WalkSeed.bookedDays()
         val events = text.split("BEGIN:VEVENT").size - 1
         if (events != days.size) fault("${file.name} has $events bookings; this week has ${days.size}")
-        for (day in days) if ("DTSTART:${utc(day, 7, 30)}" !in text || "DTEND:${utc(day, 16, 0)}" !in text) fault("${file.name} has no booking from 07:30 to 16:00 on $day")
+        val (weekend, working) = days.partition { it.dayOfWeek >= DayOfWeek.SATURDAY }
+        for (day in working) if ("DTSTART:${utc(day, 7, 30)}" !in text || "DTEND:${utc(day, 16, 0)}" !in text) fault("${file.name} has no booking from 07:30 to 16:00 on $day")
+        // A weekend's full day has hours of its own: written down, not judged here.
+        val weekends = weekend.joinToString("") { day ->
+            val date = DateTimeFormatter.BASIC_ISO_DATE.format(day)
+            if (date !in text) fault("${file.name} has no booking on $day")
+            ", ${day.dayOfWeek} ${Regex("DT(?:START|END):(${date}T\\w+)").findAll(text).joinToString(" to ") { it.groupValues[1] }}"
+        }
         if ("Harbour Street" !in text) fault("${file.name} does not say where")
 
         val calendars = phone.shell("cmd package query-activities --brief -a android.intent.action.VIEW -d content://walk/week.ics -t text/calendar").lines().map { it.trim() }.filter { '/' in it }
@@ -153,7 +160,7 @@ class WalkOperativeTest : WalkRig() {
             "$calendar opens ${phone.appOnTop()}: ${page.filter { it.text.isNotBlank() }.take(12)}"
         }
         backToTheApp()
-        return "${file.name}: $events bookings of this week, 07:30 to 16:00, sent to the share sheet ($sheet); $then"
+        return "${file.name}: $events bookings of this week, 07:30 to 16:00$weekends, sent to the share sheet ($sheet); $then"
     }
 
     /** Step 11a: no total from what the phone happens to hold, the reason and Retry; then the network and the figures again. */

@@ -256,8 +256,9 @@ abstract class WalkRig {
 
     /** The first words on what is tagged [tag]: a card's title. */
     internal fun titleOf(tag: String): String {
-        fun first(node: SemanticsNode): String? = node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull { it.text.isNotBlank() }?.text ?: node.children.firstNotNullOfOrNull(::first)
-        return nodes(hasTestTag(tag)).lastOrNull()?.let(::first).orEmpty()
+        fun title(node: SemanticsNode): String? =
+            node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull { it.text.isNotBlank() }?.text ?: node.children.firstNotNullOfOrNull { title(it) }
+        return nodes(hasTestTag(tag)).lastOrNull()?.let { title(it) }.orEmpty()
     }
 
     /** What stands in the box tagged [tag], scrolled to first. */
