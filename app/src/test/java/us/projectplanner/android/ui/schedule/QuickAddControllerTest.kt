@@ -413,7 +413,7 @@ class QuickAddControllerTest {
             val told = mutableListOf<LateReason>()
             var open = true
             val gate = CompletableDeferred<Unit>()
-            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED)) }, gate = gate)
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED, closes = false)) }, gate = gate)
             val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
             val h = visit.harness(saver = saver, pageOpen = { open }, refusedAfterLeaving = { told += it })
             h.controller.ready()
