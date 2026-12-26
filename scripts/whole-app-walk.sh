@@ -25,9 +25,10 @@ if [ "$project" != demo-pp-walk ]; then
   exit 1
 fi
 
-call root >/dev/null 2>&1 || true
-sleep 3
-timeout 60 adb wait-for-device
+# Before anything of the app is on the phone: nothing on it reaches more than the emulators, and that is proved, or the job
+# stops here. (This also makes adb root, which the pull below needs.)
+scripts/whole-app-walk-lock.sh shut 2>&1 | tee "$out/lock.txt"
+[ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 timeout 180 adb install -r -t app/build/outputs/apk/debug/app-debug.apk || exit 1
 timeout 180 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1
 call shell pm grant "$app" android.permission.POST_NOTIFICATIONS || true
@@ -40,6 +41,8 @@ timeout 300 adb shell am instrument -w -e class "$class_seed#seed" "$runner" 2>&
 grep -q '^OK (1 test)' "$out/seed.txt" || { echo "::error::The invented company could not be put into the Firebase emulators"; exit 1; }
 
 for start in 1 2 3 4 5 6 7 8 9 10; do
+  scripts/whole-app-walk-lock.sh still 2>&1 | tee -a "$out/lock.txt"
+  [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
   echo "== $class#$method, start $start"
   run "$method"
   call shell am force-stop "$app" || true

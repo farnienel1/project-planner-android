@@ -66,6 +66,7 @@ abstract class WalkRig {
     fun onlyAgainstTheEmulators() {
         assumeTrue("The whole-app walk runs only with its own runner and the Firebase emulators", instrumentation is WalkRunner)
         WalkRunner.requireDemo(app)
+        WalkRunner.requireCutOff()
     }
 
     @After
