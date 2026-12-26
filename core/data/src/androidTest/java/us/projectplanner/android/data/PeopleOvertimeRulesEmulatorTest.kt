@@ -403,10 +403,12 @@ class PeopleOvertimeRulesEmulatorTest {
         val r = rig()
         val row = "row-${vic.uid}"
         val membership = "users/${vic.uid}/orgMemberships/${r.org}"
+        val recordsHere = "organizations/${r.org}/memberDetails"
         val pick = LineManagerPick(listOf(max.uid), none = false)
         for (who in listOf(admin, sam)) signedIn(who) {
             r.seed("users/${vic.uid}/orgMemberships", r.org, rigObj("role" to "operative", "accountActive" to true))
             r.seed("organizations/${r.org}/operatives", row, rigObj("name" to "Vic Tester", "email" to vic.email, "isActive" to true))
+            r.remove(recordsHere, vic.uid)
             val account = stored("users/${vic.uid}")
 
             val page = edit(vic.uid) { it.active }
@@ -425,9 +427,12 @@ class PeopleOvertimeRulesEmulatorTest {
             val off = edit(vic.uid) { !it.active && it.selectedLineManagerIds == listOf(max.uid) }
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(off, name = NameEdit("Victor", who.key))))
             assertEquals(JsonPrimitive(false), row(row)["isActive"])
-            assertTrue(editor().save(session, UserEdit(off, trade = TradePick("electrician", ""))) is UserEditSave.Refused)
-            // 1.179.0 (P796): refused in the rulebook's words, before the security rules would (their account is their own company's).
-            assertEquals(who.key, UserEditSave.Refused("Change this in ${off.person.text("firstName")}'s own company."), editor().save(session, UserEdit(off, mobile = "07700 900199")))
+            // 1.195.0: the trade and the mobile are this company's own record of them, and on its entry; their account keeps its own.
+            assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(off, trade = TradePick("electrician", ""))))
+            assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(off, mobile = "07700 900199")))
+            val details = stored("$recordsHere/${vic.uid}")!!
+            assertEquals(listOf("electrician", "07700 900199", who.uid), listOf("tradeTypePreset", "mobileNumber", "updatedBy").map { details.text(it) })
+            assertEquals("07700 900199" to JsonPrimitive(false), row(row).let { it.text("phone") to it["isActive"] })
             // On again: the entry that was noted, and the note goes.
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(edit(vic.uid) { !it.active }, active = true)))
             assertEquals(JsonPrimitive(true) to JsonPrimitive(true), stored(membership)!!["accountActive"] to row(row)["isActive"])

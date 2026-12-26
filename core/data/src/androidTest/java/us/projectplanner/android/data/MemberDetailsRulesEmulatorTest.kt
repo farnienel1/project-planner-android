@@ -83,7 +83,9 @@ class MemberDetailsRulesEmulatorTest {
 
     private suspend fun page(): EditUserState.Ready {
         val stored = JsonObject(visitor.document + ("id" to JsonPrimitive(visitor.uid)))
-        val person = engine.parseUserDocument(visitor.uid, visitor.document, null, WriterRulesRig.ZONE)!!
+        // Their line manager here, as the page reads it off this company's record of them: a save without one is refused (§9).
+        val withManager = JsonObject(visitor.document + rigObj("assignedManagerUserIds" to listOf(manager.uid), "assignedManagerUserId" to manager.uid))
+        val person = engine.parseUserDocument(visitor.uid, withManager, null, WriterRulesRig.ZONE)!!
         val roster = rig().roster() + person
         return EditUserState.Ready(
             summary = PersonState.Ready(person, "Operative", "", "active", "—", "—", ProfilePay.Hidden, emptyList(), false, 0, false),
@@ -91,7 +93,7 @@ class MemberDetailsRulesEmulatorTest {
             level = "operative", isSelf = false, viewerIsAdmin = true, ghost = false, superAdmin = false, canEdit = true,
             sections = EditUserSections(true, true, true, true, true, true, true, trade = true),
             canChangeLineManager = false, canWriteName = true, permissionRows = emptyList(), candidates = emptyList(),
-            selectedLineManagerIds = emptyList(), hasNoLineManager = true,
+            selectedLineManagerIds = listOf(manager.uid), hasNoLineManager = false,
             lineManagerOptions = LineManagerOptions(required = false, allowsNoLineManager = true, noLineManagerLabel = "", noLineManagerHelp = ""),
             outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("", "", "", on = true), sensitive = SensitiveFields.HeldByAdmin(""),
             active = true, lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "", onlineOnlyMessage = "", pendingSyncLabel = "",
@@ -109,7 +111,8 @@ class MemberDetailsRulesEmulatorTest {
             page(), toggles = mapOf("materials" to true), trade = TradePick("Electrician", ""), annualLeaveEnabled = false,
             leave = LeaveEntitlementChange(daysText = "28", startDay = Answered("2026-06-01")), mobile = "07700 900222",
         )
-        assertEquals(UserEditSave.Saved(), editor(admin).save(r.session(admin), edit))
+        // This page has no entry of theirs on the Operatives list to copy it to, and says so ([PeopleOvertimeRulesEmulatorTest] has one).
+        assertEquals(UserEditSave.SavedRowNotUpdated(null), editor(admin).save(r.session(admin), edit))
         val kept = record()!!
         assertEquals(
             listOf("Electrician", "07700 900222", "2026-06-01", admin.uid, "android"),
