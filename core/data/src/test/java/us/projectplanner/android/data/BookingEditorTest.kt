@@ -233,10 +233,10 @@ class BookingEditorTest {
         assertEquals(BookingEditResult.NotAllowed(null), silent.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
         assertEquals(BookingEditResult.NotAllowed(null), silent.delete(session, BookingAccess(manager, otherJob, emptyList()), labour()))
         // Whose account changes bookings is the rulebook's answer (`isStaffAccount`), never read off the role here.
-        val asked = mutableListOf<JsonElement>()
-        val told = editor(CannedEngine(cannedEditRules + ("isStaffAccount" to { a -> asked += a; JsonPrimitive(false) })))
+        val asked = mutableListOf<JsonArray>()
+        val told = editor(CannedEngine(cannedEditRules + ("isStaffAccount" to { a: JsonArray -> asked.add(a); JsonPrimitive(false) })))
         assertEquals(BookingEditResult.NotAllowed(ONLY_MANAGERS), told.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
-        assertEquals(listOf<JsonElement>(JsonArray(listOf(manager.getValue("role")))), asked)
+        assertEquals(listOf(JsonArray(listOf(manager.getValue("role")))), asked)
         val unanswered = editor(CannedEngine(cannedEditRules - "isStaffAccount"))
         assertEquals(BookingEditResult.NotAllowed(null), unanswered.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
         assertTrue(sink.written.isEmpty() && store.entries.value.isEmpty())

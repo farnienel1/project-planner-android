@@ -275,7 +275,7 @@ class PersonalSiteAuditsViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         data.value = PersonalSiteAuditData(shared.engine, shared.listener, session, viewModelScope)
-        val copies = AuditCopyPdf(shared.engine, fetcher, session.timeZone) { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
+        val copies = AuditCopyPdf(shared.engine, fetcher, session.timeZone, folder = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) })
         _share.value = PersonalAuditShareController(viewModelScope, copies::makeChecked)
         // The photos on the page: the PDF's own fetch (`fetchAuditPhoto`) and decoder (`PdfPages.decode`), drawn small.
         _photos.value = PersonalAuditPhotos(
