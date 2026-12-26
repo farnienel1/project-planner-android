@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.DayKeyRange
 import us.projectplanner.android.rulebook.PayrunBookingChanges
 import us.projectplanner.android.rulebook.PayrunPeriod
