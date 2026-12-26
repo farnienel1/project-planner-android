@@ -136,7 +136,7 @@ class ComingFiles(private val scope: CoroutineScope, private val changed: (Int) 
 class AttachmentPicker(val camera: () -> Unit, val library: () -> Unit, val files: () -> Unit)
 
 /** Picked copies wait here until they are uploaded or dropped; the ones a killed app left go after a day. */
-private fun pickedFolder(context: Context) = File(context.cacheDir, "attachments").apply { mkdirs() }
+internal fun pickedFolder(context: Context) = File(context.cacheDir, "attachments").apply { mkdirs() }
 
 /**
  * The three ways to pick a file. [before] is asked before a file is copied (its name, type and size; false: it was refused
@@ -173,6 +173,7 @@ fun rememberAttachmentPicker(
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
         val shot = cameraPath?.let(::File)
+        val takenAt = System.currentTimeMillis()
         cameraPath = null
         if (shot != null) brings { wanted ->
             // Out of the viewer's folder, which is emptied by the hour, into this form's own.
@@ -180,7 +181,7 @@ fun rememberAttachmentPicker(
                 if (!taken || shot.length() <= 0) null.also { shot.delete() }
                 else File(pickedFolder(app), shot.name).takeIf { shot.renameTo(it) || runCatching { shot.copyTo(it, overwrite = true); shot.delete() }.isSuccess }
             }
-            if (file != null) give(UploadSource(file, cameraName, null, photo = true), wanted) else if (taken && wanted()) fails(unreadable)
+            if (file != null) give(UploadSource(file, cameraName, null, photo = true, takenAtMs = takenAt), wanted) else if (taken && wanted()) fails(unreadable)
         }
     }
     suspend fun take(uri: Uri, wanted: () -> Boolean) {

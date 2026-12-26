@@ -164,6 +164,14 @@ class PlainWrappersRulesTest {
         )
     }
 
+    /** RULEBOOK §28 (1.187.0): a line with no day is saved without one, never today's; a day picked is written with its date. */
+    @Test fun aLineWithNoDayIsSavedWithoutOne() = runTest {
+        suspend fun fields(more: String) = answered(engine.materialLineFields(objOf("""{"id":"L1","projectId":"P1","quantity":2,"orderUnit":"Box","material":"Cable",$more}"""), "Europe/London"))
+        val opened = fields(""""dayKey":""""")
+        assertEquals(objOf("""{"set":{"notes":"Level 3"},"remove":[]}"""), engine.materialLineWriteFields(opened, fields(""""dayKey":"","notes":"Level 3"""")))
+        assertEquals(setOf("dayKey", "date"), answered(engine.materialLineWriteFields(opened, fields(""""dayKey":"2026-12-22""""))).jsonObject.getValue("set").jsonObject.keys)
+    }
+
     /** `materialIdentityKey`: the same name and code whatever the case and the spaces. */
     @Test fun theSameMaterialHasOneKey() = runTest {
         assertEquals(

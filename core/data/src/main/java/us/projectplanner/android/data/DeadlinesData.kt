@@ -40,7 +40,6 @@ import us.projectplanner.android.rulebook.deadlinesDocumentId
 import us.projectplanner.android.rulebook.liveCollection
 import us.projectplanner.android.rulebook.parseDeadlineItems
 import us.projectplanner.android.rulebook.scopedDeadlines
-import us.projectplanner.android.rulebook.staffTradeTypes
 import us.projectplanner.android.rulebook.text
 
 /** One deadline with its rulebook answers. */
@@ -163,8 +162,8 @@ internal fun deadlineReminderJob(state: DeadlinesState, operatives: Live?, jobNa
     return DeadlineReminderJob(jobName(state.job), state.everyItem, state.roster, catalogue)
 }
 
-/** What the New / Edit form offers: the trades and the people who can be put on a deadline. */
-data class DeadlineFormChoices(val trades: List<String>, val people: List<DeadlinePerson>)
+/** What the New / Edit form offers from the company's lists: the people who can be put on a deadline. Its trades are `deadlineFormTrades`. */
+data class DeadlineFormChoices(val people: List<DeadlinePerson>)
 
 /**
  * A job's Deadlines (RULEBOOK §23). iOS: `ProjectDeadlinesView` / `DLDeadlinesScreen`. The document is the one the
@@ -278,18 +277,13 @@ class DeadlinesData(
     )
 
     /**
-     * What the form offers. Trades as the iPhone: "General", then the rulebook's trades (`STAFF_TRADE_TYPES`; the rulebook has no
-     * list for a deadline yet, web proposal P633). People: `deadlinePeopleForJob` (1.181.0, P631, P632), those on this job first,
+     * What the form offers. People: `deadlinePeopleForJob` (1.181.0, P631, P632), those on this job first,
      * over what the phone holds of the company's bookings, as the iPhone. Null: no answer, or one of its lists has not come or
      * could not be read, which must never read as "nobody on this job".
      */
     suspend fun formChoices(state: DeadlinesState.Ready): DeadlineFormChoices? {
-        val trades = engine.staffTradeTypes() ?: return null
         val people = jobPeople(state.roster) ?: return null
-        return DeadlineFormChoices(
-            trades = (listOf(GENERAL_TRADE) + trades.map { it.label }).distinct(),
-            people = people.map { DeadlinePerson(it.id, it.name, it.subtitle, it.isLive) },
-        )
+        return DeadlineFormChoices(people.map { DeadlinePerson(it.id, it.name, it.subtitle, it.isLive) })
     }
 
     private suspend fun jobPeople(users: List<JsonObject>): List<DeadlinePersonRow>? = coroutineScope {
@@ -309,9 +303,4 @@ class DeadlinesData(
 
     /** No answer from the rules, or a list the server did not give: it cannot say who is not on the job. */
     private fun Live?.cannotTell(): Boolean = this is Live.RulesUnavailable || this is Live.Rows && failedSources > 0
-
-    companion object {
-        /** The trade a new deadline opens with, first in the iPhone's and the website's list. */
-        const val GENERAL_TRADE = "General"
-    }
 }

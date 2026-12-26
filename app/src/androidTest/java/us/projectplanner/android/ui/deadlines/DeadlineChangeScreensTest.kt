@@ -147,6 +147,16 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineFilter.clear").assertDoesNotExist()
     }
 
+    /** The trade in use is the one the list says it is, as it is spelled there, never a second one beside it. */
+    @Test fun theTradeInUseIsTickedAsTheListSpellsIt() {
+        val filters = DeadlineSample.list(oneGroup, active = true, choices = DeadlineSample.none.copy(trade = "joinery")).filters.copy(tradeValue = "Joinery")
+        rule.setContent { DeadlineFilterContent(filters, DeadlineSample.words, {}) {} }
+        rule.onNodeWithTag("deadlineFilter.trade.value", useUnmergedTree = true).assertTextEquals("Joinery")
+        rule.onNodeWithTag("deadlineFilter.trade").performClick()
+        rule.onNodeWithTag("deadlineFilter.trade.option.Joinery").assertExists()
+        rule.onNodeWithTag("deadlineFilter.trade.option.joinery").assertDoesNotExist()
+    }
+
     @Test fun theSixWeekViewListsOneOutsideItWithNoBar() {
         rule.setContent { DeadlinesContent(DeadlineSample.ready(DeadlineSample.list(oneGroup)), {}, {}, { events += "open $it" }) }
         rule.onNodeWithTag("deadlines.mode").performClick()
@@ -324,9 +334,11 @@ class DeadlineChangeScreensTest {
 
     @Test fun anEditSaysSoAndADayNotThereIsLeftUnchosen() {
         val form = DeadlineSample.form(edit = true).let { it.copy(fields = it.fields.copy(dueDayKey = null), dueText = "") }
-        rule.setContent { DeadlineFormContent(form, {}, {}, {}, {}, {}) }
+        rule.setContent { DeadlineFormContent(form, onClose = {}, onChange = {}, onStart = {}, onRefresh = {}, onSave = { events += "save" }) }
         rule.onNodeWithTag("deadlineForm.title").assertTextEquals("Edit deadline")
-        rule.onNodeWithText("Save changes").assertIsDisplayed()
+        // One stored without a day may stay without one (rulebook 1.187.0): Save is offered.
+        rule.onNodeWithText("Save changes").assertIsDisplayed().performClick()
+        assertEquals(listOf("save"), events)
         rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.due"))
         rule.onNodeWithTag("deadlineForm.due.value", useUnmergedTree = true).assertTextEquals("Choose a day")
     }

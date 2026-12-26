@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -68,10 +69,19 @@ class PayePagesRulesTest {
         assertEquals(
             listOf(
                 "Tue 4 Nov · 07:30–18:00 · day 07:30–16:00", "Tue 4 Nov · 07:30–18:00 (asked 07:30–17:00) · day 07:30–16:00",
-                "Tue 4 Nov · 07:30–18:00", "Tue 4 Nov · FULL DAY · day 07:30–16:00",
+                "Tue 4 Nov · 07:30–18:00", "Tue 4 Nov · Full day · day 07:30–16:00",
             ),
             engine.overtimeLineDetailTexts(listOf(line(), line(asked = shorter), line(window = null), line(start = "", end = ""))),
         )
+    }
+
+    /** What a line with no times says in place of them: the shift's words, every sample of the contract. */
+    @Test fun aShiftIsSaidInWordsAsTheContract() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"]?.jsonPrimitive?.content == "bookingShiftLabel" }
+        assertTrue("samples: ${samples.size}", samples.size >= 11)
+        assertEquals(samples.map { it.getValue("expected").jsonPrimitive.content }, engine.bookingShiftLabels(samples.map { it.getValue("input").jsonPrimitive.contentOrNull }))
+        assertEquals(emptyList<String>(), engine.bookingShiftLabels(emptyList()))
     }
 
     /**

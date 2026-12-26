@@ -138,18 +138,38 @@ class MaterialsContentTest {
 
     /** iOS `MaterialsDraftSendBanner`: under the lines or the empty day, opening the Send list of the day it names. */
     @Test fun aDraftReadyToSendOpensItsDay() {
-        var ui by mutableStateOf(ready(lines = emptyList()).value.copy(draftDay = "2026-12-10", cutOff = "16:00"))
-        val opened = mutableListOf<String>()
-        rule.setContent { JobMaterialsContent(PageState.Ready(ui), onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onSend = { opened += it }) }
+        var ui by mutableStateOf(ready(lines = emptyList()).value.copy(draftDay = "2026-12-10", draftLineIds = listOf("m3", "m4"), cutOff = "16:00"))
+        val opened = mutableListOf<Pair<String, List<String>>>()
+        rule.setContent { JobMaterialsContent(PageState.Ready(ui), onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onSendDraft = { day, lines -> opened += day to lines }) }
         rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.draftBanner"))
         rule.onNodeWithText("Draft ready to send", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("materials.draftBanner.cutOff", useUnmergedTree = true).assertTextEquals("Cut-off 16:00 today")
         rule.onNodeWithTag("materials.draftBanner").performClick()
-        assertEquals(listOf("2026-12-10"), opened)
+        assertEquals("its day, with only its drafts", listOf("2026-12-10" to listOf("m3", "m4")), opened)
         rule.runOnIdle { ui = ui.copy(cutOff = null) }
         rule.onNodeWithTag("materials.draftBanner.cutOff", useUnmergedTree = true).assertDoesNotExist()
         rule.runOnIdle { ui = ui.copy(draftDay = null) }
         rule.onNodeWithTag("materials.draftBanner").assertDoesNotExist()
+    }
+
+    /** RULEBOOK §28 (1.187.0): a line with no day at all is under "No date" below the day's lines, and is opened from there. */
+    @Test fun linesWithNoDayAreUnderNoDate() {
+        val edited = mutableListOf<String>()
+        val undated = draft.copy(id = "m9", name = "Glue", mayManage = true, opened = MaterialLineOpened("m9", MaterialLineInput(name = "Glue", dayKey = "", quantity = "1"), null, null))
+        var ui by mutableStateOf(ready().value.copy(noDateLines = listOf(undated), noDateText = "No date"))
+        rule.setContent { JobMaterialsContent(PageState.Ready(ui), onBack = {}, onWeek = {}, onDay = {}, onHistory = {}, onEdit = { edited += it.id }) }
+        rule.onNodeWithTag("materials.dayTitle").assertTextEquals("8 Dec · 2 items")
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.noDate"))
+        rule.onNodeWithText("No date").assertIsDisplayed()
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m9"))
+        rule.onNodeWithTag("materials.line.m9").performClick()
+        assertEquals(listOf("m9"), edited)
+        // A day with nothing keeps its own words, with the line below them.
+        rule.runOnIdle { ui = ui.copy(lines = emptyList()) }
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.empty"))
+        rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.m9"))
+        rule.runOnIdle { ui = ui.copy(noDateLines = emptyList(), noDateText = "") }
+        rule.onNodeWithTag("materials.noDate").assertDoesNotExist()
     }
 
     @Test fun theHistoryButtonOnlyWhenTheRulebookAllows() {
@@ -487,7 +507,7 @@ class MaterialsContentTest {
         val sent = mutableListOf<String>()
         val ui = PageState.Ready(ready().value.copy(draftDay = "2026-12-10", cutOff = "16:00"))
         rule.showUnderEachCondition(content = {
-            JobMaterialsContent(ui, onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it })
+            JobMaterialsContent(ui, onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it }, onSendDraft = { day, _ -> sent += day })
         }) { condition ->
             rule.onNodeWithTag("materials.back").assertUsable()
             rule.onNodeWithTag("materials.title").assertUsable().assertTextNotCut()

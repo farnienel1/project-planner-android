@@ -170,7 +170,7 @@ internal fun MaterialLineEditorContent(
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text(MaterialsFormat.medium(form.dayKey), color = PPInk.Ink, modifier = Modifier.testTag("materialLine.date.value"))
+                    Text(if (form.dayKey.isEmpty()) ui.noDateText else MaterialsFormat.medium(form.dayKey), color = PPInk.Ink, modifier = Modifier.testTag("materialLine.date.value"))
                 }
             }
         }
@@ -192,7 +192,7 @@ internal fun MaterialLineEditorContent(
     }
     if (picking) {
         OrganizationDayPickerDialog(
-            initialKey = form.dayKey,
+            initialKey = form.dayKey.ifEmpty { null },
             okText = stringResource(R.string.material_line_ok),
             cancelText = stringResource(R.string.material_line_cancel),
             onDismiss = { picking = false },

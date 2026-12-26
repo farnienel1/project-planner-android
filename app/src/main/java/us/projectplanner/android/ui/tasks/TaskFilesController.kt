@@ -52,6 +52,9 @@ import us.projectplanner.android.ui.files.ComingFiles
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickResult
 import us.projectplanner.android.ui.files.PickedFile
+import us.projectplanner.android.ui.files.pickedFolder
+import us.projectplanner.android.ui.pay.claims.ClaimEvidencePhotoMaker
+import us.projectplanner.android.ui.pay.claims.PreparedEvidence
 import javax.inject.Inject
 
 /** One file of the task form or the complete step: stored on the task already, or picked now. */
@@ -92,16 +95,30 @@ data class TaskFilesUi(
 }
 
 /** What a task's pages upload with, and the job's site audits they may offer (null: none). */
-class TaskAttaching(val uploads: AttachmentUploads, val intake: AttachmentIntake, val notUploaded: String, val audits: ((jobId: String) -> Flow<AttachableAudits>)?)
+class TaskAttaching(
+    val uploads: AttachmentUploads,
+    val intake: AttachmentIntake,
+    val notUploaded: String,
+    /** A photo this phone took, of this type and at this moment, drawn again with the date and time on it ([ClaimEvidencePhotoMaker]). */
+    val stamp: suspend (source: UploadSource, contentType: String, takenAtMs: Long) -> PreparedEvidence,
+    val audits: ((jobId: String) -> Flow<AttachableAudits>)?,
+)
 
 /** [TaskAttaching] for the app. */
 class TaskAttachingFactory @Inject constructor(private val uploads: AttachmentUploader, @ApplicationContext private val context: Context) {
     fun of(engine: RulebookEngine, listener: PlannedListener, session: Session, viewer: Flow<ViewerState>) = TaskAttaching(
         uploads,
-        AttachmentIntake.forApp(context, uploads, AttachmentPlace.Task("", image = true).kind),
+        AttachmentIntake.forApp(context, uploads, KIND),
         context.getString(R.string.task_files_not_uploaded),
+        stamp = ClaimEvidencePhotoMaker(
+            engine, { uploads.check(KIND, it) }, session.timeZone, { pickedFolder(context) }, context.getString(R.string.pay_claims_photo_unreadable),
+        )::prepare,
         audits = { jobId -> attachableAudits(engine, listener, session, viewer, jobId) },
     )
+
+    private companion object {
+        val KIND = AttachmentPlace.Task("", image = true).kind
+    }
 }
 
 /**
@@ -241,25 +258,43 @@ class TaskFilesController(
     }
 
     fun pick(source: UploadSource) {
-        val at = open?.taskId ?: return
+        val (at, proof) = open?.let { it.taskId to it.proof } ?: return
         coming.bring { wanted ->
-            val result = attaching.intake.take(source)
+            val taken = attaching.intake.take(source)
             // Closed meanwhile: not for the next form, not even one on the same task.
             if (!wanted()) return@bring attaching.intake.drop(source)
-            if (result !is PickResult.Ready) return@bring say(result) { pick(source) }
+            val result = if (proof && taken is PickResult.Ready) stamped(taken.file) else taken
+            if (result !is PickResult.Ready) return@bring if (wanted()) say(result) { pick(source) } else attaching.intake.drop(source)
             val file = result.file
-            val now = open?.takeIf { it.taskId == at && !uploading } ?: return@bring attaching.intake.drop(source)
+            val now = open?.takeIf { it.taskId == at && !uploading } ?: return@bring attaching.intake.drop(file.source)
             val counted = engine.taskAttachmentRefusal(
-                file.name, file.contentType, source.file.length(),
+                file.name, file.contentType, file.source.file.length(),
                 existingFiles = now.storedProof + now.kept.images.size + (if (now.kept.document != null) 1 else 0) + now.picks.size,
                 existingDocuments = (if (now.kept.document != null) 1 else 0) + now.picks.count { !it.file.isImage },
             )
-            if (!wanted()) return@bring attaching.intake.drop(source)
-            val refused = counted ?: return@bring say(PickResult.RulesUnavailable) { pick(source) }
+            if (!wanted()) return@bring attaching.intake.drop(file.source)
+            val refused = counted ?: return@bring say(PickResult.RulesUnavailable) { pick(file.source) }
             // The form moved on while the rulebook answered: this file was counted for a form that is gone.
-            if (open !== now) return@bring pick(source)
-            refused.value?.let { attaching.intake.drop(source); return@bring alert(TaskAlert.Failed(it)) }
+            if (open !== now) return@bring pick(file.source)
+            refused.value?.let { attaching.intake.drop(file.source); return@bring alert(TaskAlert.Failed(it)) }
             change { it.copy(picks = it.picks + Pick("pick-${++made}", file)) }
+        }
+    }
+
+    /**
+     * Proof of work taken with this phone's camera carries the day and time it was taken, in the company's zone, as a claim's
+     * photo does (RULEBOOK §34, 1.187.0; iOS `TaskCompletionPopupView`). One picked from the phone is left as it is: nothing
+     * says when it was taken. No answer for the stamp: the rules did not load, and the photo is kept to try again with.
+     */
+    private suspend fun stamped(file: PickedFile): PickResult {
+        val takenAt = file.source.takenAtMs ?: return PickResult.Ready(file)
+        return when (val made = attaching.stamp(file.source, file.contentType, takenAt)) {
+            is PreparedEvidence.Ready -> {
+                if (made.redrawn) attaching.intake.drop(file.source)
+                PickResult.Ready(PickedFile(made.source, made.source.declaredType ?: file.contentType))
+            }
+            is PreparedEvidence.Refused -> PickResult.Refused(made.message).also { attaching.intake.drop(file.source) }
+            PreparedEvidence.RulesUnavailable -> PickResult.RulesUnavailable
         }
     }
 
