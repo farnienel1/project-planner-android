@@ -129,6 +129,10 @@ import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 import java.io.File
 import javax.inject.Inject
 import androidx.hilt.navigation.compose.hiltViewModel
+import us.projectplanner.android.data.PlannedListener
+import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.ui.clients.CataloguePage
+import us.projectplanner.android.ui.clients.mayOpen
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** One firm operative (contact) as the reader gives it. Names only: no logins. */
@@ -182,11 +186,25 @@ internal fun firmInitials(name: String): String =
 
 /** A firm's documents section: not shown, loading, no rulebook answer, or the documents. */
 sealed interface FirmDocumentsState {
-    /** Not shown: this person does not manage sub contractors (`canManageSubcontractors`), or the firm is not listed. */
+    /** Not shown: the rulebook gives this person no Sub contractors page, or the firm is not listed. */
     data object Hidden : FirmDocumentsState
     data object Loading : FirmDocumentsState
     data object RulesUnavailable : FirmDocumentsState
-    data class Ready(val documents: FirmDocuments) : FirmDocumentsState
+    /** [mayChange]: `canManageSubcontractors`. Without it they are only read: no Upload, Edit expiry or Remove. */
+    data class Ready(val documents: FirmDocuments, val mayChange: Boolean = true) : FirmDocumentsState
+}
+
+/**
+ * What of the [stored] firm's documents the person sees (RULEBOOK §35, 1.188.0, point 73): whoever has the page reads them,
+ * the company's creator with no admin mark included, and [manage] (`canManageSubcontractors`, who has the page too) changes
+ * them. [mayOpenPage] is asked only of somebody who may not change them.
+ */
+internal suspend fun firmDocumentsState(
+    engine: RulebookEngine, session: Session, stored: StoredDocument, manage: Boolean, nowMs: Long, mayOpenPage: suspend () -> Boolean?,
+): FirmDocumentsState {
+    if (!manage && !(mayOpenPage() ?: return FirmDocumentsState.RulesUnavailable)) return FirmDocumentsState.Hidden
+    return engine.firmDocuments(stored.id, stored.data, session.organizationId, nowMs, session.timeZone)
+        ?.let { FirmDocumentsState.Ready(it, mayChange = manage) } ?: FirmDocumentsState.RulesUnavailable
 }
 
 /**
@@ -204,6 +222,7 @@ class SubcontractorsViewModel @Inject constructor(
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
     private val firmId = MutableStateFlow<String?>(null)
     private var engine: RulebookEngine? = null
+    private var listener: PlannedListener? = null
     private var session: Session? = null
     private val retry = MutableStateFlow(0)
 
@@ -259,7 +278,7 @@ class SubcontractorsViewModel @Inject constructor(
 
     /**
      * The firm's documents (iOS `SubcontractorDocumentsSection`), from its stored document: `parseSubcontractorDocuments`
-     * and each expiry's words on the organisation's day ([firmDocuments]). Hidden unless `canManageSubcontractors`.
+     * and each expiry's words on the organisation's day ([firmDocuments]). Who sees them: [firmDocumentsState].
      */
     val documents: StateFlow<FirmDocumentsState> = combine(data, firmId, retry) { d, id, _ -> d to id }
         .flatMapLatest { (d, id) ->
@@ -271,10 +290,10 @@ class SubcontractorsViewModel @Inject constructor(
                 CatalogueState.RulesUnavailable -> FirmDocumentsState.RulesUnavailable
                 is CatalogueState.Ready -> {
                     val (stored, manage) = state.value ?: return@mapLatest FirmDocumentsState.Hidden
-                    if (!manage) return@mapLatest FirmDocumentsState.Hidden
-                    val s = session ?: return@mapLatest FirmDocumentsState.Loading
-                    engine?.firmDocuments(stored.id, stored.data, s.organizationId, System.currentTimeMillis(), s.timeZone)
-                        ?.let { FirmDocumentsState.Ready(it) } ?: FirmDocumentsState.RulesUnavailable
+                    val (s, rules) = (session ?: return@mapLatest FirmDocumentsState.Loading) to (engine ?: return@mapLatest FirmDocumentsState.Loading)
+                    firmDocumentsState(rules, s, stored, manage, System.currentTimeMillis()) {
+                        listener?.let { mayOpen(rules, it, s, CataloguePage.SubContractors) }
+                    }
                 }
             }
         }
@@ -307,6 +326,7 @@ class SubcontractorsViewModel @Inject constructor(
         firmId.value = firm
         this.session = session
         engine = shared.engine
+        listener = shared.listener
         if (firm != null) {
             docs.open(session, firm)
             sweepPickFolder()
@@ -708,7 +728,7 @@ internal fun FirmContent(
                     ContactRow(Icons.Rounded.LocationOn, stringResource(R.string.firm_address), value.address ?: stringResource(R.string.firm_not_set), "$tag.address")
                 }
             }
-            // RULEBOOK 1.80.0 §30: Insurance and RAMS documents (staff who manage sub contractors only), iOS `SubcontractorDocumentsSection`.
+            // RULEBOOK 1.80.0 §30, §35: Insurance and RAMS documents, for whoever has the page ([firmDocumentsState]), iOS `SubcontractorDocumentsSection`.
             documents?.let { documentItems(it, tag) }
         }
     }

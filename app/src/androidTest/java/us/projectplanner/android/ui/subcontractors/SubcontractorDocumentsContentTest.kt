@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.subcontractors
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -81,7 +84,27 @@ class SubcontractorDocumentsContentTest {
         assertEquals(listOf("retry"), calls)
     }
 
-    @Test fun hiddenForPeopleWhoDoNotManageSubContractors() {
+    /** 1.188.0 (point 73): the company's creator with no admin mark reads them; nothing on the page changes one, nor says why not. */
+    @Test fun whoMayOnlyReadThemSeesThemAndOpensThemAndChangesNothing() {
+        var gate by mutableStateOf<ActionGate>(ActionGate.Enabled)
+        rule.setContent { FirmContent(PageState.Ready(firm), {}, section(gate = gate, docs = FirmDocumentsState.Ready(documents, mayChange = false))) }
+        scrollTo("firm.documents.rams.empty")
+        rule.onNodeWithText("INSURANCE · 1").assertIsDisplayed()
+        rule.onNodeWithTag("firm.documents.row.d1.expiry", useUnmergedTree = true).assertTextEquals("Expires in 21 days")
+        listOf("insurance", "rams").forEach { rule.onNodeWithTag("firm.documents.upload.$it").assertDoesNotExist() }
+        rule.onNodeWithTag("firm.documents.row.d1.menu", useUnmergedTree = true).performClick()
+        listOf("editExpiry", "remove").forEach { rule.onNodeWithTag("firm.documents.row.d1.$it").assertDoesNotExist() }
+        rule.onNodeWithTag("firm.documents.row.d1.view").performClick()
+        assertEquals(listOf("view:d1"), calls)
+        listOf(ActionGate.Disabled("Connect to the internet to change this"), ActionGate.RulesUnavailable).forEach {
+            gate = it
+            rule.waitForIdle()
+            rule.onNodeWithTag("firm.documents.offline").assertDoesNotExist()
+            rule.onNodeWithTag("firm.documents.gate.rulesUnavailable").assertDoesNotExist()
+        }
+    }
+
+    @Test fun hiddenForPeopleWithoutThePage() {
         rule.setContent { FirmContent(PageState.Ready(firm), {}, section(docs = FirmDocumentsState.Hidden)) }
         rule.onNodeWithText("INSURANCE · 1").assertDoesNotExist()
     }
