@@ -35,7 +35,7 @@ class JobMaterialsPageTest {
     private val week = (7..13).map { "2026-12-%02d".format(it) }
     private val asked = mutableListOf<JsonObject>()
 
-    private fun rules(maySend: Boolean = true, draft: JsonObject = draft("2026-12-10", "m3")): Map<String, (JsonArray) -> JsonElement> = mapOf(
+    private fun rules(maySend: Boolean = true, draft: JsonObject = draft("2026-12-10", "m3")): Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(
         "dayKeyInOrganizationZone" to { JsonPrimitive("2026-12-08") },
         "organizationWeekDayKeys" to { JsonObject(mapOf("dayKeys" to JsonArray(week.map(::JsonPrimitive)))) },
         "canViewMaterialOrderHistory" to { JsonPrimitive(true) },
@@ -44,7 +44,10 @@ class JobMaterialsPageTest {
         "MATERIAL_STATUS_LABELS" to { JsonObject(mapOf("draft" to JsonPrimitive("Draft"))) },
         "MATERIAL_NO_DATE_TEXT" to { JsonPrimitive("No date") },
         "materialDraftSend" to { args -> draft.also { asked += args[0].jsonObject } },
-    ) + listOf("materialSizeText", "materialBrandText", "materialContentText").associateWith { { _: JsonArray -> JsonPrimitive("") } }
+        "materialSizeText" to { JsonPrimitive("") },
+        "materialBrandText" to { JsonPrimitive("") },
+        "materialContentText" to { JsonPrimitive("") },
+    )
 
     private fun draft(dayKey: String, vararg lineIds: String) = JsonObject(mapOf(
         "show" to JsonPrimitive(true), "dayKey" to JsonPrimitive(dayKey), "lineIds" to JsonArray(lineIds.map(::JsonPrimitive)),
