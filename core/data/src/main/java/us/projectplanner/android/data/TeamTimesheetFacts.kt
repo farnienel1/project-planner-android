@@ -101,19 +101,22 @@ internal class TeamTimesheetFacts(
     /**
      * [profiles] with the people whose pay it does not hold for this viewer. The plan asks for everybody under the id they have
      * now, so somebody with no profile there and a login id from before has theirs looked for under that one ([OwnPayProfile]).
+     * With private pay off (`kept`) the only people asked for are those whose own company is another one: a read of theirs that
+     * failed among the others is not tried again there, so each is asked for alone and has their figures once it answers.
      */
     private suspend fun known(b: PayData.Base, profiles: RosterPayProfiles): Flow<Pay> {
         val read = profiles as? RosterPayProfiles.Read
         val answered = read?.answered ?: return flowOf(Pay(profiles))
         // With private pay off only the people whose own company is another one have their pay on a profile here.
         val (asked, unread) = b.users.filter { it.text("id") !in read.bySubject && !read.offFor(it.text("id")) }.partition { it.text("id") in answered }
-        val refused = unread.mapNotNullTo(HashSet()) { it.text("id") }
-        val before = asked.filter { !(it["formerUserIds"] as? JsonArray).isNullOrEmpty() }
-        if (before.isEmpty()) return flowOf(Pay(read, refused))
-        return combine(before.map { ownPay.read(it, read) }) { pays ->
+        val again = if (read.kept == null) emptyList() else unread
+        val refused = (unread - again.toSet()).mapNotNullTo(HashSet()) { it.text("id") }
+        val alone = again + asked.filter { !(it["formerUserIds"] as? JsonArray).isNullOrEmpty() }
+        if (alone.isEmpty()) return flowOf(Pay(read, refused))
+        return combine(alone.map { ownPay.read(it, read) }) { pays ->
             if (pays.any { it == null }) return@combine Pay(RosterPayProfiles.RulesUnavailable)
             val found = pays.mapNotNull { it?.profile }.associateBy { it.text("subjectId").orEmpty() }
-            Pay(read.copy(bySubject = read.bySubject + found), refused + before.filterIndexed { i, _ -> pays[i]?.loaded != true }.mapNotNull { it.text("id") })
+            Pay(read.copy(bySubject = read.bySubject + found), refused + alone.filterIndexed { i, _ -> pays[i]?.loaded != true }.mapNotNull { it.text("id") })
         }
     }
 

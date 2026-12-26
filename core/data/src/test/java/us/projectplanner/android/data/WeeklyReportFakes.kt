@@ -180,6 +180,7 @@ internal class ReportWorld {
                 if (entry == null) person else JsonObject(person.jsonObject + entry)
             })
         },
+        "payProfilePath" to { args -> JsonPrimitive("organizations/${(args[0] as JsonPrimitive).content}/payProfiles/${(args[1] as JsonPrimitive).content}") },
         "parsePayProfileDocument" to { args -> figuresObj("subjectId" to args[0], "fields" to args[1]) },
         "personPayProfileIds" to { args -> JsonArray(listOf(args[0].jsonObject.getValue("id")) + ((args[0].jsonObject["formerUserIds"] as? JsonArray) ?: JsonArray(emptyList()))) },
         "personPayProfile" to { args -> args[1].jsonArray.firstOrNull() ?: JsonNull },
