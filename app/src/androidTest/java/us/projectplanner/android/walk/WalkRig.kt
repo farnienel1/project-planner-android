@@ -63,6 +63,7 @@ abstract class WalkRig {
     internal var person = ""
     private val found = mutableListOf<String>()
     private val shut = linkedSetOf<String>()
+    private val remarks = linkedSetOf<String>()
 
     @Before
     fun onlyAgainstTheEmulators() {
@@ -103,6 +104,7 @@ abstract class WalkRig {
         if (book.isDone(id) || (ONLY.isNotEmpty() && id !in ONLY)) return
         found.clear()
         shut.clear()
+        remarks.clear()
         book.start(id, person, did)
         var broken = false
         val saw = try {
@@ -116,7 +118,7 @@ abstract class WalkRig {
             runCatching { "on the page: ${seen().texts.take(12)}" }.getOrDefault("")
         }
         val result = when { broken -> WalkBook.CRASH; found.isNotEmpty() -> WalkBook.FAULT; shut.isNotEmpty() -> WalkBook.BLOCKED; else -> WalkBook.OK }
-        book.finish(WalkBook.Line(id, person, did, (found + shut.map { "blocked here: $it" } + saw).filter { it.isNotBlank() }.joinToString(" / ").take(2_000), result))
+        book.finish(WalkBook.Line(id, person, did, (found + shut.map { "blocked here: $it" } + remarks.map { "note: $it" } + saw).filter { it.isNotBlank() }.joinToString(" / ").take(2_000), result))
         // An exception out of the app's own drawing leaves nothing to go on with: the script starts the app again after this step.
         if (broken && runCatching { seen() }.isFailure) throw IllegalStateException("The app cannot go on after step $id")
     }
@@ -129,6 +131,11 @@ abstract class WalkRig {
     /** Something wrong, written down; the step goes on. */
     internal fun fault(what: String) {
         found += what
+    }
+
+    /** Not wrong, but worth a line in the step's row: the hands did it in another way than a finger does. */
+    internal fun remark(what: String) {
+        remarks += what
     }
 
     internal fun keep(id: String, tags: List<String>) = book.keep(id, tags)
@@ -242,6 +249,18 @@ abstract class WalkRig {
         return false
     }
 
+    /** Waits until what is stored is as [good] says (the app writes it a moment after its own page). */
+    internal fun <T> awaitStored(what: String, seconds: Int = 30, read: () -> T, good: (T) -> Boolean): T {
+        val end = SystemClock.elapsedRealtime() + seconds * 1000L
+        var now = read()
+        while (!good(now) && SystemClock.elapsedRealtime() < end) {
+            pass(1_000)
+            now = read()
+        }
+        if (!good(now)) fault("Not stored: $what. It is ${now.toString().take(300)}")
+        return now
+    }
+
     /**
      * The page, looked at as a person would: wait until it has loaded, a picture named [name], down to its end, another picture.
      * Writes down a rules message, an error, an endless wait, and what could not be seen because it is on the internet
@@ -251,8 +270,11 @@ abstract class WalkRig {
         await { !it.loading }
         // A tab keeps the place it was scrolled to.
         toTheTop()
-        val top = await(5) { !it.loading }
-        if (name != null) shot(name)
+        val top = await(if (name == null) 5 else 10) { !it.loading }
+        if (name != null) {
+            shot(name)
+            stillLoading(top, "after 30 s")
+        }
         eachScreen()
         var all = top
         var down = false
@@ -265,16 +287,20 @@ abstract class WalkRig {
             eachScreen()
         }
         if (name != null) {
+            // What is further down may only begin to load when it comes on the screen.
+            val end = await(20) { !it.loading }
+            all += end
             if (down) shot("$name-end")
             File(book.folder, "${fileName(name)}.txt").writeText("tags:\n${all.tags.sorted().joinToString("\n")}\n\nwords:\n${all.texts.joinToString("\n")}\n${all.shut.joinToString("") { "\nblocked here: $it\n" }}")
-            if (top.loading) {
-                val still = await(5) { !it.loading }
-                if (still.loading) fault("Still loading after 25 s: ${still.tags.filter { it.endsWith(".loading") }} ${still.texts.filter { it.startsWith("Loading") }}${if (still.turning) " a turning circle" else ""}")
-            }
+            stillLoading(end, "20 s after its end was on the screen")
             problems(all).forEach(::fault)
             shut += all.shut
         }
         return all
+    }
+
+    private fun stillLoading(s: Seen, since: String) {
+        if (s.loading) fault("Still loading $since: ${s.tags.filter { it.endsWith(".loading") }} ${s.texts.filter { it.startsWith("Loading") }}${if (s.turning) " a turning circle" else ""}")
     }
 
     /** Every word on what is tagged [tag], one after another; "" when it is not on the page. */
@@ -343,10 +369,14 @@ abstract class WalkRig {
         return false
     }
 
-    internal fun press(node: SemanticsNodeInteraction) {
+    /** A finger on [node]. Where a touch cannot be made what the touch would do is called directly, and the row says so: a person may not be able to do it. */
+    internal fun press(node: SemanticsNodeInteraction, what: String) {
         runCatching { node.performScrollTo() }
         runCatching { clearOfTheBars(node) }
-        runCatching { node.performClick() }.onFailure { node.performSemanticsAction(SemanticsActions.OnClick) }
+        runCatching { node.performClick() }.onFailure { why ->
+            node.performSemanticsAction(SemanticsActions.OnClick)
+            remark("$what could not be touched (${why.message.orEmpty().lineSequence().first().take(120)}), so its action was called directly")
+        }
         pass(400)
     }
 
@@ -372,7 +402,9 @@ abstract class WalkRig {
         repeat(3) { go ->
             find(hasTestTag(tag), tag, seconds)
             try {
-                return press(one(tag))
+                press(one(tag), tag)
+                if (go > 0) remark("$tag was there to touch only at the ${if (go == 1) "second" else "third"} try")
+                return
             } catch (moved: AssertionError) {
                 if (go == 2 || "no longer in the tree" !in moved.message.orEmpty()) throw moved
                 pass(1000)
@@ -386,7 +418,7 @@ abstract class WalkRig {
         find(matcher, "\"$words\"", seconds)
         val all = rule.onAllNodes(matcher)
         val merged = all.fetchSemanticsNodes(atLeastOneRootRequired = false)
-        press(if (merged.isNotEmpty()) all[merged.lastIndex] else rule.onAllNodes(matcher, useUnmergedTree = true)[0])
+        press(if (merged.isNotEmpty()) all[merged.lastIndex] else rule.onAllNodes(matcher, useUnmergedTree = true)[0], "\"$words\"")
     }
 
     /**
@@ -459,7 +491,9 @@ abstract class WalkRig {
             instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             pass(700)
             val dismiss = SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
-            if (seen().layers >= layers && nodes(dismiss).isNotEmpty()) runCatching { rule.onAllNodes(dismiss, useUnmergedTree = true)[0].performSemanticsAction(SemanticsActions.Dismiss) }
+            if (seen().layers >= layers && nodes(dismiss).isNotEmpty() && runCatching { rule.onAllNodes(dismiss, useUnmergedTree = true)[0].performSemanticsAction(SemanticsActions.Dismiss) }.isSuccess) {
+                remark("the phone's Back had not closed what was on top after a moment, so its own close was called")
+            }
         } else {
             scenario?.onActivity { activity -> activity.onBackPressedDispatcher.takeIf(OnBackPressedDispatcher::hasEnabledCallbacks)?.onBackPressed() }
         }
@@ -498,12 +532,13 @@ abstract class WalkRig {
         // Home and the lists of jobs have no such tag; Home's Main Menu button is on Home alone, however far down it is.
         fun pages(s: Seen) = s.tags.filter { it.endsWith(".page") || it == "home.mainMenu" }.toSet()
         fun stillThere(s: Seen) = tag in s.tags && s.layers == before.layers && pages(s) == pages(before)
-        press(one(tag))
+        press(one(tag), tag)
         var after = await(8) { !stillThere(it) }
         if (stillThere(after) && (after.tags != before.tags || after.texts != before.texts)) {
             // The page got more of its own meanwhile, and the finger missed the row.
-            press(one(tag))
+            press(one(tag), tag)
             after = await(8) { !stillThere(it) }
+            remark("$tag was tapped twice: the page was still filling in at the first")
         }
         if (stillThere(after)) throw NotThere("Tapping $tag opened nothing: the page is still ${pages(after).ifEmpty { after.texts.take(6) }}")
     }

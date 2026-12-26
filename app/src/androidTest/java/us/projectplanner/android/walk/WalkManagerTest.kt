@@ -24,10 +24,7 @@ class WalkManagerTest : WalkRig() {
             val total = wordsOf("pay.sheet.grandTotal")
             keep("total", MONEY.findAll(total).map { it.value }.toList())
             if (MONEY !in total) fault("No total on the timesheet: \"$total\"")
-            signMyTimesheet()
-            openAll("tab.more", "menu.timesheets", "pay.landing.mine")
-            expect("Pending manager signature")
-            "Signed, with $total"
+            "Signed, with $total. Under Pending timesheets: ${signMyTimesheet()}"
         }
         step("15", "Sign in as the manager, look at Home") {
             signIn(WalkSeed.MANAGER)
@@ -101,8 +98,9 @@ class WalkManagerTest : WalkRig() {
             home()
             open("home.warnings")
             val s = whole("warnings")
-            if ("Gutter Repair" !in s && "Harbour Street" !in s) fault("The operative's two places at once are not there")
-            s.texts.take(12).joinToString(", ")
+            val clash = clashListed()
+            if (clash == null) fault("No card has the operative's two places at once")
+            "The clash: ${clash?.let(::wordsOf).orEmpty().take(400)}. ${s.texts.take(12).joinToString(", ")}"
         }
         step("20", "Approve that clash for the weekly report, then un-approve it") {
             val clash = theClash()
@@ -114,21 +112,28 @@ class WalkManagerTest : WalkRig() {
             tap(card)
             await(20) { card !in it.tags }
             shot("clash un-approved")
-            if (whole(null).tags.none(CLASH::matches)) fault("It did not come back to the list")
+            if (clashListed() != clash) fault("It did not come back to the list")
             "Approved, and back in the list"
         }
         step("21", "Dismiss it: Keep warning, then Dismiss permanently") {
             val clash = theClash()
             tapWords("Dismiss", clash)
             tapWords("Keep warning")
-            if (await(5) { clash in it.tags }.tags.none { it == clash }) fault("Keep warning did not keep it")
+            if ("warningDismiss.sheet" in await(10) { "warningDismiss.sheet" !in it.tags }.tags) throw NotThere("Keep warning did not close the question")
+            // The card stands behind the question all the time: whether it stays shows a moment after the question has gone.
+            pass(2_000)
+            if (clashListed() != clash) fault("Keep warning did not keep it")
             tapWords("Dismiss", clash)
             shot("dismiss question")
             tapWords("Dismiss permanently")
-            val after = await(20) { clash !in it.tags && it.layers == 1 }
+            val after = await(30) { clash !in it.tags && it.layers == 1 }
             shot("clash dismissed")
-            if (clash in after.tags) fault("It is still in the list")
-            "Kept the first time, gone the second"
+            if (after.layers > 1) throw NotThere("Dismiss permanently did not close the question: ${after.texts.takeLast(10)}")
+            if (clashListed() != null) fault("It is still in the list")
+            awaitStored("a notification that tells the admin", read = {
+                WalkStore.all("notifications").filter { (id, it) -> id != WalkSeed.DISMISSED && it.said("type") == "warning_removed" && it.said("userId") == WalkSeed.ADMIN.uid }.values.map { it.said("title") }
+            }) { it.isNotEmpty() }
+            "Kept the first time, gone the second; the admin's notification of it is stored"
         }
         step("22", "Tasks, Annual leave approvals; then Annual leave, Team: Approve the full day, Decline the half day") {
             openAll("home.tasks")
@@ -156,7 +161,9 @@ class WalkManagerTest : WalkRig() {
             // The iPhone says nothing here either: "Request approved." is on a person's own calendar (OperativeAnnualLeaveViews.swift).
             openAll("home.tasks")
             if (whole(null).tags.any { it.startsWith("tasks.leave.LEAVE-") }) fault("A request still waits on Tasks")
-            "Both were on both pages; one approved, one declined with a reason; nothing waits on either page"
+            awaitStored("the approval", read = { WalkStore.read("holidayBookings/LEAVE-1").said("status") }) { it == "approved" }
+            awaitStored("the refusal and its reason", read = { WalkStore.read("holidayBookings/LEAVE-2").let { "${it.said("status")}: ${it.said("decisionNote")}" } }) { it == "rejected: Too many off that week" }
+            "Both were on both pages; one approved, one declined with a reason, and stored so; nothing waits on either page"
         }
         step("23", "Timesheets, Operative Timesheets, the operative under Awaiting sign-off") {
             operativeSheet("awaiting")
@@ -224,7 +231,9 @@ class WalkManagerTest : WalkRig() {
             signIn(WalkSeed.OPERATIVE)
             openAll("tab.more", "menu.projects", "projects.row.${WalkSeed.PROJECT}", "job.tile.HealthSafety")
             val s = whole("the operative's talks")
-            if (talk !in s || "Open to sign" !in s) fault("\"$talk\" is not there with Open to sign: ${s.texts.takeLast(20)}")
+            // The talks signed before are on the page too: this one's own card must have the button.
+            val card = s.tags.filter { "$it.openToSign" in s.tags }.firstOrNull { find(it); talk in wordsOf(it) }
+            if (card == null) fault("\"$talk\" is not there with Open to sign: ${s.texts.takeLast(20)}")
             "\"$talk\", Open to sign"
         }
     }
@@ -278,12 +287,18 @@ class WalkManagerTest : WalkRig() {
 
     // MARK: - The rest
 
-    /** On the Warnings page, the tag of the operative's two places at once (F of the walkthrough's table). */
+    /** Home, Warnings, the operative's two places at once (F of the walkthrough's table). */
     private fun theClash(): String {
         home()
         open("home.warnings")
         await(30) { s -> s.tags.any(CLASH::matches) }
-        return whole(null).tags.firstOrNull(CLASH::matches) ?: throw NotThere("No clash is listed: ${seen().texts.take(15)}")
+        return clashListed() ?: throw NotThere("No clash with both jobs is listed: ${seen().texts.take(15)}")
+    }
+
+    /** On the Warnings page, the tag of the clash's card: it names both jobs. Null when there is no such card. */
+    private fun clashListed(): String? = whole(null).tags.filter(CLASH::matches).firstOrNull { card ->
+        find(card)
+        wordsOf(card).let { "Harbour Street" in it && "Gutter Repair" in it }
     }
 
     /** A decision on leave that was not saved says why in a box. */
@@ -291,18 +306,6 @@ class WalkManagerTest : WalkRig() {
         if ("leave.decision.alert" !in seen().tags) return
         fault("Not saved: ${wordsOf("leave.decision.alert.text")}")
         tap("leave.decision.ok")
-    }
-
-    /** Operative Timesheets, the page [tab], the operative's sheet opened. The words of its row. */
-    private fun operativeSheet(tab: String): String {
-        openAll("tab.more", "menu.timesheets", "pay.landing.users")
-        tap("pay.users.tab.$tab")
-        val s = await(30) { s -> s.tags.any(SHEET_ROW::matches) }
-        shot("timesheets $tab")
-        val row = s.tags.filter(SHEET_ROW::matches).firstOrNull { WalkSeed.OPERATIVE.first in wordsOf(it) } ?: throw NotThere("${WalkSeed.OPERATIVE.first}'s timesheet is not under $tab: ${s.texts.takeLast(12)}")
-        val words = wordsOf(row)
-        open(row)
-        return words
     }
 
     private fun addPriceWork(): String {
@@ -357,7 +360,7 @@ class WalkManagerTest : WalkRig() {
         val laterTalk = fillInATalk(1)
         tap("toolboxIssue.when.schedule")
         tap("toolboxIssue.date")
-        val day = LocalDate.now().plusDays(2)
+        val day = LocalDate.now(WalkStore.ZONE).plusDays(2)
         if ("toolboxIssue.day.picker.day.$day" !in await(10) { "toolboxIssue.day.picker.day.$day" in it.tags }.tags) tap("toolboxIssue.day.picker.next")
         tap("toolboxIssue.day.picker.day.$day")
         tap("toolboxIssue.day.ok")
@@ -415,7 +418,10 @@ class WalkManagerTest : WalkRig() {
         await(40) { "toolboxIssue.send" !in it.tags || "toolboxIssue.outcome.ok" in it.tags }
         shot("sent")
         val said = wordsOf("toolboxIssue.outcome")
-        if ("toolboxIssue.outcome.ok" in seen().tags) tap("toolboxIssue.outcome.ok")
+        if ("toolboxIssue.outcome.ok" in seen().tags) {
+            remark("Send says \"$said\"")
+            tap("toolboxIssue.outcome.ok")
+        }
         val back = await(20) { "healthSafety.tab.hub" in it.tags && "toolboxIssue.send" !in it.tags }
         if ("toolboxIssue.send" in back.tags) throw NotThere("Nothing was sent: \"$said\", ${back.texts.takeLast(8)}")
     }
@@ -423,7 +429,6 @@ class WalkManagerTest : WalkRig() {
     private companion object {
         val CLASH = Regex("warnings\\.clash\\.[^.]+")
         val BOOKING = Regex("schedule\\.booking\\.([^.]+)\\.title")
-        val SHEET_ROW = Regex("pay\\.users\\.row\\.[^.]+")
         val EXPENSE_TICK = Regex("pay\\.review\\.expenses\\.[^.]+\\.approve")
         val EXPENSE_DECISION = Regex("pay\\.review\\.expenses\\.[^.]+\\.decision")
         val OVERTIME_TICK = Regex("overtime\\.line\\.[^.]+\\.tick")

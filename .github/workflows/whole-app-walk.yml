@@ -7,7 +7,8 @@ name: Whole app walk
 #
 # Built with -PwholeAppWalk (app/build.gradle.kts): its own runner (WalkRunner) starts Firebase with an invented demo-
 # project before the app does, so nothing here can reach the real one. app-ui-tests skips these classes. Only on the
-# whole-app-walk branch and by hand: it takes long, and is no check on a pull request.
+# whole-app-walk branches and by hand: it takes long. While such a branch has a pull request its jobs do stand among that
+# pull request's checks, as they are of the same commit; the other branches' pull requests do not have them.
 
 on:
   push:
@@ -50,6 +51,8 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
+      # Eleven phones at once would take the runners that the other pull requests are waiting for.
+      max-parallel: 3
       matrix:
         include:
           # A row with `only: "31;33"` walks just those steps; without it, every step.

@@ -44,7 +44,7 @@ class WholeAppWalkTest : WalkRig() {
         page("small works", smallWorks, listOf("Gutter Repair"))
         page("small work", smallWorks + "smallWorks.row.${WalkSeed.SMALL}", listOf("Gutter Repair"), Regex("job\\.tile\\.[A-Za-z0-9]+"))
         page("tasks", listOf("home.tasks"), listOf("Fit sockets"))
-        page("notifications", listOf("home.notifications"))
+        page("notifications", listOf("home.notifications"), listOf(WalkSeed.NOTICES.getValue(who).first))
 
         val timesheets = listOf("tab.more", "menu.timesheets")
         page("timesheets", timesheets, emptyList(), Regex("pay\\.landing\\.(mine|users|overtime)"))
@@ -60,7 +60,7 @@ class WholeAppWalkTest : WalkRig() {
             page("wholesaler", listOf("tab.more", "menu.wholesalers", "wholesalers.row.W-1"), listOf("Builders Supplies"))
             page("operatives", listOf("tab.more", "menu.operatives"), listOf(WalkSeed.OPERATIVE.last, WalkSeed.SPARE.first))
             page("subcontractors", listOf("tab.more", "menu.subcontractors"), listOf("Sparks Electrical"))
-            page("warnings", listOf("home.warnings"), listOf("Harbour Street"))
+            page("warnings", listOf("home.warnings"), listOf("Harbour Street", "Gutter Repair"))
         } else {
             page("my timesheet", timesheets + listOf("pay.landing.mine", "pay.mine.current"), listOf("Harbour Street"))
         }

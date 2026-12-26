@@ -29,7 +29,9 @@ class WalkAdminRestTest : WalkHands() {
             val said = cutOff(930)
             val stored = awaitStored("15:30", read = { WalkStore.read("").toString() }) { CUT_OFF.find(it)?.destructured?.let { (h, m) -> h.toInt() * 60 + m.toInt() } == 930 }
             theHub("bellBadgeFill")
-            if ("15:30" !in await(20) { "15:30" in it }) fault("Opened again, it does not show 15:30")
+            find("orgSettings.cutOff.time")
+            await(20) { "15:30" in wordsOf("orgSettings.cutOff.time") }
+            wordsOf("orgSettings.cutOff.time").let { if ("15:30" !in it) fault("Opened again, it shows \"$it\", not 15:30") }
             cutOff(960)
             awaitStored("16:00 again", read = { WalkStore.read("").toString() }) { CUT_OFF.find(it)?.destructured?.let { (h, m) -> h.toInt() * 60 + m.toInt() } == 960 }
             "\"$said\"; stored ${Regex("\"materialCutOff[^}]*").find(stored)?.value.orEmpty().take(200)}; put back"
@@ -100,7 +102,7 @@ class WalkAdminRestTest : WalkHands() {
             val mobile = await(30) { "Mobile number saved" in it }
             shot("my profile, the mobile number")
             if ("Mobile number saved" !in mobile) fault("It does not say Mobile number saved: ${mobile.texts.takeLast(6)}")
-            val stored = awaitStored("the mobile number and the photo", read = { WalkStore.read("/users/${WalkSeed.ADMIN.uid}") }) { "900123" in it.said("mobileNumber").replace(" ", "") }
+            val stored = awaitStored("the mobile number and the photo", read = { WalkStore.read("/users/${WalkSeed.ADMIN.uid}") }) { "900123" in it.said("mobileNumber").replace(" ", "") && it.said("profilePhotoURL").startsWith("http") }
 
             val switch = "settingsNotificationsHub.row.variations.toggle"
             settings("settings.navigationLink")
@@ -120,6 +122,8 @@ class WalkAdminRestTest : WalkHands() {
             home()
             open("tab.projects")
             tap("projects.filter.mine")
+            await(10) { "projects.myList.picker" in it.tags }
+            if ("projects.row.${WalkSeed.PROJECT}" in whole(null).tags) fault("The project was under My Projects before it was ticked")
             tap("projects.myList.picker")
             tap("myWorksPicker.row.${WalkSeed.PROJECT}")
             shot("choose my projects")
@@ -127,6 +131,7 @@ class WalkAdminRestTest : WalkHands() {
             await(20) { "projects.row.${WalkSeed.PROJECT}" in it.tags && "myWorksPicker.save" !in it.tags }
             val mine = whole("my projects")
             if ("projects.row.${WalkSeed.PROJECT}" !in mine.tags) fault("The ticked project is not under My Projects")
+            if ("projects.row.${WalkSeed.SECOND}" in mine.tags) fault("My Projects has a project that was not ticked")
             settings("settings.keyFill")
             type("changePassword.current", WalkSeed.PASSWORD)
             type("changePassword.new", "walk-Password-2!")
@@ -139,14 +144,18 @@ class WalkAdminRestTest : WalkHands() {
         }
         step("48", "Data health, Check now; Switch organisation and Delete my account, and back") {
             settings("settings.dataHealth")
-            tapWords("Check now")
+            val before = "all lists match" in await(20) { "dataCheck.checkNow" in it.tags }
+            tap("dataCheck.checkNow")
+            val ran = "Checking" in await(5) { "Checking" in it }
+            await(60) { "Checking" !in it }
             expect("all lists match", 60)
+            if (before && !ran) remark("the page said that all lists match before Check now was tapped too, and it was not seen checking")
             shot("data health")
             val said = seen().texts.filter { "Data check" in it || "lists match" in it }
             settings("settings.building2Fill")
             whole("switch organisation")
             back()
-            await(10) { "settings.page" in it.tags }
+            if ("settings.page" !in await(10) { "settings.page" in it.tags }.tags) fault("Back from Switch organisation does not end on Settings")
             settings("settings.deleteMyAccount")
             whole("delete my account")
             back()
@@ -178,14 +187,6 @@ class WalkAdminRestTest : WalkHands() {
         settings("settings.building2Fill2")
         open("organisationSettingsHub.$row")
         await(20) { !it.loading }
-    }
-
-    private fun opensAsPdf(name: String) {
-        val s = await(40) { s -> s.tags.any { it.startsWith("fileViewer.pdf") || it == "fileViewer.message" } }
-        shot(name)
-        if (s.tags.none { it.startsWith("fileViewer.pdf") }) fault("$name did not open inside the app: ${s.texts.takeLast(6)}")
-        back()
-        await(10) { s2 -> s2.tags.none { it.startsWith("fileViewer") } }
     }
 
     private companion object {

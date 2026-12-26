@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -18,6 +19,7 @@ import us.projectplanner.android.rulebook.toolboxTalkById
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.valueOrNull
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -53,7 +55,19 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         val SPARE = Who("sam", "uid-sam", "Sam", "Spare", "operative")
         private const val STAMP = 1_790_000_000_000L
         private val ZONE = ZoneId.of("Europe/London")
-        val today: LocalDate get() = LocalDate.now(ZONE)
+
+        /** One notification each: its title and its words. */
+        val NOTICES = mapOf(
+            ADMIN to ("Material order sent" to "Mia Manager sent an order for Harbour Street."), MANAGER to ("Leave request" to "Ollie Operative asked for a day off."),
+            OPERATIVE to ("New booking" to "You were booked on Harbour Street."),
+        )
+
+        /** The admin's notification of the warning that the manager dismisses in step 21, put there for the admin's own part. */
+        const val DISMISSED = "N-DISMISSED"
+
+        /** The day the company was seeded, kept on the phone: a part that goes on after midnight in the UK counts from the same day as its bookings. */
+        private val dayFile get() = File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "walk-day.txt")
+        val today: LocalDate get() = runCatching { LocalDate.parse(dayFile.readText()) }.getOrElse { LocalDate.now(ZONE) }
 
         /** The Monday of this week: the seed's bookings are counted from it. */
         val monday: LocalDate get() = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -76,6 +90,11 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         }
     }
 
+    init {
+        // Before anything below asks for the day.
+        dayFile.writeText("${LocalDate.now(ZONE)}")
+    }
+
     private val org = "organizations/$ORG"
     private fun at(day: LocalDate, hour: Int = 0) = obj("__seconds" to day.atTime(hour, 0).atZone(ZONE).toEpochSecond())
     private val now = obj("__seconds" to Instant.now().epochSecond)
@@ -90,9 +109,8 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         leave()
         siteWork()
         materials()
-        put("$org/notifications", "N-ADA", notice(ADMIN, "Material order sent", "Mia Manager sent an order for Harbour Street."))
-        put("$org/notifications", "N-MIA", notice(MANAGER, "Leave request", "Ollie Operative asked for a day off."))
-        put("$org/notifications", "N-OLLIE", notice(OPERATIVE, "New booking", "You were booked on Harbour Street."))
+        for ((who, said) in NOTICES) put("$org/notifications", "N-${who.first.uppercase()}", notice(who, said.first, said.second))
+        put("$org/notifications", DISMISSED, notice(ADMIN, "Warning dismissed by ${MANAGER.name}", "${MANAGER.name} dismissed an operative booking clash warning.", "warning_removed"))
     }
 
     private fun company() {
@@ -266,8 +284,8 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         ) + stamps))
     }
 
-    private fun notice(who: Who, title: String, message: String) = obj(
-        "organizationId" to ORG, "userId" to who.uid, "type" to "booking_created", "title" to title, "message" to message, "isRead" to false, "createdAt" to now,
+    private fun notice(who: Who, title: String, message: String, type: String = "booking_created") = obj(
+        "organizationId" to ORG, "userId" to who.uid, "type" to type, "title" to title, "message" to message, "isRead" to false, "createdAt" to now,
     )
 
     // MARK: - The emulators' admin access, as `WriterRulesRig` uses it

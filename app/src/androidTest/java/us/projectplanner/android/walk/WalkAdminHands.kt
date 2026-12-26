@@ -253,6 +253,7 @@ abstract class WalkHands : WalkRig() {
         runCatching { one(tag).performScrollTo() }
         pass(300)
         one(tag).performSemanticsAction(SemanticsActions.OnClick)
+        remark("$tag was picked by calling its action, not with a finger")
         pass(400)
     }
 
@@ -307,18 +308,6 @@ abstract class WalkHands : WalkRig() {
         return words(root).distinct().joinToString(" · ").take(260)
     }
 
-    /** Waits until what is stored is as [good] says (the app writes it a moment after its own page). */
-    internal fun <T> awaitStored(what: String, seconds: Int = 30, read: () -> T, good: (T) -> Boolean): T {
-        val end = SystemClock.elapsedRealtime() + seconds * 1000L
-        var now = read()
-        while (!good(now) && SystemClock.elapsedRealtime() < end) {
-            pass(1_000)
-            now = read()
-        }
-        if (!good(now)) fault("Not stored: $what. It is ${now.toString().take(300)}")
-        return now
-    }
-
     /** The texts on the screen as they are drawn (not what somebody typed in a box, which moves along in it). */
     internal fun texts(): List<TextLayoutResult> = nodes().filter { SemanticsProperties.EditableText !in it.config }.flatMap { node ->
         val layouts = mutableListOf<TextLayoutResult>()
@@ -352,6 +341,15 @@ abstract class WalkHands : WalkRig() {
             text.multiParagraph.height > text.size.height + 1f -> "taller than its place"
             else -> null
         }
+    }
+
+    /** The PDF [name] that was just tapped opens inside the app: its first page is drawn, not only the viewer around it. Then Back. */
+    internal fun opensAsPdf(name: String) {
+        val s = await(40) { "fileViewer.pdf.page.0" in it.tags || "fileViewer.message" in it.tags }
+        shot(name)
+        if ("fileViewer.pdf.page.0" !in s.tags) fault("$name did not open inside the app: ${s.texts.takeLast(6)}")
+        back()
+        await(10) { s2 -> s2.tags.none { it.startsWith("fileViewer") } }
     }
 
     // MARK: - Files the app made

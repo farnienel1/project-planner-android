@@ -68,7 +68,7 @@ internal class WalkBook(context: Context, val part: String) {
         /** A virtual phone cannot do this step: a person has to. */
         const val BY_HAND = "BY HAND"
 
-        /** Everything there was to see is right, but a part of it comes from the internet, which nothing here may reach: that part was not seen. */
+        /** Everything there was to see is right, but a part of it was not seen: it comes from the internet, which nothing here may reach, or this phone could not do it (step 52's finger). */
         const val BLOCKED = "BLOCKED HERE"
         private val FINE = setOf(OK, BY_HAND, BLOCKED)
         private const val START = "start"

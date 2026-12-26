@@ -33,7 +33,7 @@ class WalkAdminFilesTest : WalkHands() {
             if (!expect("Audit submitted", 60)) throw NotThere("Not submitted: ${seen().texts.takeLast(12)}")
             await(60) { "siteAuditSubmitted.pdf.size" in it.tags }
             val done = whole("audit submitted")
-            if ("siteAuditSubmitted.pdf" !in done.tags) fault("The PDF's name and size do not show")
+            if ("siteAuditSubmitted.pdf" !in done.tags || done.texts.none(FILE_SIZE::containsMatchIn)) fault("The PDF's name and size do not show")
             val shared = shareOpens("siteAuditSubmitted.share", "sharing the audit's PDF")
             val pdf = pdf(made(".pdf", since), "site audit")
             val stored = awaitStored("the audit with its photo", 60, ::audits) { all -> all.any { "Loose cable" in it && "http" in it } }
@@ -41,6 +41,7 @@ class WalkAdminFilesTest : WalkHands() {
             open("siteAuditSubmitted.open")
             val page = whole("the submitted audit")
             if ("Loose cable" !in page) fault("Open audit does not show the item")
+            if ((page + await(30) { s -> s.tags.any(AUDIT_PHOTO::matches) }).tags.none(AUDIT_PHOTO::matches)) fault("Open audit does not show the item's photo")
             "${done.texts.take(10).joinToString(" · ")}. PDF: $pdf; share list $shared. ${stored.size} audits stored"
         }
         step("39", "Site audit, Personal, Create, Take photo, Save audit, open it, Share PDF") {
@@ -63,6 +64,7 @@ class WalkAdminFilesTest : WalkHands() {
             open(tagLike("personalAudits\\.row\\.[^.]+"))
             val page = whole("the personal audit")
             if ("My own snags" !in page) fault("The audit's title is not on its page")
+            if ((page + await(30) { s -> s.tags.any(OWN_PHOTO::matches) }).tags.none(OWN_PHOTO::matches)) fault("The photo is not on its page")
             val since = now()
             val shared = shareOpens("personalAudit.share", "sharing the personal audit's PDF")
             "PDF: ${pdf(made(".pdf", since), "personal audit")}; share list $shared"
@@ -178,10 +180,7 @@ class WalkAdminFilesTest : WalkHands() {
             open("tasks.row.T-FILES")
             whole("the task with files")
             tap("task.attachment.file")
-            val viewer = await(40) { s -> s.tags.any { it.startsWith("fileViewer.pdf") || it == "fileViewer.message" } }
-            shot("the task's PDF")
-            if (viewer.tags.none { it.startsWith("fileViewer.pdf") }) fault("The PDF did not open: ${viewer.texts.takeLast(6)}")
-            back()
+            opensAsPdf("the task's PDF")
             await(10) { "task.attachment.file" in it.tags && it.layers == 1 }
             hold("task.attachment.file")
             shot("the file's menu")
@@ -191,7 +190,7 @@ class WalkAdminFilesTest : WalkHands() {
             tap("fileReport.send")
             val s = await(30) { "fileReport.sent" in it.tags || "fileReport.failed" in it.tags }
             shot("the report is sent")
-            if ("an admin will review this" !in s) fault("It says ${s.texts.takeLast(6)}")
+            if ("fileReport.sent" !in s.tags || "an admin will review this" !in s) fault("It says ${s.texts.takeLast(6)}")
             s.texts.takeLast(4).joinToString(" · ")
         }
     }
@@ -212,5 +211,13 @@ class WalkAdminFilesTest : WalkHands() {
         tap("projects.filter.all")
         open("projects.row.${WalkSeed.PROJECT}")
         open("job.tile.$tile")
+    }
+
+    private companion object {
+        val FILE_SIZE = Regex("\\d ?(KB|MB)")
+
+        /** The photo itself, drawn: until it has come there are other tags in its place. */
+        val AUDIT_PHOTO = Regex("siteAuditDetail\\.item\\.[^.]+\\.photo\\.image")
+        val OWN_PHOTO = Regex("personalAudit\\.item\\.[^.]+\\.photo")
     }
 }

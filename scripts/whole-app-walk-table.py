@@ -24,7 +24,8 @@ for path in parts:
     for step in started:
         if step not in done:
             done[step] = started[step] + ["The app stopped (or hung) during this step", "CRASH"]
-    # "BLOCKED HERE": right as far as it can be seen, but a part of it is on the internet, which the walk may not reach.
+    # "BLOCKED HERE": right as far as it can be seen, but a part was not: it is on the internet, which the walk may not reach,
+    # or the virtual phone could not do it.
     blocked = sum(1 for d in done.values() if d[3] == "BLOCKED HERE")
     wrong = sum(1 for d in done.values() if d[3] not in ("OK", "BY HAND", "BLOCKED HERE"))
     ended = (path.parent / "finished").exists()

@@ -31,13 +31,16 @@ class WalkOperativeTest : WalkRig() {
             val s = whole("home")
             if ("home.warnings" in s.tags) fault("An operative has a Warnings chip")
             for (tag in listOf("home.tasks", "home.upNext", "home.row.op-schedule")) if (tag !in s.tags) fault("$tag is not on Home")
-            if ("Harbour Street" !in s) fault("Up next does not show today's booking")
-            "No Warnings chip; ${s.tags.count { it.startsWith("home.row.") && it.count { c -> c == '.' } == 2 }} quick actions"
+            find("home.upNext")
+            val next = wordsOf("home.upNext")
+            if ("Harbour Street" !in next) fault("Up next does not show today's booking: \"$next\"")
+            "No Warnings chip; ${s.tags.count { (it.startsWith("home.row.op-") || it.startsWith("home.row.staff-")) && it.count { c -> c == '.' } == 2 }} quick actions; under Up next: ${next.take(120)}"
         }
         step("3", "Open More") {
             home()
             open("tab.more")
             val s = whole("more")
+            for (tag in listOf("menu.projects", "menu.annualLeave", "menu.timesheets", "menu.settings")) if (tag !in s.tags) fault("More has no $tag")
             for (tag in listOf("menu.clients", "menu.addUser", "menu.manageUsers")) if (tag in s.tags) fault("An operative has $tag")
             back()
             s.tags.filter { it.startsWith("menu.") }.joinToString(" ")
@@ -49,20 +52,29 @@ class WalkOperativeTest : WalkRig() {
             open("home.row.op-schedule")
             val s = whole("my schedule")
             if ("Harbour Street" !in s) fault("This week's bookings are not on the page")
-            s.texts.take(8).joinToString(", ")
+            val without = WalkSeed.bookedDays().filter { "schedule.booking.B-$it" !in s.tags }
+            if (without.isNotEmpty()) fault("The booking of $without is not on the page")
+            "All ${WalkSeed.bookedDays().size} bookings of this week: ${s.texts.take(8).joinToString(", ")}"
         }
         step("7", "Add this week to Calendar") { thisWeekInTheCalendar() }
         step("8", "Read and sign the toolbox talk") {
             signTheTalk("Open to sign")
             expect("View signed", 30)
-            "The talk says View signed"
+            "The talk says View signed, and the signature is stored"
         }
         step("9", "Annual leave") {
             home()
             open("home.row.op-leave")
             val s = whole("annual leave")
-            for (words in listOf("Allowance", "Taken")) if (words !in s) fault("\"$words\" is not on the page")
-            s.texts.take(12).joinToString(", ")
+            // The operative is self-employed: days taken and no allowance, which the page says in a line of its own.
+            find("leave.balance.taken")
+            val taken = wordsOf("leave.balance.taken")
+            val left = wordsOf("leave.balance.headline")
+            if (taken.none(Char::isDigit) || left.none(Char::isDigit)) fault("There is no figure under Taken or at the top: \"$taken\", \"$left\"")
+            if ("leave.balance.allowance" in s.tags) fault("A self-employed person has an allowance: \"${wordsOf("leave.balance.allowance")}\"")
+            val why = s.texts.firstOrNull { "No paid allowance" in it }.orEmpty()
+            if (why.isEmpty()) fault("Nothing says that there is no paid allowance")
+            "\"$taken\"; \"$why\" (an allowance and the days left are a PAYE person's: not looked at here)"
         }
         for ((id, day, half) in listOf(Triple("10 full day", aWorkingDay(DayOfWeek.TUESDAY), null), Triple("10 half day", aWorkingDay(DayOfWeek.WEDNESDAY), "am")))
             step(id, "Ask for ${half?.uppercase() ?: "a full day"} on $day") {
@@ -85,8 +97,10 @@ class WalkOperativeTest : WalkRig() {
             myTimesheet()
             val s = whole("my timesheet")
             if ("Harbour Street" !in s) fault("The days worked are not on the timesheet")
-            if ("pay.sheet.total" !in s.tags && "pay.sheet.grandTotal" !in s.tags) fault("No total")
-            s.texts.filter { '£' in it }.take(6).joinToString(", ")
+            find("pay.sheet.grandTotal")
+            val total = wordsOf("pay.sheet.grandTotal")
+            if (!Regex("£[\\d,]*[1-9]").containsMatchIn(total)) fault("There is no total in pounds: \"$total\"")
+            "Total: \"$total\"; ${s.texts.filter { '£' in it }.take(6).joinToString(", ")}"
         }
         // Nothing of this timesheet is stored yet, so the page is the iPhone's `TimesheetPeriodLoadFailedView`, in its words.
         withoutANetwork(OFFLINE[0], "Couldn't check older timesheets — try again.")
@@ -104,11 +118,7 @@ class WalkOperativeTest : WalkRig() {
         withoutANetwork(OFFLINE[1], "you may be offline")
         step("13", "Continue to sign, sign, Confirm and send") {
             myTimesheet()
-            signMyTimesheet()
-            openAll("tab.more", "menu.timesheets", "pay.landing.mine")
-            expect("Pending manager signature")
-            shot("my timesheets")
-            "Under Pending manager signature"
+            "Under Pending timesheets: ${signMyTimesheet()}"
         }
         step("14", "More, Sign out") {
             signOut()

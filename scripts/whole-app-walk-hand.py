@@ -177,16 +177,18 @@ def write(*cells):
 
 
 def step(number, did, body):
+    """`body` adds what is wrong to its first list, and what this phone could not do to its second."""
     write("start", number, "ada", did)
-    wrong = []
+    wrong, blocked = [], []
     try:
-        saw = body(wrong)
+        saw = body(wrong, blocked)
     except Exception as problem:  # noqa: BLE001 - whatever stops a step is its result
         wrong.append(str(problem) if isinstance(problem, NotThere) else f"{type(problem).__name__}: {problem}")
         shot(f"{number}-stopped")
         saw = f"on the screen: {words(screen())[:15]}"
-    write("done", number, "ada", did, " / ".join(wrong + [saw])[:900], "FAULT" if wrong else "OK")
-    print(number, "FAULT" if wrong else "OK", wrong, saw, flush=True)
+    result = "FAULT" if wrong else "BLOCKED HERE" if blocked else "OK"
+    write("done", number, "ada", did, " / ".join(wrong + [f"blocked here: {b}" for b in blocked] + [saw])[:900], result)
+    print(number, result, wrong, blocked, saw, flush=True)
 
 
 def a_finger_the_phone_knows():
@@ -270,8 +272,10 @@ def the_phones_question(title, seconds=12):
         time.sleep(1)
 
 
-def step_52(wrong):
+def step_52(wrong, blocked):
     known = a_finger_the_phone_knows()
+    if not known:
+        blocked.append("the fingerprint: this phone took no finger (hand.log), so the lock was tried with its PIN")
     how = "fingerprint" if known else "screen lock"
     start_the_app()
     row, on = the_lock_switch()
@@ -341,10 +345,10 @@ def step_52(wrong):
     if on:
         wrong.append("The switch did not go off again")
     shot("the-lock-is-off-again")
-    return f"With the {how}{'' if known else ' (this phone took no finger: hand.log)'}. {away}. Opened again it asked {asked[:4]}, then the page: {words(nodes)[:5]}. {label} asked {question[:4]}, then opened Home. The switch is off again"
+    return f"With the {how}. {away}. Opened again it asked {asked[:4]}, then the page: {words(nodes)[:5]}. {label} asked {question[:4]}, then opened Home. The switch is off again"
 
 
-def step_62(wrong):
+def step_62(wrong, _blocked):
     shell(f"am force-stop {APP}")
     start_the_app()
     home_page()
@@ -414,7 +418,8 @@ def step_62(wrong):
     time.sleep(1)
     low = words(screen())
     shot("the-app-again-its-photo")
-    photo = [w for w in low if re.search(r"(?i)\.jpe?g|photo.*\d|1 (photo|file)", w)]
+    # The photo's own line, by the name the form gives it. (Its help line, "Photos (JPG, PNG, WebP, HEIC) or PDF, up to 10 MB", is always there.)
+    photo = [w for w in low if re.fullmatch(r"(?i)photo\.jpe?g", w.strip())]
     if not photo:
         wrong.append(f"The photo is not on the form: {low[:20]}")
     return f"Closed behind the camera (process {before}). Back on New task with {typed[:1]} and the photo {photo[:3]}"

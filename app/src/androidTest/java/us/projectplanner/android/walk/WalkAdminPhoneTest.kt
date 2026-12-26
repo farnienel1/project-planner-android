@@ -11,10 +11,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 
 /**
  * Part 5 of docs/release/PHONE_WALKTHROUGH.md (steps 49 to 56) and steps 61 and 63: aeroplane mode, large text, dark mode, another
@@ -24,11 +22,12 @@ import java.time.temporal.TemporalAdjusters
 @RunWith(AndroidJUnit4::class)
 class WalkAdminPhoneTest : WalkHands() {
     private val today = LocalDate.now(WalkStore.ZONE)
-    private val farDay = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusDays(28)
+    private val farDay = WalkSeed.monday.plusDays(28)
 
-    /** The phone as it was, whatever stopped a step. */
+    /** The phone as it was, whatever stopped a step. The other runs of the app's tests skip the walk, but come here all the same: their phone is not touched. */
     @After
     fun putThePhoneBack() {
+        if (instrumentation !is WalkRunner) return
         shell("cmd connectivity airplane-mode disable")
         shell("settings put system font_scale 1.0")
         shell("settings put secure font_weight_adjustment 0")
@@ -68,7 +67,7 @@ class WalkAdminPhoneTest : WalkHands() {
             val s = whole("daily overview, offline")
             if (s.tags.none { it.startsWith("dailyOverview.row.op-$SPARES.pendingSync") }) fault("The changed booking has no Pending sync on it")
             if ("working offline" !in s && "offlineBanner" !in s.tags) fault("No bar says you are working offline")
-            if ("Last updated" !in s) fault("Last updated is not on the page")
+            if (s.texts.none(LAST_UPDATED::containsMatchIn)) fault("The page does not say when it was last updated: ${s.texts.filter { "Last updated" in it }}")
             "$deleted. $changed. ${(there.texts + s.texts).filter { w -> OFFLINE.any { it in w.lowercase() } }.distinct().take(8)}"
         }
         step("50", "Tap the bar: Changes to sync, Undo delete") {
@@ -245,6 +244,9 @@ class WalkAdminPhoneTest : WalkHands() {
             if (stored.said("priority") != "High") fault("The website's priority is lost: it is ${stored.said("priority")}")
             val page = whole("the task, both changes")
             if ("Second floor, by the lift" !in page) fault("The new details are not on the task")
+            find("task.priority")
+            await(10) { "High" in wordsOf("task.priority") }
+            wordsOf("task.priority").let { if ("High" !in it) fault("The task's priority on the phone is \"$it\"") }
             "Stored: priority ${stored.said("priority")}, details \"${stored.said("details")}\". On the phone: ${page.texts.take(8)}"
         }
         step("63", "Manage users, the operative, Edit profile: a new mobile number, Save") {
@@ -343,7 +345,8 @@ class WalkAdminPhoneTest : WalkHands() {
         settled()
         val daily = whole("$name, daily overview").texts
         tap("dailyOverview.dayLabel")
-        await(8) { it.layers > 1 }
+        if ("dateOverview" !in await(15) { "dateOverview" in it.tags }.tags) fault("$name, the calendar did not open")
+        settled()
         shot("$name, the calendar")
         val calendar = seen().texts
         home()
@@ -413,6 +416,7 @@ class WalkAdminPhoneTest : WalkHands() {
         )
 
         val QUEUED = Regex("offlineSyncQueue\\.row\\.[^.]+")
+        val LAST_UPDATED = Regex("Last updated .*\\d\\d:\\d\\d")
         val OFFLINE = listOf("pending sync", "offline", "last updated", "will ")
     }
 }
