@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -118,6 +119,6 @@ class OfflineSyncResultStoreTest {
         store.load()
         assertTrue(store.records.value.isEmpty())
         assertEquals("{not json", file.keptAside)
-        assertNull(store.rows(emptyList(), "u1", "Europe/London")?.firstOrNull())
+        assertNull(store.rows(emptyList(), "u1", "Europe/London", "o1")?.firstOrNull())
     }
 }
