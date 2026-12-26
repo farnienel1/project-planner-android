@@ -353,14 +353,21 @@ class VariationEditorContentTest {
         rule.onNodeWithTag("variationEditor.labour.sameTrade").assertDoesNotExist()
     }
 
-    @Test fun aMergeAndATradeThatWasNotSavedAreSaid() {
-        var ui by mutableStateOf(full.copy(toast = VariationToast.Merged("Electrician", "16")))
-        rule.setContent { VariationEditorContent(ui, actions) }
+    @Test fun aMergeIsSaid() {
+        rule.setContent { VariationEditorContent(full.copy(toast = VariationToast.Merged("Electrician", "16")), actions) }
         rule.onNodeWithText("Electrician merged — 16 hrs").assertIsDisplayed()
-        ui = full.copy(error = VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Words("Connect to the internet to change this.")))
-        reach("variationEditor.error").assertTextEquals("“Glazier” was not saved to your trade list. Connect to the internet to change this. It is still used on this line.")
-        ui = full.copy(error = VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Rules))
-        reach("variationEditor.error").assertTextEquals("“Glazier” was not saved to your trade list. Couldn't load the rules — try again. It is still used on this line.")
+    }
+
+    /** The form has closed on the saved variation: the page says which trade is not on the list, and why. */
+    @Test fun aTypedTradeThatWasNotAddedIsSaidOverThePage() {
+        var why: VariationEditorError by mutableStateOf(VariationEditorError.Words("Connect to the internet to change this."))
+        var closed = 0
+        rule.setContent { VariationAlertDialog(VariationAlert(VariationAlert.About.SAVE, VariationEditorError.TradeNotSaved("Glazier", why)), onDismiss = { closed++ }) }
+        rule.onNodeWithTag("variation.alert.message").assertTextEquals("The variation is saved, but “Glazier” was not added to your trade list. Connect to the internet to change this.")
+        why = VariationEditorError.Rules
+        rule.onNodeWithTag("variation.alert.message").assertTextEquals("The variation is saved, but “Glazier” was not added to your trade list. Couldn't load the rules — try again.")
+        rule.onNodeWithTag("variation.alert.ok").performClick()
+        assertEquals(1, closed)
     }
 
     @Test fun withoutTheTradesTheBoxSaysSoAndOffersTryAgain() {

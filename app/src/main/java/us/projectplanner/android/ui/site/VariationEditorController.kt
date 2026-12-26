@@ -146,7 +146,7 @@ sealed interface VariationEditorError {
     /** iOS "Could not remove this file.", and why. */
     data class FileNotRemoved(val why: VariationEditorError) : VariationEditorError
 
-    /** iOS "“X” was not saved to your trade list. … It is still used on this line.", and why. */
+    /** The variation is saved, but the [trade] typed on it is not on the organisation's list, and why. */
     data class TradeNotSaved(val trade: String, val why: VariationEditorError) : VariationEditorError
 }
 
@@ -648,43 +648,41 @@ class VariationEditorController(
     override fun focused() = _editor.update { it?.copy(focus = null) }
 
     /**
-     * "+ Custom trade" (iOS `commitCustomTrade`): used on this line at once, and saved to the organisation's list unless it
-     * is there already. A save that fails is said; the trade stays on the line.
+     * "+ Custom trade": used on this line at once and offered on this form. It goes to the organisation's list with the
+     * variation, never before it (web `VariationsWorkspace.saveEdit`; [saveTypedTrades]): a form given up saves nothing.
      */
     override fun addTrade(typed: String) {
         val name = typed.trim()
         if (name.isEmpty()) return
         chooseTrade(name)
-        val mine = sheet
-        scope.launch {
-            // To its end even when the form or the page is left, before the rulebook has answered too (iOS).
-            withContext(NonCancellable) {
-                // In the list already, whatever its capitals: the rulebook's list is no longer with it added.
-                val known = extraTrades + savedTrades
-                val before = engine.variationTradeOptions(known)
-                val withIt = engine.variationTradeOptions(known + name)
-                if (before == null || withIt == null) {
-                    if (sheet == mine) fail(VariationEditorError.TradeNotSaved(name, VariationEditorError.Rules))
-                    return@withContext
-                }
-                if (withIt.size == before.size) return@withContext
-                // Never on the form opened after this one.
-                if (sheet == mine) {
-                    extraTrades = (listOf(name) + extraTrades).distinct()
-                    showTrades()
-                }
-                val result = saving.saveTrade(session, name)
-                Feedback.saved(FeedbackOutcomes.variation(result))
-                error(result)?.let { why -> if (sheet == mine) fail(VariationEditorError.TradeNotSaved(name, why)) }
-            }
-        }
+        extraTrades = (listOf(name) + extraTrades).distinct()
+        scope.launch { showTrades() }
     }
 
-    /** iOS `filteredTrades`: the trades typed here first, then the rest of the list, each once (`variationTradeOptions`). */
+    /** The trades typed on this form that [labour] uses. One that is in the list already changes nothing there ([VariationSaving.saveTrade]). */
+    private fun typedTrades(labour: List<JsonObject>): List<String> {
+        val used = labour.mapNotNull { it.text("trade")?.trim() }.toSet()
+        return extraTrades.filter { it in used && it !in savedTrades }
+    }
+
+    /** [trades] added to the organisation's list, once the variation is saved. The first that is not is said; the variation stays. */
+    private suspend fun saveTypedTrades(trades: List<String>) {
+        var failure: VariationEditorError? = null
+        for (trade in trades) {
+            val why = error(saving.saveTrade(session, trade))
+            if (why == null) savedTrades = savedTrades + trade else if (failure == null) failure = VariationEditorError.TradeNotSaved(trade, why)
+        }
+        failure?.let { show(VariationAlert.About.SAVE, it) }
+    }
+
+    /**
+     * iOS `filteredTrades`: the trades typed here first, then the rest of the list, each once whatever its capitals
+     * (`variationTradeOptions`, which keeps the one it is given first: the organisation's, then the one typed earlier).
+     */
     private suspend fun showTrades() {
         val mine = sheet
         val typed = extraTrades
-        val options = engine.variationTradeOptions(typed + savedTrades)
+        val options = engine.variationTradeOptions(savedTrades + typed.reversed())
         if (sheet != mine) return
         val first = typed.filter { it in options.orEmpty() }
         _editor.update { it?.copy(trades = first + options.orEmpty().minus(first.toSet()), typedTrades = first.size, tradesUnavailable = options == null) }
@@ -1081,6 +1079,7 @@ class VariationEditorController(
         val id = addingId
         val form = VariationFormInput(ui.number.orEmpty(), ui.heading, ui.description, ui.labour, ui.materials, ui.customLines, ui.subcontractorLines)
         val files = queued
+        val trades = typedTrades(ui.labour)
         scope.launch {
             // To its end even when the page is left (iOS).
             val result = withContext(NonCancellable) {
@@ -1101,6 +1100,8 @@ class VariationEditorController(
                 else -> savedWithoutFiles(saved, sent, error)
             }
             if (sheet != mine) sender.forget(scope, files)
+            // Last, as on web: a list that cannot be saved holds up neither the variation nor its files.
+            if (error(result) == null) withContext(NonCancellable) { saveTypedTrades(trades) }
         }
     }
 

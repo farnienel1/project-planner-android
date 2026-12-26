@@ -652,48 +652,57 @@ class VariationEditorControllerTest {
         assertEquals("too late", 1, c.ui.labour.size)
     }
 
-    @Test fun aTypedTradeIsUsedOfferedFirstAndSavedOnce() = test {
+    /** Web `VariationsWorkspace.saveEdit`: the organisation's list gets a typed trade with the variation, never before it. */
+    @Test fun aTypedTradeIsOfferedFirstAndGoesToTheListWithTheVariation() = test {
         val c = controller()
         c.openNew()
+        c.setHeading("Extra lighting")
         c.addTrade(" Glazier ")
         assertEquals("Glazier", c.ui.labourComposer.trade)
         assertEquals(listOf("Glazier", "Electrician", "Plumber", "Roofer"), c.ui.trades)
         assertEquals(1, c.ui.typedTrades)
+        c.commitLabour()
         c.addTrade("electrician")
         c.addTrade("ROOFER")
         c.addTrade("glazier")
         assertEquals("used as typed", "glazier", c.ui.labourComposer.trade)
         assertEquals("not listed twice", listOf("Glazier", "Electrician", "Plumber", "Roofer"), c.ui.trades)
-        assertEquals("nor saved again", listOf("Glazier"), saving.savedNow)
         assertNull(c.ui.error)
+        assertTrue("nothing before the variation is saved", saving.savedNow.isEmpty())
+        c.save()
+        assertNull("the form closes", c.editor.value)
+        assertEquals("the one on a line, not those only typed", listOf("Glazier"), saving.savedNow)
+        assertNull(c.alert.value)
     }
 
-    @Test fun aTypedTradeIsSavedWhenTheFormIsClosedBeforeTheRulesAnswer() = test {
+    @Test fun aFormGivenUpOrRefusedSavesNoTrade() = test {
         val c = controller()
         c.openNew()
-        val hold = CompletableDeferred<Unit>()
-        rules.hold = hold
+        c.setHeading("Extra lighting")
         c.addTrade("Glazier")
+        c.commitLabour()
+        saving.answer = VariationSave.Failed("Not saved")
+        c.save()
+        assertEquals(VariationEditorError.Words("Not saved"), c.ui.error)
         c.cancel()
-        rules.hold = null
-        c.openNew()
         assertTrue(saving.savedNow.isEmpty())
-        hold.complete(Unit)
-        assertEquals(listOf("Glazier"), saving.savedNow)
+        c.openNew()
         assertEquals("not a trade typed on the next form", 0, c.ui.typedTrades)
         assertEquals(listOf("Electrician", "Plumber", "Roofer"), c.ui.trades)
-        assertNull(c.ui.error)
     }
 
-    @Test fun aTypedTradeIsSavedWhenThePageIsLeftBeforeTheRulesAnswer() = test {
+    @Test fun aTypedTradeIsSavedWhenThePageIsLeftDuringTheSave() = test {
         val pageScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
         val c = controller(scope = pageScope)
         c.openNew()
-        val hold = CompletableDeferred<Unit>()
-        rules.hold = hold
+        c.setHeading("Extra lighting")
         c.addTrade("Glazier")
+        c.commitLabour()
+        val hold = CompletableDeferred<Unit>()
+        saving.hold = hold
+        c.save()
         pageScope.cancel()
-        rules.hold = null
+        assertTrue(saving.savedNow.isEmpty())
         hold.complete(Unit)
         assertEquals(listOf("Glazier"), saving.savedNow)
     }
@@ -705,14 +714,20 @@ class VariationEditorControllerTest {
         for (typed in listOf(1, 3)) assertEquals(list.take(6), VariationEditorUi(null, "", null, VariationNumberNote.NEXT, trades = list, typedTrades = typed).tradeChips)
     }
 
-    @Test fun aTradeThatIsNotSavedStaysOnTheLineAndIsSaid() = test {
+    @Test fun aTradeThatIsNotAddedToTheListIsSaidAndTheVariationStaysSaved() = test {
         val c = controller()
         c.openNew()
-        saving.tradeAnswer = VariationSave.Offline("Connect to the internet to change this")
+        c.setHeading("Extra lighting")
         c.addTrade("Glazier")
-        assertEquals(VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Words("Connect to the internet to change this")), c.ui.error)
-        assertEquals("Glazier", c.ui.labourComposer.trade)
-        assertEquals("Glazier", c.ui.trades.first())
+        c.commitLabour()
+        saving.tradeAnswer = VariationSave.Offline("Connect to the internet to change this")
+        c.save()
+        assertNull("saved, so the form closes", c.editor.value)
+        assertEquals("Glazier", saving.added.single().form.labour.single().text("trade"))
+        assertEquals(
+            VariationAlert(VariationAlert.About.SAVE, VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Words("Connect to the internet to change this"))),
+            c.alert.value,
+        )
     }
 
     @Test fun withoutTheRulesTheTradesSaySoUntilTryAgain() = test {
@@ -723,12 +738,10 @@ class VariationEditorControllerTest {
         assertTrue("never a list of its own", c.ui.trades.isEmpty())
         c.addTrade("Glazier")
         assertEquals("a typed one is still used", "Glazier", c.ui.labourComposer.trade)
-        assertEquals(VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Rules), c.ui.error)
-        assertTrue(saving.savedNow.isEmpty())
         rules.silent = emptySet()
         c.retry()
         assertFalse(c.ui.tradesUnavailable)
-        assertEquals(listOf("Electrician", "Plumber", "Roofer"), c.ui.trades)
+        assertEquals("and offered once there is a list", listOf("Glazier", "Electrician", "Plumber", "Roofer"), c.ui.trades)
     }
 
     @Test fun savedTradesThatCannotBeReadLeaveTheStandardOnes() = test {
@@ -1207,7 +1220,7 @@ class VariationEditorControllerTest {
         // Where the cursor was asked to go is a moment, not something typed.
         assertEquals("every box, line and file", c.ui.copy(suggestions = emptyList(), toast = null, focus = null), back.ui.copy(suggestions = emptyList(), toast = null))
         assertEquals(listOf("Scaffolder", "Electrician", "Plumber", "Roofer"), back.ui.trades)
-        assertEquals("saved when it was typed, not again", listOf("Scaffolder"), saving.savedNow)
+        assertTrue("saved with the variation, not before", saving.savedNow.isEmpty())
         // One of the photos is gone from the phone: only that one is left out, and the form says so.
         roof.file.delete()
         val without = again(c)
@@ -1215,6 +1228,7 @@ class VariationEditorControllerTest {
         assertEquals(VariationEditorError.Words("This file could not be read."), without.ui.error)
         back.save()
         assertEquals("the id it had, so a save whose reply was lost is not made twice", "NEW-1", saving.added.single().id)
+        assertEquals("the trade typed before Android closed the app", listOf("Scaffolder"), saving.savedNow)
         assertEquals("EX-9", saving.added.single().form.voNumber)
         assertEquals(listOf("wall.jpg", "roof.jpg"), files.sent.map { it.second })
     }
