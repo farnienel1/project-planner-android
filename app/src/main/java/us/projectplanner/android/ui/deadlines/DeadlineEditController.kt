@@ -45,6 +45,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.deadlineDayText
 import us.projectplanner.android.rulebook.deadlineDisplays
 import us.projectplanner.android.rulebook.deadlineFormOverNewer
+import us.projectplanner.android.rulebook.deadlineFormTrades
 import us.projectplanner.android.rulebook.deadlineFormValues
 import us.projectplanner.android.rulebook.deadlineMovedNote
 import us.projectplanner.android.rulebook.deadlineRescheduleReasonError
@@ -349,12 +350,12 @@ class DeadlineEditController(
     /** "Add deadline", as `deadlineFormValues` opens a new one: due and starting on the company's today, "General", the reminder on. */
     fun openNew() = openForm(::openNew) { state ->
         val choices = formChoices(state) ?: return@openForm rulesUnavailable(::openNew)
+        val trades = engine.deadlineFormTrades(null) ?: return@openForm rulesUnavailable(::openNew)
         val values = engine.deadlineFormValues(null, nowMs(), session.timeZone) ?: return@openForm rulesUnavailable(::openNew)
-        val fields = deadlineFormFields(values)
         _form.value = checked(DeadlineFormUi(
             opened = null, id = newId(), job = job(state),
-            fields = fields, filled = values,
-            trades = (choices.trades + listOfNotNull(fields.trade)).distinct(), people = choices.people, siteAudit = null,
+            fields = deadlineFormFields(values), filled = values,
+            trades = trades, people = choices.people, siteAudit = null,
         )) ?: return@openForm rulesUnavailable(::openNew)
     }
 
@@ -366,15 +367,17 @@ class DeadlineEditController(
 
     /** The form, opened on [copy] of the deadline. Null: no answer. */
     private suspend fun filled(state: DeadlinesState.Ready, copy: DeadlineCopy): DeadlineFormUi? {
-        val (trades, people) = formChoices(state) ?: return null
+        val people = formChoices(state)?.people ?: return null
         val values = engine.deadlineFormValues(copy.item, nowMs(), session.timeZone) ?: return null
         return checked(DeadlineFormUi(
-            opened = copy, id = copy.item.text("id").orEmpty(), job = job(state), fields = DeadlineFormFields(), trades = trades, people = people, siteAudit = null,
-        ).showing(values, copy))
+            opened = copy, id = copy.item.text("id").orEmpty(), job = job(state), fields = DeadlineFormFields(), trades = emptyList(), people = people, siteAudit = null,
+        ).showing(values, copy) ?: return null)
     }
 
-    /** The form showing [values] (`deadlineFormValues`), its next save made on [stored]. */
-    private fun DeadlineFormUi.showing(values: JsonObject, stored: DeadlineCopy): DeadlineFormUi {
+    /** The form showing [values] (`deadlineFormValues`), its next save made on [stored]. Null: no answer. */
+    private suspend fun DeadlineFormUi.showing(values: JsonObject, stored: DeadlineCopy): DeadlineFormUi? {
+        // The trades to pick from (`deadlineFormTrades`), the stored deadline's own among them however it is spelled.
+        val offered = engine.deadlineFormTrades(stored.item.text("trade")) ?: return null
         val shown = deadlineFormFields(values)
         val names = stored.item.strings("assignees")
         // Somebody already on it who is no longer offered (they left, or are filed under an older id) stays, under the name stored with it.
@@ -384,7 +387,7 @@ class DeadlineEditController(
             opened = stored, filled = values,
             // The start day comes back when its switch is turned on again.
             fields = shown.copy(startDayKey = shown.startDayKey ?: fields.startDayKey),
-            trades = (trades + listOfNotNull(shown.trade)).distinct(),
+            trades = offered,
             people = people + kept,
             siteAudit = if (audit.isEmpty()) null else siteAudit?.takeIf { it.id == audit } ?: DeadlineAudit(audit, stored.item.text("siteAuditTitle").orEmpty()),
         )
@@ -407,7 +410,7 @@ class DeadlineEditController(
         val next = when {
             over == null -> null
             newer == null -> ui.copy(overtaken = result, said = over.message)
-            else -> checked(ui.showing(over.form, newer).copy(overtaken = null, said = over.message))
+            else -> ui.showing(over.form, newer)?.let { checked(it.copy(overtaken = null, said = over.message)) }
         }
         // Closed while the rulebook was asked: that it was not saved is still said, with nothing to keep.
         if (formsClosed != mine) {

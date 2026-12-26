@@ -53,10 +53,10 @@ class ClaimEvidencePhotoMaker(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val open: (File) -> ClaimPhotoDrawing? = ::openClaimPhoto,
 ) {
-    /** [contentType] is the type the rulebook read from [source]'s bytes. */
-    suspend fun prepare(source: UploadSource, contentType: String): PreparedEvidence {
+    /** [contentType] is the type the rulebook read from [source]'s bytes; [atMs] the moment in the stamp. */
+    suspend fun prepare(source: UploadSource, contentType: String, atMs: Long = nowMs()): PreparedEvidence {
         if (!contentType.startsWith("image/")) return PreparedEvidence.Ready(source, redrawn = false)
-        val stamp = engine.claimEvidencePhotoStampText(nowMs(), timeZone) ?: return PreparedEvidence.RulesUnavailable
+        val stamp = engine.claimEvidencePhotoStampText(atMs, timeZone) ?: return PreparedEvidence.RulesUnavailable
         val target = engine.claimEvidencePhotoTargetBytes() ?: return PreparedEvidence.RulesUnavailable
         return withContext(io) {
             val drawing = opened(source.file) ?: return@withContext PreparedEvidence.Refused(unreadable)

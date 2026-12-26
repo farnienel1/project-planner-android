@@ -164,8 +164,13 @@ data class JobMaterialsUi(
     val lines: List<MaterialLineUi>,
     val canViewHistory: Boolean,
     val operativeMode: Boolean,
-    /** The day whose Send list "Draft ready to send" opens; null for no banner ([JobMaterials.draftDay]). */
+    /** The lines with no day at all, under [noDateText] ("No date") below the day; none: no heading ([JobMaterials.noDateLines]). */
+    val noDateLines: List<MaterialLineUi> = emptyList(),
+    val noDateText: String = "",
+    /** The day "Draft ready to send" goes to, whose Send list it opens; null for no banner ([JobMaterials.draftDay]). */
     val draftDay: String? = null,
+    /** The only lines ticked in that Send list ([JobMaterials.draftLineIds]). */
+    val draftLineIds: List<String> = emptyList(),
     /** "16:00", for the banner's "Cut-off 16:00 today". */
     val cutOff: String? = null,
 )
@@ -255,8 +260,8 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         dayIndex.value = place.dayIndex
     }
 
-    /** iOS "reloadMaterials": the page goes to the day of the line just saved. */
-    private fun show(dayKey: String) {
+    /** iOS "reloadMaterials": the page goes to the day of the line just saved, and to the drafts' with "Draft ready to send". */
+    fun show(dayKey: String) {
         viewModelScope.launch { data.value?.place(dayKey)?.let(::show) }
     }
 
@@ -317,7 +322,10 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
                     lines = m.dayLines.map { line(it, m.statusLabels, now) },
                     canViewHistory = m.canViewHistory,
                     operativeMode = m.operativeMode,
+                    noDateLines = m.noDateLines.map { line(it, m.statusLabels, now) },
+                    noDateText = m.noDateText,
                     draftDay = m.draftDay,
+                    draftLineIds = m.draftLineIds,
                     cutOff = m.cutOff,
                 ),
                 offline = state.failedSources > 0,

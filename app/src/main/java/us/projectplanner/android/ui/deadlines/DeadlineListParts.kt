@@ -350,7 +350,7 @@ internal fun DeadlineFilterContent(filters: DeadlineFiltersUi, words: Map<String
             TextButton(onClick = onDone, modifier = Modifier.testTag("deadlineFilter.done")) { Text(stringResource(R.string.deadlines_filter_done), fontWeight = FontWeight.SemiBold) }
         }
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            FilterChoice(stringResource(R.string.deadlines_filter_trade), "deadlineFilter.trade", now.trade.orEmpty(), filters.trades.map { it to it }) { onChoose(now.copy(trade = it)) }
+            FilterChoice(stringResource(R.string.deadlines_filter_trade), "deadlineFilter.trade", filters.tradeValue, filters.trades.map { it to it }) { onChoose(now.copy(trade = it)) }
             FilterChoice(stringResource(R.string.deadlines_filter_location), "deadlineFilter.location", now.location.orEmpty(), filters.locations.map { it to it }) { onChoose(now.copy(location = it)) }
             FilterChoice(stringResource(R.string.deadlines_filter_responsible), "deadlineFilter.responsible", filters.responsibleValue, filters.responsible) { onChoose(now.copy(responsible = it)) }
             PPCard(radius = 12.dp, modifier = Modifier.padding(top = 12.dp)) {

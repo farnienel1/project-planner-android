@@ -124,6 +124,21 @@ class MaterialSendListControllerTest {
         assertEquals(setOf("m2"), c.selection.value.lineIds)
     }
 
+    /** "Draft ready to send" ticks only the drafts `materialDraftSend` names (1.187.0); the other lines can still be ticked. */
+    @Test fun onlyTheDraftsStartTickedFromTheBanner() = runTest {
+        val c = MaterialSendListController(engine(), this, sender, ticked = materialLinesOf(materialLinesArg(listOf("m2", "gone"))))
+        c.listReady(list)
+        assertEquals(setOf("m2"), c.selection.value.lineIds)
+        assertEquals(listOf("m2"), c.selectedLines(list).map { it["id"]!!.jsonPrimitive.content })
+        c.toggleLine("m1")
+        c.listReady(list)
+        assertEquals(setOf("m1", "m2"), c.selection.value.lineIds)
+        // The only draft has no day: nothing is ticked, not everything.
+        val none = MaterialSendListController(engine(), this, sender, ticked = materialLinesOf(Page.decode(Page(Routes.JOB_MATERIAL_SEND_LIST, mapOf("lines" to materialLinesArg(emptyList()))).encode()).arg("lines")!!))
+        none.listReady(list)
+        assertEquals(emptySet<String>(), none.selection.value.lineIds)
+    }
+
     @Test fun linesTheServerAddsAreTickedUntilATickIsChanged() = runTest {
         val c = MaterialSendListController(engine(), this, sender)
         c.listReady(list.copy(lines = list.lines.take(1)))

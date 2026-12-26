@@ -91,6 +91,9 @@ suspend fun RulebookEngine.materialDraftSend(lines: List<JsonObject>, selectedDa
     )
 }
 
+/** `MATERIAL_NO_DATE_TEXT` (1.187.0): "No date", the heading of the lines with no day at all, below the days. iOS: none yet. */
+suspend fun RulebookEngine.materialNoDateText(): String? = constant("MATERIAL_NO_DATE_TEXT").valueOrNull().asText()
+
 /** `materialSendRetryStep`'s answer: try again after [Retry.afterMillis], or stop (`offline`: the online-only words). */
 sealed interface MaterialSendRetryStep {
     data class Retry(val afterMillis: Long) : MaterialSendRetryStep
