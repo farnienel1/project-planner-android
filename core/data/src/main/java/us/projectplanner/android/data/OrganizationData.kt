@@ -411,9 +411,10 @@ class OrganizationData(
         val whole: Boolean get() = all.all { it.documents.isNotEmpty() || it.serverAnswered }
     }
 
-    private val staffHere: Flow<StaffRead> = combine(
-        listener.listen(org, all(STAFF_OPERATIVES)), listener.listen(org, all(STAFF_MANAGERS)), listener.listen(org, all(STAFF_EMAIL_CLAIMS)), ::StaffRead,
-    ).distinctUntilChanged().shareIn(scope, sharing, 1)
+    /** Asked for only once somebody visiting has no membership to read. */
+    private val staffHere: Flow<StaffRead> = flow {
+        emitAll(combine(listener.listen(org, all(STAFF_OPERATIVES)), listener.listen(org, all(STAFF_MANAGERS)), listener.listen(org, all(STAFF_EMAIL_CLAIMS)), ::StaffRead))
+    }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
     /** The visiting people as read ([people]; null: no answer) and [memberships], what was heard of each one's membership here, by id. */
     private data class Visiting(val people: List<PersonHere>?, val memberships: Map<String, PlannedRows>, val whole: Boolean) {
