@@ -1,10 +1,10 @@
 # Google Play Data safety answers (Android)
 
-**Corrected:** 24 Dec 2026, against the code at batch 11 (9763be2c), iOS cd9b924 and web c6b7e82 (both read only). First written 11 Dec (wave 8 slice 4). **Checked again 25 Dec** at batch 22 (0bb33936): no answer changes. Every Android line named below was found again and its number brought up to date, and the app has no new permission or Google library. The iPhone's lines were not opened again.
+**Corrected:** 24 Dec 2026, against the code at batch 11 (9763be2c), iOS cd9b924 and web c6b7e82 (both read only). First written 11 Dec (wave 8 slice 4). **Checked again 25 Dec** at batch 22 (0bb33936): no answer changes. Every Android line named below was found again and its number brought up to date, and the app has no new permission or Google library. The iPhone's lines were not opened again. **Checked again 26 Dec:** four answers change, each marked "changed 26 Dec 2026" below. Precise location is no longer collected, because every photo is now drawn again before it is sent. Address is now collected (optional), Other info is now required, and drawn signatures are counted under Other user-generated content. The rows that changed had their lines found again; other line numbers may have moved a little.
 
 **How to use this page:** O5 in `docs/release/RELEASE_GUIDE.md` tells you where to click. This page tells you what to answer, in the order Play Console asks. The app collects the data below to do its job; nothing is sold, shared, or used for ads or tracking.
 
-**Already agreed:** the list for Q118 on 11 Dec (the iPhone's list, plus files, financial info, device ids and diagnostics). The app has grown since, so three more types are answered "Collected": Emails, App interactions and Other info. Section 6 gives the reason for each.
+**Already agreed:** the list for Q118 on 11 Dec (the iPhone's list, plus files, financial info, device ids and diagnostics). The app has grown since, so four more types are answered "Collected": Emails, App interactions, Other info and Address. Section 6 gives the reason for each, and what changed on 26 Dec 2026, **for you to agree when you fill in the form**.
 
 **Tags:** [Certain] means the code shows it. [Likely] means the code shows it, but how Play counts it is our reading of Google's definitions. [Guessing] means we can't see it.
 
@@ -37,9 +37,26 @@ For every type marked **Collected**, Play asks the same follow-up questions. Ans
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
 | Approximate location | **Not collected** | The app has no location permission (the only ones it asks for: `app/src/main/AndroidManifest.xml:8`, :11, `core/data/src/main/AndroidManifest.xml:5`) and never reads the phone's location. The site map shows where the jobs are, not where the phone is, and opens on the office or London (section 5) | [Certain] | Same |
-| Precise location | **Collected, optional** | Only through photos. A photo can carry the place it was taken. The app removes that from JPEG, PNG and WebP photos, but not from **HEIC** photos, which it uploads as they are (`ui/pay/claims/PhotoLocation.kt:50`, types :22). This can happen in: Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:152`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:77`), personal site audits (`ui/site/PersonalSiteAuditCreateScreens.kt:116`), site audits (`ui/site/SiteAuditCreateScreens.kt:191`), Health & Safety files (`ui/site/HealthSafetyScreen.kt:323`) and sub contractor documents (`ui/subcontractors/SubcontractorDocumentsController.kt:136`). It can't happen with claim photos (`ui/pay/claims/ClaimEvidencePhotoDrawing.kt:53`), the profile photo (`ui/profile/ProfilePhotoJpeg.kt:58`), certificates (`ui/qualifications/CertificatePick.kt:47`) or the company logo (`ui/orgsettings/OrgSettingsEditController.kt:408`): those are redrawn, which drops the location | [Certain] that a HEIC keeps it; [Likely] that Play counts it | **Different:** not declared; the iPhone redraws photos |
+| Precise location | **Not collected** (changed 26 Dec 2026) | The app never reads the phone's location. A photo can carry the place it was taken, so every photo is drawn again as a new picture before it is sent, HEIC included, and nothing the camera wrote goes with it (`ui/files/PreparedPick.kt:37`, `ui/profile/ProfilePhotoJpeg.kt:126`, `ui/site/SiteAuditPhotoRedraw.kt:20`). A photo the phone can't read is refused, never sent as it is (`ui/files/PreparedPick.kt:65`, :71). The table below lists every way a photo leaves the app | [Certain] | Same |
 
-When every photo is redrawn (P92), Precise location becomes **Not collected**, in its own PR.
+**Every way a photo leaves the app, checked 26 Dec 2026** [Certain]. All uploads go through one place (`data/StorageUpload.kt:280`, `data/FirebaseObjectStore.kt:25`), and each of these draws the photo again first:
+
+| Photo | Drawn again at |
+|---|---|
+| Tasks (files and proof of work), deadlines, variations | `ui/files/AttachmentIntake.kt:78` |
+| Insurance & accreditations | `ui/compliance/ComplianceController.kt:376` |
+| RAMS, Health & Safety documents, toolbox talks | `ui/site/HealthSafetyUploadController.kt:221` |
+| Sub contractor documents | `ui/subcontractors/SubcontractorDocumentsController.kt:179` |
+| Certificates | `ui/qualifications/CertificatePick.kt:39` |
+| Claims, and evidence on your own timesheet | `ui/pay/claims/ClaimEvidencePhotoMaker.kt:83` |
+| Site audits | `ui/site/SiteAuditCreateController.kt:648`; a photo kept in a draft by an older test build, when it is sent (`data/SiteAuditSender.kt:423`) |
+| Personal site audits | `ui/site/PersonalAuditFormController.kt:340` |
+| Profile photo | `ui/profile/ProfilePhotoChange.kt:109` |
+| Company logo | `ui/orgsettings/OrgSettingsEditController.kt:431` |
+
+A PDF goes as it was picked. The app adds no place to one, and does not look inside a PDF made by another app.
+
+**Share**, and opening a file in another app, in the file viewer (`ui/viewer/FileViewer.kt:566`, :584), and the zip of Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:306`) pass on the stored file unchanged, to the app the person picks. A photo stored by this version has no place in it. **HEIC photos uploaded by earlier test builds keep theirs until those test files are deleted** [Certain].
 
 ### Personal info
 
@@ -48,12 +65,12 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 | Name | **Collected, required** | People's names, including colleagues you invite (`data/AddUserData.kt:412`) | [Certain] | Same |
 | Email address | **Collected, required** | Sign-in (`data/AuthRepository.kt:72`), password reset, sent to the website (`data/PasswordResetSender.kt:115`), which sends the email; Firebase sends it only when the website says it can't (:55), a colleague's email in Add user (`data/AddUserData.kt:409`) and in their invitation (`data/FirebaseInviteEmailSender.kt:57`) | [Certain] | Same |
 | User IDs | **Collected, required** | The account's id is saved with every change (`data/write/FirestoreWriter.kt:225`) | [Certain] | Same |
-| Address | **Not collected** | Not the address of the person using the app. The addresses in it belong to jobs (a small work can be at a customer's home), companies and wholesalers | [Likely] | Same |
+| Address | **Collected, optional** (changed 26 Dec 2026) | A company's office address (`data/OrganisationSettingsEditor.kt:1030`), a job's (`data/JobEditor.kt:514` to :517), a client's (`data/ClientEditor.kt:33`) and a sub contractor firm's (`data/SubcontractorFirmEditor.kt:203`). The app never asks for a person's home address, but a one-person firm's address, or a small work at a customer's home, can be one | [Certain] that they are saved; [Likely] that Play counts them | **Different:** not declared |
 | Phone number | **Collected, optional** | My Profile (`data/OwnAccountWriter.kt:120`), a colleague's number in Add user (`data/AddUserData.kt:418`), and the sender's number in a material email (`data/MaterialRequestEmail.kt:112`) | [Certain] | Same |
 | Race and ethnicity | **Not collected** | No such field | [Certain] | Same |
 | Political or religious beliefs | **Not collected** | No such field | [Certain] | Same |
 | Sexual orientation | **Not collected** | No such field | [Certain] | Same |
-| Other info | **Collected, optional** | Work details about a person: PAYE or self-employed (`data/AddUserData.kt:414`), trade (:425), line manager (:419), leave allowance and leave year (`data/LeaveEntitlementEdit.kt:72`); and a drawn signature on a timesheet (`data/OwnTimesheetSaver.kt:179`, `data/ManagerTimesheetSaver.kt:46`) or a toolbox talk (`data/ToolboxSigner.kt:188`). No date of birth, no national insurance number | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
+| Other info | **Collected, required** (changed 26 Dec 2026) | Work details about a person: PAYE or self-employed (`data/AddUserData.kt:438`), line manager (:440), trade (:488), leave allowance and leave year (:491 to :495, `data/LeaveEntitlementEdit.kt:75`). They exist for everybody, and Google allows "optional" only when every user can leave it out. No date of birth, no national insurance number | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
 
 ### Financial info
 
@@ -83,8 +100,8 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Photos | **Collected, optional** | A person takes or picks each photo: profile photo (`ui/profile/ProfilePhotoChange.kt:249`, :255; uploaded at `data/ProfilePhotoSaver.kt:122`), claim evidence (`ui/pay/ClaimsScreens.kt:573`, :621; `data/ClaimEvidenceFiles.kt:47`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:138`, :168; `data/AttachmentUploader.kt:108`), personal site audits (`ui/site/PersonalSiteAuditCreateScreens.kt:183`, :217; `data/PersonalSiteAuditEditor.kt:208`), site audits (`ui/site/SiteAuditCreateScreens.kt:303`, :336; `data/SiteAuditSender.kt:317`) and the company logo (`ui/orgsettings/OrgSettingsScreens.kt:433`; `data/OrganisationSettingsEditor.kt:1077`). The document buttons below take photos too. The app has no camera or photo library permission: the phone's own camera and picker hand over only what the person chose | [Certain] | Same |
-| Videos | **Not collected** | The photo picker offers images only (`ui/files/AttachmentIntake.kt:186`, `ui/site/SiteAuditCreateScreens.kt:345`) | [Certain] | Apple has one type for both |
+| Photos | **Collected, optional** | A person takes or picks each photo: profile photo (`ui/profile/ProfilePhotoChange.kt:249`, :255; uploaded at `data/ProfilePhotoSaver.kt:122`), claim evidence (`ui/pay/ClaimsScreens.kt:573`, :621; `data/ClaimEvidenceFiles.kt:47`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:180`, :205; `data/AttachmentUploader.kt:113`), personal site audits (`ui/site/PersonalSiteAuditCreateScreens.kt:183`, :217; `data/PersonalSiteAuditEditor.kt:208`), site audits (`ui/site/SiteAuditCreateScreens.kt:303`, :336; `data/SiteAuditSender.kt:317`) and the company logo (`ui/orgsettings/OrgSettingsScreens.kt:433`; `data/OrganisationSettingsEditor.kt:1077`). The document buttons below take photos too. The app has no camera or photo library permission: the phone's own camera and picker hand over only what the person chose | [Certain] | Same |
+| Videos | **Not collected** | The photo picker offers images only (`ui/files/AttachmentIntake.kt:223`, `ui/site/SiteAuditCreateScreens.kt:345`) | [Certain] | Apple has one type for both |
 
 ### Audio files
 
@@ -98,7 +115,7 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 
 | Play type | Answer | Evidence | Tag | iPhone |
 |---|---|---|---|---|
-| Files and docs | **Collected, optional** | Files a person picks: claim evidence (`ui/pay/ClaimsScreens.kt:689`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:187`), Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:333`; `data/ComplianceEditor.kt:176`), certificates (`ui/qualifications/QualificationsEditorScreen.kt:202`; `data/QualificationsEditor.kt:230`), RAMS, Health & Safety documents and toolbox talks (`ui/site/HealthSafetyUploadScreens.kt:156`; `data/HealthSafetyUploads.kt:158`), sub contractor documents (`ui/subcontractors/SubcontractorDocumentsSection.kt:207`; `data/SubcontractorDocumentEditor.kt:161`). The app also stores a copy of each exported timesheet PDF (`data/TimesheetExporter.kt:687`) | [Certain] | Counted there under "Other user content" |
+| Files and docs | **Collected, optional** | Files a person picks: claim evidence (`ui/pay/ClaimsScreens.kt:689`), files on tasks, deadlines and variations (`ui/files/AttachmentIntake.kt:206`), Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:333`; `data/ComplianceEditor.kt:176`), certificates (`ui/qualifications/QualificationsEditorScreen.kt:202`; `data/QualificationsEditor.kt:230`), RAMS, Health & Safety documents and toolbox talks (`ui/site/HealthSafetyUploadScreens.kt:156`; `data/HealthSafetyUploads.kt:158`), sub contractor documents (`ui/subcontractors/SubcontractorDocumentsSection.kt:207`; `data/SubcontractorDocumentEditor.kt:161`). The app also stores a copy of each exported timesheet PDF (`data/TimesheetExporter.kt:687`) | [Certain] | Counted there under "Other user content" |
 
 ### Calendar
 
@@ -119,7 +136,7 @@ When every photo is redrawn (P92), Precise location becomes **Not collected**, i
 | App interactions | **Collected, required** | "Last active". The app saves the time a person last had it open: when it starts, at sign-in, on return, and about every 15 minutes while it is open (`data/LastSeenHeartbeat.kt:119`, started at `ProjectPlannerApp.kt:88`). Their company sees it on the person's page (`ui/people/EditUserScreen.kt:426`). It can't be switched off. The app records no screens, taps or page views, and has no analytics library | [Certain] that it is saved; [Likely] that Play files it here | **Different:** not declared |
 | In-app search history | **Not collected** | Searches are not saved | [Likely] | Same |
 | Installed apps | **Not collected** | None | [Certain] | Same |
-| Other user-generated content | **Collected, required** | Bookings, timesheets, leave, claims, audits, tasks, variations, material lists, notes and comments (`data/write/FirestoreWriter.kt:255`), and a report about a file with its details (`data/FileReporter.kt:154`) | [Certain] | Same |
+| Other user-generated content | **Collected, required** | Bookings, timesheets, leave, claims, audits, tasks, variations, material lists, notes and comments (`data/write/FirestoreWriter.kt:255`), a report about a file with its details (`data/FileReporter.kt:154`), and a drawn signature on a timesheet (`data/OwnTimesheetSaver.kt:194`, `data/ManagerTimesheetSaver.kt:48`) or a toolbox talk (`data/ToolboxSigner.kt:165`), counted here since 26 Dec 2026 | [Certain] that they are saved; [Likely] that Play files a signature here | Same |
 | Other actions | **Not collected** | None | [Likely] | Same |
 
 ### Web browsing
@@ -169,8 +186,8 @@ P146 asks web for one list of what the apps collect, so both stores are answered
 
 | Type | Why Android declares it | What the iPhone should do (for an iPhone session) |
 |---|---|---|
-| Precise location | HEIC photos keep their location | Nothing: it redraws photos |
-| Other info | Work details and signatures | Check: it saves the same |
+| Address | A one-person firm's address, or a small work at a customer's home, can be a person's home | Check: it saves the same |
+| Other info | Employment type, trade, line manager and leave | Check: it saves the same |
 | Other financial info | Pay, VAT and UTR, claims | Add it: it saves the same |
 | Emails | Order, export and invitation emails | Check: it sends the same |
 | App interactions | "Last active" | Check: it saves the same |
@@ -189,10 +206,10 @@ The website's page (`https://projectplanner.us/processors`, web `lib/legal/proce
 
 - **OpenStreetMap** (`tile.openstreetmap.org`) gets the numbers of the map squares on the screen, from all three (`data/MapTiles.kt:112`). The squares show roughly where the job being looked at is.
 - **postcodes.io** (`api.postcodes.io`) gets the job's postcode, only when the job has no pin and no coordinates in its address: every such job shown on the site map, and the one job on its Location page (`data/PostcodeLookup.kt:85`). The pin picker sends no postcode.
-- **The phone's own address search** (Android's `Geocoder`, answered by Google on most phones) gets the company's office address and country, only when an admin saves Company details with a new address (`data/AddressSearch.kt`). It is a company's address, never a person's.
+- **The phone's own address search** (Android's `Geocoder`, answered by Google on most phones) gets the company's office address and country, only when an admin saves Company details with a new address (`data/AddressSearch.kt`). It is the company's address, which for a one-person firm can be that person's home.
 - None of them gets a person's name, an account, a job's name or number, or where the phone is. Like every website, they see the phone's internet address, and the app names itself "ProjectPlannerAndroid/1.0 (site-map)", in the style of the name the website gives with its address lookups (`MAP_USER_AGENT`, known issue #692).
 
-What goes is the job's postcode, never as anyone's home address. A small work can be at a customer's home, though, so it can be a customer's own postcode; it goes with no name, job or account beside it. It is not the address of the person using the app, so no answer on this form changes [Likely].
+What goes to postcodes.io is a job's postcode, with no name, job or account beside it. A small work can be at a customer's home, so it can be a customer's own postcode, and a one-person firm's office address can be that person's home. That is why Address is answered **Collected, optional** in section 2 (changed 26 Dec 2026) [Likely].
 
 ## 6. Added since Q118, and two things to look for on the day
 
@@ -200,7 +217,16 @@ Added, because of what the app does now:
 
 1. **Emails:** a material order, a timesheet export and an invitation go through our own server, with names, addresses and what they contain.
 2. **App interactions:** the app saves when a person last used it, and their company sees that as "Last active".
-3. **Other info:** employment type, trade, line manager, leave allowance and a drawn signature are about a person, and fit no other line.
+3. **Other info:** employment type, trade, line manager and leave allowance are about a person, and fit no other line.
+
+**Changed 26 Dec 2026, for the owner to agree when he fills in the form.** The first follows from the app; the other three are the more careful answers, agreed with the website and iPhone chat so both stores are answered from one list:
+
+1. **Precise location: Not collected** (was collected, optional). HEIC photos used to go up with the place they were taken inside. Now every photo is drawn again first, and one the phone can't read is refused.
+2. **Address: Collected, optional** (was not collected). A one-person firm's address, or a small work at a customer's home, can be a person's home.
+3. **Other info: Collected, required** (was optional). Employment type, trade and leave exist for everybody, and Google allows "optional" only when every user can leave it out.
+4. **Signatures** are counted under **Other user-generated content**, not Other info. Google's own examples of other info are things like a date of birth. Both types are collected either way.
+
+No other answer changes. Emails stays collected, optional.
 
 On the day:
 

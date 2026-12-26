@@ -49,7 +49,9 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.files.FakeRedraw
+import us.projectplanner.android.ui.files.PLACE
+import us.projectplanner.android.ui.files.photoWithPlace
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runCurrent
@@ -105,11 +107,13 @@ class ComplianceControllerTest {
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         /** Whether each uploaded file was still on disk when its bytes were sent. */
         val present = mutableListOf<Boolean>()
+        val bytes = mutableListOf<String>()
         /** The upload fails once the gate opens. */
         var fail = false
         override suspend fun put(path: String, file: File, contentType: String) {
             gate?.await()
             present += file.exists()
+            if (file.exists()) bytes += file.readText()
             if (fail) throw java.io.IOException("upload failed")
             puts += path
         }
@@ -146,11 +150,15 @@ class ComplianceControllerTest {
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
         "uploadAllowed" to { a ->
             if (a[0].jsonObject["fileName"]!!.jsonPrimitive.content.endsWith(".exe")) obj("allowed" to false, "reason" to "type_not_allowed", "message" to "Use a photo or a PDF.")
-            else obj("allowed" to true, "contentType" to "application/pdf")
+            else obj("allowed" to true, "contentType" to when (a[0].jsonObject["fileName"]!!.jsonPrimitive.content.substringAfterLast('.')) { "heic" -> "image/heic"; "jpg" -> "image/jpeg"; else -> "application/pdf" })
         },
+        "UPLOAD_ALLOWED_TYPES" to { _ -> obj("org_compliance_document" to obj("maxBytes" to 10_485_760)) },
+        "UPLOAD_DIMENSION_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
+        "imageDimensionsFromHeader" to { _ -> JsonNull },
+        "photoPrepareRefusal" to { _ -> JsonNull },
         "uploadFileExtension" to { _ -> JsonPrimitive("pdf") },
         "orgComplianceStoragePath" to { _ -> JsonPrimitive("organizations/org1/compliance/u1_1.pdf") },
-        "orgComplianceFileName" to { a -> a[0] },
+        "orgComplianceFileName" to { a -> namesAsked += a[0].jsonPrimitive.content; a[0] },
         "orgComplianceAddWriteFields" to { a ->
             obj("set" to obj("section" to a[1].jsonObject["section"], "value" to listOf(a[1].jsonObject["file"])), "outcome" to "added", "error" to null)
         },
@@ -197,9 +205,10 @@ class ComplianceControllerTest {
 
     private class Rig(val controller: ComplianceController, val sink: Sink, val store: Store)
 
-    /** What the location step answers, and the (file name, content type) pairs it was asked about. */
-    private var strip = LocationStrip.Clean
-    private val stripped = mutableListOf<Pair<String, String>>()
+    private val redraw = FakeRedraw()
+
+    /** The picker's names `orgComplianceFileName` was asked with. */
+    private val namesAsked = mutableListOf<String>()
 
     private fun TestScope.rig(online: Boolean = true, silent: String? = null): Rig {
         val engine = Engine(answers("onlineOnly").filterKeys { it != silent })
@@ -231,7 +240,7 @@ class ComplianceControllerTest {
             )
             ComplianceShareAnswer(200, body.toString())
         }
-        return Rig(ComplianceController(engine, editor, zipper, sharer, session, this, { f, t -> stripped += f.name to t; strip }, io = StandardTestDispatcher(testScheduler)), sink, store)
+        return Rig(ComplianceController(engine, editor, zipper, sharer, session, this, redraw, io = StandardTestDispatcher(testScheduler)), sink, store)
     }
 
     private fun pick(name: String = "PL.pdf"): PickedComplianceFile {
@@ -408,33 +417,47 @@ class ComplianceControllerTest {
         assertFalse("and its copy is gone", late.source.file.exists())
     }
 
+    /** A photo with the place it was taken goes up without it, a HEIC's too; one the phone can't read is refused and deleted. */
     @Test
     fun aPhotoWhoseLocationCannotBeRemovedIsRefusedAndDeleted() = runTest {
-        val r = rig()
-        r.controller.openAdd(insurance, "2026-12-11")
-        strip = LocationStrip.Failed
-        val file = pick()
-        r.controller.pick(file)
-        advanceUntilIdle()
-        assertEquals(listOf(file.source.file.name to "application/pdf"), stripped)
-        assertEquals(ComplianceProblem.LocationNotRemoved, r.controller.ui.value.form!!.problem)
-        assertNull(r.controller.ui.value.form!!.file)
-        assertFalse(file.source.file.exists())
+        for (name in listOf("PL.heic", "PL.jpg", "")) {
+            val r = rig()
+            if (name == "PL.jpg") r.controller.openReplace(insurance, pl, "2026-12-11") else r.controller.openAdd(insurance, "2026-12-11")
+            redraw.unreadable = { true }
+            val type = "image/heic".takeIf { name.isEmpty() }
+            val broken = photoWithPlace(name, type).let { PickedComplianceFile(it.copy(fileName = name.ifEmpty { ".heic" }), name) }
+            r.controller.pick(broken)
+            advanceUntilIdle()
+            assertEquals(ComplianceProblem.PhotoUnreadable, r.controller.ui.value.form!!.problem)
+            assertNull(r.controller.ui.value.form!!.file)
+            assertFalse(broken.source.file.exists())
+
+            redraw.unreadable = { false }
+            val photo = photoWithPlace(name, type).let { PickedComplianceFile(it.copy(fileName = name.ifEmpty { ".heic" }), name) }
+            r.controller.pick(photo)
+            advanceUntilIdle()
+            assertNull(r.controller.ui.value.form!!.problem)
+            assertEquals("the name the picker gave, on the form and to the rulebook", name, r.controller.ui.value.form!!.file!!.name)
+            assertEquals(name.ifEmpty { "photo.heic" }.replace(".heic", ".jpg"), r.controller.ui.value.form!!.file!!.source.fileName)
+            r.controller.save()
+            advanceUntilIdle()
+            assertNull(r.controller.ui.value.form)
+            assertFalse(PLACE in r.store.bytes.single())
+            assertEquals(name, namesAsked.last())
+            assertFalse("nothing is left on the phone", photo.source.file.exists() || redraw.of(photo.source).exists())
+        }
     }
 
     @Test
-    fun aCleanOrNotRewritablePickIsKept() = runTest {
-        for (answer in listOf(LocationStrip.Clean, LocationStrip.NotRewritable)) {
-            val r = rig()
-            r.controller.openAdd(insurance, "2026-12-11")
-            strip = answer
-            val file = pick()
-            r.controller.pick(file)
-            advanceUntilIdle()
-            assertEquals(file, r.controller.ui.value.form!!.file)
-            assertNull(r.controller.ui.value.form!!.problem)
-            assertTrue(file.source.file.exists())
-        }
+    fun aPdfIsKeptAsItIs() = runTest {
+        val r = rig()
+        r.controller.openAdd(insurance, "2026-12-11")
+        val file = pick()
+        r.controller.pick(file)
+        advanceUntilIdle()
+        assertEquals(file, r.controller.ui.value.form!!.file)
+        assertNull(r.controller.ui.value.form!!.problem)
+        assertTrue(file.source.file.exists() && redraw.asked.isEmpty())
     }
 
     @Test

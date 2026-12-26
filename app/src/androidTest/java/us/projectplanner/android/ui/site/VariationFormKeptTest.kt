@@ -29,6 +29,7 @@ import us.projectplanner.android.data.AttachmentOutcome
 import us.projectplanner.android.data.AttachmentPlace
 import us.projectplanner.android.data.AttachmentUploads
 import us.projectplanner.android.data.MaterialSuggestions
+import us.projectplanner.android.data.PickChecks
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.SiteState
@@ -53,7 +54,8 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.files.AttachmentIntake
-import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.orgsettings.LogoRedraw
+import us.projectplanner.android.ui.orgsettings.LogoRedrawResult
 
 /**
  * Known issue #810: the variation form after Android closed the app behind the camera or a file picker. Its page is brought back
@@ -85,6 +87,7 @@ class VariationFormKeptTest {
         override suspend fun setStatus(session: Session, variationId: String, status: String, jobId: String?): VariationSave = VariationSave.RulesUnavailable
         override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? = null
         override suspend fun check(kind: String, source: UploadSource): UploadCheckResult = UploadCheckResult.RulesUnavailable
+        override fun picks(kind: String): PickChecks = error("nothing is picked here")
         override suspend fun upload(session: Session, place: AttachmentPlace, source: UploadSource, stallMs: Long?, onSent: (Long) -> Unit): AttachmentOutcome = AttachmentOutcome.RulesUnavailable
         override fun takeBack(session: Session, files: List<StoredUpload>) = Unit
         override suspend fun remove(session: Session, path: String, uploadedAtMs: Long?): Boolean = false
@@ -102,7 +105,7 @@ class VariationFormKeptTest {
     )
     private fun controller() = VariationEditorController(
         Silent, Unused, MaterialSuggestions(Silent), MainScope(), session,
-        VariationEvidenceTools(Unused, Unused, Unused, AttachmentIntake(Unused, "variation_evidence", { _, _ -> LocationStrip.Clean }, "location", Dispatchers.IO)),
+        VariationEvidenceTools(Unused, Unused, Unused, AttachmentIntake(Unused, "variation_evidence", LogoRedraw { _, _, _ -> LogoRedrawResult.Failed }, "unreadable", Dispatchers.IO)),
     )
 
     @Test fun theFormComesBackOnceItsPageIsRead() {

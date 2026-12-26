@@ -404,7 +404,7 @@ private fun HsPickProblem.words(): String = when (this) {
     is HsPickProblem.Refused -> message
     HsPickProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
     HsPickProblem.Unreadable -> stringResource(R.string.pay_claims_file_unreadable)
-    HsPickProblem.LocationNotRemoved -> stringResource(R.string.pay_claims_location_not_removed)
+    HsPickProblem.PhotoUnreadable -> stringResource(R.string.upload_photo_unreadable)
     HsPickProblem.PdfNeeded -> stringResource(R.string.hsu_talk_pdf_only)
 }
 

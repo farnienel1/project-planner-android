@@ -92,6 +92,7 @@ class PersonalSiteAuditEditorTest {
         "detectUploadContentType" to { _ -> JsonPrimitive("image/jpeg") },
         "uploadAllowed" to { a ->
             if (a[0].jsonObject["kind"]?.jsonPrimitive?.content != "personal_site_audit") obj("allowed" to false, "reason" to "kind", "message" to "wrong kind")
+            else if (a[0].jsonObject["sizeBytes"]!!.jsonPrimitive.long > 4) obj("allowed" to false, "reason" to "too_large", "message" to "This file is too large.")
             else obj("allowed" to true, "contentType" to "image/jpeg")
         },
         "uploadFileExtension" to { _ -> JsonPrimitive("jpg") },
@@ -146,6 +147,18 @@ class PersonalSiteAuditEditorTest {
     }
 
     private val draft = PersonalAuditDraft("J-1", "Shop", "", "2026-12-11", "Pat Paye", listOf(photo("p1"), photo("p2", "Window")))
+
+    /** The photo is redrawn before it is kept (iOS), so the cap is for the photo as it is sent, not as it was picked. */
+    @Test
+    fun aPhotoOverTheCapMayBePickedButNotSent() = runTest {
+        val r = rig()
+        val large = File.createTempFile("photo", ".jpg").apply { deleteOnExit(); writeBytes(byteArrayOf(-1, -40, -1, -32, 0)) }
+        val source = UploadSource(large, "camera.jpg", null, photo = true)
+        assertEquals(UploadCheckResult.Allowed("image/jpeg"), r.editor.checkPhoto(source))
+        assertEquals(null, r.editor.checkPhotoBeforeCopy("camera.jpg", "image/jpeg", 5))
+        assertEquals(PersonalAuditOutcome.Refused("This file is too large."), r.editor.save(session, draft.copy(photos = listOf(photo("p1").copy(source = source)))))
+        assertTrue(r.store.puts.isEmpty())
+    }
 
     @Test
     fun offlineNothingIsUploadedOrWritten() = runTest {

@@ -95,23 +95,26 @@ class ComplianceEditor(
     suspend fun detailsError(section: String, details: OrgComplianceDetails, todayKey: String): Answered<String>? =
         engine.orgComplianceDetailsError(section, details, todayKey)
 
-    /** The pick-time check of a file (`uploadAllowed` for `org_compliance_document`, `photoPrepareRefusal` for a photo). */
-    suspend fun checkFile(source: UploadSource): UploadCheckResult = uploader.check(ORG_COMPLIANCE_DOCUMENT_KIND, source)
+    /** The checks of a picked file (`org_compliance_document`), whose photo is redrawn before it goes up. */
+    val picks: PickChecks = uploader.picks(ORG_COMPLIANCE_DOCUMENT_KIND)
 
     /** Before a picked file is copied, when the picker told its size: `uploadAllowed` without bytes. Null: go on and copy. */
     suspend fun checkFileBeforeCopy(fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult? =
-        uploader.checkBeforeCopy(ORG_COMPLIANCE_DOCUMENT_KIND, fileName, declaredType, sizeBytes)
+        uploader.checkPickBeforeCopy(ORG_COMPLIANCE_DOCUMENT_KIND, fileName, declaredType, sizeBytes)
 
-    /** Upload: [source] to a new object, then `orgComplianceAddWriteFields` in one transaction. iOS `addOrgComplianceDocument`. */
-    suspend fun add(session: Session, section: String, details: OrgComplianceDetails, source: UploadSource): ComplianceOutcome =
-        withNewFile(session, section, details, source, replacing = null)
+    /**
+     * Upload: [source] to a new object, then `orgComplianceAddWriteFields` in one transaction. [pickedName]: what the picker
+     * called it, "" when it did not say (a redrawn photo's own name is the app's). iOS `addOrgComplianceDocument`.
+     */
+    suspend fun add(session: Session, section: String, details: OrgComplianceDetails, source: UploadSource, pickedName: String = source.fileName): ComplianceOutcome =
+        withNewFile(session, section, details, source, pickedName, replacing = null)
 
     /**
      * Replace file: [source] to a new object, then `orgComplianceReplaceWriteFields` (same entry, new file and details).
      * The old file (`replacedPath`) is deleted when no entry names it any more. iOS `replaceOrgComplianceFile`.
      */
-    suspend fun replace(session: Session, section: String, entryId: String, details: OrgComplianceDetails, source: UploadSource): ComplianceOutcome =
-        withNewFile(session, section, details, source, replacing = entryId)
+    suspend fun replace(session: Session, section: String, entryId: String, details: OrgComplianceDetails, source: UploadSource, pickedName: String = source.fileName): ComplianceOutcome =
+        withNewFile(session, section, details, source, pickedName, replacing = entryId)
 
     /** Edit details (no file change): `orgComplianceUpdateWriteFields` in one transaction. iOS `updateOrgComplianceDocument`. */
     suspend fun update(session: Session, section: String, entryId: String, details: OrgComplianceDetails): ComplianceOutcome {
@@ -169,6 +172,7 @@ class ComplianceEditor(
         section: String,
         details: OrgComplianceDetails,
         source: UploadSource,
+        pickedName: String,
         replacing: String?,
     ): ComplianceOutcome {
         gateOutcome()?.let { return it }
@@ -189,7 +193,7 @@ class ComplianceEditor(
         // closing the form) deletes it; once sent, it may still land, so it is kept unless the server says it is unlinked.
         var sent = false
         try {
-            val fileName = engine.orgComplianceFileName(source.fileName, path) ?: return ComplianceOutcome.RulesUnavailable
+            val fileName = engine.orgComplianceFileName(pickedName, path) ?: return ComplianceOutcome.RulesUnavailable
             val file = OrgComplianceFile(path, fileName, type, source.file.length(), uploadedAt, session.uid)
             sent = true
             // Sent: the transaction and its clean-up finish even if the person closes the form now (known issue #75).

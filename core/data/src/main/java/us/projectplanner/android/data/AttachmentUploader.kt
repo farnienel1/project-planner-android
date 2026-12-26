@@ -59,8 +59,11 @@ interface AttachmentUploads {
     /** A picked file, before its bytes are copied (null: go on). */
     suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long): UploadCheckResult?
 
-    /** A picked file, with its bytes (`uploadAllowed`, `photoPrepareRefusal`). */
+    /** A file as it will be uploaded, with its bytes (`uploadAllowed`, `photoPrepareRefusal`). */
     suspend fun check(kind: String, source: UploadSource): UploadCheckResult
+
+    /** The checks of a picked file of [kind], whose photos are redrawn before they go up. */
+    fun picks(kind: String): PickChecks
 
     /** Uploads [source] and gives its download link. [stallMs]: given up when nothing is sent for so long. */
     suspend fun upload(session: Session, place: AttachmentPlace, source: UploadSource, stallMs: Long? = null, onSent: (Long) -> Unit = {}): AttachmentOutcome
@@ -96,9 +99,11 @@ class AttachmentUploader(
     /** The moment the last file was named with: two files picked together never get one name. */
     private val named = AtomicLong()
 
-    override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long) = uploader.checkBeforeCopy(kind, fileName, declaredType, sizeBytes)
+    override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long) = uploader.checkPickBeforeCopy(kind, fileName, declaredType, sizeBytes)
 
     override suspend fun check(kind: String, source: UploadSource) = uploader.check(kind, source)
+
+    override fun picks(kind: String) = uploader.picks(kind)
 
     override suspend fun upload(session: Session, place: AttachmentPlace, source: UploadSource, stallMs: Long?, onSent: (Long) -> Unit): AttachmentOutcome {
         var started: String? = null

@@ -448,7 +448,7 @@ class QualificationsEditorViewModel @Inject constructor(
         change { it.toggle(record) }
     }
 
-    private val redraw = PhoneLogoRedraw(::pickFolder)
+    private val redraw = PhoneLogoRedraw(::pickFolder, shrinkPng = false)
 
     private fun pickFolder(): File = File(context.cacheDir, "qualification-certificates").apply { mkdirs() }
 
