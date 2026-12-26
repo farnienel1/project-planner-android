@@ -445,6 +445,13 @@ class SiteAuditCreateContentTest {
         assertEquals(1, shared)
     }
 
+    /** Known issue #1486: the PDF is of the audit that was sent; an item taken off the draft since is still in it. */
+    @Test fun thePdfsLineCountsTheItemsItWasMadeOf() {
+        val pdf = File.createTempFile("SiteAudit_J-1_", ".pdf").apply { deleteOnExit(); writeBytes(ByteArray(240 * 1024)) }
+        show(base.copy(step = SiteAuditStep.Submitted, draft = draft.copy(items = listOf(item))), SiteAuditSendState.Waiting, report = SiteAuditReportUi(made = pdf, madeItems = 3))
+        rule.onNodeWithTag("siteAuditSubmitted.pdf.size", useUnmergedTree = true).assertTextEquals("3 items · 240KB")
+    }
+
     /** P130 (f): the submitted audit's PDF asks as the saved one's. */
     @Test fun aSubmittedPdfWithPhotosMissingIsAskedAboutFirst() {
         val asked = mutableListOf<String>()

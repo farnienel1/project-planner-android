@@ -1,0 +1,146 @@
+package us.projectplanner.android.ui.components
+
+import android.graphics.Color as AndroidColor
+import android.view.Window
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import us.projectplanner.android.ui.applock.AppPrivacyCover
+import us.projectplanner.android.ui.gates.SigningOutScreen
+import us.projectplanner.android.ui.leave.AnnualLeaveContent
+import us.projectplanner.android.ui.leave.LeaveUi
+import us.projectplanner.android.ui.theme.PPAppearance
+import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.ProjectPlannerTheme
+import us.projectplanner.android.ui.theme.ThemeChoice
+import us.projectplanner.android.ui.works.WorksKind
+import us.projectplanner.android.ui.works.WorksListContent
+import us.projectplanner.android.ui.works.WorksUi
+
+/**
+ * The phone's clock and icons can be read at every scroll position, in light and dark: white over iOS's navy bar
+ * (`.ppNavyNavigationBar()`), which stays while the page scrolls, and dark over a pale page in light mode.
+ */
+@RunWith(AndroidJUnit4::class)
+class StatusBarContentTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    /** As `MainActivity.windowColours`: the page reaches under the status bar and its icons are white. */
+    @Before fun underTheStatusBar() = rule.activity.runOnUiThread {
+        PPAppearance.systemDark = false
+        PPAppearance.choice = ThemeChoice.Light
+        rule.activity.enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT))
+    }
+
+    @After fun asItWas() {
+        PPAppearance.choice = ThemeChoice.DEFAULT
+    }
+
+    private fun Window.darkIcons() = rule.runOnIdle { WindowCompat.getInsetsController(this, decorView).isAppearanceLightStatusBars }
+
+    private fun assertNavyBehindWhiteIcons(at: String) {
+        val strip = rule.onNodeWithTag(STATUS_BAR_NAVY)
+        val bounds = strip.getUnclippedBoundsInRoot()
+        assertEquals("$at: at the very top", 0.dp, bounds.top)
+        assertTrue("$at: as high as the status bar", bounds.bottom > 0.dp)
+        val drawn = strip.captureToImage().toPixelMap()
+        assertEquals("$at: navy, over the page", PPColor.Navy, drawn[drawn.width / 8, drawn.height - 1])
+        assertEquals("$at: white icons", false, rule.activity.window.darkIcons())
+    }
+
+    @Test fun theNavyStaysBehindTheClockWhileAPageScrolls() {
+        rule.setContent {
+            ProjectPlannerTheme { PPPage(title = "Title", tag = "demo", onBack = {}) { items(60) { Text("Row $it", Modifier.height(48.dp)) } } }
+        }
+        for (mode in listOf(ThemeChoice.Light, ThemeChoice.Dark)) {
+            rule.runOnIdle { PPAppearance.choice = mode }
+            for (row in listOf(0, 1, 40)) {
+                rule.onNodeWithTag("demo.page").performScrollToIndex(row)
+                assertNavyBehindWhiteIcons("$mode, row $row")
+            }
+        }
+    }
+
+    @Test fun theListsThatDrawTheirOwnHeaderHaveItToo() {
+        var works by mutableStateOf(true)
+        rule.setContent {
+            ProjectPlannerTheme {
+                if (works) WorksListContent(WorksKind.Projects, WorksUi.RulesUnavailable, onChoose = {})
+                else AnnualLeaveContent(LeaveUi.RulesUnavailable, onPage = {}, onMonth = {})
+            }
+        }
+        assertNavyBehindWhiteIcons("works")
+        rule.runOnIdle { works = false }
+        assertNavyBehindWhiteIcons("annual leave")
+    }
+
+    /** iOS's own bar over a pale page has dark icons in light mode; its page has no navy to keep. */
+    @Test fun aPalePageHasDarkIconsAndGivesThemBack() {
+        var page by mutableStateOf("bar")
+        rule.setContent {
+            ProjectPlannerTheme {
+                when (page) {
+                    "bar" -> PPPage(title = "Task", tag = "demo", onBack = {}, systemBar = true) { items(60) { Text("Row $it", Modifier.height(48.dp)) } }
+                    "signing out" -> SigningOutScreen()
+                    "lock" -> AppPrivacyCover()
+                    else -> PPPage(title = "Title", tag = "demo", onBack = {}) {}
+                }
+            }
+        }
+        for (pale in listOf("bar", "signing out", "lock")) {
+            rule.runOnIdle { page = pale; PPAppearance.choice = ThemeChoice.Light }
+            assertEquals(pale, true, rule.activity.window.darkIcons())
+            rule.onNodeWithTag(STATUS_BAR_NAVY).assertDoesNotExist()
+            rule.runOnIdle { PPAppearance.choice = ThemeChoice.Dark }
+            assertEquals("$pale in dark mode", false, rule.activity.window.darkIcons())
+        }
+        rule.runOnIdle { page = "navy"; PPAppearance.choice = ThemeChoice.Light }
+        assertNavyBehindWhiteIcons("the navy page after it")
+    }
+
+    /** A page in a window of its own (the file viewer, Not synced) asks for that window's icons, not the ones of the page under it. */
+    @Test fun aPalePageInADialogAsksForItsOwnWindow() {
+        var window: Window? = null
+        var open by mutableStateOf(true)
+        rule.setContent {
+            ProjectPlannerTheme {
+                Box(Modifier.fillMaxSize())
+                if (open) Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                    window = LocalView.current.itsWindow()
+                    SigningOutScreen()
+                }
+            }
+        }
+        assertEquals("the dialog's", true, window!!.darkIcons())
+        assertEquals("the app's stay white", false, rule.activity.window.darkIcons())
+        rule.runOnIdle { open = false }
+        assertEquals(false, rule.activity.window.darkIcons())
+    }
+}

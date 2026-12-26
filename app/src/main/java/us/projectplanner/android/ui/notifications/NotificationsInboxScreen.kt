@@ -41,6 +41,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -82,16 +84,23 @@ import kotlinx.coroutines.launch
 import us.projectplanner.android.data.NotificationReadWriter
 import androidx.hilt.navigation.compose.hiltViewModel
 import us.projectplanner.android.ui.components.PageRefresh
+import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 
 /** The notifications inbox (A14). The rows are [AccountData.inbox]'s; a tap marks a row read. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class NotificationsInboxViewModel @Inject constructor(
-    private val config: PlatformConfigRepository,
+class NotificationsInboxViewModel internal constructor(
+    /** [accountData] with the platform's settings. */
+    private val account: (Session, SessionDataViewModel, CoroutineScope) -> AccountData,
     private val reads: NotificationReadWriter,
-) : ViewModel() {
-    private val data = MutableStateFlow<AccountData?>(null)
+) : ViewModel(), StartsAgain {
+    @Inject constructor(config: PlatformConfigRepository, reads: NotificationReadWriter) :
+        this({ session, shared, scope -> accountData(session, shared, config, scope) }, reads)
+
+    private class Lists(val inbox: Flow<AccountLoad<List<InboxRow>>>, val unread: Flow<Int?>)
+
+    private val data = MutableStateFlow<Lists?>(null)
     private var session: Session? = null
 
     // No local "read" overlay: Firestore shows the write to the live inbox at once, and a refused write goes back to
@@ -102,7 +111,7 @@ class NotificationsInboxViewModel @Inject constructor(
 
     /** The bell dot: `unreadNotificationBadgeCount`; null until it answers (no dot is guessed). */
     val unread: StateFlow<Int?> = data
-        .flatMapLatest { it?.unreadCount ?: flowOf(null) }
+        .flatMapLatest { it?.unread ?: flowOf(null) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Rows whose mark-as-read is being handed over, so a double tap writes once. */
@@ -112,11 +121,24 @@ class NotificationsInboxViewModel @Inject constructor(
     /** "Mark all read" had no answer from the rules, and wrote nothing. */
     val markAllNoRules: StateFlow<Boolean> = noRules
 
-    fun open(session: Session, shared: SessionDataViewModel) {
+    /** Counts the visits of the page: an answer that comes once it has closed is not said at the next one. */
+    private var visits = 0
+
+    /** Not in [open]: that runs again when the phone is turned or the session is read again, over a line still being read. */
+    override fun startAgain() {
+        visits++
         noRules.value = false
+    }
+
+    fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
+        val read = account(session, shared, viewModelScope)
+        open(session, read.inbox, read.unreadCount)
+    }
+
+    internal fun open(session: Session, inbox: Flow<AccountLoad<List<InboxRow>>>, unread: Flow<Int?>) {
         this.session = session
-        data.value = accountData(session, shared, config, viewModelScope)
+        data.value = Lists(inbox, unread)
     }
 
     /** Tapping a row marks it read (`notificationReadWriteFields`), offline too as the rulebook allows (P39). */
@@ -137,9 +159,11 @@ class NotificationsInboxViewModel @Inject constructor(
         val s = session ?: return
         val rows = (inbox.value as? AccountLoad.Ready)?.value?.filter { !it.isRead && marking.add(it.id) }.orEmpty()
         if (rows.isEmpty()) return
+        val visit = visits
         viewModelScope.launch {
             try {
-                noRules.value = reads.markAllRead(s.organizationId, rows, uid = s.uid) == NotificationReadWriter.Result.RulesUnavailable
+                val noAnswer = reads.markAllRead(s.organizationId, rows, uid = s.uid) == NotificationReadWriter.Result.RulesUnavailable
+                if (visit == visits) noRules.value = noAnswer
             } finally {
                 marking.removeAll(rows.map { it.id }.toSet())
             }

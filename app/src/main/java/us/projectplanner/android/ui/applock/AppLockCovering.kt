@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
 import us.projectplanner.android.ui.booking.RevampColors
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 
 /**
  * True while the app lock's screen or privacy cover is over the app ([AppLockOverlay.Locked] or [AppLockOverlay.Privacy]).
@@ -55,6 +56,7 @@ fun AppLockMainWindowCover(covering: Boolean, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().then(if (covering) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
         if (covering) {
+            DarkStatusBarIconsWhile(true)
             Box(
                 Modifier.fillMaxSize().background(RevampColors.Canvas)
                     .pointerInput(Unit) {

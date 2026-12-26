@@ -126,7 +126,12 @@ class MyProfileLeftTest {
     private val sink = Sink()
     private val photos = Photos()
 
-    private fun TestScope.opened(): MyProfileViewModel {
+    private val me = MyProfile(
+        displayName = "Me", email = null, mobile = null, photoUrl = null, organizationName = "Test", rateBasis = null, rate = null,
+        employment = null, qualifications = emptyList(), billingVisible = true, vat = "", utr = "", exportOptionLabel = "",
+    )
+
+    private fun TestScope.opened(turns: OwnSaveTurns = OwnSaveTurns(), profile: MutableStateFlow<AccountLoad<MyProfile>> = MutableStateFlow(AccountLoad.Ready(me))): MyProfileViewModel {
         val writer = FirestoreWriter(engine, sink, PendingWrites())
         val model = MyProfileViewModel(
             account = { _, _, _ -> error("opened with a profile of its own") },
@@ -134,12 +139,9 @@ class MyProfileLeftTest {
             rowCopier = LinkedRowCopier(engine, writer, NoRows),
             photos = photos,
             sends = CoroutineScope(sends + Dispatchers.Main.immediate),
+            turns = turns,
         )
-        val me = MyProfile(
-            displayName = "Me", email = null, mobile = null, photoUrl = null, organizationName = "Test", rateBasis = null, rate = null,
-            employment = null, qualifications = emptyList(), billingVisible = true, vat = "", utr = "", exportOptionLabel = "",
-        )
-        model.open(session, engine, MutableStateFlow(AccountLoad.Ready(me)))
+        model.open(session, engine, profile)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.profile.collect {} }
         return model
     }
@@ -158,6 +160,31 @@ class MyProfileLeftTest {
         sink.written.single().third(null)
         assertEquals(listOf("users/u1", "users/u1/private/taxIds"), sink.written.map { it.first })
         assertEquals("GB123", sink.written.last().second["vatNumber"])
+        sink.written.last().third(null)
+    }
+
+    /**
+     * Known issue #1450 (1): the VAT number saved in one company is still on its way when a UTR number is saved in the next. The
+     * second waits for the first, and sends the VAT number the first has stored, not the one it opened with.
+     */
+    @Test fun aSaveInTheNextCompanyWaitsForTheOneBefore() = runTest(UnconfinedTestDispatcher()) {
+        val turns = OwnSaveTurns()
+        val profile = MutableStateFlow<AccountLoad<MyProfile>>(AccountLoad.Ready(me))
+        val before = opened(turns, profile)
+        before.mobileChanged("07700 900123")
+        before.vatChanged("GB123")
+        before.save()
+        before.left()
+        val after = opened(turns, profile)
+        after.utrChanged("1234567890")
+        after.save()
+        assertEquals("only the first is on its way", listOf("users/u1"), sink.written.map { it.first })
+        sink.written.last().third(null)
+        assertEquals(listOf("users/u1", "users/u1/private/taxIds"), sink.written.map { it.first })
+        profile.value = AccountLoad.Ready(me.copy(vatSaved = "GB123"))
+        sink.written.last().third(null)
+        assertEquals(3, sink.written.size)
+        assertEquals("GB123" to "1234567890", sink.written.last().second.let { it["vatNumber"] to it["utrNumber"] })
         sink.written.last().third(null)
     }
 

@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSignOutCard
 import us.projectplanner.android.ui.theme.PPColor
@@ -271,6 +272,7 @@ private fun GateLayout(
     bottom: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
 ) {
+    DarkStatusBarIconsWhile(true)
     Surface(Modifier.fillMaxSize(), color = PPInk.Page) {
         BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) { Column(
             // The words in the middle of the space above [bottom]; with very large text the page scrolls instead.
@@ -438,6 +440,7 @@ fun SignOutQuestion(tag: String, asking: Boolean, onAskingChange: (Boolean) -> U
 
 @Composable
 private fun Centered(content: @Composable () -> Unit) {
+    DarkStatusBarIconsWhile(true)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         // In the middle; it scrolls where the phone is too low for it (on its side, or at the largest text).
         BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {

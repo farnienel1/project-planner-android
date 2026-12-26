@@ -58,7 +58,9 @@ internal class OwnEntryForms(
      */
     fun open(sheet: OwnSheetEntries, entry: OwnEntryRef, isNew: Boolean, filled: String? = null) {
         val sheetId = sheet.request.documentId
-        if (entries.value.busy || form.value != null) return
+        val held = form.value
+        // One of another sheet, not saved once its page had closed ([pageClosed]), gives way to the one asked for now.
+        if (entries.value.busy || held != null && (held.documentId == sheetId || held.saving)) return
         val rules = engine() ?: return keepWaiting(sheetId, filled)
         val start = if (isNew) null else sheet.starts[entry] ?: return entryGone(rules, sheetId, filled)
         val asked = work(sheet, entry, start) ?: return keepWaiting(sheetId, filled)
@@ -73,9 +75,18 @@ internal class OwnEntryForms(
             if (words == null) return@launch
             val opened = controller(asked)
             if (filled == null || OwnEntryForm.before(filled)?.form?.let(opened::reopen) != true) opened.open(if (isNew) null else JsonObject(emptyMap()))
+            close()
             form.value = OwnEntryForm(sheetId, entry, isNew, opened, words.claim, words.look)
         }
     }
+
+    /** Closes the form; a save still uploading is cancelled and what it uploaded deleted ([ClaimFormController.close]). */
+    fun close() {
+        form.value?.form?.close()
+        form.value = null
+    }
+
+    private val OwnEntryForm.saving: Boolean get() = form.ui.value?.saving != null
 
     /** Opens the form again as [filled] ([OwnEntryForm.filled]) left it, with the same entry, so saving it again replaces it. */
     fun reopen(sheet: OwnSheetEntries, filled: String) {
@@ -90,10 +101,12 @@ internal class OwnEntryForms(
 
     /**
      * The pages of the sheets [closed] have closed: [giveUp], and what the last change said was read there. What was said about
-     * another sheet after its page had closed waits for that sheet.
+     * another sheet after its page had closed waits for that sheet, and so does a form that could not be saved by then, with what was
+     * typed in it. One being saved stays until its answer has come.
      */
     fun pageClosed(closed: Set<String>) {
         visits++
+        form.value?.let { if (it.documentId in closed && !it.saving) close() }
         if (entries.value.documentId !in closed) return
         giveUp()
         entries.update { if (it.busy) it else it.copy(message = null, signatureRemoved = null) }

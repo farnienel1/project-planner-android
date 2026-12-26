@@ -5,6 +5,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -152,18 +155,43 @@ class MyQualificationsData(
     private val org: OrganizationData,
     private val session: Session,
     private val personId: String = session.uid,
+    /** Whether the phone has a signal ([AccountsWait]). */
+    private val online: Flow<Boolean> = flowOf(false),
 ) {
-    val state: Flow<ReadState<MyQualifications>> = combine(org.users, org.operatives, org.storedRoster) { users, operatives, roster -> Triple(users, operatives, roster) }
-        .mapLatest { (users, operatives, roster) ->
-            if (users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return@mapLatest ReadState.RulesUnavailable
-            users as Live.Rows
-            operatives as Live.Rows
-            engine.qualificationsOf(session, personId, users.items, operatives, roster.rows)
-                ?.let { ReadState.Ready(it, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources) }
-                ?: ReadState.RulesUnavailable
-        }
-        .startedAgain(org.asked) { it == ReadState.RulesUnavailable }
-        .distinctUntilChanged()
+    private class Lists(val users: Live, val operatives: Live, val accounts: PlannedRows, val online: Boolean)
+
+    val state: Flow<ReadState<MyQualifications>> = flow {
+        val wait = AccountsWait()
+        emitAll(
+            combine(org.users, org.operatives, org.storedRoster, online) { users, operatives, roster, on -> Lists(users, operatives, roster.rows, on) }
+                .mapLatest { lists ->
+                    val (users, operatives) = lists.users to lists.operatives
+                    if (users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return@mapLatest ReadState.RulesUnavailable
+                    users as Live.Rows
+                    operatives as Live.Rows
+                    val mine = engine.qualificationsOf(session, personId, users.items, operatives, lists.accounts) ?: return@mapLatest ReadState.RulesUnavailable
+                    if (wait.holds(mine, lists.accounts, lists.online)) ReadState.Loading
+                    else ReadState.Ready(mine, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources)
+                }
+                .startedAgain(org.asked) { it == ReadState.RulesUnavailable },
+        )
+    }.distinctUntilChanged()
+}
+
+/**
+ * An entry that is there is this person's by what the company's accounts say (`qualificationRowPlan`'s `users`): with two people on
+ * one email and the colleague's account not read yet, the colleague's entry would open. While there is a signal the accounts are on
+ * their way, so the page is still loading; without one it opens from what the phone holds, as before. Once opened it stays open: a
+ * signal that comes back never takes the form away.
+ */
+internal class AccountsWait {
+    private var opened = false
+
+    fun holds(mine: MyQualifications, accounts: PlannedRows, online: Boolean): Boolean {
+        val held = !opened && online && !accounts.serverAnswered && mine is MyQualifications.Listed && mine.newRowFor == null
+        if (!held && mine is MyQualifications.Listed) opened = true
+        return held
+    }
 }
 
 /** [personId]'s qualifications over the company's [users], [operatives] and stored users documents. Null: the rules gave no answer. */

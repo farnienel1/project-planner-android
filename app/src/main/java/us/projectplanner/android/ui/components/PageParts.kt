@@ -452,9 +452,12 @@ fun PPPage(
     // nor the place it is scrolled to.
     Column(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
         if (barStays) top(true, headerStays != false)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("$tag.page"), state = listState) {
-            item { if (!barStays) top(true, true) else if (headerStays == false) top(false, true) }
-            rows()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxSize().testTag("$tag.page"), state = listState) {
+                item { if (!barStays) top(true, true) else if (headerStays == false) top(false, true) }
+                rows()
+            }
+            if (!barStays) StatusBarNavy()
         }
     }
 }

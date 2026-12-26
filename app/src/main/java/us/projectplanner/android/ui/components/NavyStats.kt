@@ -90,7 +90,7 @@ fun NavyStats(stats: List<NavyStat>, modifier: Modifier = Modifier, labelColour:
  */
 @Composable
 private fun Stat(stat: NavyStat, figure: TextStyle, gap: Dp, labelColour: Color, shrinkTo: Float?) {
-    Column(Modifier.testTag(stat.tag), verticalArrangement = Arrangement.spacedBy(gap)) {
+    Column(Modifier.spokenTogether().testTag(stat.tag), verticalArrangement = Arrangement.spacedBy(gap)) {
         Text(
             stat.value, style = figure, color = stat.tint, maxLines = if (shrinkTo == null) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
             autoSize = shrinkTo?.let { IosLineLimitShrink(figure.fontSize, minScale = it) }, modifier = Modifier.testTag("${stat.tag}.value"),

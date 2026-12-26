@@ -191,7 +191,7 @@ class QualificationsEditorViewModel @Inject constructor(
 
     /** [personId] null: the signed-in person. */
     fun open(session: Session, shared: SessionDataViewModel, personId: String? = null) {
-        open(session, shared.engine, shared.listener, personId) { MyQualificationsData(shared.engine, shared.organization(session), session, personId ?: session.uid).state }
+        open(session, shared.engine, shared.listener, personId) { MyQualificationsData(shared.engine, shared.organization(session), session, personId ?: session.uid, editor.online).state }
     }
 
     /** [open] over the person's qualifications as [qualifications] gives them: asked for once, when the page first opens. */

@@ -118,7 +118,7 @@ class DailyOverviewContentTest {
         var shown by mutableStateOf(view())
         rule.setContent { DailyOverviewContent(OverviewUi.Ready(shown), onClose = {}, onToday = {}, onBack = {}, onNext = {}) }
         rule.onNodeWithText("0.5h OT").assertIsDisplayed()
-        rule.onNodeWithTag("dailyOverview.standardHint").assertDoesNotExist()
+        rule.onNodeWithTag("dailyOverview.standardHint", useUnmergedTree = true).assertDoesNotExist()
         rule.runOnIdle { shown = view().copy(overtimeText = "4.5h OT × 1.5 = 6.75h", standardLabel = "Weekend window hrs", standardHint = "07:30–13:00 counts as a full day") }
         rule.onNodeWithText("4.5h OT × 1.5 = 6.75h").assertIsDisplayed()
         rule.onNodeWithText("07:30–13:00 counts as a full day").assertIsDisplayed()

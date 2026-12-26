@@ -103,6 +103,22 @@ class PersonQualificationsRowTest {
         }
     }
 
+    /** Known issue #1489: whose entry it is, the accounts say. With a signal they are waited for; without one it opens at once. */
+    @Test fun anEntryThatIsThereWaitsForTheAccountsWhileThereIsASignal() = runTest {
+        val existing = answer("""{"decision":"existing","rowId":"op1","viewerMayCreate":true,"message":null}""")!!
+        val unread = users.copy(fromCache = true, serverAnswered = false)
+        val wait = AccountsWait()
+        assertEquals(true, wait.holds(existing, unread, online = true))
+        assertEquals("read", false, wait.holds(existing, users, online = true))
+        assertEquals("open, it stays open", false, wait.holds(existing, unread, online = true))
+        val offline = AccountsWait()
+        assertEquals("no signal", false, offline.holds(existing, unread, online = false))
+        assertEquals("back: the form is not taken away", false, offline.holds(existing, unread, online = true))
+        val told = AccountsWait()
+        assertEquals("what is only said has nothing to wait for", false, told.holds(MyQualifications.NotLinked("No email."), unread, online = true))
+        assertEquals(true, told.holds(existing, unread, online = true))
+    }
+
     @Test fun withoutAnAnswerNothingIsGuessed() = runTest {
         assertNull(answer(create, duplicate = null))
         assertNull(answer("""{"decision":"later","rowId":"u-cal","viewerMayCreate":true,"message":null}"""))

@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.PROFILE_PHOTO_UPLOAD_KIND
@@ -105,6 +107,8 @@ internal class ProfilePhotoChange(
     private val prepare: suspend (File, Long, PhotoRedraw, PhotoSquare?) -> ProfilePhotoFit.Result = { file, maxBytes, numbers, square ->
         withContext(Dispatchers.Default) { ProfilePhotoJpeg.prepare(file, maxBytes, numbers, square) }
     },
+    /** Photos that would replace each other are sent one after the other, so the one chosen last is the one that stays ([OwnSaveTurns]). */
+    private val turn: Mutex = Mutex(),
     private val target: () -> PhotoTarget?,
 ) {
     private val state = MutableStateFlow(ProfilePhotoUi())
@@ -168,7 +172,13 @@ internal class ProfilePhotoChange(
     }
 
     /** The photo whose square is being chosen, for `KeepFilledForm`: Android may close the app over it (known issue #810). */
-    fun filled(): String? = state.value.cropping?.keepForPage()?.path
+    fun filled(): String? {
+        kept = state.value.cropping?.keepForPage()
+        return kept?.path
+    }
+
+    /** What [filled] handed to the page: it may come back for it ([reopen]). */
+    private var kept: File? = null
 
     /** [filled] back, unless another photo is on its way; one gone from the phone is said, or it would only not be there. */
     fun reopen(filled: String) {
@@ -219,26 +229,26 @@ internal class ProfilePhotoChange(
             var prepared: File? = null
             var alert: PhotoAlert = PhotoAlert.RulesUnavailable
             try {
-                alert = run {
+                alert = turn.withLock {
                     when (val refused = photos.checkPicked(file)) {
                         null -> Unit
-                        is ProfilePhotoOutcome.Refused -> return@run PhotoAlert.Message(refused.message)
-                        else -> return@run PhotoAlert.RulesUnavailable
+                        is ProfilePhotoOutcome.Refused -> return@withLock PhotoAlert.Message(refused.message)
+                        else -> return@withLock PhotoAlert.RulesUnavailable
                     }
-                    val maxBytes = e.uploadMaxBytes(PROFILE_PHOTO_UPLOAD_KIND) ?: return@run PhotoAlert.RulesUnavailable
-                    val tooLarge = e.profilePhotoTooLargeMessage() ?: return@run PhotoAlert.RulesUnavailable
-                    val failed = e.profilePhotoProcessFailedMessage() ?: return@run PhotoAlert.RulesUnavailable
-                    val numbers = e.profilePhotoRedraw() ?: return@run PhotoAlert.RulesUnavailable
+                    val maxBytes = e.uploadMaxBytes(PROFILE_PHOTO_UPLOAD_KIND) ?: return@withLock PhotoAlert.RulesUnavailable
+                    val tooLarge = e.profilePhotoTooLargeMessage() ?: return@withLock PhotoAlert.RulesUnavailable
+                    val failed = e.profilePhotoProcessFailedMessage() ?: return@withLock PhotoAlert.RulesUnavailable
+                    val numbers = e.profilePhotoRedraw() ?: return@withLock PhotoAlert.RulesUnavailable
                     val bytes = when (val fit = prepare(file, maxBytes, numbers, square)) {
                         is ProfilePhotoFit.Result.Fits -> fit.bytes
-                        ProfilePhotoFit.Result.TooLarge -> return@run PhotoAlert.CouldNotUpload(tooLarge)
-                        ProfilePhotoFit.Result.EncodeFailed -> return@run PhotoAlert.CouldNotUpload(failed)
+                        ProfilePhotoFit.Result.TooLarge -> return@withLock PhotoAlert.CouldNotUpload(tooLarge)
+                        ProfilePhotoFit.Result.EncodeFailed -> return@withLock PhotoAlert.CouldNotUpload(failed)
                     }
                     val out = File(file.parentFile, "profile-upload-${UUID.randomUUID()}.jpg")
                     prepared = out
                     val written = withContext(files) { runCatching { out.writeBytes(bytes) }.isSuccess }
-                    if (!written) return@run PhotoAlert.CouldNotUpload(failed)
-                    alertFor(e, photos.save(whose.session, out, whose.owner() ?: return@run PhotoAlert.RulesUnavailable))
+                    if (!written) return@withLock PhotoAlert.CouldNotUpload(failed)
+                    alertFor(e, photos.save(whose.session, out, whose.owner() ?: return@withLock PhotoAlert.RulesUnavailable))
                 }
                 Feedback.saved(alert == PhotoAlert.Updated)
             } finally {
@@ -263,9 +273,12 @@ internal class ProfilePhotoChange(
         cancelCrop()
     }
 
-    /** The page is gone: a photo whose square was still being chosen is let go. */
+    /**
+     * The page is gone: a photo whose square was still being chosen is let go. Not one the page keeps ([filled]): Android closes a
+     * page behind another app this way too, and it comes back with it. The clean-ups of old picks and sign-out delete that one.
+     */
     fun close() {
-        state.value.cropping?.delete()
+        state.value.cropping?.takeIf { it != kept }?.delete()
     }
 
     private suspend fun alertFor(engine: RulebookEngine, outcome: ProfilePhotoOutcome): PhotoAlert = when (outcome) {

@@ -66,12 +66,14 @@ import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
 import us.projectplanner.android.ui.clients.ClosesWhenLocked
 import us.projectplanner.android.ui.components.CONTENT_SHEET_CORNER_OVERHANG
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.PPContentSheetTop
 import us.projectplanner.android.ui.components.PageFoot
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.StatusBarNavy
 import us.projectplanner.android.ui.components.ppNavyBackdrop
 import us.projectplanner.android.ui.components.ppNavyHeader
 import us.projectplanner.android.ui.dates.DateOverviewCalendar
@@ -259,6 +261,7 @@ internal fun DailyOverviewContent(
             PageFoot(28.dp)
         }
     }
+    StatusBarNavy()
     // The same outcome host as My Schedule (iOS shows the same words and alerts on both).
     BookingEditNotice(notice, onNoticeShown, tag = "dailyOverview.notice", modifier = Modifier.align(Alignment.BottomCenter))
     }
@@ -493,6 +496,7 @@ internal fun DateOverviewContent(
             .background(MaterialTheme.colorScheme.background)
             .testTag("dateOverview"),
     ) {
+        DarkStatusBarIconsWhile(true)
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),

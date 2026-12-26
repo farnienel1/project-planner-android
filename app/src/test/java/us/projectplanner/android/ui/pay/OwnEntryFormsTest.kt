@@ -250,6 +250,36 @@ class OwnEntryFormsTest {
         assertNotNull(forms.form.value)
     }
 
+    /** Known issue #1210: a save failed after its page had closed: another sheet that opens and closes does not take what was typed along. */
+    @Test fun aFormHeldForOneSheetWaitsWhileAnotherOpensAndCloses() = runTest {
+        val filled = left()
+        val forms = forms()
+        forms.reopen(sheet(entry), filled)
+        advanceUntilIdle()
+        forms.pageClosed(setOf("t2", "claims|sam"))
+        forms.assertOpenAsLeft(isNew = false)
+        // Its own page.
+        forms.pageClosed(setOf("t1"))
+        advanceUntilIdle()
+        assertNull(forms.form.value)
+        assertFalse(receipt.exists())
+    }
+
+    /** One of another sheet does not stop the form asked for now; a second press on this sheet's still opens nothing new. */
+    @Test fun aFormHeldForAnotherSheetGivesWayToTheOneAskedFor() = runTest {
+        val forms = forms()
+        forms.open(sheet(entry), entry, isNew = false)
+        advanceUntilIdle()
+        val first = forms.form.value!!
+        forms.open(sheet(entry), entry, isNew = false)
+        advanceUntilIdle()
+        assertTrue(first === forms.form.value)
+        forms.open(sheet(entry).let { it.copy(request = it.request.copy(documentId = "t2")) }, entry, isNew = false)
+        advanceUntilIdle()
+        assertEquals("t2", forms.form.value!!.documentId)
+        assertNull("the one before is closed", first.form.ui.value)
+    }
+
     @Test fun anEntryThatLeftTheSheetIsSaidInABoxUntilItIsRead() = runTest {
         val filled = left()
         val forms = forms()
