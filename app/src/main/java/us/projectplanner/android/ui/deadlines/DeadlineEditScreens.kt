@@ -233,7 +233,7 @@ internal fun DeadlineFormContent(
                 PPCard {
                     onFile?.let { FieldLine(RowTile(Icons.Rounded.AttachFile, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_file), if (fileComing) stringResource(R.string.site_audit_preparing) else ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", enabled = !ui.busy, onClick = it) }
                     if (onFile != null && onAudit != null) RowDivider(start = 62.dp)
-                    onAudit?.let { FieldLine(RowTile(Icons.AutoMirrored.Rounded.Assignment, PPInk.Blue, PPInk.BlueTint), stringResource(R.string.deadline_site_audit), ui.siteAudit?.title ?: stringResource(R.string.deadline_form_no_audit), "deadlineForm.audit", enabled = !ui.busy, onClick = it) }
+                    onAudit?.let { FieldLine(RowTile(Icons.AutoMirrored.Rounded.Assignment, PPInk.Blue, PPInk.BlueTint), stringResource(R.string.deadline_site_audit), ui.siteAudit?.let { it.title.ifBlank { stringResource(R.string.deadline_form_kept_audit) } } ?: stringResource(R.string.deadline_form_no_audit), "deadlineForm.audit", enabled = !ui.busy, onClick = it) }
                 }
             }
         }

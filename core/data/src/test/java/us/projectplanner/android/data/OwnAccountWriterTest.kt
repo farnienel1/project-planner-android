@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -54,12 +55,16 @@ class OwnAccountWriterTest {
             JsonObject(a[0].jsonObject.mapKeys { "notificationPreferences.${it.key}" })
         },
         "sensitiveProfileDocPath" to { a -> JsonPrimitive("users/${a[0].jsonPrimitive.content}/private/taxIds") },
-        "sensitiveProfileWriteFields" to { a ->
+        // The typed number over the private document's, else over the old copies on the user document (as the contract's cases).
+        "sensitiveProfileChangeFields" to { a ->
             val o = a[0].jsonObject
-            if (o["vatNumber"]!!.jsonPrimitive.content.length > 20) {
+            val stored = o["privateDoc"] as? JsonObject ?: o["legacyUser"] as? JsonObject ?: JsonObject(emptyMap())
+            val changed = o.getValue("changed").jsonObject.filterValues { it !is JsonNull }
+            val numbers = listOf("utrNumber", "vatNumber").associateWith { changed[it] ?: stored[it] ?: JsonPrimitive("") }
+            if (numbers.values.any { it.jsonPrimitive.content.length > 20 }) {
                 JsonObject(mapOf("ok" to JsonPrimitive(false), "error" to JsonPrimitive("too_long")))
             } else {
-                JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to o))
+                JsonObject(mapOf("ok" to JsonPrimitive(true), "fields" to JsonObject(numbers + ("updatedByUserId" to o.getValue("updatedByUserId")))))
             }
         },
         "SENSITIVE_PROFILE_FIELDS" to { _ -> JsonArray(listOf(JsonPrimitive("utrNumber"), JsonPrimitive("vatNumber"))) },
@@ -164,12 +169,38 @@ class OwnAccountWriterTest {
         assertTrue(sink.written.isEmpty())
     }
 
+    private val taxIds = "users/u1/private/taxIds"
+
+    /** Each time the private document was written, in order (always whole, in a transaction). */
+    private val taxWrites get() = sink.committed.flatten().filter { it.first == taxIds }.map { it.second!! }
+
     @Test fun billingDetailsAreTheWholeDocumentWithServerTimeAndNoMetadata() = runTest {
         assertEquals(OwnSave.Saved, writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = ""))
-        val (path, fields, merge) = sink.sets.single()
-        assertEquals("users/u1/private/taxIds", path)
-        assertFalse(merge)
-        assertEquals(mapOf("utrNumber" to "", "vatNumber" to "GB123", "updatedByUserId" to "u1", "updatedAt" to "SERVER_TIME"), fields)
+        assertEquals(mapOf("utrNumber" to "", "vatNumber" to "GB123", "updatedByUserId" to "u1", "updatedAt" to "SERVER_TIME"), taxWrites.single())
+        assertTrue("never a merge, nor a write of its own", sink.sets.isEmpty())
+    }
+
+    /** Point 43: an admin changed the UTR while My Profile was open; the VAT number typed here leaves theirs alone. */
+    @Test fun onlyTheTypedNumberIsChanged() = runTest {
+        sink.docs[taxIds] = JsonObject(mapOf("utrNumber" to JsonPrimitive("NEW-UTR"), "vatNumber" to JsonPrimitive("GB1")))
+        assertEquals(OwnSave.Saved, writer().saveBillingDetails(session, vatNumber = "GB2", utrNumber = null, shownVat = "GB1", shownUtr = "OLD-UTR"))
+        assertEquals("NEW-UTR" to "GB2", taxWrites.single().let { it["utrNumber"] to it["vatNumber"] })
+        // The same for one queued without a signal: the number alone waits, and goes over what is stored when it is sent.
+        online.value = false
+        assertEquals(OwnSave.Queued, writer().saveBillingDetails(session, vatNumber = null, utrNumber = "", shownVat = "GB2", shownUtr = "NEW-UTR"))
+        val waiting = store.entries.value.single().partial()
+        assertEquals(JsonObject(mapOf("utrNumber" to JsonPrimitive(""))) to true, waiting.set to waiting.taxNumbersOnly)
+        assertEquals("what the page showed goes with it", JsonObject(mapOf("utrNumber" to JsonPrimitive("NEW-UTR"))), waiting.before)
+        sink.docs[taxIds] = JsonObject(mapOf("utrNumber" to JsonPrimitive("NEW-UTR"), "vatNumber" to JsonPrimitive("GB3")))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals("" to "GB3", taxWrites.last().let { it["utrNumber"] to it["vatNumber"] })
+    }
+
+    /** Nothing private yet: the number an older app left on the user document stays the person's. */
+    @Test fun theOtherNumberComesFromTheOldCopyWhenNothingIsPrivateYet() = runTest {
+        sink.docs["users/u1"] = JsonObject(mapOf("utrNumber" to JsonPrimitive("55")))
+        assertEquals(OwnSave.Saved, writer().saveBillingDetails(session, vatNumber = "GB2", utrNumber = null))
+        assertEquals("55" to "GB2", taxWrites.single().let { it["utrNumber"] to it["vatNumber"] })
     }
 
     // MARK: Known issue #718: the VAT and UTR an older app left on `users/{uid}` go after the private save, never before.
@@ -179,51 +210,44 @@ class OwnAccountWriterTest {
     )
 
     @Test fun theOldCopiesAreRemovedAfterThePrivateSave() = runTest {
+        sink.onUpdate = { assertEquals("the private document is there first", 1, taxWrites.size) }
         assertEquals(OwnSave.Saved, writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999"))
-        assertEquals(listOf("users/u1/private/taxIds", "users/u1"), sink.written.map { it.first })
-        assertEquals(oldCopiesOff, sink.written.last().second)
+        assertEquals("users/u1" to oldCopiesOff, sink.written.single())
     }
 
     @Test fun aRefusedPrivateSaveRemovesNothing() = runTest {
-        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        sink.transactionErrors += Refusal("permission-denied")
         val out = writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999")
         assertTrue("$out", out is OwnSave.Failed)
-        assertEquals(listOf("users/u1/private/taxIds"), sink.written.map { it.first })
+        assertTrue(taxWrites.isEmpty() && sink.written.isEmpty())
     }
 
     /** As web's `.catch(() => undefined)` and iOS's logged failure: the private document already wins on every read. */
     @Test fun aFailedRemovalIsStillSaved() = runTest {
         sink.onUpdate = { path -> if (path == "users/u1") sink.answerAtOnce = Result.failure(Refusal("unavailable")) }
         assertEquals(OwnSave.Saved, writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999"))
-        assertEquals(2, sink.written.size)
+        assertEquals(1 to 1, taxWrites.size to sink.written.size)
     }
 
+    /** A slow server: a save made over the stored numbers is never left pending. The old copies go only once it is confirmed. */
     @Test fun aSaveTheServerConfirmsLateRemovesTheOldCopiesThen() = runTest {
-        sink.answerAtOnce = null
-        val w = OwnAccountWriter(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), store, online, now = { 5L }, newId = { "q1" },
-            lateScope = backgroundScope,
-        )
-        assertEquals(OwnSave.PendingSync, w.saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999"))
-        assertEquals("nothing is removed while the private save is not confirmed", listOf("users/u1/private/taxIds"), sink.written.map { it.first })
-        val private = sink.finish!!
-        sink.answerAtOnce = Result.success(Unit)
-        private(null)
+        sink.holdTransactions = true
+        val saving = async { writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999") }
         testScheduler.runCurrent()
-        assertEquals(listOf("users/u1/private/taxIds", "users/u1"), sink.written.map { it.first })
-        assertEquals(oldCopiesOff, sink.written.last().second)
+        assertTrue("nothing is removed while the private save is not confirmed", saving.isActive && sink.written.isEmpty())
+        sink.heldTransaction!!()
+        assertEquals(OwnSave.Saved, saving.await())
+        assertEquals("users/u1" to oldCopiesOff, sink.written.single())
     }
 
     @Test fun aSaveTheServerRefusesLateRemovesNothing() = runTest {
-        sink.answerAtOnce = null
-        val w = OwnAccountWriter(
-            engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), store, online, now = { 5L }, newId = { "q1" },
-            lateScope = backgroundScope,
-        )
-        assertEquals(OwnSave.PendingSync, w.saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999"))
-        sink.finish!!(Refusal("permission-denied"))
+        sink.holdTransactions = true
+        sink.transactionErrors += Refusal("permission-denied")
+        val saving = async { writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999") }
         testScheduler.runCurrent()
-        assertEquals(listOf("users/u1/private/taxIds"), sink.written.map { it.first })
+        sink.heldTransaction!!()
+        assertTrue(saving.await() is OwnSave.Failed)
+        assertTrue(taxWrites.isEmpty() && sink.written.isEmpty())
     }
 
     /** Offline: one queued change, and the queue sends the private document first, then removes the old copies. */
@@ -231,10 +255,10 @@ class OwnAccountWriterTest {
         online.value = false
         assertEquals(OwnSave.Queued, writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999"))
         assertEquals(1, store.entries.value.size)
-        assertTrue(sink.written.isEmpty())
+        assertTrue(taxWrites.isEmpty() && sink.written.isEmpty())
+        sink.onUpdate = { assertEquals("the private document is there first", 1, taxWrites.size) }
         assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
-        assertEquals(listOf("users/u1/private/taxIds", "users/u1"), sink.written.map { it.first })
-        assertEquals(oldCopiesOff, sink.written.last().second)
+        assertEquals("users/u1" to oldCopiesOff, sink.written.single())
         assertTrue(store.entries.value.isEmpty())
     }
 
@@ -247,14 +271,14 @@ class OwnAccountWriterTest {
         writer().saveBillingDetails(session, vatNumber = "GB-OLD", utrNumber = "111")
         online.value = true
         assertEquals(OwnSave.Queued, writer().saveBillingDetails(session, vatNumber = "GB-NEW", utrNumber = "222"))
-        assertTrue(sink.sets.isEmpty())
+        assertTrue(taxWrites.isEmpty())
         replayer().replay("u1")
-        assertEquals("GB-NEW", sink.sets.last().second["vatNumber"])
-        assertEquals("222", sink.sets.last().second["utrNumber"])
+        assertEquals("GB-NEW", taxWrites.single()["vatNumber"])
+        assertEquals("222", taxWrites.single()["utrNumber"])
         assertTrue(store.entries.value.isEmpty())
         // Nothing waits any more: the next save goes straight to the server.
         assertEquals(OwnSave.Saved, writer().saveBillingDetails(session, vatNumber = "GB-3", utrNumber = "333"))
-        assertEquals("GB-3", sink.sets.last().second["vatNumber"])
+        assertEquals("GB-3", taxWrites.last()["vatNumber"])
     }
 
     /** The same for a notification switch turned on without a signal and off again with one. */
@@ -272,9 +296,9 @@ class OwnAccountWriterTest {
     @Test fun aQueuedSaveThatIsRefusedRemovesNothing() = runTest {
         online.value = false
         writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999")
-        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        sink.transactionErrors += Refusal("permission-denied")
         assertEquals(ReplayReport(0, 0, 1), replayer().replay("u1"))
-        assertEquals(listOf("users/u1/private/taxIds"), sink.written.map { it.first })
+        assertTrue(taxWrites.isEmpty() && sink.written.isEmpty())
     }
 
     @Test fun aQueuedSaveConfirmedLateRemovesTheOldCopiesOnlyForTheSameAccount() = runTest {
@@ -282,16 +306,16 @@ class OwnAccountWriterTest {
             sink.written.clear()
             online.value = false
             writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999")
-            sink.answerAtOnce = null
+            sink.holdTransactions = true
             val replayer = replayer()
-            replayer.replay("u1")
-            assertEquals(listOf("users/u1/private/taxIds"), sink.written.map { it.first })
-            val private = sink.finish!!
-            sink.answerAtOnce = Result.success(Unit)
-            if (!stillSignedIn) replayer.signedIn("someone-else")
-            private(null)
+            val pass = async { replayer.replay("u1") }
             testScheduler.runCurrent()
-            assertEquals(if (stillSignedIn) 2 else 1, sink.written.size)
+            assertTrue(sink.written.isEmpty())
+            if (!stillSignedIn) replayer.signedIn("someone-else")
+            sink.holdTransactions = false
+            sink.heldTransaction!!()
+            pass.await()
+            assertEquals("signed in still: $stillSignedIn", if (stillSignedIn) 1 else 0, sink.written.size)
         }
     }
 
@@ -301,16 +325,16 @@ class OwnAccountWriterTest {
         writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "999")
         sink.onUpdate = { path -> if (path == "users/u1") sink.answerAtOnce = Result.failure(Refusal("unavailable")) }
         assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
-        assertEquals(2, sink.written.size)
+        assertEquals(1 to 1, taxWrites.size to sink.written.size)
         assertTrue(store.entries.value.isEmpty())
     }
 
     @Test fun aTooLongValueIsRefusedByTheRulebookAndNothingIsWritten() = runTest {
         assertEquals(OwnSave.Invalid("too_long"), writer().saveBillingDetails(session, vatNumber = "1".repeat(21), utrNumber = ""))
-        assertTrue(sink.written.isEmpty())
+        assertTrue(sink.written.isEmpty() && taxWrites.isEmpty())
     }
 
-    @Test fun offlineBillingDetailsAreQueuedWhole() = runTest {
+    @Test fun offlineBillingDetailsAreQueued() = runTest {
         online.value = false
         assertEquals(OwnSave.Queued, writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = "12345"))
         val p = store.entries.value.single().partial()

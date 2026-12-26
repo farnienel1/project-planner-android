@@ -320,13 +320,13 @@ class EditUserControllerTest {
     }
 
     @Test
-    fun billingDetailsAreSavedAsTypedOverTheStoredValues() = runTest {
+    fun onlyTheTypedTaxNumberIsSaved() = runTest {
         val run = start()
         run.controller.setUtr(SensitiveDraft(typed = "999"))
         runCurrent()
         run.controller.save()
         runCurrent()
-        assertEquals("GB1" to "999", run.editing.saves.single().sensitive)
+        assertEquals("the VAT number was not touched here (1.190.0, point 43)", null to "999", run.editing.saves.single().sensitive)
     }
 
     /** Review of #718: numbers that could not be read are never saved, whatever was typed before the read failed. */

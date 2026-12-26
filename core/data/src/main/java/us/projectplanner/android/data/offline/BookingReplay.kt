@@ -1,8 +1,10 @@
 package us.projectplanner.android.data.offline
 
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.BookingCancelledNotices
 import us.projectplanner.android.data.CancelledBooking
@@ -20,6 +22,8 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.BookingRef
 import us.projectplanner.android.rulebook.CreateDocument
+import us.projectplanner.android.rulebook.KeptBefore
+import us.projectplanner.android.rulebook.KeptChangeDecision
 import us.projectplanner.android.rulebook.OfflineDeleteDecision
 import us.projectplanner.android.rulebook.OfflineRefusalDecision
 import us.projectplanner.android.rulebook.OfflineReplaceDecision
@@ -41,6 +45,7 @@ import us.projectplanner.android.rulebook.bookingTombstoneWriteFields
 import us.projectplanner.android.rulebook.canDeleteBooking
 import us.projectplanner.android.rulebook.clashJobPlaceLabel
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.keptChangeDecision
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.offlineDeleteRefusalDecision
 import us.projectplanner.android.rulebook.offlineDeleteReplayDecision
@@ -98,6 +103,8 @@ internal class BookingReplay(
     /** The overtime reopen notice for a booking the replay changed or deleted (RULEBOOK §25). */
     private val reopened: OvertimeReopenNotices = OvertimeReopenNotices.None,
 ) {
+    private val json = Json { ignoreUnknownKeys = true }
+
     /** A queued create or edit. [late] hears a write Firestore held past its wait (see [FirestoreWriter.update]). */
     suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit): ReplayOutcome {
         val path = bookingPath(entry, payload.collection, payload.documentId)
@@ -656,9 +663,9 @@ internal class BookingReplay(
         reason: String,
         live: SyncSummaryBooking?,
         liveRead: Boolean,
-    ) {
+    ): Boolean {
         val jobs = jobs(entry)
-        record(
+        return record(
             entry, OfflineSyncResultKind.REPLACE, reason,
             attempted = payload.booking.summary,
             replaced = payload.replaced.mapNotNull { row ->
@@ -669,6 +676,99 @@ internal class BookingReplay(
         )
     }
 
+    /**
+     * Any queued change on the "Not synced" page with [reason]: one that is not sent any more (`waitingChangesPlan` `notSent`),
+     * or one somebody else's change overtook (`keptChangeDecision`). False when it could not be kept there: it is then never
+     * taken out of the queue, so nothing is lost without a word.
+     */
+    suspend fun notSynced(entry: OutboxEntry, reason: String): Boolean = when (entry.operation) {
+        OutboxOperation.BOOKING_REPLACE -> payload<BookingReplacePayload>(entry).let { replace ->
+            if (replace == null) record(entry, OfflineSyncResultKind.REPLACE, reason, attempted = null)
+            else recordReplace(entry, replace, reason, live = null, liveRead = false)
+        }
+        OutboxOperation.BOOKING_DELETE ->
+            record(entry, OfflineSyncResultKind.DELETE, reason, attempted = payload<BookingDeletePayload>(entry)?.summary)
+        OutboxOperation.BOOKING_SAVE ->
+            record(entry, OfflineSyncResultKind.EDIT, reason, attempted = payload<BookingSavePayload>(entry)?.summary)
+        else -> record(entry, OfflineSyncResultKind.EDIT, reason, attempted = null)
+    }
+
+    private inline fun <reified T> payload(entry: OutboxEntry): T? =
+        runCatching { json.decodeFromJsonElement<T>(entry.payload) }.getOrNull()
+
+    /**
+     * Whether a change kept through a sign-out may still be sent (`keptChangeDecision`, 1.190.0, point 46): null when it may,
+     * else what it comes to. The server's copy is read first, with a booking's tombstone. Unlike a change that was never put
+     * aside, it is not sent when that read is refused, except a new record's (a missing document's read may be refused). A
+     * queued delete or Replace has its own checks, and typed tax numbers are checked where they are written.
+     */
+    suspend fun keptCheck(entry: OutboxEntry): ReplayOutcome? {
+        val path: String
+        val tombstonePath: String?
+        val before: (JsonObject) -> KeptBefore
+        val write: RulebookWrite
+        when (entry.operation) {
+            OutboxOperation.BOOKING_SAVE -> {
+                val save = payload<BookingSavePayload>(entry) ?: return null
+                val tombstone = engine.bookingTombstonePath(entry.organizationId, save.documentId) ?: return ReplayOutcome.NoRules
+                path = bookingPath(entry, save.collection, save.documentId)
+                tombstonePath = tombstone.value
+                write = RulebookWrite(save.set, save.remove)
+                before = { if (save.isCreate) KeptBefore.NewRecord else save.previous?.let { KeptBefore.Known(write.before(it)) } ?: KeptBefore.Unknown }
+            }
+            OutboxOperation.LEAVE_CREATE -> {
+                val create = payload<DocumentCreatePayload>(entry) ?: return null
+                path = create.documentPath
+                tombstonePath = null
+                write = RulebookWrite(create.set)
+                before = { KeptBefore.NewRecord }
+            }
+            OutboxOperation.PARTIAL_UPDATE -> {
+                val change = payload<PartialUpdatePayload>(entry)?.takeUnless { it.taxNumbersOnly } ?: return null
+                path = change.documentPath
+                tombstonePath = null
+                write = RulebookWrite(change.set, change.remove)
+                before = { change.before?.let { KeptBefore.Known(it) } ?: KeptBefore.Unknown }
+            }
+            else -> return null
+        }
+        val read = writer.transaction(entry.userId, SyncWriteTrigger.OFFLINE_REPLAY) {
+            read(path) to (tombstonePath?.let { read(it) } != null)
+        }
+        val known = before(JsonObject(emptyMap()))
+        if (read !is TransactionResult.Committed) return unreadKept(entry, read, isCreate = known == KeptBefore.NewRecord)
+        // A document written with merge may not be there yet: that is the same as one with none of these fields.
+        val mayBeMissing = entry.operation == OutboxOperation.PARTIAL_UPDATE && payload<PartialUpdatePayload>(entry)?.mergesDocument == true
+        val live = read.value.first ?: if (mayBeMissing) JsonObject(emptyMap()) else null
+        val shown = live?.let { if (known == KeptBefore.NewRecord) it else write.before(it) }
+        return when (engine.keptChangeDecision(known, write.after(), shown, tombstoned = read.value.second) ?: return ReplayOutcome.NoRules) {
+            KeptChangeDecision.SEND -> null
+            // A new record that is there already is told and left alone by its own replay ([createdAlready], [create]).
+            KeptChangeDecision.ALREADY_SAVED -> if (known == KeptBefore.NewRecord) null else ReplayOutcome.Sent
+            KeptChangeDecision.REFUSE_CHANGED -> overtaken(entry, KeptChangeDecision.REFUSE_CHANGED)
+            KeptChangeDecision.GONE -> overtaken(entry, KeptChangeDecision.GONE)
+        }
+    }
+
+    /** `refuseChanged` and `gone` write nothing and go on the "Not synced" page. */
+    suspend fun overtaken(entry: OutboxEntry, decision: KeptChangeDecision): ReplayOutcome =
+        moved(entry, if (decision == KeptChangeDecision.GONE) OfflineSyncResultReason.MISSING else OfflineSyncResultReason.CHANGED)
+
+    private suspend fun moved(entry: OutboxEntry, reason: String): ReplayOutcome =
+        if (notSynced(entry, reason)) ReplayOutcome.NotSynced else ReplayOutcome.Retry(OutboxReplayer.COULD_NOT_SEND, countsAsAttempt = false)
+
+    private suspend fun unreadKept(entry: OutboxEntry, read: TransactionResult<*>, isCreate: Boolean): ReplayOutcome? = when (read) {
+        TransactionResult.RulesUnavailable -> ReplayOutcome.NoRules
+        TransactionResult.NotAllowed -> ReplayOutcome.Retry(OutboxReplayer.NOT_ALLOWED, countsAsAttempt = false)
+        is TransactionResult.Failed -> when (engine.offlineDeleteRefusalDecision(read.code)) {
+            null -> ReplayOutcome.NoRules
+            OfflineRefusalDecision.ALREADY_GONE -> if (isCreate) null else overtaken(entry, KeptChangeDecision.GONE)
+            OfflineRefusalDecision.REFUSE_PERMISSION -> if (isCreate) null else moved(entry, OfflineSyncResultReason.PERMISSION)
+            else -> ReplayOutcome.Retry(read.message, countsAsAttempt = true)
+        }
+        is TransactionResult.Committed -> null
+    }
+
     private suspend fun record(
         entry: OutboxEntry,
         kind: String,
@@ -677,9 +777,9 @@ internal class BookingReplay(
         replaced: List<SyncSummaryBooking> = emptyList(),
         live: SyncSummaryBooking? = null,
         liveRead: Boolean = false,
-    ) {
-        val store = results ?: return
-        runCatching {
+    ): Boolean {
+        val store = results ?: return true
+        return runCatching {
             store.record(OfflineSyncResultRecord(
                 id = entry.id,
                 organizationId = entry.organizationId,
@@ -692,7 +792,7 @@ internal class BookingReplay(
                 liveRead = liveRead,
                 atMs = now(),
             ))
-        }
+        }.isSuccess
     }
 
     private fun bookingPath(entry: OutboxEntry, collection: String, documentId: String) =

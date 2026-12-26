@@ -856,6 +856,9 @@ class OrgSettingsEditController(
 
     // MARK: Saving
 
+    /** What [page] showed before anything still unsaved was changed on it: only what differs from it is saved (`settingsWithMyChanges`). */
+    private inline fun <reified T> opened(page: OrgSettingsSave): T? = followers.firstOrNull { it.page == page }?.from as? T
+
     /** Save on [page] (for Working hours: apply from today). */
     fun save(page: OrgSettingsSave) {
         val s = session ?: return
@@ -883,25 +886,27 @@ class OrgSettingsEditController(
                 val (org, loaded) = hoursBase ?: (b.organization to b.policy)
                 launchSave(page) { saves.applyHoursNow(s, org, loaded, st.hours!!) }
             }
-            OrgSettingsSave.Schedule -> launchSave(page) { saves.saveScheduleOptions(s, st.schedule!!) }
-            OrgSettingsSave.CutOff -> launchSave(page) { saves.saveCutOff(s, b.cutOffClock, st.cutOff!!) }
+            OrgSettingsSave.Schedule -> opened<ScheduleOptionsDraft>(page).let { opened -> launchSave(page) { saves.saveScheduleOptions(s, st.schedule!!, opened) } }
+            OrgSettingsSave.CutOff -> opened<CutOffDraft>(page).let { opened -> launchSave(page) { saves.saveCutOff(s, b.cutOffClock, st.cutOff!!, opened) } }
             OrgSettingsSave.PayRuns -> {
                 val stored = b.payRuns!!
                 val draft = st.payRuns!!
+                val opened = opened<PayRunsDraft>(page)
                 launchSave(page) {
-                    saves.savePayRuns(s, draft, reminderChanged = draft.reminderDays != stored.reminderDays, payeChanged = draft.payePayday != stored.payePayday)
+                    saves.savePayRuns(s, draft, opened, reminderChanged = draft.reminderDays != stored.reminderDays, payeChanged = draft.payePayday != stored.payePayday)
                 }
             }
-            OrgSettingsSave.Warnings -> launchSave(page) { saves.saveWarnings(s, st.warnings!!) }
-            OrgSettingsSave.Leave -> launchSave(page) { saves.saveLeaveDefaults(s, st.leave!!) }
+            OrgSettingsSave.Warnings -> opened<WarningsDraft>(page).let { opened -> launchSave(page) { saves.saveWarnings(s, st.warnings!!, opened) } }
+            OrgSettingsSave.Leave -> opened<LeaveDefaultsDraft>(page).let { opened -> launchSave(page) { saves.saveLeaveDefaults(s, st.leave!!, opened) } }
         }
     }
 
     /** The details' save, which Discard can stop while the address is looked up: discarded then, it writes nothing. */
     private suspend fun detailsStep(session: Session, saved: JsonObject, draft: CompanyDraft, generation: Int): SettingsSave {
         if (generation != discards) return SettingsSave.NothingToSave
+        val opened = opened<CompanyDraft>(OrgSettingsSave.Company)
         return coroutineScope {
-            val job = async(start = CoroutineStart.LAZY) { saves.saveCompany(session, saved, draft) { detailsJob = null } }
+            val job = async(start = CoroutineStart.LAZY) { saves.saveCompany(session, saved, draft, opened) { detailsJob = null } }
             detailsJob = job
             try {
                 job.await()

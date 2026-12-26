@@ -42,6 +42,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.data.PERSONAL_AUDIT
 import us.projectplanner.android.data.SiteAuditDraft
 import us.projectplanner.android.data.SiteAuditDraftItem
 import us.projectplanner.android.data.SiteAuditDraftJob
@@ -453,6 +454,19 @@ class SiteAuditCreateContentTest {
     }
 
     /** P130 (f): the submitted audit's PDF asks as the saved one's. */
+    /** A personal audit waiting for a signal (1.190.0, point 64) is sent or discarded here; its PDF is on its own page. */
+    @Test fun aWaitingPersonalAuditHasNoJobPdf() {
+        val own = draft.copy(job = SiteAuditDraftJob("", PERSONAL_AUDIT, "J-1", "Shop"))
+        var state by mutableStateOf<SiteAuditSendState>(SiteAuditSendState.Waiting)
+        rule.setContent { SiteAuditCreateContent(base.copy(step = SiteAuditStep.Submitted, draft = own), Recorder(base), onClose = {}, sending = state) }
+        rule.onNodeWithTag("siteAuditSubmitted.discard").assertExists()
+        rule.onNodeWithTag("siteAuditSubmitted.share").assertDoesNotExist()
+        state = SiteAuditSendState.Saved
+        rule.onNodeWithTag("siteAuditSubmitted.done").assertExists()
+        rule.onNodeWithTag("siteAuditSubmitted.open").assertDoesNotExist()
+        rule.onNodeWithTag("siteAuditSubmitted.share").assertDoesNotExist()
+    }
+
     @Test fun aSubmittedPdfWithPhotosMissingIsAskedAboutFirst() {
         val asked = mutableListOf<String>()
         show(

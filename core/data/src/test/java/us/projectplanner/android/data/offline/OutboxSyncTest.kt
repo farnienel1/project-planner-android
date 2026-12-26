@@ -4,6 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -55,22 +57,59 @@ class OutboxSyncTest {
         assertEquals(3, sink.written.size)
     }
 
-    /** A forced sign-out (a revoked session) clears the queue too, as every iOS sign-out does. */
-    @Test fun anySignOutClearsTheQueue() = runTest(UnconfinedTestDispatcher()) {
-        val engine = CannedEngine(cannedOfflineRules)
+    /**
+     * RULEBOOK §2 "Signed out by the app" (1.190.0, point 46): a sign-out nobody chose (a revoked session) keeps the changes
+     * for the person who made them, out of the next person's sight, says how many, and sends them when that person is back.
+     */
+    @Test fun aSignOutNobodyChoseKeepsTheQueueForThatPerson() = runTest(UnconfinedTestDispatcher()) {
+        val engine = CannedEngine(cannedWaitingRules)
+        val sink = FakeSink().apply { docs["users/u1"] = json("Old") }
         val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
         val replayer = OutboxReplayer(
-            store, FirestoreWriter(engine, FakeSink(), PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
+            store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope, waiting = WaitingChanges(engine, { "o1" }, now = { 1L }),
         )
         val uid = MutableStateFlow<String?>("u1")
-        OutboxSync(MutableStateFlow(false), uid, MutableStateFlow(true), store.changes, replayer).start(backgroundScope)
-        store.enqueue(partialEntry(id = "a"))
+        val online = MutableStateFlow(false)
+        val kept = mutableListOf<Int>()
+        OutboxSync(online, uid, MutableStateFlow(true), store.changes, replayer, onKept = { kept += it }).start(backgroundScope)
+        store.enqueue(partialEntry(id = "a", before = mapOf("firstName" to "Old")))
         testScheduler.runCurrent()
-        assertEquals(1, store.entries.value.size)
         uid.value = null
         testScheduler.runCurrent()
+        assertEquals(listOf(1), kept)
+        assertEquals("nobody sees it", 0, store.entries.value.size)
+        online.value = true
+        uid.value = "u2"
+        testScheduler.runCurrent()
+        assertEquals("never as somebody else", 0, sink.written.size)
         assertEquals(0, store.entries.value.size)
+        uid.value = "u1"
+        testScheduler.runCurrent()
+        assertEquals(listOf("users/u1"), sink.written.map { it.first })
+        assertEquals("u1", sink.written.single().second["updatedBy"])
+        assertEquals(0, store.everyEntry.value.size)
     }
+
+    /** A change kept for another company goes when that company is opened, not before. */
+    @Test fun openingItsCompanySendsWhatWaitsForIt() = runTest(UnconfinedTestDispatcher()) {
+        val engine = CannedEngine(cannedWaitingRules)
+        val sink = FakeSink()
+        val open = MutableStateFlow<String?>("o2")
+        val store = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(
+            store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope, waiting = WaitingChanges(engine, { open.value }, now = { 1L }),
+        )
+        OutboxSync(MutableStateFlow(true), MutableStateFlow("u1"), MutableStateFlow(true), store.changes, replayer, openOrganizationId = open).start(backgroundScope)
+        store.enqueue(partialEntry(id = "a"))
+        testScheduler.runCurrent()
+        assertEquals(0, sink.written.size)
+        assertEquals("still theirs to see", 1, store.entries.value.size)
+        open.value = "o1"
+        testScheduler.runCurrent()
+        assertEquals(1, sink.written.size)
+    }
+
+    private fun json(firstName: String) = JsonObject(mapOf("firstName" to JsonPrimitive(firstName)))
 
     /** iOS `willEnterForegroundNotification` → `refreshConnectionAndSync`: a return to the app sends what is waiting. */
     @Test fun comingBackToTheAppStartsAPass() = runTest(UnconfinedTestDispatcher()) {

@@ -117,7 +117,7 @@ class TaskFiltersOfferedTest {
         override suspend fun blocked(): LeaveDecisionResult? = null
         override suspend fun basis(session: Session, org: OrganizationData): LeaveDecisionBasis? = null
         override suspend fun offers(basis: LeaveDecisionBasis, record: JsonObject): Answered<LeaveDecisionKind>? = null
-        override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision): LeaveDecisionResult = error("no leave here")
+        override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision, seen: JsonObject?): LeaveDecisionResult = error("no leave here")
     }
 
     private fun obj(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { it.first to JsonPrimitive(it.second) })

@@ -34,6 +34,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.ui.AskedKeyboard
@@ -341,6 +342,19 @@ class DeadlineChangeScreensTest {
         assertEquals(listOf("save"), events)
         rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.due"))
         rule.onNodeWithTag("deadlineForm.due.value", useUnmergedTree = true).assertTextEquals("Choose a day")
+    }
+
+    /** `deadlineFormKept` (1.190.0, points 39 and 40): somebody the list no longer offers stays ticked, says why, and can be taken off. */
+    @Test fun somebodyKeptOnAnEditedDeadlineSaysSo() {
+        val gone = DeadlinePerson("u-gone", "Gil Gone", "Already on this deadline", isLive = false)
+        var ui by mutableStateOf(DeadlineSample.form(edit = true).let { it.copy(people = listOf(gone) + it.people, fields = it.fields.copy(people = listOf("u-al", "u-gone"))) })
+        rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.people"))
+        rule.onNodeWithTag("deadlineForm.person.u-gone").performScrollTo().assertIsOn()
+        rule.onNodeWithText("Already on this deadline", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("deadlineForm.person.u-gone").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("u-al"), ui.fields.people)
     }
 
     @Test fun rescheduleShowsThePreviewAndWaitsForAReason() {

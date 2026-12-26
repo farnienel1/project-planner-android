@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.notifications
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -166,6 +167,8 @@ class MyNotificationsViewModel @Inject constructor(
     private val data = MutableStateFlow<AccountData?>(null)
     private var session: Session? = null
     private var engine: RulebookEngine? = null
+    /** The person's own document as last heard: what a switch queued without a signal was changed from. */
+    private var storedUser: JsonObject? = null
 
     val toggles: StateFlow<AccountLoad<List<NotificationToggle>>> = data
         .flatMapLatest { it?.notificationToggles ?: flowOf(AccountLoad.Loading) }
@@ -178,7 +181,9 @@ class MyNotificationsViewModel @Inject constructor(
         if (data.value != null) return
         this.session = session
         engine = shared.engine
-        data.value = accountData(session, shared, config, viewModelScope)
+        val account = accountData(session, shared, config, viewModelScope)
+        data.value = account
+        viewModelScope.launch { account.storedUser.collect { storedUser = it } }
         viewModelScope.launch {
             // The rulebook is asked again when it is ready after a failure, so the row does not stay without an answer.
             combine(pushTokens.status.state.map { it.lastSavedAtMs }.distinctUntilChanged(), shared.engine.state, ::Pair)
@@ -229,7 +234,7 @@ class MyNotificationsViewModel @Inject constructor(
         viewModelScope.launch {
             var next = editState.value
             try {
-                val result = writer.saveNotificationToggles(s, changed)
+                val result = writer.saveNotificationToggles(s, changed, storedUser)
                 // iOS `SettingsNotificationsHubView.save`: `Feedback.saved(true)` / `saved(false)`.
                 Feedback.saved(FeedbackOutcomes.own(result))
                 next = when (result) {

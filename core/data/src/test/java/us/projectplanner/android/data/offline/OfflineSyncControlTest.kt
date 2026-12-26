@@ -19,7 +19,7 @@ import us.projectplanner.android.data.write.Refusal
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class OfflineSyncControlTest {
-    private val engine = CannedEngine(cannedOfflineRules)
+    private val engine = CannedEngine(cannedWaitingRules)
     private val sink = FakeSink()
     private val file = MemoryOutboxFile()
     private val store = OutboxStore(engine, file, Dispatchers.Unconfined)
@@ -28,6 +28,7 @@ class OfflineSyncControlTest {
     private fun TestScope.parts(): Pair<OutboxReplayer, OfflineSyncControl> {
         val replayer = OutboxReplayer(
             store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
+            waiting = WaitingChanges(engine, { "o1" }, now = { 1L }),
         )
         return replayer to OfflineSyncControl(store, replayer, online, backgroundScope, finishSyncMillis = 5_000)
     }
@@ -83,6 +84,7 @@ class OfflineSyncControlTest {
 
     @Test fun clearOnSignOutLeavesNothingForTheNextAccount() = runTest {
         val (replayer, control) = parts()
+        replayer.signedIn("u1")
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
         store.enqueue(partialEntry(id = "a"))
         replayer.replay("u1")
@@ -93,16 +95,27 @@ class OfflineSyncControlTest {
         assertTrue(control.refused.value.isEmpty())
     }
 
-    /** RULEBOOK §29: a chosen sign-out removes the person's site audit drafts, a forced one keeps them. The queue goes either way. */
-    @Test fun onlyAChosenSignOutClearsTheDrafts() = runTest {
+    /**
+     * RULEBOOK §2 "Signed out by the app" and §29: a chosen sign-out removes the person's own changes and site audit drafts; one
+     * the app makes keeps them all, out of sight, and says how many (the site audits still to send too).
+     */
+    @Test fun onlyAChosenSignOutClearsTheQueueAndTheDrafts() = runTest {
         for (chosen in listOf(false, true)) {
-            val replayer = OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope)
+            val (replayer, _) = parts()
             var draftsCleared = false
-            val control = OfflineSyncControl(store, replayer, online, backgroundScope, alsoClear = { draftsCleared = true })
+            val audits = object : AlsoWaiting {
+                override val waiting = MutableStateFlow(2)
+                override suspend fun sendAll() = Unit
+            }
+            val control = OfflineSyncControl(store, replayer, online, backgroundScope, alsoClear = { draftsCleared = true }, others = audits)
+            replayer.signedIn("u1")
             store.enqueue(partialEntry(id = "a"))
-            control.clearOnSignOut(chosen)
+            assertEquals(if (chosen) 0 else 3, control.clearOnSignOut(chosen))
+            replayer.signedIn(null)
             assertEquals(chosen, draftsCleared)
-            assertTrue(control.entries.value.isEmpty())
+            assertTrue("nobody sees it", control.entries.value.isEmpty())
+            replayer.signedIn("u1")
+            assertEquals(if (chosen) emptyList() else listOf("a"), control.entries.value.map { it.id })
         }
     }
 
@@ -150,6 +163,7 @@ class OfflineSyncControlTest {
     @Test fun aLateFailureAfterSignOutIsDropped() = runTest {
         val (replayer, control) = parts()
         sink.answerAtOnce = null
+        replayer.signedIn("u1")
         store.enqueue(partialEntry(id = "a"))
         replayer.replay("u1")
         control.clearOnSignOut()

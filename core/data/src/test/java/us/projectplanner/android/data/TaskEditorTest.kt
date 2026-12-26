@@ -71,10 +71,10 @@ class TaskEditorTest {
 
     /**
      * The rulebook on one save of a stored task: `taskFields` gives its input back (no details as "", as the rule),
-     * `taskEditFields` answers [fields] and [message] (null fields: no answer), `taskWriteFields` answers [writes] in turn
+     * `taskEditFields` answers [fields], [message] and [refusal] (null fields: no answer), `taskWriteFields` answers [writes] in turn
      * (none left: no answer), and the reader gives a stored task's status, checklist and ticks. The rest is [canned].
      */
-    private class EditRules(val canned: Canned, val fields: JsonObject?, val message: String?, writes: List<JsonObject>) : RulebookEngine by canned {
+    private class EditRules(val canned: Canned, val fields: JsonObject?, val message: String?, writes: List<JsonObject>, val refusal: String? = null) : RulebookEngine by canned {
         val edits = mutableListOf<JsonObject>()
         val writesAsked = mutableListOf<Pair<JsonElement, JsonElement>>()
         private val writesLeft = ArrayDeque(writes)
@@ -83,7 +83,7 @@ class TaskEditorTest {
             "parseTaskDocument" -> RuleAnswer.Value(read(args[0], args[1].jsonObject))
             "taskEditFields" -> {
                 edits += args.single().jsonObject
-                fields?.let { RuleAnswer.Value(JsonObject(mapOf("fields" to it, "message" to JsonPrimitive(message)))) } ?: RuleAnswer.NoAnswer("no answer")
+                fields?.let { RuleAnswer.Value(JsonObject(mapOf("fields" to it, "message" to JsonPrimitive(message)) + listOfNotNull(refusal?.let { words -> "refusal" to JsonPrimitive(words) }))) } ?: RuleAnswer.NoAnswer("no answer")
             }
             "taskWriteFields" -> {
                 writesAsked += args[0] to args[1]
@@ -113,8 +113,8 @@ class TaskEditorTest {
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
     /** The rulebook answers [fields] for the edit, and that all of them ([set], less [remove]) are to be written. */
-    private fun rules(fields: String?, set: String? = fields, remove: List<String> = emptyList(), message: String? = null) = EditRules(
-        engine(), fields?.let { json(it) }, message, listOfNotNull(set?.let { write(it, remove) }),
+    private fun rules(fields: String?, set: String? = fields, remove: List<String> = emptyList(), message: String? = null, refusal: String? = null) = EditRules(
+        engine(), fields?.let { json(it) }, message, listOfNotNull(set?.let { write(it, remove) }), refusal,
     )
     private fun write(set: String, remove: List<String> = emptyList()) = JsonObject(mapOf("set" to json(set), "remove" to JsonArray(remove.map(::JsonPrimitive))))
 
@@ -379,14 +379,17 @@ class TaskEditorTest {
     }
 
     /** A colleague added a line while the step was open: with that line unticked the task is not completed, and the step hears of it. */
+    /** Point 38: `taskEditFields` refuses the completion; nothing is written and its words are said. */
+    private val changed = "The checklist changed while you had this task open."
+
     @Test fun aLineAddedMeanwhileStopsTheCompletion() = runTest {
         val three = """"items":[{"id":"i1","title":"Isolate supply","description":""},{"id":"i2","title":"Fit new gate","description":""},{"id":"i3","title":"Lock the gate","description":""}]"""
-        val rules = rules("""{"completionNotes":"Done",$three,"completedItemIds":["i1","i2"],$completion}""")
+        val rules = rules("""{"completionNotes":"Done",$three,"completedItemIds":["i1","i2"],$completion}""", refusal = changed)
         val sink = server(JsonObject(stored + json("{$three}")))
         val result = editor(rules, sink).complete(session(), opened(), listOf("i1", "i2"), " Done ", isAssignee = false)
         assertTrue("got $result, ${rules.canned.missed}", result is TaskSave.NotReady)
         val refused = result as TaskSave.NotReady
-        assertEquals("Tick 1 more to complete", refused.hint)
+        assertEquals("the rulebook's words, not what the open screen said", changed, refused.hint)
         assertEquals("the lines as they are stored now", listOf("i1", "i2", "i3"), refused.task!!.getValue("items").jsonArray.map { it.jsonObject.text("id") })
         assertEquals(JsonArray(listOf("i1", "i2").map(::JsonPrimitive)), refused.task!!["completedItemIds"])
         assertEquals("the lines and ticks as they are stored, and nothing else", setOf("items", "completedItemIds"), refused.stored!!.keys)

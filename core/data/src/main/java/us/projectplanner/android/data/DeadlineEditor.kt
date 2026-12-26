@@ -24,12 +24,14 @@ import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.rulebook.DeadlineChange
 import us.projectplanner.android.rulebook.DeadlineChangeBy
 import us.projectplanner.android.rulebook.DeadlineCopy
+import us.projectplanner.android.rulebook.DeadlineFormKept
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canManageDeadlines
 import us.projectplanner.android.rulebook.deadlineCompleted
 import us.projectplanner.android.rulebook.deadlineFileAttached
+import us.projectplanner.android.rulebook.deadlineFormKept
 import us.projectplanner.android.rulebook.deadlineFormOverNewer
 import us.projectplanner.android.rulebook.deadlineFormSave
 import us.projectplanner.android.rulebook.deadlineListSavePlan
@@ -104,10 +106,13 @@ data class DeadlineDraft(
         "auditId" to JsonPrimitive(siteAudit?.id.orEmpty()),
     ))
 
-    /** This form with [values] in it (`deadlineFormOverNewer`'s form). Whoever, and whichever audit, came from [stored] goes by the name stored there. */
-    internal fun with(values: JsonObject, stored: JsonObject): DeadlineDraft {
+    /**
+     * This form with [values] in it (`deadlineFormOverNewer`'s form). Whoever, and whichever audit, came from the stored
+     * deadline goes by the name stored there: [kept], `deadlineFormKept` of it with this form's own people and audit.
+     */
+    internal fun with(values: JsonObject, kept: DeadlineFormKept): DeadlineDraft {
         fun on(name: String) = values[name] == JsonPrimitive(true)
-        val names = stored.texts("assigneeUserIds").zip(stored.texts("assignees")).toMap()
+        val named = people + kept.people.map { DeadlinePerson(it.id, it.name) }
         val audit = values.text("auditId").orEmpty()
         return copy(
             title = values.text("title").orEmpty(),
@@ -118,8 +123,8 @@ data class DeadlineDraft(
             startDayKey = values.text("start"),
             critical = on("critical"),
             reminder = on("reminder"),
-            people = values.texts("people").map { id -> people.firstOrNull { it.id == id } ?: DeadlinePerson(id, names[id].orEmpty()) },
-            siteAudit = if (audit.isEmpty()) null else siteAudit?.takeIf { it.id == audit } ?: DeadlineAudit(audit, stored.text("siteAuditTitle").orEmpty()),
+            people = values.texts("people").map { id -> named.firstOrNull { it.id.equals(id, ignoreCase = true) }?.copy(id = id) ?: DeadlinePerson(id, "") },
+            siteAudit = if (audit.isEmpty()) null else siteAudit?.takeIf { it.id == audit } ?: DeadlineAudit(audit, kept.auditTitle.takeIf { kept.auditId == audit }.orEmpty()),
         )
     }
 }
@@ -289,7 +294,8 @@ class DeadlineEditor(
         change(session, job, opened, id, asked = draft, tell = true) { from, by ->
             // Made on what this phone has saved since the form was opened: only what was typed goes over it, or the form would put back the rest as it was.
             val now = if (opened == null || from == null || from == opened.item) draft else {
-                draft.with((engine.deadlineFormOverNewer(opened.item, draft.values(), from, session.timeZone) ?: return@change null).form, from)
+                val over = engine.deadlineFormOverNewer(opened.item, draft.values(), from, session.timeZone) ?: return@change null
+                draft.with(over.form, engine.deadlineFormKept(from, draft.people.map { it.id }, listOfNotNull(draft.siteAudit?.id)) ?: return@change null)
             }
             formed(session, job, from, id, now, by)
         }

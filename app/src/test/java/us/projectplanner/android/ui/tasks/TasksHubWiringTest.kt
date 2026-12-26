@@ -63,7 +63,7 @@ class TasksHubWiringTest {
             offered += record
             return Answered(LeaveDecisionKind.REQUEST)
         }
-        override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision): LeaveDecisionResult {
+        override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision, seen: JsonObject?): LeaveDecisionResult {
             decided += recordId to decision
             return LeaveDecisionResult.Saved
         }
