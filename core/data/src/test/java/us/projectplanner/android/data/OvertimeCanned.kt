@@ -56,6 +56,8 @@ internal object OvertimeCanned {
         val id = line?.get("bookingId")?.jsonPrimitive?.content
         return when (function) {
             "overtimeLineDetailText" -> "detail of $id, slot ${args[1].jsonPrimitive.content}"
+            // Which stored shift was put into words: a line with no times never shows the stored word itself.
+            "bookingShiftLabel" -> "words of ${args[0].jsonPrimitive.content}"
             "overtimeRequestLineText" -> "$id asks to ${line?.get("action")?.jsonPrimitive?.content}"
             // The totals recorded here are whole and half hours; the real words: `MyProfileRulesTest`.
             "formatOverviewHours" -> args[0].jsonPrimitive.content.removeSuffix(".0")

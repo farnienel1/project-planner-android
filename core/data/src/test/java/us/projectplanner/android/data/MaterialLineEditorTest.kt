@@ -220,6 +220,20 @@ class MaterialLineEditorTest {
         assertFalse("materialContentError" in engine.asked)
     }
 
+    /** RULEBOOK §28 (1.187.0): saving a line that has no day writes no day, never today; a day picked is stored. */
+    @Test fun anEditOfALineWithNoDayWritesNoDay() = runTest {
+        val undated = cable.copy(dayKey = "")
+        val sink = FakeSink()
+        val engine = engine()
+        assertEquals(MaterialLineSave.Saved, editor(engine, sink).update(session(), "job1", "line1", undated.copy(notes = "Level 3 plant room"), undated, null to null))
+        assertEquals(engine.missed.toString(), setOf("notes", "editedBy", "editedByUserId", "editedAt", "updatedBy", "updatedFrom", "updatedAt"), sink.written.single().second.keys)
+
+        val picked = FakeSink()
+        assertEquals(MaterialLineSave.Saved, editor(engine, picked).update(session(), "job1", "line1", undated.copy(notes = "Level 3 plant room", dayKey = "2026-12-22"), undated, null to null))
+        val fields = picked.written.single().second
+        assertEquals(engine.missed.toString(), "2026-12-22" to "TIMESTAMP(1797897600000)", fields["dayKey"] to fields["date"])
+    }
+
     @Test fun anEditOfALineDeletedElsewhereIsRefused() = runTest {
         val sink = FakeSink()
         val result = editor(engine(), sink, FakeReader(DocumentRead.Missing))

@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,6 +110,7 @@ class PhonePickerTest {
         rule.runOnIdle {
             assertEquals(1, picked.size)
             assertEquals(4L, picked.single().size())
+            assertNotNull("when it was taken goes with it, for the stamp of a proof photo", picked.single().takenAtMs)
         }
         form.cancel()
     }

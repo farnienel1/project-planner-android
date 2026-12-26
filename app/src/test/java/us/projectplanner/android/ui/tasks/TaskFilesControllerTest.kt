@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.pay.claims.LocationStrip
+import us.projectplanner.android.ui.pay.claims.PreparedEvidence
 import java.io.File
 
 /** Stand-in answers for a task's files, asked after [rest] (the recorded answers of the rest of the page). */
@@ -114,11 +115,14 @@ class TaskFilesControllerTest {
         uid = "u1", email = null, organizationId = "org1", organizationName = "Test", timeZone = "Europe/London", permissionLevel = "manager",
         user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
+    /** What was asked to be stamped (name, type, when it was taken), and what comes of it: drawn again into a new file. */
+    private val stampAsked = mutableListOf<Triple<String, String, Long>>()
+    private var stamps: (UploadSource) -> PreparedEvidence = { PreparedEvidence.Ready(source("stamped.jpg").copy(declaredType = "image/jpeg", photo = true), redrawn = true) }
     private val offered = AttachableAudit("A-7", "Riser cupboard", "Snagging", "P-104 High Street", "Mia Manager", 2, "11 Dec 2026")
 
     private fun TestScope.files(audits: Boolean = true) = TaskFilesController(
         engine,
-        TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), "not uploaded", if (audits) { _ -> flowOf(AttachableAudits.Ready(listOf(offered))) } else null),
+        TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", { _, _ -> LocationStrip.Clean }, "location", UnconfinedTestDispatcher(testScheduler)), "not uploaded", { source, type, at -> stampAsked += Triple(source.fileName, type, at); stamps(source) }, if (audits) { _ -> flowOf(AttachableAudits.Ready(listOf(offered))) } else null),
         CoroutineScope(backgroundScope.coroutineContext), session,
     ) { alerts += it }
 
@@ -224,6 +228,54 @@ class TaskFilesControllerTest {
         assertEquals(listOf(3 to 0, 4 to 0), counted)
         assertTrue(c.sendAll())
         assertEquals(TaskProof(listOf("https://files.test/done.jpg"), listOf("https://files.test/cert.pdf")), c.proof())
+    }
+
+    /** RULEBOOK §34 (1.187.0): only a proof photo of this phone's camera is stamped, with the moment it was taken. */
+    @Test fun aProofPhotoFromTheCameraIsStamped() = runTest {
+        val c = files()
+        assertTrue(c.open("T1", "", task, proof = true))
+        val shot = source("Photo.jpg").copy(photo = true, takenAtMs = 1_797_861_900_000)
+        c.pick(shot)
+        runCurrent()
+        pick(c, "library.jpg", "cert.pdf")
+        assertEquals(listOf(Triple("Photo.jpg", "image/jpeg", 1_797_861_900_000)), stampAsked)
+        assertEquals("the stamped copy goes up, not the photo", listOf("stamped.jpg", "library.jpg", "cert.pdf"), c.ui.value!!.files.map { it.name })
+        assertFalse("the photo without a stamp is gone from the phone", shot.file.exists())
+        assertTrue(c.sendAll())
+        assertEquals(TaskProof(listOf("https://files.test/stamped.jpg", "https://files.test/library.jpg"), listOf("https://files.test/cert.pdf")), c.proof())
+
+        // An attachment of the task itself is not proof: no stamp.
+        val form = files()
+        assertTrue(form.open("T9", "J1", null, proof = false))
+        form.pick(source("Photo.jpg").copy(photo = true, takenAtMs = 1))
+        runCurrent()
+        assertEquals(listOf("Photo.jpg"), form.ui.value!!.files.map { it.name })
+        assertEquals(1, stampAsked.size)
+    }
+
+    /** No stamp from the rulebook: the photo waits to be tried again. One that can't be read is refused, and gone. */
+    @Test fun aProofPhotoIsNeverAddedWithoutItsStamp() = runTest {
+        val c = files()
+        assertTrue(c.open("T1", "", task, proof = true))
+        val stamping = stamps
+        stamps = { PreparedEvidence.RulesUnavailable }
+        val shot = source("Photo.jpg").copy(photo = true, takenAtMs = 5)
+        c.pick(shot)
+        runCurrent()
+        assertTrue(c.ui.value!!.files.isEmpty() && shot.file.exists())
+        stamps = stamping
+        (alerts.single() as TaskAlert.RulesUnavailable).retry()
+        runCurrent()
+        assertEquals(listOf("stamped.jpg"), c.ui.value!!.files.map { it.name })
+        assertEquals("the same moment", listOf(5L, 5L), stampAsked.map { it.third })
+
+        stamps = { PreparedEvidence.Refused("This photo could not be read.") }
+        val broken = source("Photo.jpg").copy(photo = true, takenAtMs = 6)
+        c.pick(broken)
+        runCurrent()
+        assertEquals(TaskAlert.Failed("This photo could not be read."), alerts.last())
+        assertEquals(1, c.ui.value!!.files.size)
+        assertFalse(broken.file.exists())
     }
 
     @Test fun leavingTakesBackWhatWentUp() = runTest {

@@ -218,6 +218,16 @@ class DeadlineWriteRulesTest {
         assertTrue("$empty", "No deadlines yet" in empty.toString())
     }
 
+    /** 1.187.0: the trades of the form, the deadline's own first when it is not on the list; every sample of the contract. */
+    @Test fun theFormsTradesAsTheContract() = runTest {
+        val samples = samples("deadlineFormTrades")
+        assertEquals(listOf(null, "Electrician", "Electrical"), samples.map { it["input"].textOrNull() })
+        for (sample in samples) {
+            val said = sample.getValue("expected").jsonArray.map { it.textOrNull() }
+            assertEquals(sample["name"].textOrNull(), said, engine.deadlineFormTrades(sample["input"].textOrNull()))
+        }
+    }
+
     @Test fun theListsWordsAndChoicesAnswer() = runTest {
         val words = engine.deadlineListWords()!!
         assertEquals(listOf("due", "critical", "leastProgress", "trade", "responsible"), words.sorts.map { it.first })

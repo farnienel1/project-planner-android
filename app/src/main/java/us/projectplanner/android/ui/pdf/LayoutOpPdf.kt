@@ -14,8 +14,8 @@ import java.io.File
 
 /**
  * Draws a rulebook layout into a PDF file with Android's [PdfDocument] (owner Q33), through [LayoutOpRenderer]. Pictures
- * come from [pictures] (ref → a file on the phone), decoded one at a time as their op is drawn and let go at once, so a
- * report with many photos never holds them all in memory.
+ * come from [pictures] (ref → a file on the phone), decoded one at a time as their op is drawn. [PdfDocument] keeps what is drawn
+ * until the file is written, so [decode] gives a photo no larger than it must be; one there is no memory for is a grey box.
  *
  * Text: the rulebook lays text out in Helvetica / Helvetica-Bold, which Android does not have. Each line is drawn in the
  * phone's sans-serif (bold for bold) from the rulebook's baseline and stretched or narrowed to the rulebook's own width of

@@ -389,12 +389,15 @@ class BookingSaverTest {
     @Test fun aRefusedReplaceSaysWhenTheJobIsNoLongerTheirs() = runTest {
         fun viewer(manager: Boolean, operativeMode: Boolean = false) = Json.parseToJsonElement("""{"role":{"isManager":$manager,"isOperativeMode":$operativeMode},"ids":["u1"]}""").jsonObject
         val asked = mutableListOf<JsonArray>()
-        suspend fun said(viewer: JsonObject?, may: JsonElement): String? {
+        // staffAccess.ts `isStaffAccount`.
+        val staff: (JsonArray) -> JsonElement = { a -> a[0].jsonObject.let { JsonPrimitive(it["isOperativeMode"] != JsonPrimitive(true) && it["isManager"] == JsonPrimitive(true)) } }
+        suspend fun said(viewer: JsonObject?, may: JsonElement, isStaff: (JsonArray) -> JsonElement = staff): String? {
             stored("B-9")
             repeat(2) { sink.transactionErrors.add(Refusal("permission-denied")) }
             access = viewer?.let { ReplayBookingAccess(it, jobs = listOf(JsonObject(mapOf("id" to JsonPrimitive(input("CLASH_REPLACE").requests.first().locationId)))), managers = emptyList()) }
             val (saver, store) = saver(engine(
                 "canWriteBooking" to { a -> asked += a; may },
+                "isStaffAccount" to isStaff,
                 "bookingJobId" to { a -> a[0].jsonObject["projectId"] ?: JsonNull },
                 // As the pack: what the refused one said, as the whole message.
                 "bookingSaveOutcome" to { a ->
@@ -417,6 +420,8 @@ class BookingSaverTest {
         assertEquals("still theirs", plain, said(viewer(manager = true), JsonPrimitive(true)))
         assertEquals("the lists are not loaded", plain, said(null, JsonPrimitive(false)))
         assertEquals("no answer", plain, said(viewer(manager = true), JsonNull))
+        assertEquals("the rulebook says whose account changes bookings", "only managers", said(viewer(manager = true), JsonPrimitive(false)) { JsonPrimitive(false) })
+        assertEquals("no answer to that", plain, said(viewer(manager = true), JsonPrimitive(false)) { JsonNull })
     }
 
     @Test fun anOnlineReplaceWaitsAtMostTheAckTimeAndItsFollowUpsRunWhenItCommitsLate() = runTest {

@@ -1,5 +1,5 @@
 {
- "_about": "The packed canonical-business.js 1.164.0 asked with node for these stored lists (Europe/London, 24 Dec 2026 09:00), read by DeadlineEditorTest.kt; afterReschedule and what follows it from web lib/canonical 1.171.0, which gives every other recorded answer of these functions the same.",
+ "_about": "The packed canonical-business.js 1.164.0 asked with node for these stored lists (Europe/London, 24 Dec 2026 09:00), read by DeadlineEditorTest.kt; afterReschedule and what follows it from web lib/canonical 1.171.0, which gives every other recorded answer of these functions the same; the form saved without a due date from web lib/canonical 1.187.0, which gives every other recorded answer the same.",
  "nowMs": 1798102800000,
  "me": {
   "id": "u-mia",
@@ -1314,7 +1314,6 @@
   "create no title": "Give the deadline a title to continue.",
   "edit/theirs": "Not saved — changed or deleted on another device: First fix. Check it and try again.",
   "edit/deleted": "Not saved — changed or deleted on another device: First fix. Check it and try again.",
-  "edit undated": "Choose a due date.",
   "reschedule/theirs": "Not saved — changed or deleted on another device: First fix. Check it and try again.",
   "reschedule/deleted": "Not saved — changed or deleted on another device: First fix. Check it and try again.",
   "reschedule same day": "Pick a different date to continue",
@@ -4363,7 +4362,7 @@
       "siteAuditTitle": null
      },
      "form": {
-      "title": "Undated",
+      "title": "Undated, level 2",
       "locations": [
        "Ground Floor"
       ],
@@ -4395,9 +4394,491 @@
     }
    ],
    "answer": {
-    "ok": false,
-    "item": null,
-    "message": "Choose a due date."
+    "ok": true,
+    "item": {
+     "id": "D-2",
+     "title": "Undated, level 2",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": null,
+     "startMs": null,
+     "startDayKey": null,
+     "dueMs": null,
+     "dueDayKey": null,
+     "completedAtMs": null,
+     "assignees": [],
+     "assigneeUserIds": [],
+     "company": null,
+     "status": "notStarted",
+     "progress": 0,
+     "isCritical": false,
+     "dependsOn": [],
+     "blockedReason": null,
+     "reminderDaysBefore": 2,
+     "originalDueMs": null,
+     "history": [
+      {
+       "id": "P-9",
+       "atMs": 1796198400987,
+       "author": "Pat Lee",
+       "type": "note",
+       "dueMs": null,
+       "fromMs": null,
+       "toMs": null,
+       "reason": null,
+       "progress": null,
+       "status": null,
+       "note": "Added",
+       "completedOnMs": null,
+       "assignedTo": null,
+       "name": null
+      }
+     ],
+     "contextKind": "Project",
+     "projectId": "job-1",
+     "createdByUserId": "u-mia",
+     "fileURL": null,
+     "fileName": null,
+     "siteAuditId": null,
+     "siteAuditTitle": null
+    },
+    "message": null
+   }
+  },
+  {
+   "function": "deadlineListSavePlan",
+   "args": [
+    {
+     "projectId": "job-1",
+     "stored": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [
+        "Olly Operative"
+       ],
+       "assigneeUserIds": [
+        "u-olly"
+       ],
+       "company": "",
+       "status": "inProgress",
+       "progress": 0.5,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "A-1",
+       "siteAuditTitle": "Snagging",
+       "history": [
+        {
+         "id": "P-2",
+         "at": {
+          "seconds": 1796893200,
+          "nanoseconds": 0
+         },
+         "author": "Mia Manager",
+         "type": "progress",
+         "progress": 50
+        },
+        {
+         "id": "P-1",
+         "at": {
+          "seconds": 1796029200,
+          "nanoseconds": 123456000
+         },
+         "author": "Mia Manager",
+         "type": "created",
+         "due": {
+          "seconds": 1799366400,
+          "nanoseconds": 0
+         }
+        }
+       ],
+       "start": {
+        "seconds": 1796083200,
+        "nanoseconds": 0
+       },
+       "due": {
+        "seconds": 1799366400,
+        "nanoseconds": 0
+       }
+      },
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "P-9",
+         "at": {
+          "seconds": 1796198400,
+          "nanoseconds": 987654321
+         },
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      }
+     ],
+     "base": [
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": null,
+       "startDayKey": null,
+       "dueMs": null,
+       "dueDayKey": null,
+       "completedAtMs": null,
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": null,
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "P-9",
+         "atMs": 1796198400987,
+         "author": "Pat Lee",
+         "type": "note",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": "Added",
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": null,
+       "siteAuditTitle": null
+      }
+     ],
+     "next": [
+      {
+       "id": "D-2",
+       "title": "Undated, level 2",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": null,
+       "startMs": null,
+       "startDayKey": null,
+       "dueMs": null,
+       "dueDayKey": null,
+       "completedAtMs": null,
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": null,
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": null,
+       "reminderDaysBefore": 2,
+       "originalDueMs": null,
+       "history": [
+        {
+         "id": "P-9",
+         "atMs": 1796198400987,
+         "author": "Pat Lee",
+         "type": "note",
+         "dueMs": null,
+         "fromMs": null,
+         "toMs": null,
+         "reason": null,
+         "progress": null,
+         "status": null,
+         "note": "Added",
+         "completedOnMs": null,
+         "assignedTo": null,
+         "name": null
+        }
+       ],
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": null,
+       "fileName": null,
+       "siteAuditId": null,
+       "siteAuditTitle": null
+      }
+     ],
+     "loaded": [
+      {
+       "id": "D-2",
+       "title": "Undated",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "contextKind": "Project",
+       "projectId": "JOB-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "P-9",
+         "at": {
+          "seconds": 1796198400,
+          "nanoseconds": 987654321
+         },
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "answer": {
+    "changed": true,
+    "rows": [
+     {
+      "source": "stored",
+      "index": 0
+     },
+     {
+      "source": "next",
+      "id": "D-2",
+      "item": {
+       "id": "D-2",
+       "title": "Undated, level 2",
+       "location": "Ground Floor",
+       "locations": [
+        "Ground Floor"
+       ],
+       "trade": "General",
+       "detail": "",
+       "start": null,
+       "due": null,
+       "completedAt": null,
+       "assignees": [],
+       "assigneeUserIds": [],
+       "company": "",
+       "status": "notStarted",
+       "progress": 0,
+       "isCritical": false,
+       "dependsOn": [],
+       "blockedReason": "",
+       "reminderDaysBefore": 2,
+       "originalDue": null,
+       "contextKind": "Project",
+       "projectId": "job-1",
+       "createdByUserId": "u-mia",
+       "fileURL": "",
+       "fileName": "",
+       "siteAuditId": "",
+       "siteAuditTitle": "",
+       "history": [
+        {
+         "id": "P-9",
+         "at": 1796198400987,
+         "author": "Pat Lee",
+         "type": "note",
+         "note": "Added"
+        }
+       ]
+      },
+      "timestampFields": [
+       "history.0.at"
+      ]
+     }
+    ],
+    "notApplied": [],
+    "message": null,
+    "set": {
+     "projectId": "JOB-1"
+    },
+    "serverTimeFields": [
+     "updatedAt"
+    ],
+    "assignments": {
+     "documentId": "deadlineAssignments",
+     "fieldPath": [
+      "projects",
+      "JOB-1"
+     ],
+     "value": [
+      "u-olly"
+     ],
+     "createFields": {
+      "projects": {
+       "JOB-1": [
+        "u-olly"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "function": "parseDeadlineItem",
+   "args": [
+    {
+     "id": "D-2",
+     "title": "Undated, level 2",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": "",
+     "start": null,
+     "due": null,
+     "completedAt": null,
+     "assignees": [],
+     "assigneeUserIds": [],
+     "company": "",
+     "status": "notStarted",
+     "progress": 0,
+     "isCritical": false,
+     "dependsOn": [],
+     "blockedReason": "",
+     "reminderDaysBefore": 2,
+     "originalDue": null,
+     "contextKind": "Project",
+     "projectId": "job-1",
+     "createdByUserId": "u-mia",
+     "fileURL": "",
+     "fileName": "",
+     "siteAuditId": "",
+     "siteAuditTitle": "",
+     "history": [
+      {
+       "id": "P-9",
+       "at": 1796198400987,
+       "author": "Pat Lee",
+       "type": "note",
+       "note": "Added"
+      }
+     ]
+    },
+    {
+     "projectId": "job-1",
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "id": "D-2",
+    "title": "Undated, level 2",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": null,
+    "startMs": null,
+    "startDayKey": null,
+    "dueMs": null,
+    "dueDayKey": null,
+    "completedAtMs": null,
+    "assignees": [],
+    "assigneeUserIds": [],
+    "company": null,
+    "status": "notStarted",
+    "progress": 0,
+    "isCritical": false,
+    "dependsOn": [],
+    "blockedReason": null,
+    "reminderDaysBefore": 2,
+    "originalDueMs": null,
+    "history": [
+     {
+      "id": "P-9",
+      "atMs": 1796198400987,
+      "author": "Pat Lee",
+      "type": "note",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": null,
+      "status": null,
+      "note": "Added",
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     }
+    ],
+    "contextKind": "Project",
+    "projectId": "job-1",
+    "createdByUserId": "u-mia",
+    "fileURL": null,
+    "fileName": null,
+    "siteAuditId": null,
+    "siteAuditTitle": null
    }
   },
   {

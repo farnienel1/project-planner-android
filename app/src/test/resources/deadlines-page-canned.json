@@ -1,5 +1,5 @@
 {
- "_about": "The packed canonical-business.js 1.164.0 asked with node for these deadlines (Europe/London, 24 Dec 2026 09:00), read by DeadlinesPresentTest.kt and DeadlineEditControllerTest.kt; deadlineFormValues and deadlineFormOverNewer from web lib/canonical 1.171.0, which answers their contract samples as the packed script does; the ones with a picked file from web lib/canonical 1.179.0, which gives the other recorded answers of deadlineFormOverNewer the same.",
+ "_about": "The packed canonical-business.js 1.164.0 asked with node for these deadlines (Europe/London, 24 Dec 2026 09:00), read by DeadlinesPresentTest.kt and DeadlineEditControllerTest.kt; deadlineFormValues and deadlineFormOverNewer from web lib/canonical 1.171.0, which answers their contract samples as the packed script does; the ones with a picked file from web lib/canonical 1.179.0, which gives the other recorded answers of deadlineFormOverNewer the same; tradeValue and deadlineFormTrades from web lib/canonical 1.187.0, which gives every other recorded answer the same.",
  "nowMs": 1798102800000,
  "raws": [
   {
@@ -518,6 +518,7 @@
     "General",
     "Joinery"
    ],
+   "tradeValue": "All trades",
    "locationOptions": [
     "All locations",
     "Ground Floor",
@@ -884,6 +885,7 @@
     "General",
     "Joinery"
    ],
+   "tradeValue": "All trades",
    "locationOptions": [
     "All locations",
     "Ground Floor",
@@ -964,6 +966,7 @@
    "tradeOptions": [
     "All trades"
    ],
+   "tradeValue": "All trades",
    "locationOptions": [
     "All locations",
     "Ground Floor"
@@ -1034,6 +1037,7 @@
    "tradeOptions": [
     "All trades"
    ],
+   "tradeValue": "All trades",
    "locationOptions": [
     "All locations"
    ],
@@ -1103,6 +1107,7 @@
    "tradeOptions": [
     "All trades"
    ],
+   "tradeValue": "All trades",
    "locationOptions": [
     "All locations"
    ],
@@ -1174,6 +1179,7 @@
     "General",
     "Joinery"
    ],
+   "tradeValue": "All trades",
    "locationOptions": [
     "All locations",
     "Ground Floor",
@@ -1491,6 +1497,156 @@
       "dueDayText": "Tue 1 Jun",
       "bar": null,
       "dueAt": null
+     }
+    ],
+    "empty": null
+   },
+   "empty": null
+  },
+  "oneTrade": {
+   "tabs": [
+    {
+     "key": "all",
+     "label": "All",
+     "count": 5
+    },
+    {
+     "key": "overdue",
+     "label": "Overdue",
+     "count": 1
+    },
+    {
+     "key": "thisWeek",
+     "label": "This week",
+     "count": 0
+    },
+    {
+     "key": "behindPace",
+     "label": "Behind pace",
+     "count": 1
+    },
+    {
+     "key": "completed",
+     "label": "Completed",
+     "count": 1
+    }
+   ],
+   "summary": "1 of 5 complete · 1 on time · Next: Steels, Sun 20 Dec",
+   "tradeOptions": [
+    "All trades",
+    "General",
+    "Joinery"
+   ],
+   "tradeValue": "Joinery",
+   "locationOptions": [
+    "All locations",
+    "Ground Floor",
+    "Lift 2",
+    "Plant deck"
+   ],
+   "responsibleOptions": [
+    {
+     "value": "Everyone",
+     "label": "Everyone"
+    },
+    {
+     "value": "id:u-gone",
+     "label": "Gone Person"
+    },
+    {
+     "value": "id:u-olly",
+     "label": "Olly Operative"
+    }
+   ],
+   "responsibleValue": "Everyone",
+   "filtersActive": true,
+   "groups": [
+    {
+     "id": "later",
+     "title": "Later",
+     "tone": null,
+     "showFloors": true,
+     "canCollapse": false,
+     "rows": [
+      {
+       "id": "D-1",
+       "title": "First fix",
+       "view": {
+        "status": "behindPace",
+        "statusLabel": "Behind pace",
+        "tone": "amber",
+        "group": "later",
+        "tabs": [
+         "all",
+         "behindPace"
+        ],
+        "daysRemaining": 15,
+        "dueText": "Due in 15 days",
+        "pill": "15d",
+        "progressPercent": 50,
+        "expectedPercent": 61,
+        "paceText": "50% · expected 61%"
+       },
+       "edge": "amber",
+       "done": false,
+       "critical": false,
+       "floors": [
+        "Ground Floor",
+        "Plant deck",
+        "Lift 2"
+       ],
+       "trade": "Joinery",
+       "dayText": "Fri 8 Jan 2027",
+       "movedText": "Moved 3 days from 5 Jan",
+       "blockedReason": null,
+       "initials": [
+        "OO",
+        "GP"
+       ]
+      }
+     ]
+    }
+   ],
+   "timeline": {
+    "days": 42,
+    "startDayKey": "2026-12-17",
+    "todayAt": 7.5,
+    "weeks": [
+     "w/c 17 Dec",
+     "w/c 24 Dec",
+     "w/c 31 Dec",
+     "w/c 7 Jan",
+     "w/c 14 Jan",
+     "w/c 21 Jan"
+    ],
+    "rows": [
+     {
+      "id": "D-1",
+      "title": "First fix",
+      "view": {
+       "status": "behindPace",
+       "statusLabel": "Behind pace",
+       "tone": "amber",
+       "group": "later",
+       "tabs": [
+        "all",
+        "behindPace"
+       ],
+       "daysRemaining": 15,
+       "dueText": "Due in 15 days",
+       "pill": "15d",
+       "progressPercent": 50,
+       "expectedPercent": 61,
+       "paceText": "50% · expected 61%"
+      },
+      "critical": false,
+      "whenText": "Fri 8 Jan",
+      "dueDayText": "Fri 8 Jan",
+      "bar": {
+       "from": 0,
+       "days": 23
+      },
+      "dueAt": 22.5
      }
     ],
     "empty": null
@@ -3622,6 +3778,144 @@
     ],
     "message": "Not saved yet: somebody else changed this deadline while you had it open. The form now shows their changes and keeps yours. You both changed: title. Yours is shown, and saving again replaces theirs. Check it, then save again."
    }
+  },
+  {
+   "function": "deadlineFormTrades",
+   "args": [
+    null
+   ],
+   "answer": [
+    "General",
+    "Electrician",
+    "Plumber",
+    "AC Engineer",
+    "Ventilation",
+    "Gas Engineer",
+    "Carpenter",
+    "Roofer",
+    "Bricklayer",
+    "Groundworker",
+    "Finance",
+    "Contract Manager",
+    "Project Manager",
+    "Site Manager",
+    "Supervisor",
+    "Installer",
+    "Commissioning Engineer",
+    "Programmer",
+    "Scaffolder",
+    "Brick & Block",
+    "Dryliner",
+    "Painter & Decorator",
+    "Demolition Operative",
+    "Steel Fixer",
+    "Plant Operator",
+    "Other"
+   ]
+  },
+  {
+   "function": "deadlineFormTrades",
+   "args": [
+    "Joinery"
+   ],
+   "answer": [
+    "Joinery",
+    "General",
+    "Electrician",
+    "Plumber",
+    "AC Engineer",
+    "Ventilation",
+    "Gas Engineer",
+    "Carpenter",
+    "Roofer",
+    "Bricklayer",
+    "Groundworker",
+    "Finance",
+    "Contract Manager",
+    "Project Manager",
+    "Site Manager",
+    "Supervisor",
+    "Installer",
+    "Commissioning Engineer",
+    "Programmer",
+    "Scaffolder",
+    "Brick & Block",
+    "Dryliner",
+    "Painter & Decorator",
+    "Demolition Operative",
+    "Steel Fixer",
+    "Plant Operator",
+    "Other"
+   ]
+  },
+  {
+   "function": "deadlineFormTrades",
+   "args": [
+    "Plumbing"
+   ],
+   "answer": [
+    "Plumbing",
+    "General",
+    "Electrician",
+    "Plumber",
+    "AC Engineer",
+    "Ventilation",
+    "Gas Engineer",
+    "Carpenter",
+    "Roofer",
+    "Bricklayer",
+    "Groundworker",
+    "Finance",
+    "Contract Manager",
+    "Project Manager",
+    "Site Manager",
+    "Supervisor",
+    "Installer",
+    "Commissioning Engineer",
+    "Programmer",
+    "Scaffolder",
+    "Brick & Block",
+    "Dryliner",
+    "Painter & Decorator",
+    "Demolition Operative",
+    "Steel Fixer",
+    "Plant Operator",
+    "Other"
+   ]
+  },
+  {
+   "function": "deadlineFormTrades",
+   "args": [
+    "General"
+   ],
+   "answer": [
+    "General",
+    "Electrician",
+    "Plumber",
+    "AC Engineer",
+    "Ventilation",
+    "Gas Engineer",
+    "Carpenter",
+    "Roofer",
+    "Bricklayer",
+    "Groundworker",
+    "Finance",
+    "Contract Manager",
+    "Project Manager",
+    "Site Manager",
+    "Supervisor",
+    "Installer",
+    "Commissioning Engineer",
+    "Programmer",
+    "Scaffolder",
+    "Brick & Block",
+    "Dryliner",
+    "Painter & Decorator",
+    "Demolition Operative",
+    "Steel Fixer",
+    "Plant Operator",
+    "Other"
+   ]
   }
  ]
 }

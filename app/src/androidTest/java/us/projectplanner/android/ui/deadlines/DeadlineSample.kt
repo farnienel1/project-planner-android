@@ -43,7 +43,7 @@ internal object DeadlineSample {
     fun list(groups: List<DeadlineGroupUi>, empty: DeadlineEmptyUi? = null, choices: DeadlineListChoices = none, active: Boolean = false, timeline: DeadlineTimelineUi = this.timeline) = DeadlineListUi(
         summary = "0 of 1 complete · 0 on time · Next: 1st fix, Thu 10 Dec", tabs = tabs, groups = groups, empty = empty, timeline = timeline,
         filters = DeadlineFiltersUi(
-            choices = choices, none = none, trades = listOf("All trades", "Electrical", "Joinery"), locations = listOf("All locations", "Ground Floor"),
+            choices = choices, none = none, trades = listOf("All trades", "Electrical", "Joinery"), tradeValue = choices.trade.orEmpty(), locations = listOf("All locations", "Ground Floor"),
             responsible = listOf("Everyone" to "Everyone", "u-al" to "Al Op"), responsibleValue = choices.responsible.orEmpty(),
             groupings = listOf("date" to "By date", "location" to "By floor", "trade" to "By trade", "assignee" to "By person"),
             sorts = listOf("due" to "Due date", "critical" to "Critical path first", "leastProgress" to "Least progress first"), active = active,

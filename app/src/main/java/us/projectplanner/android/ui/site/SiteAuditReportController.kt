@@ -56,11 +56,14 @@ fun interface ReportPictureLoader {
 
 /**
  * Writes the drawn PDF ([LayoutOpPdf] in the app). [missingPictureFill] is the `#RRGGBB` of the box of a picture that
- * could not be drawn; a picture longer than [maxLongEdge] pixels is drawn again at that size. Null when it could not be written.
+ * could not be drawn; a photo longer than [maxLongEdge] pixels is drawn again at that size. Null when it could not be written.
  */
 fun interface ReportPdfWriter {
-    suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String, maxLongEdge: Int): File?
+    suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String, maxLongEdge: Int): WrittenReport?
 }
+
+/** The PDF as written; [greyBoxes]: the refs of the pictures that could not be drawn into it. */
+data class WrittenReport(val file: File, val greyBoxes: Set<String> = emptySet())
 
 /** What the report button shows. */
 sealed interface SiteAuditReportNotice {
@@ -233,18 +236,20 @@ class SiteAuditReportController(
                 photos.forEach { (id, p) -> if (p.drawable) put(id, p.file) }
                 logoPicture?.let { put(LOGO_REF, it.file) }
             }
-            // Every photo that is a grey box in the PDF, as iOS and web count them.
+            val spec = engine.siteAuditPdfPhotoSpec() ?: return Built.RulesUnavailable
+            val written = writer.write(layout, widths, drawable, missingFill, spec.maxLongEdge) ?: return Built.Failed
+            // Every photo that is a grey box in the PDF, as iOS and web count them: counted once it is drawn, as a photo that loaded can still not be.
             val withPhoto = items.filter { !it.text("imageURL").isNullOrBlank() }
-            val grey = withPhoto.map { it.text("id").orEmpty() }.filter { photos[it]?.drawable != true }
+            val grey = withPhoto.map { it.text("id").orEmpty() }.filter { photos[it]?.drawable != true || it in written.greyBoxes }
             val statuses = loaded.mapNotNull { (id, load) -> (load as? PictureLoad.Missing)?.let { id to it.status } }.toMap()
             // What each one's download came to: a file that came and cannot be shown answers 200 and is no picture.
             val answers = engine.siteAuditPhotoAnswers(grey.map { id -> if (photos[id] != null || statuses[id] == OK) OK to false else statuses[id] to null })
-                ?: return Built.RulesUnavailable
-            val missing = engine.siteAuditPdfPhotosNotice(withPhoto.size, grey.size, answers.count { it == SiteAuditPhotoAnswer.NEVER })
-                ?: return Built.RulesUnavailable
-            val spec = engine.siteAuditPdfPhotoSpec() ?: return Built.RulesUnavailable
-            val file = writer.write(layout, widths, drawable, missingFill, spec.maxLongEdge) ?: return Built.Failed
-            return Built.Ready(file, items.size, missing.value)
+            val missing = answers?.let { engine.siteAuditPdfPhotosNotice(withPhoto.size, grey.size, it.count { answer -> answer == SiteAuditPhotoAnswer.NEVER }) }
+            if (missing == null) {
+                written.file.delete()
+                return Built.RulesUnavailable
+            }
+            return Built.Ready(written.file, items.size, missing.value)
         } finally {
             all.forEach { (it as? PictureLoad.Loaded)?.picture?.file?.delete() }
         }

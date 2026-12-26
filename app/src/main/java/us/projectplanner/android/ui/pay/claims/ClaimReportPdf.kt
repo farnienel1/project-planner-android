@@ -131,9 +131,15 @@ internal class PdfPages(private val footer: String) {
 
         /**
          * Decodes an image no larger than [maxSide] on its longer side (sampled), turned upright by its EXIF orientation
-         * (as iOS draws a `UIImage`), or null.
+         * (as iOS draws a `UIImage`), or null, also when there is no memory for it.
          */
-        fun decode(file: File, maxSide: Int = 1600): Bitmap? {
+        fun decode(file: File, maxSide: Int = 1600): Bitmap? = try {
+            decodeUpright(file, maxSide)
+        } catch (e: OutOfMemoryError) {
+            null
+        }
+
+        private fun decodeUpright(file: File, maxSide: Int): Bitmap? {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

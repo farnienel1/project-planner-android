@@ -46,7 +46,8 @@ import us.projectplanner.android.rulebook.textConstant
  * @param orderUnit one of `MATERIAL_ORDER_UNITS`.
  * @param contentAmount "What's in one" as typed (blank: nothing in one).
  * @param contentMeasure the measure picked, one of the unit's `MATERIAL_ORDER_UNIT_DETAILS[unit].measures`.
- * @param dayKey the day needed, `YYYY-MM-DD` in the organisation's zone.
+ * @param dayKey the day needed, `YYYY-MM-DD` in the organisation's zone; empty for a stored line that has none, which
+ *   `materialLineFields` and `materialLineWriteFields` then save without a day (RULEBOOK §28).
  * @param status the line's workflow status as read (`draft` for a new line); a save never changes it.
  */
 data class MaterialLineInput(

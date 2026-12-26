@@ -185,6 +185,25 @@ class MaterialLineEditContentTest {
         rule.onNodeWithTag("materialLine.save").assertIsEnabled()
     }
 
+    /** RULEBOOK §28 (1.187.0): a line with no day says "No date" where its day stands, can be saved so, and its calendar opens. */
+    @Test fun aLineWithNoDaySaysSoAndCanBeSaved() {
+        var saves = 0
+        val opened = MaterialLineOpened("line1", MaterialLineInput(name = "Glue", dayKey = ""), null, null)
+        rule.setContent {
+            MaterialLineEditorContent(
+                MaterialLineEditorUi(opened, MaterialLineForm(dayKey = "", query = "Glue", name = "Glue", prefersCustom = true), units = units, noDateText = "No date"),
+                onCancel = {}, onSave = { saves++ }, onSearch = noop, onPick = {}, onUseCustom = {}, onClearMatch = {},
+                onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
+            )
+        }
+        rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.date"))
+        rule.onNodeWithTag("materialLine.date.value", useUnmergedTree = true).assertTextEquals("No date")
+        rule.onNodeWithTag("materialLine.save").performClick()
+        rule.runOnIdle { assertEquals(1, saves) }
+        rule.onNodeWithTag("materialLine.date").performClick()
+        rule.onNodeWithTag("materialLine.dayPicker").assertIsDisplayed()
+    }
+
     @Test fun aRefusedSaveSaysWhyAndWithoutTheRulesOffersTryAgain() {
         var retries = 0
         var alert: MaterialLineAlert by mutableStateOf(MaterialLineAlert.SaveFailed("Enter a quantity above 0."))
