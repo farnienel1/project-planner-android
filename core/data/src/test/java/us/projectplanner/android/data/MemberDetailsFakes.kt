@@ -44,7 +44,7 @@ private fun held(record: JsonElement?): Map<String, JsonElement> = (record as? J
  */
 internal val cannedMemberDetails: Map<String, (JsonArray) -> JsonElement> = mapOf(
     "MEMBER_DETAILS_COLLECTION" to { _ -> JsonPrimitive("memberDetails") },
-    "MEMBER_DETAILS_NOT_LOADED_MESSAGE" to { _ -> JsonPrimitive("Details not loaded.") },
+    "MEMBER_DETAILS_NOT_LOADED_MESSAGE" to { _ -> JsonPrimitive("NOT LOADED") },
     "detailsKeptHere" to { a -> a[0].jsonObject.let { JsonPrimitive(keptHere(it["organizationId"], it["homeOrganizationId"])) } },
     "memberDetailsPath" to { a ->
         val (org, id) = words(a[0]) to words(a[1])

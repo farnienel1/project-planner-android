@@ -50,7 +50,7 @@ class MemberDetailsLeaveTest {
     /** Everything else is there: the figure still waits for this company's leave settings of them, and without them there is none. */
     @Test fun noFigureBeforeTheirSettingsHereAreRead() = runTest {
         assertEquals(LeaveBalance.Loading, balance(sam(MemberDetailsRead.Loading)) { error("no figure is worked out") })
-        assertEquals(LeaveBalance.DetailsNotRead("Details not loaded."), balance(sam(MemberDetailsRead.Failed)) { error("no figure is worked out") })
+        assertEquals(LeaveBalance.DetailsNotRead("NOT LOADED"), balance(sam(MemberDetailsRead.Failed)) { error("no figure is worked out") })
         assertEquals(shown, balance(sam(MemberDetailsRead.Loaded)))
         assertEquals("at home here", shown, balance(ann))
         assertNull("no answer from the rulebook", balance(sam(MemberDetailsRead.Failed), CannedEngine(emptyMap())))
