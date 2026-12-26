@@ -728,6 +728,12 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithTag("siteAuditSubmitted.text").assertTextEquals("Saved")
     }
 
+    /** Nor while it is being made again. */
+    @Test fun aPdfBeingMadeAgainIsNotCalledReady() {
+        show(base.copy(step = SiteAuditStep.Submitted), SiteAuditSendState.Saved, report = SiteAuditReportUi(made = File("gone.pdf"), preparing = true))
+        rule.onNodeWithTag("siteAuditSubmitted.text").assertTextEquals("Saved")
+    }
+
     /** iOS `SiteAuditCreateFlowView`: the audit's type in small letters over "Items · 1" in the bar. */
     @Test fun theItemsBarSaysWhichTypeTheAuditIs() {
         show(base.copy(step = SiteAuditStep.Items))
