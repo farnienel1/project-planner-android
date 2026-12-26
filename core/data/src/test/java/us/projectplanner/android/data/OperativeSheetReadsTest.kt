@@ -1019,7 +1019,7 @@ class OperativeSheetReadsTest {
         for (private in listOf(false, true)) {
             fun reads(stored: Map<String, JsonObject> = emptyMap(), refused: Set<String> = emptySet(), failed: Set<String> = emptySet()) =
                 PayByPerson(SamVisits(Rules("mia", true)), stored, refused, failed = failed)
-            suspend fun read(reads: PayByPerson): Triple<Boolean, PayInputFailed?, ExportPayStatus> {
+            suspend fun read(reads: PayByPerson): Triple<Boolean, PayInputFailed?, String> {
                 val mia = pages("mia", reads, true, reviewing + forALineManager("sam", "pia"), privatePay = private)
                 val page = samsReviewed(mia) { it.bookingsLoaded && (it.payProfileLoaded || it.payFailed != null) }
                 assertTrue(page.otherCompanyPerson)
