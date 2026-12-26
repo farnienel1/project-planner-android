@@ -115,6 +115,8 @@ data class ScheduleBookingUi(
     val pendingSync: Boolean = false,
     /** What that change will do (known issue #53); null shows the mark alone. */
     val pendingChange: PendingChangeUi? = null,
+    /** The booking's note, to read under its times; null: none (blank is none). Only this page shows it to the person booked. */
+    val note: String? = null,
 )
 
 /**
@@ -386,7 +388,8 @@ class MyScheduleViewModel @Inject constructor(
                     leaveSlot = day.leave?.slotLabel,
                     leavePending = day.leave?.pending == true,
                     attendance = day.attendance.map { row(it, it.booking.text("locationType") ?: "custom", state, allowed[false to idOf(it)], queued) },
-                    onSite = day.onSite.map { row(it, LABOUR, state, allowed[true to idOf(it)], queued) },
+                    // `parseBookingDocument.notes`: only a labour booking has a note, and this page holds the person's own bookings alone.
+                    onSite = day.onSite.map { row(it, LABOUR, state, allowed[true to idOf(it)], queued).copy(note = it.booking.text("notes")?.ifBlank { null }) },
                     hours = day.hours?.let { ScheduleHoursUi.of(it, day.hoursFrom, day.leave?.slot) },
                     moreLeave = day.moreLeave.map { LeaveUi(it.slotLabel, it.pending, it.isHalf) },
                     leaveHalf = day.leave?.isHalf == true,

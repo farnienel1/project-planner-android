@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.schedule
 import androidx.compose.ui.unit.DpSize
 import us.projectplanner.android.ui.offline.assertSaysLastUpdatedOffline
 import us.projectplanner.android.ui.OnPhone
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.activity.ComponentActivity
@@ -33,6 +34,7 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.test.hasNoClickAction
 import androidx.compose.ui.test.hasText
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PPInk
@@ -250,6 +252,39 @@ class ScheduleContentTest {
             rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
             if (condition.small && condition.fontScale > 1f) bookingPart("subtitle").let { assertTrue("under the times", bookingPart("ot").positionInRoot.y >= it.positionInRoot.y + it.size.height) }
             for (part in listOf("title", "subtitle", "ot")) rule.textOf("schedule.booking.b1.$part").assertTextNotCut()
+        }
+    }
+
+    private val note = "Bring keys. Gate 2 is locked until 08:00, ring Pat at the office first and sign in at the cabin before you go up. The lift is out of order."
+
+    private fun withNote(operative: Boolean) = ready(operative).let { r -> r.copy(days = r.days.map { d -> d.copy(onSite = d.onSite.map { it.copy(note = note) }) }) }
+
+    /** Known issue #1602: the note is one more grey line under the times, on the day and in the week; none, no line. */
+    @Test fun theBookingsNoteStandsOnItsRowInBothViews() {
+        var ui by mutableStateOf(withNote(operative = false))
+        rule.setContent { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }
+        for (operative in listOf(false, true)) {
+            rule.runOnIdle { ui = withNote(operative) }
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+            val line = bookingPart("note")
+            assertTrue("under the times", line.positionInRoot.y >= bookingPart("subtitle").let { it.positionInRoot.y + it.size.height })
+            // One stop for TalkBack, the note last, and nothing on it to press.
+            rule.onNode(hasText(note) and hasText("C1 One") and hasText("07:30 – 16:00 · 8h")).assertExists().assert(hasNoClickAction())
+            rule.onNodeWithTag("schedule.booking.m1.note", useUnmergedTree = true).assertDoesNotExist()
+            rule.runOnIdle { ui = ready(operative) }
+            rule.onNodeWithTag("schedule.booking.b1.note", useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test fun aLongNoteIsWholeOnTheDayUnderEveryCondition() = aLongNoteIsWhole(operative = false)
+
+    @Test fun aLongNoteIsWholeInTheWeekUnderEveryCondition() = aLongNoteIsWhole(operative = true)
+
+    private fun aLongNoteIsWhole(operative: Boolean) {
+        rule.showUnderEachCondition(content = { MyScheduleContent(withNote(operative), onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) }) { _ ->
+            rule.onNodeWithTag("schedule.page").performScrollToNode(hasTestTag("schedule.booking.b1"))
+            rule.onNodeWithTag("schedule.booking.b1.note", useUnmergedTree = true).assertUsable()
+            for (part in listOf("title", "subtitle", "note", "ot")) rule.textOf("schedule.booking.b1.$part").assertTextNotCut()
         }
     }
 
