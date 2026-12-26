@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -22,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetDecisionsApply
@@ -175,6 +177,26 @@ class TimesheetExportReadsTest {
         val ollie = ready(listOf("ollie"), Listener(stored + ("users" to movedOver), refused = setOf("ollie-old")), privatePay).people.getValue("ollie")
         assertEquals(ExportPayStatus.READY, ollie.pay)
         assertNull(ollie.inputs.payProfile)
+    }
+
+    /**
+     * RULEBOOK §7 and §8, 1.190.0, on the real rulebook: a change of employment type on the pay profile whose day no calendar has
+     * leaves the pay unread; an old type with no day beside it is no change ([payTypeUnread]).
+     */
+    @Test fun aChangeOfPayTypeWithNoReadableDayIsPayNotRead() = runBlocking<Unit> {
+        val odd = JsonPrimitive(1_796_601_600_000_000_000)
+        suspend fun pay(vararg day: Pair<String, JsonElement>): String {
+            val profile = doc("ollie", "userId" to s("ollie"), "employmentType" to s("self_employed"), "employmentTypeTransitionFrom" to s("paye"), *day)
+            return ready(listOf("ollie"), Listener(stored + ("payProfiles" to listOf(profile))), privatePay).people.getValue("ollie").pay
+        }
+        assertEquals(
+            listOf(ExportPayStatus.READY, ExportPayStatus.READY, ExportPayStatus.READY, ExportPayStatus.FAILED),
+            listOf(pay(), pay("employmentTypeEffectiveAt" to JsonNull), pay("employmentTypeEffectiveAt" to at("2026-12-03T00:00:00Z")), pay("employmentTypeEffectiveAt" to odd)),
+        )
+        val row = engine.parseUserDocument("ollie", user("ollie", "operative", "employmentTypeTransitionFrom" to s("paye"), "employmentTypeEffectiveAt" to odd).data, null, zone)!!
+        val profiles = listOf("dayRate" to JsonPrimitive(300), "employmentTypeEffectiveAt" to at("2026-12-03T00:00:00Z"), "employmentTypeEffectiveAt" to JsonNull)
+            .map { engine.parsePayProfileDocument("ollie", JsonObject(mapOf(it)))!! }
+        assertEquals("their own document's day stands until the profile has its own", listOf(true, false, false), engine.payTypeUnread(profiles.map { row to it }, zone))
     }
 
     /** Pay type is private pay: the days that count, and so the expenses, follow the profile, not the users row. */
