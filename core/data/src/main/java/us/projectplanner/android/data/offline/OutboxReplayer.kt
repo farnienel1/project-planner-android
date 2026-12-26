@@ -170,11 +170,13 @@ class OutboxReplayer(
     /** How long taking back a leave request waits for a pass that is sending it now ([takeBack]). */
     private val takeBackWaitMillis: Long = FirestoreWriter.DEFAULT_WAIT_MILLIS,
     private val waiting: WaitingChanges? = null,
+    /** What the sync list calls a change that is no booking ("Annual leave request"), for "Not synced"; null when it has no title. */
+    private val titleOf: (OutboxEntry) -> String? = { null },
     // Last, so tests can pass the clock as a trailing lambda.
     private val now: () -> Long = System::currentTimeMillis,
 ) : QueuedLeave {
     private val json = Json { ignoreUnknownKeys = true }
-    private val bookings = BookingReplay(writer, engine, results, now, context, cancelled, reopened)
+    private val bookings = BookingReplay(writer, engine, results, now, context, cancelled, reopened, titleOf)
     private val taxIdsSave = TaxIdsSave(engine, writer, lateScope)
     private val pass = Mutex()
     @Volatile private var again = false
@@ -182,6 +184,9 @@ class OutboxReplayer(
     @Volatile private var againCounts = false
     @Volatile private var latestUid = ""
     private val refusedState = MutableStateFlow<List<RefusedReplay>>(emptyList())
+
+    /** The account last said to be signed in ([signedIn]); empty when nobody is. */
+    val signedInNow: String get() = latestUid
 
     private val syncingState = MutableStateFlow(false)
 

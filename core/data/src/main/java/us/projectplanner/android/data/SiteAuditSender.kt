@@ -259,6 +259,8 @@ class SiteAuditSender(
         OutboxRetryTimer(waiting, online, retryDelayMs) { opened.value?.let(::sendWaiting) }.start(scope)
     }
 
+    override suspend fun waitingFor(userId: String): Int = store.submittedCount(userId)
+
     override suspend fun sendAll() {
         val open = opened.value ?: return
         sendEach(open)

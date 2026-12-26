@@ -50,7 +50,7 @@ object AppLockModule {
         OneSignOut(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), onFailed = { logAfterwards("A sign-out failed", it) }) { chosen ->
             // One the app makes by itself keeps what they changed without a signal, and the sign-in page says so.
             val kept = offlineSync.clearOnSignOut(chosen)
-            if (kept > 0) notice.sayKept(engine.waitingChangesKeptText(kept)?.text)
+            if (kept > 0) notice.sayKept(engine.waitingChangesKeptText(kept))
             auth.signOut()
             appLock.deactivate()
         }

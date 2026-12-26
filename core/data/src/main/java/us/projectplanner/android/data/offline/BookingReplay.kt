@@ -52,6 +52,7 @@ import us.projectplanner.android.rulebook.offlineDeleteReplayDecision
 import us.projectplanner.android.rulebook.offlineReplaceRefusalDecision
 import us.projectplanner.android.rulebook.offlineReplaceReplayDecision
 import us.projectplanner.android.rulebook.parseBookings
+import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.replayRefusedIsFinal
 import us.projectplanner.android.rulebook.secondBookingPlaceLabel
@@ -102,6 +103,8 @@ internal class BookingReplay(
     private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
     /** The overtime reopen notice for a booking the replay changed or deleted (RULEBOOK §25). */
     private val reopened: OvertimeReopenNotices = OvertimeReopenNotices.None,
+    /** The sync list's title of a change that is no booking. */
+    private val titleOf: (OutboxEntry) -> String? = { null },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -690,7 +693,22 @@ internal class BookingReplay(
             record(entry, OfflineSyncResultKind.DELETE, reason, attempted = payload<BookingDeletePayload>(entry)?.summary)
         OutboxOperation.BOOKING_SAVE ->
             record(entry, OfflineSyncResultKind.EDIT, reason, attempted = payload<BookingSavePayload>(entry)?.summary)
-        else -> record(entry, OfflineSyncResultKind.EDIT, reason, attempted = null)
+        else -> record(entry, OfflineSyncResultKind.EDIT, reason, attempted = titled(entry))
+    }
+
+    /**
+     * A change that is no booking, as "Not synced" names it: the sync list's own title for it where a booking has its place,
+     * and a leave request's first day. Never what was typed. Null (no title): the rulebook says "a booking".
+     */
+    private suspend fun titled(entry: OutboxEntry): SyncSummaryBooking? =
+        titleOf(entry)?.let { SyncSummaryBooking(dayKey = leaveStart(entry), place = it) }
+
+    /** A queued leave request's first day in the organisation's zone, which only the open company gives. */
+    private suspend fun leaveStart(entry: OutboxEntry): String? {
+        if (entry.operation != OutboxOperation.LEAVE_CREATE) return null
+        val request = payload<DocumentCreatePayload>(entry) ?: return null
+        val zone = context?.current(entry.organizationId, entry.userId)?.session?.timeZone ?: return null
+        return engine.parseHolidays(listOf(StoredDocument(request.documentId, request.set)), zone)?.firstOrNull()?.text("startDayKey")
     }
 
     private inline fun <reified T> payload(entry: OutboxEntry): T? =

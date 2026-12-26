@@ -150,6 +150,7 @@ import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.offline.OfflineSyncResultStore
 import us.projectplanner.android.ui.offline.AndroidSyncResultNotifier
+import us.projectplanner.android.ui.offline.ownChangeTitle
 import us.projectplanner.android.ui.push.AndroidPostedNotifications
 import us.projectplanner.android.ui.push.AppIconNumber
 import us.projectplanner.android.data.reminders.LocalReminderSchedule
@@ -412,6 +413,8 @@ object DataModule {
         waiting = WaitingChanges(engine, replayContext::openOrganizationId, {
             replayContext.session?.let { memberships.membershipIds(it) }?.takeIf { it.complete }?.ids
         }),
+        // "Not synced" names a change as the sync list does.
+        titleOf = { entry -> ownChangeTitle(entry.actionId)?.let(context::getString) },
     )
 
     /**
@@ -1226,6 +1229,7 @@ object DataModule {
         replayer: OutboxReplayer,
         replayContext: ReplaySessionContext,
         notice: SignedOutNotice,
+        siteAudits: SiteAuditSender,
     ): OutboxSync = OutboxSync(
         connectivity.isOnline,
         auth.user.map { it?.uid },
@@ -1234,7 +1238,8 @@ object DataModule {
         replayer,
         entries = store.entries,
         openOrganizationId = replayContext.openOrganization,
-        onKept = { count -> notice.sayKept(engine.waitingChangesKeptText(count)?.text) },
+        others = siteAudits,
+        onKept = { count -> notice.sayKept(engine.waitingChangesKeptText(count)) },
         // RULEBOOK §2 1.147.0 (P150): the waits are the rulebook's; no answer, no timer pass.
         retryDelayMillis = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
     )

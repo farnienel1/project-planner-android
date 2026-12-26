@@ -424,6 +424,7 @@ class SiteAuditSenderTest {
         assertEquals(1 to 0, r.sender.waiting.value to r.sender.draftCount())
         r.sender.sendWaiting(session.copy(organizationId = "org2"))
         assertEquals(0 to 1, r.sender.waiting.value to r.sender.draftCount())
+        assertEquals("it stays for them all the same when the app signs them out", 1, r.sender.waitingFor("u1"))
         r.sender.sendAll()
         assertEquals("Sync now never sends it from here", 1, r.objects.puts.size)
         r.sender.sendWaiting(session)
@@ -446,6 +447,7 @@ class SiteAuditSenderTest {
         r.signedIn = "u1"
         r.sender.sendWaiting(session)
         assertEquals("the first person's audit is still kept for them", 1 to 0, r.sender.waiting.value to r.sender.draftCount())
+        assertEquals("said when the app signs them out: only what they submitted", listOf(1, 0, 0), listOf("u1", "u2", "").map { r.sender.waitingFor(it) })
     }
 
     /** Storage refuses a second photo at a name: when that very photo is there, the first answer was only lost. */
