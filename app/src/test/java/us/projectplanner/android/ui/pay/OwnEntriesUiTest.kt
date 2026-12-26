@@ -19,4 +19,15 @@ class OwnEntriesUiTest {
         assertEquals(OwnEntriesUi("t1"), asked.afterWords(answered = true, noAnswer = "no rules"))
         assertEquals("another sheet's form is not this one's", OwnEntriesUi(), OwnEntriesUi("t1", waiting = "typed").forSheet("t2"))
     }
+
+    /** iOS `signatureRemovedNotice`: it stays over the sheet's next changes, until one the person knew they had signed before. */
+    @Test fun aSignatureTakenOffIsSaidOverTheNextChanges() {
+        val taken = OwnEntriesUi("t1", busy = true).saved("t1", removed = "Signature removed", warned = false)
+        assertEquals(OwnEntriesUi("t1", signatureRemoved = "Signature removed"), taken)
+        assertEquals("the next form opens", taken, taken.next("t1").copy(busy = true).afterWords(answered = true, noAnswer = "no rules"))
+        assertEquals("its words did not come", taken.copy(message = "no rules"), taken.afterWords(answered = false, noAnswer = "no rules"))
+        assertEquals("another change, nothing signed since", taken, taken.saved("t1", removed = null, warned = false))
+        assertEquals("signed again, and asked before the next change", OwnEntriesUi("t1"), taken.saved("t1", removed = null, warned = true))
+        assertEquals("another sheet's", OwnEntriesUi("t2"), taken.next("t2"))
+    }
 }

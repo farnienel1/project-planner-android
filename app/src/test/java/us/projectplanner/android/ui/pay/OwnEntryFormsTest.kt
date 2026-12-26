@@ -303,4 +303,16 @@ class OwnEntryFormsTest {
         assertNotNull(page(unread = false).entriesRead())
         assertNull(PageState.Loading.entriesRead())
     }
+
+    /** The next form keeps "Your signature was removed" on the sheet; leaving the page ends it, as on the iPhone. */
+    @Test fun theNextFormKeepsWhatIsSaidOfTheSignature() = runTest {
+        val forms = forms()
+        forms.entries.value = OwnEntriesUi("t1", signatureRemoved = "Signature removed")
+        forms.open(sheet(entry), entry, isNew = false)
+        assertEquals("while its words are read", "Signature removed", forms.entries.value.signatureRemoved)
+        advanceUntilIdle()
+        assertEquals(OwnEntriesUi("t1", signatureRemoved = "Signature removed"), forms.entries.value)
+        forms.pageClosed(setOf("t1"))
+        assertEquals(OwnEntriesUi("t1"), forms.entries.value)
+    }
 }

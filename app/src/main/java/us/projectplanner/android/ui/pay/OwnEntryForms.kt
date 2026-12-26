@@ -62,7 +62,7 @@ internal class OwnEntryForms(
         val rules = engine() ?: return keepWaiting(sheetId, filled)
         val start = if (isNew) null else sheet.starts[entry] ?: return entryGone(rules, sheetId, filled)
         val asked = work(sheet, entry, start) ?: return keepWaiting(sheetId, filled)
-        entries.value = OwnEntriesUi(sheetId, busy = true, waiting = filled)
+        entries.update { it.next(sheetId).copy(busy = true, waiting = filled) }
         val visit = visits
         scope.launch {
             val words = load(rules, entry.kind, !isNew)
@@ -96,7 +96,7 @@ internal class OwnEntryForms(
         visits++
         if (entries.value.documentId !in closed) return
         giveUp()
-        entries.update { if (it.busy) it else it.copy(message = null) }
+        entries.update { if (it.busy) it else it.copy(message = null, signatureRemoved = null) }
     }
 
     /** The person has read that the entry is gone ([OwnEntriesUi.gone]). */
@@ -104,7 +104,7 @@ internal class OwnEntryForms(
 
     /** Nobody is signed in yet: a form being brought back is kept for Try again; any other is asked for again. */
     private fun keepWaiting(sheetId: String, filled: String?) {
-        if (filled != null) entries.value = OwnEntriesUi(sheetId, waiting = filled)
+        if (filled != null) entries.update { it.next(sheetId).copy(waiting = filled) }
     }
 
     /** The form being brought back was given up while the rulebook was asked. */
@@ -122,7 +122,7 @@ internal class OwnEntryForms(
      * goes with it. Without the words nothing goes: the form waits for Try again.
      */
     private fun entryGone(rules: RulebookEngine, sheetId: String, filled: String?) {
-        entries.value = OwnEntriesUi(sheetId, busy = true, waiting = filled)
+        entries.update { it.next(sheetId).copy(busy = true, waiting = filled) }
         scope.launch {
             val words = rules.timesheetEntryGoneMessage()
             if (givenUp(filled)) return@launch
@@ -130,8 +130,8 @@ internal class OwnEntryForms(
             entries.update {
                 when {
                     words == null -> it.afterWords(answered = false, noAnswer = noAnswer())
-                    filled == null -> OwnEntriesUi(sheetId, message = words)
-                    else -> OwnEntriesUi(sheetId, gone = words)
+                    filled == null -> it.next(sheetId).copy(message = words)
+                    else -> it.next(sheetId).copy(gone = words)
                 }
             }
         }

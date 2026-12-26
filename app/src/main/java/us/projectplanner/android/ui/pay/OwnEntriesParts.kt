@@ -80,14 +80,26 @@ data class OwnEntriesUi(
     val waiting: String? = null,
     /** A form Android closed the app over was not opened again, as its entry has left the sheet: the rulebook's words, until they are read. */
     val gone: String? = null,
+    /**
+     * A saved change took off a signature this phone had not shown: the rulebook's words, among the sheet's notices until the
+     * person signs again (iOS `signatureRemovedNotice`). Kept over the sheet's next changes ([next]).
+     */
+    val signatureRemoved: String? = null,
 ) {
+    /** Nothing running and nothing said on [sheetId] but what stays said: where its next change starts from. */
+    fun next(sheetId: String?): OwnEntriesUi = OwnEntriesUi(sheetId, signatureRemoved = signatureRemoved.takeIf { sheetId == documentId })
+
+    /** A change is saved. [removed]: what to say of a signature it took off; [warned]: the person knew they had signed, so an older notice is over. */
+    fun saved(sheetId: String, removed: String?, warned: Boolean): OwnEntriesUi =
+        next(sheetId).let { it.copy(signatureRemoved = removed ?: it.signatureRemoved.takeUnless { warned }) }
+
     fun forSheet(sheetId: String): OwnEntriesUi = if (documentId == sheetId) this else OwnEntriesUi()
 
     /** The words of the form asked for came ([answered]) or not: a form being brought back then waits for Try again, any other is tapped again. */
     fun afterWords(answered: Boolean, noAnswer: String): OwnEntriesUi = when {
-        answered -> OwnEntriesUi(documentId)
+        answered -> next(documentId)
         waiting != null -> copy(busy = false)
-        else -> OwnEntriesUi(documentId, message = noAnswer)
+        else -> next(documentId).copy(message = noAnswer)
     }
 }
 
@@ -158,8 +170,8 @@ internal fun OwnEntryQuestion(entries: OwnSheetEntries, ask: EntryAsk, actions: 
         warning != null && (ask as? EntryAsk.Edit)?.entry?.late != true -> {
             title = stringResource(R.string.pay_entry_resign_title)
             text = warning
-            confirm = stringResource(if (ask is EntryAsk.Add) R.string.pay_entry_resign_add else R.string.pay_entry_continue)
-            cancel = stringResource(if (ask is EntryAsk.Add) R.string.pay_entry_resign_decline else R.string.pay_claims_cancel)
+            confirm = stringResource(if (ask is EntryAsk.Add) R.string.pay_entry_resign_add else R.string.pay_entry_resign_accept)
+            cancel = stringResource(R.string.pay_entry_resign_decline)
         }
         else -> {
             LaunchedEffect(ask) { go() }

@@ -28,6 +28,7 @@ import us.projectplanner.android.data.ManagerSaveOutcome
 import us.projectplanner.android.data.ManagerSheetRequest
 import us.projectplanner.android.data.ManagerTimesheetSaver
 import us.projectplanner.android.data.NoteUi
+import us.projectplanner.android.data.OwnEntriesRequest
 import us.projectplanner.android.data.OwnEntryOutcome
 import us.projectplanner.android.data.OwnEntryRef
 import us.projectplanner.android.data.OwnSheetEntries
@@ -180,16 +181,15 @@ class PayViewModel @Inject constructor(
             else OwnEntryFormWork(
                 engine, entriesSaver, session, entries.request, entry, start, entries.form,
                 unconfirmed = context.getString(R.string.pay_entry_unconfirmed),
-                onSaved = { message -> entrySaved(entries.request.documentId, message) },
+                onSaved = { removed -> entrySaved(entries.request, removed) },
             )
         },
         controller = ::claimFormController,
     )
     private val entriesState: MutableStateFlow<OwnEntriesUi> = entryForms.entries
 
-    private fun entrySaved(sheetId: String, message: String?) {
-        entriesState.value = OwnEntriesUi(sheetId, message = message)
-    }
+    private fun entrySaved(request: OwnEntriesRequest, signatureRemoved: String?) =
+        entriesState.update { it.saved(request.documentId, signatureRemoved, request.warned) }
 
     /** Changing the price work and expenses of your own timesheet: what is running and the last answer's words (A65). */
     val ownEntries: StateFlow<OwnEntriesUi> = entriesState.asStateFlow()
@@ -694,11 +694,11 @@ class PayViewModel @Inject constructor(
         val session = session ?: return
         if (entriesState.value.busy) return
         val sheetId = entries.request.documentId
-        entriesState.value = OwnEntriesUi(sheetId, busy = true)
+        entriesState.update { it.next(sheetId).copy(busy = true) }
         viewModelScope.launch {
             val outcome = entriesSaver.delete(session, entries.request, entry)
             val message = when (outcome) {
-                is OwnEntryOutcome.Saved -> outcome.message
+                is OwnEntryOutcome.Saved -> null
                 is OwnEntryOutcome.Offline -> outcome.message
                 OwnEntryOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
                 is OwnEntryOutcome.Refused -> outcome.message ?: context.getString(R.string.pay_claims_failed)
@@ -707,7 +707,8 @@ class PayViewModel @Inject constructor(
                 OwnEntryOutcome.AlreadySaving -> null
             }
             Feedback.play(if (outcome is OwnEntryOutcome.Saved) FeedbackEvent.TIMESHEET_SAVED else FeedbackEvent.ACTION_REFUSED)
-            entriesState.value = OwnEntriesUi(sheetId, message = message)
+            if (outcome is OwnEntryOutcome.Saved) entrySaved(entries.request, outcome.message)
+            else entriesState.update { it.next(sheetId).copy(message = message) }
         }
     }
 

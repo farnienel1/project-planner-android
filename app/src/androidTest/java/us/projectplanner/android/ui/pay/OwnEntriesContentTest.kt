@@ -47,6 +47,7 @@ import us.projectplanner.android.data.OwnSheetEntries
 import us.projectplanner.android.data.PendingClaimEvidence
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
+import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.dates.pressBackInDialog
@@ -139,7 +140,11 @@ class OwnEntriesContentTest {
         rule.onNodeWithText("Accept — add anyway").performClick()
         tap("pay.sheet.priceWork.p1.edit")
         rule.onNodeWithTag("pay.sheet.entries.question").assertTextEquals(signAgain)
-        rule.onNodeWithText("Continue").performClick()
+        // The iPhone's two buttons, before Edit too.
+        rule.onNodeWithTag("pay.sheet.entries.cancel").assertTextEquals("Decline").performClick()
+        assertEquals(1, done.size)
+        tap("pay.sheet.priceWork.p1.edit")
+        rule.onNodeWithTag("pay.sheet.entries.confirm").assertTextEquals("Accept").performClick()
         tap("pay.sheet.priceWork.p1.delete")
         rule.onNodeWithTag("pay.sheet.entries.question").assertTextEquals("Delete this entry?\n\n$signAgain")
         rule.onNodeWithTag("pay.sheet.entries.confirm").performClick()
@@ -236,6 +241,25 @@ class OwnEntriesContentTest {
         rule.onNodeWithTag("pay.sheet.entries.message").assertTextEquals("Connect to the internet to change this")
     }
 
+    /** iOS `personNotices`: "Your signature was removed" is the last amber notice, until they have signed again; not red words by the tiles. */
+    @Test fun aSignatureTakenOffIsAmongTheNoticesUntilTheySignAgain() {
+        val removed = "Your signature was removed."
+        var ui by mutableStateOf(OwnEntriesUi("timesheet_sam_1", signatureRemoved = removed))
+        var shown by mutableStateOf(sheet(open).copy(labour = SheetLabour.Waiting("Loading bookings", failed = false)))
+        rule.setContent { SheetContent(PageState.Ready(shown), onBack = {}, entries = actions(ui)) }
+        fun notice() = rule.onNode(hasText(removed) and hasAnyAncestor(hasTestTag("pay.sheet.notices")), useUnmergedTree = true)
+        notice().assertIsDisplayed()
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds("pay.sheet.entries.addExpense"))
+        rule.onNodeWithTag("pay.sheet.entries.message").assertDoesNotExist()
+        // The next entry changes.
+        ui = ui.next("timesheet_sam_1").copy(busy = true)
+        rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds("pay.sheet.notices"))
+        notice().assertIsDisplayed()
+        shown = shown.copy(operativeSigned = true)
+        rule.waitForIdle()
+        notice().assertDoesNotExist()
+    }
+
     private val waiting = SheetEntry(
         "e1", "Parking", "Site visit", "2026-12-04", "£12.00", "pending", kind = "expense", shownAmount = "£0.00", shownAmountWas = "£12.00",
         declinedWaiting = "Declined, changed since, waiting for review",
@@ -282,8 +306,12 @@ class OwnEntriesContentTest {
 
     @Test fun theEntriesFitUnderEachPhoneCondition() {
         val late = open.copy(mayAdd = false, mayAddLate = true, late = lateRows)
-        val ui = OwnEntriesUi("timesheet_sam_1", message = "Your signature was removed.")
-        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(sheet(late)), onBack = {}, entries = actions(ui)) }) {
+        val ui = OwnEntriesUi("timesheet_sam_1", message = "Connect to the internet to change this", signatureRemoved = "Your signature was removed.")
+        val shown = sheet(late).copy(labour = SheetLabour.Waiting("Loading bookings", failed = false))
+        rule.showUnderEachCondition(content = { SheetContent(PageState.Ready(shown), onBack = {}, entries = actions(ui)) }) {
+            rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds("pay.sheet.notice.signatureRemoved"))
+            rule.onNodeWithTag("pay.sheet.notice.signatureRemoved").assertIsDisplayed()
+            rule.assertTextsNotCut("pay.sheet.notice.signatureRemoved")
             for (tag in listOf("pay.sheet.priceWork.p1.edit", "pay.sheet.late.l1.label", "pay.sheet.late.l1.delete", "pay.sheet.entries.addPriceWork", "pay.sheet.entries.addExpense")) {
                 rule.onNodeWithTag("pay.sheet.page").performScrollToNode(holds(tag))
                 rule.onNodeWithTag(tag, useUnmergedTree = true).assertExists()
