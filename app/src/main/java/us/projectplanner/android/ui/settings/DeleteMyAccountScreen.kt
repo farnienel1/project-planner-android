@@ -64,9 +64,13 @@ import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AccountHandingOver
 import us.projectplanner.android.data.DeletionOutcome
 import us.projectplanner.android.data.DeletionStart
+import us.projectplanner.android.data.EditUserData
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.SuperAdminSuccessor
+import us.projectplanner.android.data.UserEditSave
+import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
@@ -79,6 +83,7 @@ import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.rememberTypedText
 import us.projectplanner.android.ui.people.SuperAdminChoosing
 import us.projectplanner.android.ui.people.SuperAdminDialogs
+import us.projectplanner.android.ui.people.peopleData
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -104,6 +109,8 @@ class DeleteMyAccountViewModel @Inject constructor(
     private val connectivity: Connectivity,
     private val engine: RulebookEngine,
     private val handingOver: AccountHandingOver,
+    private val config: PlatformConfigRepository,
+    private val editor: UserEditor,
 ) : ViewModel() {
     private val formState = MutableStateFlow(DeleteAccountForm())
 
@@ -141,7 +148,9 @@ class DeleteMyAccountViewModel @Inject constructor(
         handover = DeleteHandoverController(
             viewModelScope, passing,
             // Everyone who is on the roster, those at home in another company too, before anybody is left out of it.
-            passOn = { successor -> handingOver.handOver(session, org.storedPeople(), successor) },
+            passOn = { next ->
+                handingOver.handOver(session, org.storedPeople(), next.id, makeAdmin = if (next.makeAdmin) ({ makeAdministrator(session, shared, org, next.id) }) else null)
+            },
             check = { handingOver.check(session, org.storedPeople()) },
         ) { answer ->
             start = answer
@@ -163,6 +172,11 @@ class DeleteMyAccountViewModel @Inject constructor(
     private suspend fun OrganizationData.storedPeople(): List<JsonObject> =
         (withTimeoutOrNull(WHOLE_ROSTER_WAIT_MILLIS) { storedRoster.first { it.whole } } ?: storedRoster.first())
             .rows.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+
+    private suspend fun makeAdministrator(session: Session, shared: SessionDataViewModel, org: OrganizationData, id: String): UserEditSave {
+        val data = EditUserData(shared.engine, shared.listener, session, peopleData(session, shared, config, this), org)
+        return makeAdministrator(session, data.state(id, payHistory = false), editor)
+    }
 
     private suspend fun startOf(session: Session, shared: SessionDataViewModel, org: OrganizationData): DeletionStart {
         val (users, orgRows) = combine(org.users, shared.listener.listenOrganization(session.organizationId)) { u, o -> u to o }

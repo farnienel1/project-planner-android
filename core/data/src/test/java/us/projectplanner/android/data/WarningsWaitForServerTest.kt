@@ -24,13 +24,16 @@ import org.junit.Test
 class WarningsWaitForServerTest {
     private val row = NoticeRow("q1", NoticeRow.QUALIFICATION, "2026-12-21", "Qualification expired", "x")
 
+    /** `WARNINGS_WEAK_SIGNAL_SECONDS`. */
+    private val tenSeconds = flowOf<Int?>(10)
+
     private fun ready(active: List<WarningRow>, fromCache: Boolean, failed: Int = 0) =
         WarningsState.Ready(active, emptyList(), null, fromCache = fromCache, failedSources = failed)
 
     @Test fun anEmptyCachedListIsNeverPublishedBeforeTheServerAnswers() = runTest {
         val scan = MutableStateFlow<WarningsState>(WarningsState.Loading)
         val seen = mutableListOf<WarningsState>()
-        val job = launch { WarningsData.waitForServer(scan, flowOf(true)).toList(seen) }
+        val job = launch { WarningsData.waitForServer(scan, flowOf(true), tenSeconds).toList(seen) }
         runCurrent()
         // The first snapshot: only the cache answered, and it holds nothing.
         scan.value = ready(emptyList(), fromCache = true)
@@ -74,7 +77,7 @@ class WarningsWaitForServerTest {
         val online = MutableStateFlow(false)
         val cachedEmpty = ready(emptyList(), fromCache = true)
         val seen = mutableListOf<WarningsState>()
-        val job = launch { WarningsData.waitForServer(flowOf(cachedEmpty), online).toList(seen) }
+        val job = launch { WarningsData.waitForServer(flowOf(cachedEmpty), online, tenSeconds).toList(seen) }
         runCurrent()
         // Offline: the page shows the cached list under its offline label; Home's chip shows "–", never "All clear".
         val shown = seen.last() as WarningsState.Ready
@@ -91,7 +94,7 @@ class WarningsWaitForServerTest {
     @Test fun anUnconfirmedWriteAfterTheServerAnsweredNeverBlanksThePage() = runTest {
         val scan = MutableStateFlow<WarningsState>(ready(listOf(row), fromCache = false))
         val seen = mutableListOf<WarningsState>()
-        val job = launch { WarningsData.waitForServer(scan, flowOf(true)).toList(seen) }
+        val job = launch { WarningsData.waitForServer(scan, flowOf(true), tenSeconds).toList(seen) }
         runCurrent()
         // An approve, a booking write or a new job's material listener: some input is "cached" again.
         val afterWrite = ready(emptyList(), fromCache = true)
@@ -109,10 +112,10 @@ class WarningsWaitForServerTest {
         val cached = ready(listOf(row), fromCache = true)
         val seen = mutableListOf<WarningsState>()
         // Online by the phone's reckoning, but Firestore can't connect.
-        val job = launch { WarningsData.waitForServer(flowOf(cached), flowOf(true)).toList(seen) }
+        val job = launch { WarningsData.waitForServer(flowOf(cached), flowOf(true), tenSeconds).toList(seen) }
         runCurrent()
         assertEquals(WarningsState.Loading, seen.last())
-        advanceTimeBy(WarningsData.WAIT_FOR_SERVER_MS - 1)
+        advanceTimeBy(10_000L - 1)
         runCurrent()
         assertEquals(WarningsState.Loading, seen.last())
         advanceTimeBy(2)
@@ -121,5 +124,26 @@ class WarningsWaitForServerTest {
         assertEquals(cached.copy(cacheOnly = true), seen.last())
         assertEquals(HomeWarningsCount.Count(1), homeWarningsCountOf(seen.last()))
         assertEquals(HomeWarningsCount.Unavailable, homeWarningsCountOf((seen.last() as WarningsState.Ready).copy(active = emptyList())))
+    }
+
+    /** 1.196.0: how long it waits is the rulebook's. No answer, and only the cache to go by: "Couldn't load the rules", until it comes. */
+    @Test fun howLongItWaitsIsNeverGuessed() = runTest {
+        val seconds = MutableStateFlow<Int?>(null)
+        val scan = MutableStateFlow<WarningsState>(ready(listOf(row), fromCache = true))
+        val seen = mutableListOf<WarningsState>()
+        val job = launch { WarningsData.waitForServer(scan, flowOf(true), seconds).toList(seen) }
+        advanceTimeBy(60_000)
+        assertEquals(WarningsState.RulesUnavailable("WARNINGS_WEAK_SIGNAL_SECONDS"), seen.last())
+        seconds.value = 3
+        runCurrent()
+        assertEquals(WarningsState.Loading, seen.last())
+        advanceTimeBy(3_001)
+        assertEquals(ready(listOf(row), fromCache = true).copy(cacheOnly = true), seen.last())
+        // The server's own list needs no wait, so it is shown without that answer.
+        seconds.value = null
+        scan.value = ready(listOf(row), fromCache = false)
+        runCurrent()
+        job.cancel()
+        assertEquals(ready(listOf(row), fromCache = false), seen.last())
     }
 }

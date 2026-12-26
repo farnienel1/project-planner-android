@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 // A manager's leave decisions (RULEBOOK §9 "Who decides"; web `lib/canonical/leaveRequests.ts`). Who may decide is
-// `leaveDecisionQueue` (`LeaveRules.kt`, which asks `leaveDecisionRequester` and `canDecideLeave` itself); this is the
+// `leaveDecisionList` (`LeaveRules.kt`, which asks `leaveDecisionRequester` and `canDecideLeave` itself); this is the
 // write. iOS: the `CanonicalBusinessEngine` wrapper of the same name (`Rulebook+AnnualLeave.swift`). Kotlin only passes
 // inputs and returns answers.
 

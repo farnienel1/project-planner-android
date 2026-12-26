@@ -153,7 +153,7 @@ class DailyOverviewViewModel @Inject constructor(
 
     /**
      * Date Overview while it is open, with the days its calendar offers (the rulebook's: today in the organisation's
-     * zone and `addCalendarDayKeys(today, ∓365)`, `PickedDay.dateOverviewBounds`). Null: closed.
+     * zone and `dateOverviewPickerRange`, `PickedDay.dateOverviewBounds`). Null: closed.
      */
     val dateOverview: StateFlow<DayPickerBounds?> = dateDays.bounds
 

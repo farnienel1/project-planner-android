@@ -1,5 +1,5 @@
 {
- "note": "Answers of the packed canonical-business.js (rulebook 1.122.2), produced with node: dayKeyInOrganizationZone(iso, zone) keyed iso|zone; addCalendarDayKeys(dayKey, days) keyed dayKey|days (null: the script threw, so the engine has no answer).",
+ "note": "Answers of the packed canonical-business.js (rulebook 1.122.2), produced with node: dayKeyInOrganizationZone(iso, zone) keyed iso|zone; addCalendarDayKeys(dayKey, days) keyed dayKey|days (null: the script threw, so the engine has no answer); dateOverviewPickerRange(todayKey) as web lib/canonical/dueDates.ts answers it (rulebook 1.196.0).",
  "dayKeyInOrganizationZone": {
   "2026-12-12T10:30:00.000Z|Europe/London": "2026-12-12",
   "2026-12-12T11:30:00.000Z|Europe/London": "2026-12-12",
@@ -82,5 +82,14 @@
   "2026-12-10|0": "2026-12-10",
   "2026-12-10|-365": "2025-12-10",
   "2026-12-10|365": "2027-12-10"
+ },
+ "dateOverviewPickerRange": {
+  "2026-12-10": {"first": "2025-12-10", "last": "2027-12-10"},
+  "2026-12-11": {"first": "2025-12-11", "last": "2027-12-11"},
+  "2026-12-12": {"first": "2025-12-12", "last": "2027-12-12"},
+  "2026-12-13": {"first": "2025-12-13", "last": "2027-12-13"},
+  "2026-12-14": {"first": "2025-12-14", "last": "2027-12-14"},
+  "2027-03-01": {"first": "2026-03-01", "last": "2028-03-01"},
+  "2028-02-29": {"first": "2027-02-28", "last": "2029-02-28"}
  }
 }

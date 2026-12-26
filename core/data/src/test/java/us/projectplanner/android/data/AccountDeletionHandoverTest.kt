@@ -76,6 +76,7 @@ class AccountDeletionHandoverTest {
         "ownCompanyIsAnother" to { a -> a[0].jsonObject.let { JsonPrimitive(it["organizationId"] != it["homeOrganizationId"]) } },
         "canChangeSuperAdmin" to { a -> JsonPrimitive(a[2].jsonObject["creatorUserId"] == a[0].jsonObject["id"]) },
         "superAdminSuccessors" to { a -> JsonArray(a[0].jsonArray.filter { it.jsonObject["id"] != a[1] && it.jsonObject["organizationId"] == a[2].jsonObject["organizationId"] }) },
+        "superAdminPromotable" to { _ -> JsonArray(emptyList()) },
         "SUPER_ADMIN_SUCCESSOR_EMPTY" to { _ -> JsonPrimitive("NOBODY") },
         "SUPER_ADMIN_CHANGE_SUBTITLE" to { _ -> JsonPrimitive("SUBTITLE") },
         "ACCOUNT_HANDOVER_REQUIRED_MESSAGE" to { _ -> JsonPrimitive("HAND OVER") },
@@ -107,8 +108,55 @@ class AccountDeletionHandoverTest {
 
     /** It was refused, or somebody may no longer take over: the choices as they are now, and no Delete. */
     @Test fun aHandoverThatDidNotHappenLeavesTheChoice() = runTest {
-        for (result in listOf(SuperAdminTransferResult.Failed("refused"), SuperAdminTransferResult.NoLongerASuccessor, SuperAdminTransferResult.Unconfirmed)) {
+        for (result in listOf(SuperAdminTransferResult.Failed("refused"), SuperAdminTransferResult.NoLongerASuccessor, SuperAdminTransferResult.Refused, SuperAdminTransferResult.Unconfirmed)) {
             assertEquals(HandoverAnswer(result, DeletionStart.Handover("HAND OVER", change)), handover(Transfers(result), Server()).toBea())
+        }
+    }
+
+    /** 1.196.0: a member is made an administrator first, and Super Admin passes to them only when that was saved. */
+    @Test fun aMemberIsMadeAnAdministratorFirst() = runTest {
+        val order = mutableListOf<String>()
+        suspend fun run(made: UserEditSave, then: SuperAdminTransferResult, server: Server = Server()): Pair<HandoverAnswer, Boolean> {
+            order.clear()
+            val transfers = Transfers(then) { order += "passed on"; if (then == SuperAdminTransferResult.Changed) server.creator = "b1" }
+            val answer = handover(transfers, server).handOver(session, listOf(ada, bea), "b1") { order += "made an administrator"; made }
+            return answer to transfers.passed.isNotEmpty()
+        }
+        val yes = MadeAdministrator.YES
+        for (saved in listOf(UserEditSave.Saved(), UserEditSave.SavedRowNotUpdated(null), UserEditSave.NothingToSave)) {
+            assertEquals("$saved", HandoverAnswer(SuperAdminTransferResult.Changed, DeletionStart.Delete, yes) to true, run(saved, SuperAdminTransferResult.Changed))
+            assertEquals(listOf("made an administrator", "passed on"), order)
+        }
+        val still = DeletionStart.Handover("HAND OVER", change)
+        val stopped = listOf(
+            UserEditSave.Refused("NO GHOST") to HandoverAnswer(SuperAdminTransferResult.Failed("NO GHOST"), still),
+            UserEditSave.Failed("denied") to HandoverAnswer(SuperAdminTransferResult.Failed("denied"), still),
+            // The type may have been saved before the rules went quiet: the choices are looked up again.
+            UserEditSave.RulesUnavailable to HandoverAnswer(SuperAdminTransferResult.RulesUnavailable, still),
+            UserEditSave.Offline to HandoverAnswer(SuperAdminTransferResult.Offline, null),
+            // The user type was saved, a step after it was not.
+            UserEditSave.Failed("their jobs", partly = true) to HandoverAnswer(SuperAdminTransferResult.Failed("their jobs"), still, yes),
+        )
+        for ((made, expected) in stopped) assertEquals("$made", expected to false, run(made, SuperAdminTransferResult.Changed))
+        // They are an administrator now, though Super Admin did not pass on: they belong in the other list, and the page is told.
+        for (then in listOf(SuperAdminTransferResult.Offline, SuperAdminTransferResult.RulesUnavailable, SuperAdminTransferResult.Refused, SuperAdminTransferResult.Failed("denied"))) {
+            assertEquals("$then", HandoverAnswer(then, still, yes) to true, run(UserEditSave.Saved(), then))
+        }
+    }
+
+    /** The answer to the first step was lost: Super Admin is not sent after it, and whether they are an administrator is what the server's list says, if it has them. */
+    @Test fun aLostAnswerToTheFirstStepIsNotTakenForNo() = runTest {
+        val nobodyYet = rules + mapOf("superAdminSuccessors" to { _: JsonArray -> JsonArray(emptyList()) })
+        for (lost in listOf(UserEditSave.Failed(UserEditor.NOT_CONFIRMED), UserEditSave.PendingSync)) {
+            for ((given, expected) in listOf(nobodyYet to MadeAdministrator.NOT_KNOWN, rules to MadeAdministrator.YES)) {
+                val transfers = Transfers(SuperAdminTransferResult.Changed)
+                val answer = handover(transfers, Server(), given).handOver(session, listOf(ada, bea), "b1") { lost }
+                assertEquals("$lost", SuperAdminTransferResult.Failed(UserEditor.NOT_CONFIRMED), answer.result)
+                assertEquals("$lost", expected, answer.administrator)
+                assertTrue("$lost", transfers.passed.isEmpty() && answer.start is DeletionStart.Handover)
+            }
+            val unread = Server().apply { users = ServerRead.Failed("unavailable", "offline") }
+            assertEquals(MadeAdministrator.NOT_KNOWN, handover(Transfers(SuperAdminTransferResult.Changed), unread).handOver(session, listOf(ada, bea), "b1") { lost }.administrator)
         }
     }
 

@@ -195,7 +195,7 @@ fun AnnualLeaveScreen(
     }
     val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    // Which decisions each waiting record offers (`leaveDecisionQueue` and the reader's status), asked when they change.
+    // Which decisions each waiting record offers (`leaveDecisionList` and the reader's status), asked when they change.
     val waitingRecords = (ui as? LeaveUi.Ready)?.waitingRecords
     LaunchedEffect(decisions, waitingRecords) { if (decisions != null && waitingRecords != null) decisions.check(waitingRecords) }
     val nav = LocalNavigator.current

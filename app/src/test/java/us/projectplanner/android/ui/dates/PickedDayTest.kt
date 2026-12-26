@@ -11,7 +11,7 @@ import org.junit.Test
 /**
  * The day pickers' day keys (AGENTS.md rule 0): Material's picker gives the picked calendar day as its UTC midnight;
  * [PickedDay] reads it back in UTC only, then the rulebook (`pageDayKey` = `addCalendarDayKeys(key, 0)`) takes it, and
- * Date Overview's ends are the rulebook's (`dayKeyInOrganizationZone`, `addCalendarDayKeys(today, ∓365)`).
+ * Date Overview's ends are the rulebook's (`dayKeyInOrganizationZone`, `dateOverviewPickerRange`).
  */
 class PickedDayTest {
     /** The picker's millis for a day, written out (UTC midnight), so the test does no date maths of its own. */
@@ -79,12 +79,28 @@ class PickedDayTest {
         assertEquals(
             listOf(
                 "dayKeyInOrganizationZone(2026-12-12T10:30:00.000Z|Europe/London)",
-                "addCalendarDayKeys(2026-12-12|-365)",
-                "addCalendarDayKeys(2026-12-12|365)",
+                "dateOverviewPickerRange(2026-12-12)",
             ),
             engine.asked,
         )
         assertEquals(2025..2027, london.years)
+    }
+
+    /** Known issue #86 (1): a calendar year, not 365 days, where a 29 February lies between. */
+    @Test fun aYearWithA29FebruaryIsStillAWholeYear() = runTest {
+        val canned = CannedDays()
+        for ((today, first, last) in listOf(Triple("2027-03-01", "2026-03-01", "2028-03-01"), Triple("2028-02-29", "2027-02-28", "2029-02-28"))) {
+            val engine = object : us.projectplanner.android.rulebook.RulebookEngine by canned {
+                override suspend fun call(function: String, args: kotlinx.serialization.json.JsonArray, memo: Boolean) =
+                    if (function == "dayKeyInOrganizationZone") us.projectplanner.android.rulebook.RuleAnswer.Value(kotlinx.serialization.json.JsonPrimitive(today)) else canned.call(function, args, memo)
+            }
+            assertEquals(DayPickerBounds(today, first, last), PickedDay.dateOverviewBounds(engine, "${today}T12:00:00.000Z", "Europe/London"))
+        }
+    }
+
+    @Test fun noAnswerForTheRangeIsNoRange() = runTest {
+        val engine = CannedDays().apply { missing += "dateOverviewPickerRange" }
+        assertNull(PickedDay.dateOverviewBounds(engine, "2026-12-12T10:30:00.000Z", "Europe/London"))
     }
 
     @Test fun anOrganisationInAFarZoneHasItsOwnToday() = runTest {

@@ -71,9 +71,13 @@ suspend fun RulebookEngine.annualLeaveTeamTabVisible(input: JsonObject): Boolean
 suspend fun RulebookEngine.annualLeaveTeamEmptyMessage(viewer: JsonObject): String? =
     (call("annualLeaveTeamEmptyMessage", args(viewer)).valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-/** `leaveDecisionQueue(viewer, requests, roster)`: the requests waiting for this viewer's decision. */
-suspend fun RulebookEngine.leaveDecisionQueue(viewer: JsonObject, requests: List<JsonObject>, roster: List<JsonObject>): List<JsonObject>? =
-    call("leaveDecisionQueue", args(viewer, JsonArray(requests), JsonArray(roster))).valueOrNull().objects()
+/**
+ * `leaveDecisionList(viewer, requests, roster)` (1.196.0): the requests waiting for this viewer's decision
+ * (`leaveDecisionQueue`), in the order the approver's list shows them, the
+ * latest first day of leave on top (each request's `startDayKey`, as `parseHolidayDocument` gives it). iOS: no wrapper yet.
+ */
+suspend fun RulebookEngine.leaveDecisionList(viewer: JsonObject, requests: List<JsonObject>, roster: List<JsonObject>): List<JsonObject>? =
+    call("leaveDecisionList", args(viewer, JsonArray(requests), JsonArray(roster))).valueOrNull().objects()
 
 /**
  * `catalogueOperativePaySubjects(operatives, roster)`: the catalogue `operatives` rows with no account, as

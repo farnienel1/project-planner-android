@@ -167,7 +167,7 @@ class UserEditRulesTest {
         val here = input.textOrNull("organizationId")!!
         // The outgoing one's row as the app has it: it names the open company, their own beside it.
         val roster = input.getValue("roster").jsonArray.map { it.jsonObject }.map { JsonObject(it + mapOf("homeOrganizationId" to it.getValue("organizationId"), "organizationId" to JsonPrimitive(here))) }
-        val writes = answered(engine.superAdminTransferWrites(here, input.textOrNull("fromUserId")!!, input.textOrNull("toUserId")!!, input.textOrNull("previousCreatorUserId"), roster))
+        val writes = answered(engine.superAdminTransferWrites(here, input.textOrNull("fromUserId")!!, input.textOrNull("toUserId")!!, input.textOrNull("previousCreatorUserId"), roster)).value!!
         assertEquals(one.getValue("expected").jsonArray.map { it.jsonObject }.map { it.textOrNull("path") to it["fields"] }, writes.map { it.path to it.fields })
     }
 
@@ -175,7 +175,7 @@ class UserEditRulesTest {
     @Test fun theTransferIsOneBatch() = runTest {
         val founder = JsonObject(admin + ("isSuperAdmin" to JsonPrimitive(true)))
         val next = objOf("""{"id":"b1","email":"b@x.test","firstName":"Bea","surname":"Boss","organizationId":"org1","role":"admin","isActive":true,"permissions":{"adminAccess":true}}""")
-        val writes = answered(engine.superAdminTransferWrites("org1", "a1", "b1", "a1", listOf(founder, next, manager, operative)))
+        val writes = answered(engine.superAdminTransferWrites("org1", "a1", "b1", "a1", listOf(founder, next, manager, operative))).value!!
         assertEquals(
             listOf(
                 "organization organizations/org1", "userProfile users/b1", "membership users/b1/orgMemberships/org1",
@@ -191,8 +191,36 @@ class UserEditRulesTest {
         // Ada has no line manager, so she keeps approving her own leave and timesheets.
         assertEquals(JsonPrimitive(true), writes[4].fields["permissions.annualLeaveSelfBook"])
         // To themself, or to nobody: refused.
-        assertEquals(null, engine.superAdminTransferWrites("org1", "a1", "a1", "a1", listOf(founder)))
-        assertEquals(null, engine.superAdminTransferWrites("org1", "a1", "", null, listOf(founder)))
+        val refused = Answered<List<PathWrite>>(null)
+        assertEquals(refused, engine.superAdminTransferWrites("org1", "a1", "a1", "a1", listOf(founder)))
+        assertEquals(refused, engine.superAdminTransferWrites("org1", "a1", "", null, listOf(founder)))
+        // 1.196.0: never to a ghost, as their stored row says they are one.
+        assertEquals(refused, engine.superAdminTransferWrites("org1", "a1", "b1", "a1", listOf(founder, JsonObject(next + ("ghost" to JsonPrimitive(true))))))
+    }
+
+    /** 1.196.0: who can be made an administrator and the Super Admin in one step, as web's samples have it and as the reader gives them. */
+    @Test fun whoCanBeMadeAnAdministratorAndTheSuperAdmin() = runTest {
+        for (function in listOf("superAdminPromotable", "superAdminSuccessors")) for (sample in contract(function)) {
+            val args = sample.getValue("args").jsonArray
+            val (people, me) = args[0].jsonArray.map { it.jsonObject } to args[1].jsonPrimitive.content
+            val org = args.getOrNull(2)?.let { it as? JsonObject }?.text("organizationId") ?: continue
+            val given = if (function == "superAdminPromotable") engine.superAdminPromotable(people, me, org) else engine.superAdminSuccessors(people, me, org)
+            assertEquals("$function ${sample["name"]}", sample["expected"], JsonArray(answered(given)))
+        }
+        suspend fun person(id: String, more: String) =
+            parsed(objOf("""{"id":"$id","email":"$id@x.test","firstName":"$id","organizationId":"org1","isActive":true,"passwordSet":true,$more}"""))
+        val boss = person("boss", """"role":"admin","permissions":{"adminAccess":true}""")
+        val roster = listOf(
+            parsed(admin), boss, person("mel", """"role":"operative""""), person("gus", """"role":"operative","ghost":true"""),
+            person("gabe", """"role":"admin","ghost":true,"permissions":{"adminAccess":true}"""),
+        )
+        assertEquals(listOf("boss"), answered(engine.superAdminSuccessors(roster, "a1", "org1")).map { it.text("id") })
+        val members = answered(engine.superAdminPromotable(roster, "a1", "org1"))
+        assertEquals(listOf("mel"), members.map { it.text("id") })
+        val first = contract("superAdminChangeQuestion").single { "args" in it }
+        val asked = answered(engine.superAdminChangeQuestions(listOf(first.getValue("args").jsonArray[0].jsonObject), makeAdmin = true)).single()
+        assertEquals(first.getValue("expected").jsonObject.text("message"), asked.message)
+        assertTrue(answered(engine.superAdminChangeQuestions(members)).single().message != answered(engine.superAdminChangeQuestions(members, makeAdmin = true)).single().message)
     }
 
     @Test fun superAdminAllowanceAndNames() = runTest {
@@ -252,7 +280,7 @@ class UserEditRulesTest {
 
         val questions = contract("superAdminChangeQuestion")
         assertEquals(3, questions.size)
-        // The third is of somebody made an administrator by the same press, which Android does not do.
+        // The third is of somebody made an administrator by the same press: whoCanBeMadeAnAdministratorAndTheSuperAdmin.
         for (sample in questions.filter { "args" !in it }) {
             val expected = sample.getValue("expected").jsonObject
             val question = answered(engine.superAdminChangeQuestions(listOf(sample.getValue("input").jsonObject))).single()

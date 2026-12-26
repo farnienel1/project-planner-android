@@ -35,6 +35,7 @@ import us.projectplanner.android.rulebook.accountTypeSyncState
 import us.projectplanner.android.rulebook.annualLeaveAllowanceCopy
 import us.projectplanner.android.rulebook.canWriteMemberName
 import us.projectplanner.android.rulebook.editUserAccess
+import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.hasAnnualLeaveAllowance
 import us.projectplanner.android.rulebook.homeCompanyEditRefusal
 import us.projectplanner.android.rulebook.lineManagerCandidates
@@ -333,6 +334,28 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
     }
 }
 
+/** What is only partly saved of somebody's user type: the page's note and the level Save writes again; both null when nothing is. */
+internal data class TypeRepair(val message: String?, val level: String?)
+
+private val NO_REPAIR = TypeRepair(null, null)
+
+/**
+ * [person]'s user type against the organisation's `members` (`accountTypeSyncState`). Never for a ghost (1.196.0, as web
+ * `EditUserProfile`): nobody may change their type, so `accountTypeChangeWrites` would refuse it, and the whole save with it.
+ * Null: no rulebook answer.
+ */
+internal suspend fun typeRepair(
+    engine: RulebookEngine, person: JsonObject, id: String, roster: List<JsonObject>, organizationId: String, members: AccountTypeSyncInput.Members,
+): TypeRepair? {
+    if (person.flag("ghost") == true) return NO_REPAIR
+    // 1.132.0 row 5: the person's same-email ids from the rulebook's fold (iOS `AppUser.sameEmailUserIds`), and no
+    // `members` when the organisation stores none.
+    val folded = engine.rosterPeople(roster)?.people ?: return null
+    val sameEmail = AccountTypeSyncInput.sameEmailIds(folded)[id] ?: JsonArray(emptyList())
+    val state = engine.accountTypeSyncState(AccountTypeSyncInput.subject(person, sameEmail), organizationId, members.roles) ?: return null
+    return if (state.inSync) NO_REPAIR else TypeRepair(engine.accountTypeOutOfSyncMessage() ?: return null, state.repair)
+}
+
 /**
  * Edit user (parity A56; iOS `EditUserView`) for one person, read side: the profile summary ([PeopleData.person]) and
  * what the edit screen asks the rulebook: `editUserAccess` (who may edit and each section, 1.128.0 P226; whether the
@@ -479,19 +502,7 @@ class EditUserData(
 
         val orgDoc = if (organization.failedSources > 0) null else organization.items.firstOrNull()
         val members = AccountTypeSyncInput.members(orgDoc)
-        var outOfSync: String? = null
-        var repair: String? = null
-        if (viewerIsAdmin && members != null) {
-            // 1.132.0 row 5: the person's same-email ids from the rulebook's fold (iOS `AppUser.sameEmailUserIds`), and no
-            // `members` when the organisation stores none.
-            val folded = engine.rosterPeople(roster)?.people ?: return unavailable
-            val sameEmail = AccountTypeSyncInput.sameEmailIds(folded)[id] ?: JsonArray(emptyList())
-            val state = engine.accountTypeSyncState(AccountTypeSyncInput.subject(person, sameEmail), session.organizationId, members.roles) ?: return unavailable
-            if (!state.inSync) {
-                outOfSync = engine.accountTypeOutOfSyncMessage() ?: return unavailable
-                repair = state.repair
-            }
-        }
+        val repair = if (viewerIsAdmin && members != null) typeRepair(engine, person, id, roster, session.organizationId, members) ?: return unavailable else NO_REPAIR
 
         val copy = engine.annualLeaveAllowanceCopy() ?: return unavailable
         // The reader's `annualLeaveEnabled` (iOS `AppUser.annualLeaveEnabled`), read as on or off by the rulebook.
@@ -567,8 +578,8 @@ class EditUserData(
             selectedLineManagerIds = selected,
             hasNoLineManager = person.flag("hasNoLineManager") == true,
             lineManagerOptions = options,
-            outOfSyncMessage = outOfSync,
-            repairLevel = repair,
+            outOfSyncMessage = repair.message,
+            repairLevel = repair.level,
             allowance = allowance,
             sensitive = sensitive,
             active = here == ActiveHere.NotTold || (person.flag("isActive") ?: return unavailable),

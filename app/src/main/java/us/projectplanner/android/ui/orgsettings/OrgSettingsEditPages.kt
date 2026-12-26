@@ -79,6 +79,7 @@ import us.projectplanner.android.data.OrgChoice
 import us.projectplanner.android.data.OrgSettingsEditBase
 import us.projectplanner.android.data.OrgSettingsSave
 import us.projectplanner.android.data.OrganisationSettings
+import us.projectplanner.android.rulebook.CompanyLogoCopy
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.OnNavyCircleButton
@@ -131,11 +132,13 @@ data class OrgEditActions(
     val companyCountry: (String) -> Unit = {},
     val companyPostcode: (String) -> Unit = {},
     val companyAbbreviation: (String) -> Unit = {},
-    /** iOS "Upload logo (JPEG)": the photo picker. */
+    /** "Upload logo": the photo picker. */
     val pickLogoPhoto: () -> Unit = {},
     /** iOS "Upload PDF": the file picker for a PDF. */
     val pickLogoPdf: () -> Unit = {},
     val removeLogo: () -> Unit = {},
+    /** "Clear selection": the picked file goes, the saved logo is back. */
+    val clearPickedLogo: () -> Unit = {},
     val currency: (String) -> Unit = {},
     val hoursField: (List<String>, JsonElement) -> Unit = { _, _ -> },
     val hoursFrom: (String) -> Unit = {},
@@ -282,7 +285,7 @@ internal fun OrgSettingsEditContent(
                     },
                 ) {
                     when (section) {
-                        OrgSection.Company -> companyPage(edit, base, actions, tag, settings.logoUrl)
+                        OrgSection.Company -> companyPage(edit, base, actions, tag, settings)
                         OrgSection.Currency -> currencyPage(edit, base, actions, tag)
                         OrgSection.Hours -> hoursPage(settings, edit, base, actions, tag, edit.gates[OrgSettingsSave.Hours], dirty = dirty, onSchedule = { actions.openSchedule(); askSchedule = true }, onCancel = { askCancel = true })
                         OrgSection.Schedule -> schedulePage(edit, base, actions, tag)
@@ -292,7 +295,7 @@ internal fun OrgSettingsEditContent(
                         OrgSection.Leave -> leavePage(edit, base, actions, tag)
                     }
                     // iOS says nothing after these pages' Save: it turns grey (known issue #942).
-                    edit.notes[page]?.takeUnless { it == OrgNote.Saved && section in SilentSaves }?.let { note -> item { NoteLine(note, page, "$tag.note") } }
+                    edit.notes[page]?.takeUnless { it == OrgNote.Saved && section in SilentSaves }?.let { note -> item { NoteLine(note, page, "$tag.note", edit.logoWords) } }
                     if (saveInPage) item { saveBar() }
                 }
                 AbbreviationLimit(edit.abbreviationLimits)
@@ -369,7 +372,7 @@ internal fun OrgSection.titleRes(): Int = when (this) {
 private val SilentSaves = setOf(OrgSection.PayRuns, OrgSection.CutOff, OrgSection.Leave, OrgSection.Schedule)
 
 @Composable
-private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
+private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String, logoWords: CompanyLogoCopy?) {
     when (note) {
         OrgNote.Saved -> SaveNoteLine(
             stringResource(
@@ -387,7 +390,7 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
         is OrgNote.Failed -> SaveNoteLine(if (page == OrgSettingsSave.Schedule) stringResource(R.string.org_schedule_not_saved, note.message) else note.message, ok = false, tag = tag)
         // The logo's upload or link failed; Storage may give no words (iOS shows `error.localizedDescription`).
         is OrgNote.LogoFailed -> {
-            val fallback = stringResource(R.string.org_logo_failed)
+            val fallback = logoWords?.saveFailed ?: stringResource(R.string.engine_failed)
             SaveNoteLine(note.message.ifBlank { fallback }, ok = false, tag = tag)
         }
         is OrgNote.WaitingForServer -> ServerWaitNote(if (note.red) ServerWaitState.NOT_CONFIRMED else ServerWaitState.WAITING, tag, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
@@ -420,7 +423,7 @@ private const val ABBREVIATION_LIMIT_MILLIS = 1_400L
 /** iOS `CompanyDetailsEditView.save`: how long "Saved." is read before the page closes. */
 private const val COMPANY_SAVED_MILLIS = 600L
 
-private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String, logoUrl: String?) {
+private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditBase, actions: OrgEditActions, tag: String, settings: OrganisationSettings) {
     val d = edit.company ?: base.company
     val enabled = edit.saving == null
     val choices = edit.companyChoices
@@ -470,7 +473,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
         }
     }
     item { SettingsFooter(stringResource(R.string.company_details_office_footer)) }
-    companyLogoSection(edit, actions, tag, logoUrl, enabled)
+    companyLogoSection(edit, actions, tag, settings, enabled)
 }
 
 // MARK: Currency
