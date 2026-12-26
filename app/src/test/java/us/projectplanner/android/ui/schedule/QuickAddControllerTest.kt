@@ -55,6 +55,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ScheduleQuickAddTarget
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.R
 
 /**
  * Quick Add without Android (slice S6; iOS `ScheduleQuickAddSheet` and `ProjectDetailView.commitQuickAdd`): the chips
@@ -95,6 +96,7 @@ class QuickAddControllerTest {
                 else -> "\"UNKNOWN\""
             }
             "halfDayWindows" -> """{"day":{"start":450,"end":960},"am":{"start":450,"end":720},"pm":{"start":750,"end":960},"pivot":"break","breakWindow":{"start":720,"end":750}}"""
+            "BOOKING_TIME_STEP_MINUTES" -> "15"
             "formatClockMinutes" -> first?.toInt()?.let { "\"%02d:%02d\"".format(it / 60, it % 60) }
             "weekendBookingNotes" -> if ((args.getOrNull(1) as? JsonArray)?.firstOrNull().content() == SATURDAY) """["$SATURDAY_NOTE"]""" else "[]"
             "customHoursTimesError" -> {
@@ -405,6 +407,31 @@ class QuickAddControllerTest {
         }
     }
 
+    /** A Replace that worked on a day of a signed timesheet, with no sheet to say its warning on: it is said over the app. */
+    @Test
+    fun aReplacesSignedTimesheetWarningWithNoSheetToSayItOnIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        for (left in listOf("cancelled", "page closed", "opened again", "stays")) {
+            val told = mutableListOf<LateReason>()
+            var open = true
+            val gate = CompletableDeferred<Unit>()
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true), replaceWarning = "Signed timesheet") }, gate = gate)
+            val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
+            val h = visit.harness(saver = saver, pageOpen = { open }, refusedAfterLeaving = { told += it })
+            h.controller.ready()
+            h.controller.save()
+            when (left) {
+                "cancelled" -> h.controller.cancel()
+                "page closed" -> open = false
+                "opened again" -> visit.cancel()
+            }
+            gate.complete(Unit)
+            runCurrent()
+            val stays = left == "stays"
+            assertEquals(left, if (stays) emptyList() else listOf<LateReason>(LateReason.Warning(R.string.booking_deleted, "Signed timesheet")), told)
+            assertEquals(left, stays, QuickAddClosed(null, "Signed timesheet") in h.closed)
+        }
+    }
+
     @Test
     fun customTimesAreCheckedByTheRulebook() = runTest(UnconfinedTestDispatcher()) {
         val source = Source()
@@ -416,7 +443,13 @@ class QuickAddControllerTest {
         // Opened on `customHoursPrefillForDays`.
         assertEquals("07:30", r.start?.label)
         assertEquals("16:00", r.end?.label)
-        assertEquals(48, r.times.size)
+        // The rulebook's step, as the website: 07:15 can be chosen.
+        assertEquals(96, r.times.size)
+        assertEquals(listOf("00:00", "07:15", "23:45"), listOf(0, 29, 95).map { r.times[it].label })
+        h.controller.pickStart(7 * 60 + 15)
+        assertEquals("07:15", h.controller.ready().start?.label)
+        h.controller.pickStart(7 * 60 + 30)
+        r = h.controller.ready()
         assertNull(r.message)
         assertTrue(r.canSave)
         assertEquals(ScheduleHoursChoice("CUSTOM_HOURS", "07:30", "16:00"), source.inputs.last().first)

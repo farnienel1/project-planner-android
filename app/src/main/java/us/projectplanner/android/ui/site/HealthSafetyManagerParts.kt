@@ -173,14 +173,16 @@ private fun Bar(fraction: Float, track: Color, fill: Color, height: Int) {
 /** The hero's second teal (iOS `heroTeal`'s end colour, darkened to keep white text at 4.5:1). */
 private val HeroTealDeep = Color(0xFF086158)
 
-/** iOS `HSBadge` with its [icon] ("Approved" with a tick, "Draft" with a pencil); without one, [SitePill]. */
+/** iOS `HSBadge` with its [icon] ("Approved" with a tick, "Draft" with a pencil); none on a RAMS that is not in use. */
 @Composable
-internal fun HsBadge(text: String, icon: ImageVector, colour: Color, tint: Color, tag: String? = null) = Row(
+internal fun HsBadge(text: String, icon: ImageVector?, colour: Color, tint: Color, tag: String? = null) = Row(
     Modifier.clip(RoundedCornerShape(7.dp)).background(tint).padding(horizontal = 8.dp, vertical = 4.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Icon(icon, contentDescription = null, tint = PPInk.textFor(colour), modifier = Modifier.size(12.dp))
-    Spacer(Modifier.width(4.dp))
+    if (icon != null) {
+        Icon(icon, contentDescription = null, tint = PPInk.textFor(colour), modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(4.dp))
+    }
     Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.textFor(colour))
 }
 

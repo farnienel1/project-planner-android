@@ -117,11 +117,14 @@ class BookingLeaveGateTest {
     private class Outcome {
         var saved = 0
         var rulesUnavailable = 0
+        var notAsked = 0
     }
 
-    private suspend fun runGate(gate: BookingLeaveGate, engine: RulebookEngine, target: BookingEditTarget, request: BookingEditRequest.Save, people: LeavePeople? = this.people): Outcome {
+    private suspend fun runGate(
+        gate: BookingLeaveGate, engine: RulebookEngine, target: BookingEditTarget, request: BookingEditRequest.Save, people: LeavePeople? = this.people, mayAsk: Boolean = true,
+    ): Outcome {
         val out = Outcome()
-        gate.runSingle(BookingLeaveCheck(engine), target, request, people, ZONE, rulesUnavailable = { out.rulesUnavailable++ }) { out.saved++ }
+        gate.runSingle(BookingLeaveCheck(engine), target, request, people, ZONE, rulesUnavailable = { out.rulesUnavailable++ }, mayAsk = { mayAsk }, notAsked = { out.notAsked++ }) { out.saved++ }
         return out
     }
 
@@ -346,11 +349,23 @@ class BookingLeaveGateTest {
         advanceUntilIdle()
         assertNull("nothing is asked in the new visit", gate.ui.value)
         assertEquals("and nothing is saved unasked", 0 to 0, out!!.let { it.saved to it.rulesUnavailable })
+        assertEquals("which is told", 1, out!!.notAsked)
         assertFalse("a booking opens again", gate.isOpen)
         // A save of the new visit is asked about as ever.
         gate.hold()
         runGate(gate, Canned(), labour, save("08:00", "11:00"))
         assertEquals("op-1|$DAY|annual_leave", gate.ui.value!!.rows.single().id)
+    }
+
+    /** Known issue 1341: the page closed before the check had ended. Nobody is there to answer, so nothing is saved, and that is told. */
+    @Test fun aPageThatIsLeftIsAskedNothingAndIsToldThatNothingWasSaved() = runTest {
+        val gate = BookingLeaveGate()
+        val clash = runGate(gate, Canned(), labour, save("08:00", "11:00"), mayAsk = false)
+        assertNull(gate.ui.value)
+        assertEquals(Triple(0, 0, 1), Triple(clash.saved, clash.rulesUnavailable, clash.notAsked))
+        assertFalse(gate.isOpen)
+        val clear = runGate(gate, Canned(), labour, save("12:00", "15:00"), mayAsk = false)
+        assertEquals("nothing to ask: saved all the same", Triple(1, 0, 0), Triple(clear.saved, clear.rulesUnavailable, clear.notAsked))
     }
 
     /** With nothing to ask, the gate is free again once the check is done (and if the host's launch never ran). */

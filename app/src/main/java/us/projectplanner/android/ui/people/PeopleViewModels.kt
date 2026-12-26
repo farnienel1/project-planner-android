@@ -81,6 +81,8 @@ data class PersonRowUi(
     val isActive: Boolean = true,
     /** The reader's `passwordSet` (Manage Users' "Verified"). */
     val passwordSet: Boolean = false,
+    /** The reader's `isSuperAdmin`: the badge says "Super Admin" (web `badgesFor`), not "Administrator". */
+    val superAdmin: Boolean = false,
 )
 
 /** A Managers or Operatives page (iOS tabs 3 and 4). */
@@ -541,6 +543,7 @@ internal fun rowUi(row: RosterRow): PersonRowUi {
         mobile = p.text("mobileNumber")?.trim()?.ifEmpty { null },
         isActive = (p["isActive"] as? JsonPrimitive)?.content != "false",
         passwordSet = (p["passwordSet"] as? JsonPrimitive)?.content == "true",
+        superAdmin = (p["isSuperAdmin"] as? JsonPrimitive)?.content == "true",
     )
 }
 

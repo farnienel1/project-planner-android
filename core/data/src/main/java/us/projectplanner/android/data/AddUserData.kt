@@ -235,7 +235,9 @@ data class NewInvite(
     val toggles: Map<String, Boolean>,
     val lineManagerIds: List<String>,
     val hasNoLineManager: Boolean,
-    val dayRate: Double?,
+    /** "day" or "hourly" (web `PayBasisFields`), and its rate; null for none. */
+    val payBasis: String = "day",
+    val rate: Double?,
     val leave: NewLeave,
     val vatNumber: String,
     val utrNumber: String,
@@ -371,9 +373,9 @@ class UserAdder(
         }
         val maySetPay = if (operative) context.canSetOperativePay else context.canSetOtherPay
         // A rate the adder may not set is never sent (`canChangePersonPay`).
-        val dayRate = invite.dayRate.takeIf { maySetPay }
+        val rate = invite.rate.takeIf { maySetPay }
         if (maySetPay) {
-            val rateError = engine.payRateRequiredError(invite.employmentType, DAY, invite.dayRate) ?: return rules
+            val rateError = engine.payRateRequiredError(invite.employmentType, invite.payBasis, invite.rate) ?: return rules
             rateError.value?.let { return AddUserResult.Refused(it, rateField = true) }
         }
 
@@ -420,18 +422,22 @@ class UserAdder(
                     put("mobileNumber", JsonPrimitive(invite.mobileNumber))
                     put("assignedManagerUserIds", JsonArray((if (invite.hasNoLineManager) emptyList() else invite.lineManagerIds).map(::JsonPrimitive)))
                     put("hasNoLineManager", JsonPrimitive(invite.hasNoLineManager))
-                    if (dayRate != null) {
-                        put("payBasis", JsonPrimitive(DAY))
-                        put("dayRate", JsonPrimitive(dayRate))
+                    if (rate != null) {
+                        put("payBasis", JsonPrimitive(invite.payBasis))
+                        put(rateField(invite.payBasis), JsonPrimitive(rate))
                     }
                     if (invite.tradeTypePreset.isNotBlank()) put("tradeTypePreset", JsonPrimitive(invite.tradeTypePreset.trim()))
                     if (invite.tradeTypeCustom.isNotBlank()) put("tradeTypeCustom", JsonPrimitive(invite.tradeTypeCustom.trim()))
                     put("timesheetsEnabled", JsonPrimitive(timesheets))
                     put("annualLeaveEnabled", JsonPrimitive(invite.leave.enabled))
-                    invite.leave.daysPerYear?.let { put("annualLeaveDaysPerYear", JsonPrimitive(it)) }
-                    put("annualLeaveYearStartMonth", JsonPrimitive(invite.leave.startMonth))
-                    put("annualLeaveYearEndMonth", JsonPrimitive(invite.leave.endMonth))
-                    put("annualLeaveCarriesOver", JsonPrimitive(invite.leave.carriesOver))
+                    // As the website: with leave off no allowance or leave year is stored, so none is out of date when it is
+                    // switched on later (the ghost's writes leave them out too).
+                    if (invite.leave.enabled) {
+                        invite.leave.daysPerYear?.let { put("annualLeaveDaysPerYear", JsonPrimitive(it)) }
+                        put("annualLeaveYearStartMonth", JsonPrimitive(invite.leave.startMonth))
+                        put("annualLeaveYearEndMonth", JsonPrimitive(invite.leave.endMonth))
+                        put("annualLeaveCarriesOver", JsonPrimitive(invite.leave.carriesOver))
+                    }
                 },
             ),
         ) ?: return AddUserResult.Refused(LOOKUP_MESSAGE)
@@ -663,6 +669,7 @@ class UserAdder(
      * claim document (`userEmailClaimPath`) and the user it names (`parseUserEmailClaim`), each the server's first
      * answer. One that could not be read refuses the save ([ClaimInput.NotRead]), as web: asked without the claim and with
      * nobody here on that email, the rulebook answers "allow", and the save would replace somebody's claim (known issue #870).
+     * The user it names is let go when the server refuses that read, as the iPhone does: the account is gone.
      */
     private suspend fun claimInput(organizationId: String, email: String): ClaimInput {
         val claim = engine.userEmailClaimPath(organizationId, email) ?: return ClaimInput.RulesUnavailable
@@ -676,9 +683,11 @@ class UserAdder(
         val pointerDoc = pointerRows.documents.firstOrNull()
         val pointedId = (engine.parseUserEmailClaim(pointerDoc?.data) ?: return ClaimInput.RulesUnavailable).value.orEmpty()
         // A pointer to a user that could not be read refuses the invite (web `loadInviteClaimState`): nothing is guessed.
+        // Refused is the one exception: the security rules hide an account that is gone, so the claim is left over and the
+        // rulebook is asked with nobody there (iOS `InviteEmailCheckFailure.readingPointedAccount`).
         val pointedUser = if (pointedId.isNotEmpty()) {
-            val rows = serverRead(listener.listenDocument("$USERS/$pointedId")) ?: return ClaimInput.NotRead
-            rows.documents.firstOrNull()?.let { claimUser(pointedId, it.data) }
+            val rows = answer(listener.listenDocument("$USERS/$pointedId"))?.takeIf { it.failedSources == 0 || it.refused } ?: return ClaimInput.NotRead
+            rows.takeUnless { it.refused }?.documents?.firstOrNull()?.let { claimUser(pointedId, it.data) }
         } else null
         if (pointedUser != null && existing.none { (it["userId"] as? JsonPrimitive)?.content == pointedId }) existing += pointedUser
         val pointer = JsonObject(
@@ -691,8 +700,11 @@ class UserAdder(
         return ClaimInput.Read(path, existing, pointer)
     }
 
-    private suspend fun serverRead(rows: Flow<PlannedRows>): PlannedRows? =
-        withTimeoutOrNull(readWaitMillis) { rows.first { !it.fromCache || it.failedSources > 0 } }?.takeIf { it.failedSources == 0 }
+    private suspend fun serverRead(rows: Flow<PlannedRows>): PlannedRows? = answer(rows)?.takeIf { it.failedSources == 0 }
+
+    /** The server's first answer, a failure among them; null when none came in time. */
+    private suspend fun answer(rows: Flow<PlannedRows>): PlannedRows? =
+        withTimeoutOrNull(readWaitMillis) { rows.first { !it.fromCache || it.failedSources > 0 } }
 
     private fun failure(result: WriteResult, partly: Boolean): AddUserResult? = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite -> null
@@ -716,7 +728,6 @@ class UserAdder(
         const val INVITES_ON: Boolean = true
         const val INVITES_OFF_MESSAGE = "Adding someone by email is done on the iPhone or web for now."
 
-        private const val DAY = "day"
         private const val ALLOW = "allow"
         private const val USERS = "users"
         private const val INVITATIONS = "invitations"
@@ -759,7 +770,7 @@ class UserAdder(
                 put("payBasis", JsonPrimitive(ghost.payBasis))
                 if (ghost.tradeTypePreset.isNotBlank()) put("tradeTypePreset", JsonPrimitive(ghost.tradeTypePreset.trim()))
                 if (ghost.tradeTypeCustom.isNotBlank()) put("tradeTypeCustom", JsonPrimitive(ghost.tradeTypeCustom.trim()))
-                if (ghost.rate != null) put(if (ghost.payBasis == "hourly") "hourlyRate" else "dayRate", JsonPrimitive(ghost.rate))
+                if (ghost.rate != null) put(rateField(ghost.payBasis), JsonPrimitive(ghost.rate))
                 put("lineManagerIds", JsonArray(ghost.lineManagerIds.sorted().map(::JsonPrimitive)))
                 put(
                     "annualLeave",
@@ -777,6 +788,9 @@ class UserAdder(
                 )
             },
         )
+
+        /** The field a rate of [payBasis] is given in. */
+        private fun rateField(payBasis: String): String = if (payBasis == "hourly") "hourlyRate" else "dayRate"
 
         /** One `InviteEmailClaimUser` row: the document's fields as the rulebook reads them (web `inviteClaimUserFromDoc`). */
         private fun claimUser(id: String, data: JsonObject): JsonObject {

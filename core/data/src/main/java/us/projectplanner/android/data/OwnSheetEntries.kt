@@ -154,6 +154,7 @@ class OwnSheetEntriesBuilder(private val engine: RulebookEngine, private val tim
                 endDateKey = if (priceWork && row.text("endDate") != null) day("endDate") ?: return null else null,
                 agreedManagerName = row.text("agreedManagerName").orEmpty(),
                 receiptName = row.text("receiptName"),
+                storedAmount = (row["amount"] as? JsonPrimitive)?.doubleOrNull,
             ),
             rows(row, "evidence"),
         )

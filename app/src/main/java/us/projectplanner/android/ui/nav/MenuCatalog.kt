@@ -290,6 +290,15 @@ object MenuCatalog {
     /** Add user's tile (`canAddPeople` behind it): the menu's row and its "User" quick create tile. */
     const val ADD_USER_TILE = "staff-add-user"
 
+    /** Manage users' tile (administrators only behind it): the menu's row. */
+    const val MANAGE_USERS_TILE = "staff-manage-users"
+
+    /**
+     * Somebody whose [tiles] (`homeQuickActionChoices`) have Add user and not Manage users adds operatives only: their Home
+     * tile and menu row say "Add operative" (iOS `HomeView.displayTitleForQuickAction`, web `getAddUserLabel`).
+     */
+    fun addsOperativesOnly(tiles: Collection<String>): Boolean = ADD_USER_TILE in tiles && MANAGE_USERS_TILE !in tiles
+
     val sections = listOf(
         MenuSection(R.string.menu_section_navigate, listOf(
             MenuEntry(R.string.menu_clients, Icons.Rounded.Work, MenuTarget.Open(Routes.CLIENTS), "menu.clients", detailId = "clients", family = PPFamily.Sites, menuId = "dashboard_clients", tiles = setOf("staff-clients")),
@@ -312,7 +321,7 @@ object MenuCatalog {
         )),
         MenuSection(R.string.menu_section_team, listOf(
             MenuEntry(R.string.menu_add_user, Icons.Rounded.PersonAdd, MenuTarget.Open(Routes.ADD_USER), "menu.addUser", family = PPFamily.People, menuId = "dashboard_add_user", tiles = setOf(ADD_USER_TILE)),
-            MenuEntry(R.string.menu_manage_users, Icons.Rounded.People, MenuTarget.Open(Routes.MANAGE_USERS), "menu.manageUsers", family = PPFamily.People, menuId = "dashboard_manage_users", tiles = setOf("staff-manage-users")),
+            MenuEntry(R.string.menu_manage_users, Icons.Rounded.People, MenuTarget.Open(Routes.MANAGE_USERS), "menu.manageUsers", family = PPFamily.People, menuId = "dashboard_manage_users", tiles = setOf(MANAGE_USERS_TILE)),
         )),
         MenuSection(R.string.menu_section_app, listOf(
             MenuEntry(R.string.menu_settings, Icons.Rounded.Settings, MenuTarget.Tab(MainTab.Settings.name), "menu.settings", page = "settings", family = PPFamily.System, menuId = "dashboard_settings"),

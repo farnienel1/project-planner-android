@@ -304,7 +304,7 @@ class ToolboxIssueContentTest {
 
     /** iOS `HSAddRecipientsSheet` "Send RAMS for signatures": the RAMS and the people, with the rulebook's own chips and sentences. */
     private val ramsForm = ToolboxIssueForm("NEW", signing = RamsToSign(
-        HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", null, null, null, null),
+        HsRamsView("R1", "Roof RAMS", "Roofing", "2", "Active", null, null, null, null, active = true),
         RamsSignatureCopy("Send for signatures", "Send RAMS for signatures", "Choose everyone who must sign this RAMS. Tracking uses signed signatures out of everyone it was sent to."),
         emptyList(),
     ))

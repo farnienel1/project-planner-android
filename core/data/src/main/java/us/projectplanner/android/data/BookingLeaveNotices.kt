@@ -128,12 +128,10 @@ class DeferredLeaveNoticeQueue(private val file: OutboxFile) {
         released
     }
 
-    /** Sign-out: the outbox is cleared, so nothing held here will be released. */
-    suspend fun clear() = lock.withLock {
+    /** A sign-out [actorUid] chose: their queue is cleared, so nothing they hold here will be released. Null: everybody's. */
+    suspend fun clear(actorUid: String?) = lock.withLock {
         val list = load()
-        if (list.isEmpty()) return@withLock
-        list.clear()
-        save(list)
+        if (list.removeAll { actorUid == null || it.actorUid.trim() == actorUid.trim() }) save(list)
     }
 
     private fun load(): MutableList<DeferredLeaveNotice> {
@@ -323,7 +321,7 @@ class BookingLeaveNotices(
 
     /** Awaited by the sign-out ([OutboxFollowUps.forgotten]), so the next account's held notices are never wiped. */
     override suspend fun forgotten() {
-        queue.clear()
+        queue.clear(signedInUid()?.takeIf { it.isNotBlank() })
     }
 
     /**

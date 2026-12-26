@@ -73,6 +73,9 @@ class AddUserRulesTest {
         val taken = objOf("""{"userId":"o9","email":"j@x.com","passwordSet":true,"isActive":true}""")
         assertEquals("block", answered(engine.resolveInviteEmailClaim("J@x.com", listOf(taken), objOf("""{"exists":false,"pointedUser":null}"""))).action)
         assertEquals("allow", answered(engine.resolveInviteEmailClaim("n@x.com", emptyList(), null)).action)
+        // A claim left by an account that is gone: whoever is added takes its place.
+        val left = answered(engine.resolveInviteEmailClaim("n@x.com", emptyList(), objOf("""{"exists":true,"pointedUserId":"u9","pointedUser":null}""")))
+        assertEquals("allow" to "u9", left.action to left.reuseUserId)
         assertEquals("o1" to "n@x.com", engine.inviteEmailOrgLookup(" o1 ", "N@x.com"))
         assertEquals(false, engine.userCreateRequiresAgeConfirmation("me", "u2"))
     }
@@ -82,6 +85,8 @@ class AddUserRulesTest {
             "Set a day rate or hourly rate — self-employed people are paid from it.",
             answered(engine.payRateRequiredError("self_employed", "day", null)).value,
         )
+        assertEquals("by the hour too", answered(engine.payRateRequiredError("self_employed", "day", null)).value, answered(engine.payRateRequiredError("self_employed", "hourly", null)).value)
+        assertNull(answered(engine.payRateRequiredError("self_employed", "hourly", 18.5)).value)
         // 1.181.0 (P811): somebody of another company with no rate here is refused only once their pay or type is touched.
         val required = "Set a day rate or hourly rate — self-employed people are paid from it."
         fun opened(home: String?, amount: Double? = null, type: String = "self_employed") = RateVisitor("org1", home?.let(::JsonPrimitive), type, "day", amount)

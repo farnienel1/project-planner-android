@@ -318,6 +318,13 @@ internal fun readBookingWheelTimes(answer: JsonElement?): BookingWheelTimes? {
 }
 
 /**
+ * `BOOKING_TIME_STEP_MINUTES` (§37, P583): the minutes from one time to the next in every start and finish picker. Null
+ * without an answer. iOS: none yet (its Quick Add menus go in half hours).
+ */
+suspend fun RulebookEngine.bookingTimeStepMinutes(): Int? =
+    (constant("BOOKING_TIME_STEP_MINUTES").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 }
+
+/**
  * `bookingWheelTimes(start, end)` (1.127.0, P212): the quarter-hour wheels open on the nearest quarter hour to each time
  * (07:20 → 07:15; never past 23:45, but see [BookingWheelTimes.midnightFinish]), and on `BOOKING_WHEEL_FALLBACK`
  * (08:00 / 16:30) only for a missing or unreadable time. Null without an answer. iOS: `BookingHMTimePickerSupport.clampToQuarterHour` and its callers in

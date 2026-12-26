@@ -305,7 +305,8 @@ class BookLabourData(
         val day = when (val d = values[0] as DailyOverviewState) {
             DailyOverviewState.Loading -> return BookLabourState.Loading
             DailyOverviewState.RulesUnavailable -> return unavailable
-            is DailyOverviewState.Ready -> d
+            // Who still needs booking is asked of both booking lists: it waits for them (`dailyOverviewMayPublish`).
+            is DailyOverviewState.Ready -> if (d.mayPublish) d else return BookLabourState.Loading
         }
         val read = when (val v = values[1] as ViewerState) {
             ViewerState.Loading -> return BookLabourState.Loading

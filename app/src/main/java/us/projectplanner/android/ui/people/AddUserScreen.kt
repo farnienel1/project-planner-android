@@ -469,11 +469,7 @@ private fun EmploymentFields(ui: AddUserUi, actions: AddUserActions) {
     val operative = ui.operativeOnly || f.level == AddUserData.OPERATIVE
     // The rate shows only to an adder who may set this person's pay (`canChangePersonPay`); otherwise none is sent.
     if (ui.maySetPay) {
-        Label(stringResource(if (ui.rateRequired) R.string.add_user_day_rate_required else R.string.add_user_day_rate_optional))
-        RateField(if (operative) f.operativeRate else f.managerRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250", ui.context.currencySymbol) { v ->
-            actions.update { if (operative) it.copy(operativeRate = v) else it.copy(managerRate = v) }
-        }
-        RateError(ui)
+        RateOf(ui, actions, "$TAG.payBasis", "$TAG.hourlyRate", operative, ui.rateRequired)
         Text(
             when {
                 ui.rateRequired -> ui.rateRequiredMessage
@@ -502,20 +498,33 @@ private fun EmploymentFields(ui: AddUserUi, actions: AddUserActions) {
 /** Day or hourly rate for a ghost (`ghostRate`: one basis, above 0). */
 @Composable
 private fun GhostPay(ui: AddUserUi, actions: AddUserActions) {
+    RateOf(ui, actions, "$TAG.ghostPayBasis", "$TAG.ghostHourlyRate", operative = true, required = true)
+    Text(ui.ghostWords.rateRequired, fontSize = 12.sp, color = PPInk.Ink2)
+}
+
+/** Day rate or Hourly rate, and the box for the one chosen (web `PayBasisFields`), with why it was refused under it. */
+@Composable
+private fun RateOf(ui: AddUserUi, actions: AddUserActions, basisTag: String, hourlyTag: String, operative: Boolean, required: Boolean) {
     val f = ui.form
-    val hourly = f.ghostBasis == AddUserForm.HOURLY
-    Label(stringResource(if (hourly) R.string.add_user_hourly_rate_required else R.string.add_user_day_rate_required))
+    val hourly = f.payBasis == AddUserForm.HOURLY
+    Label(
+        stringResource(
+            if (hourly) (if (required) R.string.add_user_hourly_rate_required else R.string.add_user_hourly_rate_optional)
+            else (if (required) R.string.add_user_day_rate_required else R.string.add_user_day_rate_optional),
+        ),
+    )
     Pills(
         listOf(AddUserForm.DAY to stringResource(R.string.add_user_day_rate_pill), AddUserForm.HOURLY to stringResource(R.string.add_user_hourly_rate_pill)),
-        f.ghostBasis, "$TAG.ghostPayBasis",
-    ) { v -> actions.update { it.copy(ghostBasis = v) } }
+        f.payBasis, basisTag,
+    ) { v -> actions.update { it.copy(payBasis = v) } }
     if (hourly) {
-        RateField(f.ghostHourly, stringResource(R.string.add_user_rate_hour_hint), stringResource(R.string.add_user_per_hour), "$TAG.ghostHourlyRate", ui.context.currencySymbol) { v -> actions.update { it.copy(ghostHourly = v) } }
+        RateField(f.hourlyRate, stringResource(R.string.add_user_rate_hour_hint), stringResource(R.string.add_user_per_hour), hourlyTag, ui.context.currencySymbol) { v -> actions.update { it.copy(hourlyRate = v) } }
     } else {
-        RateField(f.operativeRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250", ui.context.currencySymbol) { v -> actions.update { it.copy(operativeRate = v) } }
+        RateField(if (operative) f.operativeRate else f.managerRate, stringResource(R.string.add_user_rate_day_hint), stringResource(R.string.add_user_per_day), "$TAG.eG250", ui.context.currencySymbol) { v ->
+            actions.update { if (operative) it.copy(operativeRate = v) else it.copy(managerRate = v) }
+        }
     }
     RateError(ui)
-    Text(ui.ghostWords.rateRequired, fontSize = 12.sp, color = PPInk.Ink2)
 }
 
 /** Why the rate above was refused (`payRateRequiredError`, `typedMoney`). */
@@ -683,9 +692,9 @@ private fun ReviewStep(ui: AddUserUi) {
                 ReviewRow(stringResource(R.string.add_user_review_employment), employmentTitle(f.employmentType))
                 if (f.mobile.isNotBlank()) ReviewRow(stringResource(R.string.add_user_review_mobile), f.mobile)
                 ReviewRow(stringResource(R.string.add_user_review_line_manager), ui.lineManagerLabel)
-                val hourly = ui.ghostMode && f.ghostBasis == AddUserForm.HOURLY
+                val hourly = f.payBasis == AddUserForm.HOURLY
                 val operative = ui.operativeOnly || f.level == AddUserData.OPERATIVE
-                val rate = if (hourly) f.ghostHourly else if (operative) f.operativeRate else f.managerRate
+                val rate = if (hourly) f.hourlyRate else if (operative) f.operativeRate else f.managerRate
                 if (rate.isNotBlank() && (ui.ghostMode || ui.maySetPay)) ReviewRow(stringResource(if (hourly) R.string.add_user_review_hourly_rate else R.string.add_user_review_day_rate), rate)
                 ui.tradeReview?.let { ReviewRow(stringResource(R.string.add_user_review_trade), it) }
                 // iOS shows it where the trade is asked: an operative, a manager or a ghost, never an administrator.

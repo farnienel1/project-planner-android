@@ -61,6 +61,10 @@ var ProjectPlannerCanonical = (() => {
     ANNUAL_LEAVE_TEAM_EMPTY_MANAGER: () => ANNUAL_LEAVE_TEAM_EMPTY_MANAGER,
     ANONYMISED_DELETED_USER_NAME: () => ANONYMISED_DELETED_USER_NAME,
     APPROVED_CLASH_HEADERS: () => APPROVED_CLASH_HEADERS,
+    APP_CHECK_HEADER: () => APP_CHECK_HEADER,
+    APP_CHECK_PHONE_ROUTES: () => APP_CHECK_PHONE_ROUTES,
+    APP_UPDATE_REQUIRED_MESSAGE: () => APP_UPDATE_REQUIRED_MESSAGE,
+    APP_UPDATE_REQUIRED_TITLE: () => APP_UPDATE_REQUIRED_TITLE,
     AUTH_CLAIMS_KEY: () => AUTH_CLAIMS_KEY,
     AUTH_CLAIMS_MARKER_DOC_ID: () => AUTH_CLAIMS_MARKER_DOC_ID,
     AUTH_CLAIMS_MAX_BYTES: () => AUTH_CLAIMS_MAX_BYTES,
@@ -1558,6 +1562,7 @@ var ProjectPlannerCanonical = (() => {
     companyMapCentre: () => companyMapCentre,
     companyMapCentreQuery: () => companyMapCentreQuery,
     companyMapCentreStays: () => companyMapCentreStays,
+    companyMapDefaultText: () => companyMapDefaultText,
     compareAppVersions: () => compareAppVersions,
     compareInboxNotificationsByCreatedAt: () => compareInboxNotificationsByCreatedAt,
     compareVariationTrackerOrder: () => compareVariationTrackerOrder,
@@ -1574,6 +1579,7 @@ var ProjectPlannerCanonical = (() => {
     customHoursTimesError: () => customHoursTimesError,
     dailyOverviewDay: () => dailyOverviewDay,
     dailyOverviewLeaveRows: () => dailyOverviewLeaveRows,
+    dailyOverviewMayPublish: () => dailyOverviewMayPublish,
     dailyOverviewRowSubtitle: () => dailyOverviewRowSubtitle,
     dailyOverviewScopeFor: () => dailyOverviewScopeFor,
     dailyOverviewSettings: () => dailyOverviewSettings,
@@ -21653,8 +21659,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.184.0" : "",
-      sha256: true ? "748fd36311865f7a8f0443545007e8e7a342fe417b20b45b394946a83554b974" : ""
+      version: true ? "1.185.0" : "",
+      sha256: true ? "fb5ec1dde64e8e66e4b4fa3e05303eb7b989e84a48b47d9ba1f899ab0a7463de" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -23017,6 +23023,27 @@ var ProjectPlannerCanonical = (() => {
     PL: { latitude: 52.2297, longitude: 21.0122 },
     AE: { latitude: 24.4539, longitude: 54.3773 }
   };
+  var COUNTRY_CAPITAL_NAMES = {
+    GB: "London, UK",
+    IE: "Dublin, Ireland",
+    US: "Washington, DC, United States",
+    CA: "Ottawa, Canada",
+    AU: "Canberra, Australia",
+    NZ: "Wellington, New Zealand",
+    FR: "Paris, France",
+    DE: "Berlin, Germany",
+    ES: "Madrid, Spain",
+    IT: "Rome, Italy",
+    NL: "Amsterdam, Netherlands",
+    SE: "Stockholm, Sweden",
+    NO: "Oslo, Norway",
+    DK: "Copenhagen, Denmark",
+    PL: "Warsaw, Poland",
+    AE: "Abu Dhabi, United Arab Emirates"
+  };
+  function companyMapDefaultText(countryCode) {
+    return `Map default: ${COUNTRY_CAPITAL_NAMES[normalizeCompanyCountryCode(countryCode)] ?? "country capital"}`;
+  }
   var ADDRESS_LINES = ["officeAddressLine1", "officeAddressLine2", "officeCity", "officeCounty", "officePostcode"];
   function companyMapCentreQuery(details) {
     if (!details.hasOfficeAddress) return null;
@@ -27949,6 +27976,8 @@ var ProjectPlannerCanonical = (() => {
 
   // lib/canonical/platformConfig.ts
   var PLATFORM_CONFIG_APP_PATH = "platformConfig/app";
+  var APP_UPDATE_REQUIRED_TITLE = "Update required";
+  var APP_UPDATE_REQUIRED_MESSAGE = "This version of Project Planner is no longer supported. Update the app to keep using it.";
   function finiteNumber5(value) {
     if (typeof value === "number") return Number.isFinite(value) ? value : null;
     if (typeof value === "string" && /^\s*\d+(\.\d+)?\s*$/.test(value)) return Number(value);
@@ -28035,6 +28064,10 @@ var ProjectPlannerCanonical = (() => {
       OPERATIVE_OWN_LEAVE_ORGANIZATION_IDS_FIELD
     );
   }
+
+  // lib/canonical/appCheck.ts
+  var APP_CHECK_HEADER = "X-Firebase-AppCheck";
+  var APP_CHECK_PHONE_ROUTES = ["sendEmail", "/api/account/delete"];
 
   // lib/canonical/bookingHoursExplanation.ts
   var WEEKDAY_NAMES = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -46017,6 +46050,11 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       // Parsed day keys (rulebook §9); `holidays` is already the approved leave of the day.
       holidays: input.holidays.map((holiday) => ({ ...holidayRecordLabourInput(holiday, zone3), approved: true }))
     });
+  }
+  function dailyOverviewMayPublish(input) {
+    const operativeStillEmpty = input.bookingsLoading && input.bookingCount === 0;
+    const managerStillEmpty = input.managerLoading && input.managerBookingCount === 0;
+    return !operativeStillEmpty && !managerStillEmpty;
   }
 
   // lib/canonical/navigationPages.ts

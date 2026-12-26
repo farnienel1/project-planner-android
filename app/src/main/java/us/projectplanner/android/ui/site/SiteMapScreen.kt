@@ -165,7 +165,7 @@ private fun kindColour(kind: String): Color = if (kind == "smallWorks") PPSystem
 private const val OFFICE_RADIUS_METRES = 16_093.0
 private const val METRES_PER_DEGREE = 111_320.0
 
-/** Without an office pin: London, 0.12 degrees across (iOS `defaultMapSpan`). */
+/** Without an office pin: the country's capital, 0.12 degrees across (iOS `defaultMapSpan`). */
 private const val DEFAULT_SPAN = 0.12
 
 /** The card just opened is on the page for this long before it takes the focus: a screen reader has to know it first. */
@@ -198,8 +198,8 @@ private class CardFocus(private val list: LazyListState) {
     }
 }
 
-private fun openingArea(office: MapPoint?): OsmMapState.MapArea {
-    if (office == null) return OsmMapState.MapArea(London, DEFAULT_SPAN)
+internal fun openingArea(office: MapPoint?, capital: MapPoint? = null): OsmMapState.MapArea {
+    if (office == null) return OsmMapState.MapArea(capital ?: London, DEFAULT_SPAN)
     val span = 2 * OFFICE_RADIUS_METRES / METRES_PER_DEGREE
     return OsmMapState.MapArea(office, span, span / cos(office.latitude * PI / 180).coerceAtLeast(0.01))
 }
@@ -229,7 +229,7 @@ private fun MapPage(ui: SiteMapUi, actions: SiteMapActions) {
         // The chosen job left the map (another day, moved, finished): its card goes too, as iOS.
         LaunchedEffect(ui.selected, chosen == null) { if (ui.selected != null && chosen == null) actions.onSelect(null) }
     }
-    val map = if (page != null) rememberOsmMapState { openingArea(page.office) } else null
+    val map = if (page != null) rememberOsmMapState { openingArea(page.office, page.capital) } else null
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val cardFocus = remember(list) { CardFocus(list) }
@@ -293,7 +293,7 @@ private fun MapPage(ui: SiteMapUi, actions: SiteMapActions) {
         PinPickerDialog(
             pin = null,
             // Opens where the site map is looking (iOS `initialCoordinate: region.center`).
-            start = map?.centre ?: page?.office,
+            start = map?.centre ?: page?.office ?: page?.capital,
             onCancel = actions.onClosePin,
             onUse = actions.onUsePin,
             saving = draft.saving,

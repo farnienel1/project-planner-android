@@ -1,6 +1,5 @@
 package us.projectplanner.android.data
 
-import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
@@ -26,10 +25,10 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 class FirebaseAccountDeletionBackend(
     private val auth: FirebaseAuth,
-    /** The App Check token's task, or null when there is no App Check. */
-    appCheckToken: () -> Task<String>? = { null },
+    /** [PhoneAppCheck.header]. */
+    appCheck: suspend (route: String) -> AppCheckHeader? = { null },
 ) : AccountDeletionBackend {
-    private val route = WebAccountDeletionRoute(appCheckToken = { appCheckToken()?.await() })
+    private val route = WebAccountDeletionRoute(appCheck = appCheck)
 
     override suspend fun checkPassword(password: String): DeletionPasswordCheck {
         val user = auth.currentUser ?: return DeletionPasswordCheck.SignInAgain
@@ -109,15 +108,14 @@ class FirebaseAccountDeletionBackend(
  * `POST /api/account/delete` on the host that does not redirect (iOS `endpointURL`: `www.projectplanner.us` answers with
  * a redirect that drops the bearer token), never following a redirect, with iOS's single 20-second limit for the whole request.
  *
- * The App Check token goes with it in `X-Firebase-AppCheck` when one comes, as the app's emails send it
- * ([MaterialRequestEmailPayload.APP_CHECK_HEADER]). The route does not ask for one today, and answers the same without it
- * (P149; the iPhone does not send it here yet). [open] is the phone's own HTTP client, a fake in the tests.
- * [appCheckWaitMs] is how long a token is waited for; the tests set it shorter.
+ * The App Check token goes with it when one comes, as with the app's emails ([PhoneAppCheck]). The route does not ask
+ * for one today, and answers the same without it (P149; the iPhone does not send it here yet). [open] is the phone's own
+ * HTTP client, a fake in the tests. [appCheckWaitMs] is how long a token is waited for; the tests set it shorter.
  */
 internal class WebAccountDeletionRoute(
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
     private val appCheckWaitMs: Long = APP_CHECK_WAIT_MS,
-    private val appCheckToken: suspend () -> String? = { null },
+    private val appCheck: suspend (route: String) -> AppCheckHeader? = { null },
 ) {
     /**
      * One overall 20-second limit from the first byte to the answer, as iOS `timeoutIntervalForResource` (name lookup,
@@ -141,8 +139,8 @@ internal class WebAccountDeletionRoute(
     }
 
     /** Nothing has been sent while it is waited for: one that is slow, fails or is given up is left out, and the request goes. */
-    private suspend fun appCheckOrNull(): String? = try {
-        withTimeoutOrNull(appCheckWaitMs) { appCheckToken() }?.takeIf(String::isNotBlank)
+    private suspend fun appCheckOrNull(): AppCheckHeader? = try {
+        withTimeoutOrNull(appCheckWaitMs) { appCheck(URL(ENDPOINT).path) }
     } catch (_: CancellationException) {
         // Firebase gave the token up. When it is this request that was cancelled, it stops here.
         currentCoroutineContext().ensureActive()
@@ -151,7 +149,7 @@ internal class WebAccountDeletionRoute(
         null
     }
 
-    private fun exchange(connection: HttpURLConnection, token: String, appCheck: String?, body: String): DeletionHttpAnswer = try {
+    private fun exchange(connection: HttpURLConnection, token: String, appCheck: AppCheckHeader?, body: String): DeletionHttpAnswer = try {
         connection.requestMethod = "POST"
         connection.instanceFollowRedirects = false
         // Backstops only: the overall limit in [post] decides.
@@ -161,7 +159,7 @@ internal class WebAccountDeletionRoute(
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
         connection.setRequestProperty("Authorization", "Bearer $token")
-        if (appCheck != null) connection.setRequestProperty(MaterialRequestEmailPayload.APP_CHECK_HEADER, appCheck)
+        if (appCheck != null) connection.setRequestProperty(appCheck.name, appCheck.token)
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val status = connection.responseCode
         val stream = if (status in 200..299) connection.inputStream else connection.errorStream

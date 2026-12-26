@@ -98,7 +98,7 @@ class VariationFormKeptTest {
     )
     private val page = VariationsPage(
         job = SiteJob("j1", "projects", "J-1", "Station Road"), allowed = true, trackerEnabled = false, variations = emptyList(),
-        openCount = 0, hours = 0.0, cost = null, jobStoredName = "Station Road",
+        openCount = 0, hours = "0", cost = null, jobStoredName = "Station Road",
     )
     private fun controller() = VariationEditorController(
         Silent, Unused, MaterialSuggestions(Silent), MainScope(), session,
@@ -140,7 +140,7 @@ class VariationFormKeptTest {
     private val many = page.copy(variations = List(40) {
         VariationView(
             id = "v$it", voNumber = "VO-$it", fromTracker = false, status = "open", heading = "Extra socket", description = "", previousNumbers = emptyList(),
-            hours = 0.0, materialsCount = 0, evidenceCount = 0, cost = null, raisedBy = "Bo Boss", raisedOn = "1 Dec 2026", createdAtMs = 1796115600000,
+            hours = "0", materialsCount = 0, evidenceCount = 0, cost = null, raisedBy = "Bo Boss", raisedOn = "1 Dec 2026", createdAtMs = 1796115600000,
             labour = emptyList(), materials = emptyList(), costLines = emptyList(), evidence = emptyList(),
             removedHeading = null, removed = emptyList(), statusHistory = emptyList(), numberHistory = emptyList(),
         )

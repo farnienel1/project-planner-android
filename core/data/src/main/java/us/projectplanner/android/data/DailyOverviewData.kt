@@ -17,12 +17,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.dailyOverviewDay
+import us.projectplanner.android.rulebook.dailyOverviewMayPublish
 import us.projectplanner.android.rulebook.dailyOverviewSettings
 import us.projectplanner.android.rulebook.rosterPeople
 
 /** Daily Overview for one day. */
 sealed interface DailyOverviewState {
-    /** A list has not answered yet. Unbooked people are never shown from a half-loaded list (web `dailyOverviewMayPublish`). */
+    /** A list has not answered yet, or no booking of either kind has come so far. */
     data object Loading : DailyOverviewState
 
     /** The engine had no answer: "Couldn't load the rules — try again". Never a guess. */
@@ -78,7 +79,15 @@ sealed interface DailyOverviewState {
         val usersUnread: NotRead? = null,
         /** As [usersUnread], of [jobs]: none is then not "No live projects". */
         val jobsUnread: NotRead? = null,
+        /** `dailyOverviewMayPublish`'s answer for the labour and manager bookings the day was built from. */
+        val mayPublish: Boolean = true,
     ) : DailyOverviewState {
+        /**
+         * Who is unbooked may be said (RULEBOOK §6): [mayPublish], and the day's bank holidays have come (or could not be
+         * loaded). Until then nobody is named unbooked, the figure is "…" and the leave-cover card waits.
+         */
+        val unbookedKnown: Boolean get() = mayPublish && bankHolidayStatus != HolidayStatus.Loading
+
         /** Every stored job, a job in both collections as both ([Live.Rows.everyJob]): Book labour's two lists of jobs. */
         val everyJob: List<JsonObject> get() = jobs + twinSmallWorks
     }
@@ -156,11 +165,11 @@ class DailyOverviewData(
         val (bookings, managerBookings, subcontractorBookings, leave) = rows.drop(5)
         // The organisation document has not arrived yet (it exists: the session gates read it; an error retries).
         val orgData = orgDoc.items.firstOrNull() ?: return DailyOverviewState.Loading
-        // Unbooked people are "nobody in either booking list": never from a list still empty in the phone's cache
-        // (web `dailyOverviewMayPublish`; proposal P18 asks for it in the rulebook).
-        if ((bookings.fromCache && bookings.items.isEmpty()) || (managerBookings.fromCache && managerBookings.items.isEmpty())) {
-            return DailyOverviewState.Loading
-        }
+        // Unbooked people are "nobody in either booking list": the rulebook says when the lists have come far enough.
+        val mayPublish = engine.dailyOverviewMayPublish(bookings.fromCache, bookings.items.size, managerBookings.fromCache, managerBookings.items.size)
+            ?: return DailyOverviewState.RulesUnavailable
+        // As web's `firstPaint`: no booking of either kind here yet.
+        if (!mayPublish && bookings.items.isEmpty() && managerBookings.items.isEmpty()) return DailyOverviewState.Loading
 
         val settings = engine.dailyOverviewSettings(JsonObject(mapOf(
             "organizationId" to JsonPrimitive(session.organizationId),
@@ -215,6 +224,7 @@ class DailyOverviewData(
             bookingReads = listOf(bookings, managerBookings).map { it.copy(items = emptyList(), stored = emptyList()) },
             usersUnread = users.notRead(),
             jobsUnread = jobs.notRead(),
+            mayPublish = mayPublish,
         )
     }
 }

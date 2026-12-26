@@ -2,7 +2,9 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -345,17 +347,27 @@ class UserDeleter(
     private sealed interface Commit {
         data object Ok : Commit
         data object Rules : Commit
-        data class Failed(val message: String, val denied: Boolean) : Commit
+        /** [cutOff]: the signal went, so the server may or may not have it. Only a transaction ends so: Firestore keeps a batch and sends it itself. */
+        data class Failed(val message: String, val denied: Boolean, val cutOff: Boolean = false) : Commit
     }
 
     /**
      * [commit], and for one the security rules refused, the server's own copy: Firestore sends a batch again when only its
      * answer was lost (a weak signal), and the rules refuse the second, as what it deletes is gone. Then it was saved.
+     *
+     * One the signal cut off, with the person already gone, is not left half done: once the phone is back ([RECONNECT_MILLIS])
+     * the server's copy is looked at the same way, and what it does not have is sent once more.
      */
     private suspend fun settled(session: Session, writes: List<UserDeleteWrite>): Commit {
         val sent = commit(session, writes)
+        if (sent !is Commit.Failed || !sent.denied && !sent.cutOff) return sent
+        if (sent.cutOff) withTimeoutOrNull(RECONNECT_MILLIS) { connection.first { it } } ?: return sent
         // All or nothing, so the writes that must be there answer for the optional ones.
-        return if (sent is Commit.Failed && sent.denied && isDone(writes.filterNot { it.optional }.ifEmpty { writes })) Commit.Ok else sent
+        return when {
+            isDone(writes.filterNot { it.optional }.ifEmpty { writes }) -> Commit.Ok
+            sent.cutOff -> commit(session, writes)
+            else -> sent
+        }
     }
 
     /**
@@ -405,7 +417,7 @@ class UserDeleter(
                 is TransactionResult.Committed -> Commit.Ok
                 TransactionResult.RulesUnavailable -> Commit.Rules
                 TransactionResult.NotAllowed -> Commit.Failed(NOT_ALLOWED, denied = false)
-                is TransactionResult.Failed -> Commit.Failed(result.message, denied = result.code == PERMISSION_DENIED)
+                is TransactionResult.Failed -> Commit.Failed(result.message, denied = result.code == PERMISSION_DENIED, cutOff = result.code in CUT_OFF)
             }
         }
         val ops = writes.map { w ->
@@ -519,6 +531,10 @@ class UserDeleter(
             val words = reason.trim()
             return if (words.isEmpty()) "the server refused it." else if (words.last() in ".!?") words else "$words."
         }
+
+        /** Firestore's codes for a call the network ended, and how long the rest of a delete waits for the phone to be back. */
+        private val CUT_OFF = setOf("unavailable", "deadline-exceeded")
+        private const val RECONNECT_MILLIS = 30_000L
 
         /** Firestore's `in` limit (30 values). Not a business rule. */
         private const val IN_LIMIT = 30

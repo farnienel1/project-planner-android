@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.notifications
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -125,6 +126,13 @@ class NotificationsInboxViewModel @Inject constructor(
             }
         }
     }
+
+    /** "Mark all read": every row the inbox shows that is not read yet, as a tap on it would. */
+    fun markAllRead() {
+        val s = session ?: return
+        val rows = (inbox.value as? AccountLoad.Ready)?.value ?: return
+        viewModelScope.launch { reads.markAllRead(s.organizationId, rows, uid = s.uid) }
+    }
 }
 
 /**
@@ -212,7 +220,7 @@ fun NotificationsInboxScreen(
     // iOS `.refreshable { notificationService.loadNotifications() }`: the inbox is asked for again when its live
     // read failed, and kept when it works (known issue #85); what is waiting is sent (online only) and the rows stay.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
-    NotificationsInboxContent(inbox, session.timeZone, onBack, PageRefresh(refreshing) { refresher.refresh() }) { row ->
+    NotificationsInboxContent(inbox, session.timeZone, onBack, PageRefresh(refreshing) { refresher.refresh() }, onMarkAllRead = viewModel::markAllRead) { row ->
         // iOS `NotificationsView.open`: a tap marks the row read, closes the inbox (`dismiss()`) and routes the row as a
         // tapped push (`openNotificationDeepLink` → `ContentView.routeNotificationTap`: Home first, then the page).
         viewModel.markRead(row)
@@ -254,6 +262,7 @@ internal fun NotificationsInboxContent(
     onBack: () -> Unit,
     refresh: PageRefresh? = null,
     twentyFourHour: Boolean = DateFormat.is24HourFormat(LocalContext.current),
+    onMarkAllRead: () -> Unit = {},
     onOpen: (InboxRow) -> Unit,
 ) {
     // iOS `createdAt.formatted(date: .abbreviated, time: .shortened)` in British English ("8 Dec 2026 at 09:00"), in the
@@ -288,6 +297,16 @@ internal fun NotificationsInboxContent(
             } else {
                 // iOS: 18 above the first card inside the sheet, 10 between cards (each card has 5 above and below).
                 item { Spacer(Modifier.height(13.dp)) }
+                // Web `NotificationsPopover`: only while a row is unread. The iPhone has no button for it yet.
+                if (rows.any { !it.isRead }) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                            TextButton(onClick = onMarkAllRead, modifier = Modifier.testTag("notifications.markAllRead")) {
+                                Text(stringResource(R.string.inbox_mark_all_read), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
                 rows.forEach { row ->
                     item(key = row.id) { InboxRowCard(row, row.createdAtMs?.let { format.format(Instant.ofEpochMilli(it)) }) { onOpen(row) } }
                 }

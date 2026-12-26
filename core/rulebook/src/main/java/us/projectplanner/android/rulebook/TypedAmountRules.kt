@@ -30,7 +30,7 @@ suspend fun RulebookEngine.typedMoney(typed: String, stored: Double? = null): Ty
     typedMoneyOf(if (stored == null) JsonPrimitive(typed) else moneyFieldValue(typed, JsonPrimitive(stored)) ?: return null)
 
 /** `moneyFieldValue(typed, stored)`: [stored] while the box still shows it, else the text. */
-internal suspend fun RulebookEngine.moneyFieldValue(typed: String, stored: JsonElement): JsonPrimitive? =
+suspend fun RulebookEngine.moneyFieldValue(typed: String, stored: JsonElement): JsonPrimitive? =
     (call("moneyFieldValue", JsonArray(listOf(JsonPrimitive(typed), stored))).valueOrNull() as? JsonPrimitive)?.takeUnless { it is JsonNull }
 
 /** `typedMoney` of a text, or of the number [moneyFieldValue] passes on: `{ amount, error }`, the error looked at first. */
