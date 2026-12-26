@@ -94,3 +94,6 @@ EditUserContentTest.cancelIsFreeWhileTheInvitationIsBeingSent
 OrgSettingsContentTest.aScheduleItemIsAddedThroughThePopUp
 WeeklyReportPdfTest.bothFilesAreWrittenUnderTheirNames
 WeeklyReportPdfTest.thePagesOpen
+# Now and then only (commit 68166f84: failed here, passed on GitHub's emulator, 26 Dec 2026). The photo is copied in the background, and
+# Robolectric's main thread runs only while the test pumps it, so a copy that ends a moment later never reaches the page:
+ProfilePhotoKeptTest.aLibraryPhotoOnItsWayWhenThePageGoesStillComes
