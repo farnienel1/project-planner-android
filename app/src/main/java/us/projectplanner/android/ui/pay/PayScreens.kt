@@ -1414,7 +1414,7 @@ internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: Str
                 val person = people[i]
                 OvertimeTile(
                     person.name, "pay.overtimePeople.row.${person.id}", { onOpen(person.id) },
-                    subtitle = person.paye?.let { stringResource(if (it) R.string.ot_filter_paye else R.string.ot_filter_self_employed) },
+                    subtitle = person.typeNotSet ?: person.paye?.let { stringResource(if (it) R.string.ot_filter_paye else R.string.ot_filter_self_employed) },
                 )
             }
         }
@@ -1471,11 +1471,11 @@ private fun LazyListScope.rangesShown(ranges: PayRanges, kind: String, tag: Stri
         return false
     }
     if (!ranges.paye) {
-        if (kind == "overtime" || claimsNote) item {
-            Note(
-                stringResource(if (kind == "overtime") R.string.pay_self_employed_overtime else R.string.pay_self_employed_claims, ranges.personName),
-                "$tag.selfEmployed",
-            )
+        val overtime = kind == "overtime"
+        if (overtime || claimsNote) item {
+            // Nobody chose their type here: never called self-employed.
+            if (ranges.typeNotSet) Note(stringResource(if (overtime) R.string.pay_type_not_set_overtime else R.string.pay_type_not_set_claims, ranges.personName), "$tag.typeNotSet")
+            else Note(stringResource(if (overtime) R.string.pay_self_employed_overtime else R.string.pay_self_employed_claims, ranges.personName), "$tag.selfEmployed")
         }
         return kind != "overtime"
     }

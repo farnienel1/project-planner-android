@@ -104,6 +104,7 @@ internal val cannedOrganizationPayPerson: Pair<String, (JsonArray) -> JsonElemen
  * their `members` role and that level's toggles.
  */
 internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = arrayOf(
+    *otherCompanyAnswers,
     "rosterMembersForOrganization" to { args ->
         val input = args[0].jsonObject
         val anchored = (input["members"] as? JsonObject)?.keys.orEmpty() + listOfNotNull((input["creatorUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)

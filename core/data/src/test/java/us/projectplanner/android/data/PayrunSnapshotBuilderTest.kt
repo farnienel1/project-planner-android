@@ -113,6 +113,7 @@ private fun snapshotRows(start: String, end: String) = JsonArray(listOf(
 private fun reader(kind: String): (JsonArray) -> JsonElement = { a -> JsonObject(a[1].jsonObject + mapOf("id" to a[0], "read" to s(kind))) }
 
 private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    *otherCompanyAnswers,
     "rosterPeople" to { a ->
         obj("people" to JsonArray((a[0] as JsonArray).map { JsonObject(it.jsonObject + ("sameEmailUserIds" to strs())) }))
     },

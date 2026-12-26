@@ -186,6 +186,15 @@ class OwnTimesheetLabourTest {
         assertTrue(engine.argsOf("timesheetPayrollLines").isEmpty())
     }
 
+    /** RULEBOOK §8 (1.189.0): what this company pays somebody of another company could not be read, which is not "loading". */
+    @Test fun payThatCouldNotBeReadIsSaidInTheRulebooksWords() = runTest {
+        val loading = answers(ready = """{"ready":false,"failed":false,"message":"Loading pay settings and rate history…"}""")
+        val words = "This person's pay here could not be read. Check your connection and try again."
+        val unread = inputs.copy(payProfileLoaded = false, payFailed = PayInputFailed.NOT_READ, otherCompanyPerson = true)
+        assertEquals(SheetLabour.Waiting(words, failed = false, payFailed = PayInputFailed.NOT_READ), build(LabourCanned(loading + ("PAY_NOT_READ_MESSAGE" to { _ -> JsonPrimitive(words) })), inputs = unread))
+        assertNull("no words without the rulebook", build(LabourCanned(loading), inputs = unread))
+    }
+
     @Test fun aFailedReadSaysItFailed() = runTest {
         val engine = LabourCanned(answers(ready = """{"ready":false,"failed":true,"message":"Bookings could not be loaded."}"""))
         assertEquals(SheetLabour.Waiting("Bookings could not be loaded.", failed = true), build(engine))

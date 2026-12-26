@@ -59,6 +59,7 @@ class OwnPayTypeTest {
     private val profiles = types.mapValues { (_, type) -> json("""{"employmentType":"$type"}""") }
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        *otherCompanyAnswers,
         "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0], "employmentType" to JsonPrimitive("self_employed")) + a[1].jsonObject) },
         "securitySwitchOn" to { a -> JsonPrimitive(((a[0] as? JsonObject)?.get(a[2].jsonPrimitive.content) as? JsonPrimitive)?.content == "true") },
         "operativeOwnLeaveEnabled" to { JsonPrimitive(false) },
@@ -181,6 +182,7 @@ class OwnPayTypeTest {
             return flowOf(PlannedRows(
                 ids.filterNot { it in refused || it in gone }.mapNotNull { id -> profiles[id]?.let { StoredDocument(id, it) } },
                 fromCache = ids.any { it in cached || (single && it in refused) }, failedSources = if (single) ids.count(refused::contains) else 0,
+                refused = single && ids.any(refused::contains),
                 sources = ids.map { if (it in refused) SourceAnswer.Refused else if (it in cached) SourceAnswer.Waiting else SourceAnswer.Server },
             ))
         }

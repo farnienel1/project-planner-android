@@ -29,11 +29,14 @@ import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetDaysForPerson
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryFingerprintMap
+import us.projectplanner.android.rulebook.timesheetHoursRateLines
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.timesheetLineDisplayOrder
 import us.projectplanner.android.rulebook.timesheetLineDisplays
 import us.projectplanner.android.rulebook.timesheetLineIsEmptyStandardParts
+import us.projectplanner.android.rulebook.timesheetLinesAsSigned
 import us.projectplanner.android.rulebook.timesheetPayrollLines
+import us.projectplanner.android.rulebook.timesheetRateMissingNote
 import us.projectplanner.android.rulebook.timesheetSignedLiveLines
 import us.projectplanner.android.rulebook.timesheetSnapshotMoneyRowsCurrent
 import us.projectplanner.android.rulebook.timesheetSnapshotNeedsRebuild
@@ -63,7 +66,10 @@ data class SheetLabourLine(
     /** The hours part ("8h", "3h × 2 = 6h"); unused when [overtimeText] is set. */
     val hours: String,
     val rate: SheetLineRate,
-    /** A day-rate overtime line's whole text (`liveDayRateOvertimeText`), else null (the hours · rate wording). */
+    /**
+     * A day-rate overtime line's whole text (`liveDayRateOvertimeText`), or "1.00 day · Rate not set" on a day this company has no
+     * rate for (`timesheetHoursRateLine`), else null (the hours · rate wording).
+     */
     val overtimeText: String?,
     /** PAYE or no rate: the rate line is orange (iOS `shouldHighlightRateInOrange`). */
     val rateHighlighted: Boolean,
@@ -101,8 +107,16 @@ data class SheetLabourTotals(
 /** A notes-card row of a sheet (iOS `TimesheetNoticeRow`): amber, or blue ([info]). */
 data class SheetNotice(val id: String, val text: String, val info: Boolean = false)
 
-/** Which pay input could not be read (iOS `PayInputsLoad.blockMessage`): the pay-rate history, or the person's private pay. */
-enum class PayInputFailed { HISTORY, PROFILE }
+/**
+ * Which pay input could not be read (iOS `PayInputsLoad.blockMessage`): the pay-rate history, or the person's private pay.
+ * [NOT_READ]: the read of what this company pays somebody whose own company is another one failed, which is never "Rate not
+ * set" nor a refusal: the rulebook's own words say it (`PAY_NOT_READ_MESSAGE`, RULEBOOK §8, 1.189.0).
+ */
+enum class PayInputFailed { HISTORY, PROFILE, NOT_READ }
+
+/** What a sheet says while it waits for its pay: [loading] (`timesheetSnapshotReady`'s), or that the read [failed] in the rulebook's words. Null: no answer. */
+internal suspend fun RulebookEngine.payWaitMessage(loading: String?, failed: PayInputFailed?): String? =
+    if (failed == PayInputFailed.NOT_READ) textConstant("PAY_NOT_READ_MESSAGE") else loading
 
 /** The labour part of the person's own sheet. */
 sealed interface SheetLabour {
@@ -128,11 +142,11 @@ sealed interface SheetLabour {
         val reopened: Boolean = false,
         /** `signedTimesheetChangeForPeriod`'s answer; null when nobody has signed ([OwnSheetCards]). */
         val change: JsonObject? = null,
-        /** `timesheetPayrollLines`' lines, as they came ([OwnSheetCards]). */
+        /** `timesheetPayrollLines`' lines, as the figures take them ([OwnSheetCards]): what was signed stands ([linesAsSigned]). */
         val payrollLines: List<JsonObject> = emptyList(),
         /**
-         * The lines of every booking, the ones that are not on this sheet too ([OwnLabourInputs.ownManagerDays]): only for what
-         * changed since it was signed ([OwnSheetCards]).
+         * The lines of every booking as they are priced today, the ones that are not on this sheet too
+         * ([OwnLabourInputs.ownManagerDays]): only for what changed since it was signed ([OwnSheetCards]).
          */
         val linesOfEveryBooking: List<JsonObject> = payrollLines,
         /**
@@ -147,6 +161,11 @@ sealed interface SheetLabour {
         val copyBeingRebuilt: Boolean = false,
         /** The line manager's decisions count in [totals] (`timesheetDecisionsApply(…).inTotals`); the person's document is made the same way. */
         val decidedInTotals: Boolean = false,
+        /**
+         * "Rate not set for 2 days, so the total does not include them." (`timesheetRateMissingNote`), read before anybody signs;
+         * it stops nothing. Only for somebody whose own company is another one.
+         */
+        val rateNote: String? = null,
     ) : SheetLabour
 }
 
@@ -241,7 +260,20 @@ data class OwnLabourInputs(
      * everywhere else (a manager's sheet, a reviewer's page, the lists, the export): all of them count, as before.
      */
     val ownManagerDays: OwnManagerDays? = null,
+    /**
+     * The person's own company is another one (`ownCompanyIsAnother`): a day without a rate here is "Rate not set", and a
+     * signed sheet keeps the figures it was signed with (RULEBOOK §8, 1.189.0).
+     */
+    val otherCompanyPerson: Boolean = false,
 )
+
+/**
+ * [lines] (`timesheetPayrollLines`) as a [sheet] shows, totals, stores, draws and exports them: on somebody whose own company is another one
+ * a day keeps the amount it was signed at (`timesheetLinesAsSigned`). [change]: `signedTimesheetChangeForPeriod`'s answer, which
+ * is itself always asked of today's lines; null: nobody signed, or the [sheet] is the one being signed now. Null: no answer.
+ */
+internal suspend fun RulebookEngine.linesAsSigned(inputs: OwnLabourInputs, lines: JsonArray, sheet: JsonObject?, change: JsonObject? = null): JsonArray? =
+    if (!inputs.otherCompanyPerson) lines else timesheetLinesAsSigned(lines, sheet, change)
 
 /**
  * The person's own sheet's labour (parity A65; iOS `MyTimesheetView` "This period", its totals and notes card), worked
@@ -287,7 +319,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             rateHistoryLoaded = inputs.rateHistoryLoaded,
         ) ?: return null
         val held = if (ready.flag("ready") == true) null else {
-            SheetLabour.Waiting(ready.text("message") ?: return null, failed = ready.flag("failed") == true, payFailed = inputs.payFailed)
+            SheetLabour.Waiting(engine.payWaitMessage(ready.text("message"), inputs.payFailed) ?: return null, failed = ready.flag("failed") == true, payFailed = inputs.payFailed)
         }
         if (held != null && !(lastKnown && inputs.payProfileLoaded && inputs.payFailed == null)) return held
         val policyState = engine.parsePayrollTimePolicyState(inputs.organization, timeZone) ?: return null
@@ -313,14 +345,17 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             }
         } else null
         // From here on the bookings that are on the sheet: every one, but for the days of somebody who was a manager (1.183.0).
-        val lines = if (inputs.ownManagerDays == null) everyLine else {
+        val today = if (inputs.ownManagerDays == null) everyLine else {
             val result = engine.timesheetPayrollLines(ownSheetInput(linesInput, inputs.ownManagerDays, sheet, change) ?: return null) ?: return null
             if (result.flag("calculationFailed") == true) {
                 return held ?: SheetLabour.Failed(engine.textConstant("TIMESHEET_LINES_FAILED_MESSAGE") ?: return null)
             }
             (result["lines"] as? JsonArray)?.map { it as? JsonObject ?: return null } ?: return null
         }
-        if (held != null && lines.isEmpty()) return held
+        if (held != null && today.isEmpty()) return held
+        // What was signed stands: asked after the comparison, which is of today's lines.
+        val lines = engine.linesAsSigned(inputs, JsonArray(today), sheet, change)?.map { it as? JsonObject ?: return null } ?: return null
+        val rateNote = if (inputs.otherCompanyPerson) (engine.timesheetRateMissingNote(JsonArray(lines)) ?: return null).value else null
         val mustSignAgain = change != null && (engine.signedTimesheetActions(change) ?: return null).personMaySignAgain
         val reopened = change?.flag("reopened") == true && change.flag("bookingsChanged") != false
         val figures = if (documentId == null) FiguresSheet(sheet)
@@ -372,7 +407,12 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
         val overtimeAsked = overtimeRows.filterNotNull()
         val overtimeTexts = engine.liveDayRateOvertimeTexts(overtimeAsked, currency) ?: return null
         var asked = 0
-        val overtimeText = overtimeRows.map { row -> if (row == null) null else overtimeTexts[asked++] }
+        val noRate = shown.map { (line, _) -> line }.filter { it.flag("rateMissing") == true }
+        val noRateTexts = (engine.timesheetHoursRateLines(noRate, currency) ?: return null).iterator()
+        val overtimeText = overtimeRows.mapIndexed { i, row ->
+            val worked = if (row == null) null else overtimeTexts[asked++]
+            if (shown[i].first.flag("rateMissing") == true) noRateTexts.next() else worked
+        }
 
         // iOS `CanonicalBusinessEngine.payLineHoursText`: an overtime line's own sum, else its hours ("8h", "5.25h").
         val paidHours = engine.formatOverviewHoursEach(shown.map { (line, _) -> line.number("paidHours") ?: 0.0 }) ?: return null
@@ -478,6 +518,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
             copyBeingRebuilt = figures.beingRebuilt && held == null,
             held = held,
             decidedInTotals = decisions.inTotals,
+            rateNote = rateNote,
         )
     }
 
@@ -522,6 +563,7 @@ class OwnTimesheetLabour(private val engine: RulebookEngine, private val timeZon
     /** The `timesheetPayrollLines` input (web `rulebookPayrollLinesInput`): the readers' rows with their instants named as the rule reads them. */
     internal fun linesInput(inputs: OwnLabourInputs, policyState: JsonObject, start: String, end: String): JsonObject = JsonObject(buildMap {
         put("person", timesheetPerson(inputs.person))
+        if (inputs.otherCompanyPerson) put("otherCompanyPerson", JsonPrimitive(true))
         inputs.payProfile?.let { put("payProfile", it) }
         inputs.aliasUserIds?.let { ids -> put("aliasUserIds", JsonArray(ids.map(::JsonPrimitive))) }
         put("roster", JsonArray(inputs.roster))

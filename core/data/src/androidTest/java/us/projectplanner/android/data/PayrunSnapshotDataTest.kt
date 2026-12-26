@@ -242,7 +242,8 @@ class PayrunSnapshotDataTest {
     /**
      * RULEBOOK §1 "Anchored people" (known issue #594): Vi is in this company's `members` but opened their other company,
      * where they are an admin on PAYE, last. They are on the Snapshot as this company's operative, with this company's pay
-     * profile; without one, or with privatePay off, the other company's PAYE is not used (owner, 26 Dec 2026). One whose
+     * profile, with privatePay off as well (1.189.0); without one nobody chose their type here, which reads "Not set", never the
+     * other company's PAYE nor self-employed (owner, 26 Dec 2026). One whose
      * account is gone, or whom the server refuses, is left out; any other failed read stops it.
      */
     @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsOnTheSnapshot() = runTest(timeout = 120.seconds) {
@@ -268,12 +269,21 @@ class PayrunSnapshotDataTest {
         assertEquals(listOf("users/gone", "users/vi"), server.asked.filter { it.startsWith("users/") }.sorted())
         assertTrue("settings/vi" in server.asked)
 
-        for ((docsThen, config) in listOf(docs - "payProfiles" to privatePay, docs to null)) {
-            val stored = snapshot("ada", Listener(docsThen), config)
-            val noPayHere = stored.builder.rows(ready(stored).snapshot.input, lastWeek)!!.single { it.row.personId == "vi" }.row
-            assertEquals("Operative", noPayHere.levelLabel)
-            assertEquals("selfEmployed", noPayHere.employment)
+        for (config in listOf(privatePay, null)) {
+            val none = snapshot("ada", Listener(docs - "payProfiles"), config)
+            val noTypeHere = none.builder.rows(ready(none).snapshot.input, lastWeek)!!.associateBy { it.row.personId }
+            val visitor = noTypeHere.getValue("vi").row
+            assertEquals("Operative", visitor.levelLabel)
+            assertEquals("$config", "Not set", visitor.employmentLabel)
+            assertEquals("$config", listOf("Not set", "Not set", "Not set"), cells(noTypeHere.getValue("vi")).drop(1).map { it[1] })
+            assertTrue("$config: somebody of this company", noTypeHere.getValue("ollie").row.employmentLabel != "Not set")
         }
+        // The switch off: this company's own profile of theirs is read all the same, and only theirs.
+        val off = Listener(docs)
+        val switchedOff = snapshot("ada", off, null)
+        val paidHere = switchedOff.builder.rows(ready(switchedOff).snapshot.input, lastWeek)!!.single { it.row.personId == "vi" }.row
+        assertEquals("paye", paidHere.employment)
+        assertEquals(setOf("vi"), off.asked.filterIsInstance<PlannedQuery.Documents>().filter { it.collection == "payProfiles" }.flatMap { it.ids }.toSet())
 
         // An admin away from their home company is refused both, on every try.
         for (id in listOf("vi", "gone")) server.documentFailures["users/$id"] = "permission-denied"

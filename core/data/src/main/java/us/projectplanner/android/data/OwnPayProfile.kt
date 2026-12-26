@@ -17,9 +17,11 @@ import us.projectplanner.android.rulebook.text
 
 /**
  * The pay profile that counts for the person, if they have one. Not [loaded]: it may hold pay nobody has read yet, so
- * nothing is priced. [refused]: because the server refused their own id (web `refused`), not because it has not answered.
+ * nothing is priced. [refused]: because the server refused their own id (web `refused`): this viewer may not have it, and nothing
+ * of it is shown. [failed]: because that read failed, so nobody knows whether they have any (web `failed`). Neither: it has not
+ * answered yet.
  */
-internal data class OwnPay(val profile: JsonObject?, val loaded: Boolean, val refused: Boolean = false)
+internal data class OwnPay(val profile: JsonObject?, val loaded: Boolean, val refused: Boolean = false, val failed: Boolean = false)
 
 /**
  * Whether this `rateHistoryQueryPlan` reads the rate changes of the person [id]. It leaves out somebody whose pay the viewer may
@@ -39,6 +41,9 @@ internal fun JsonObject.asksHistoryOf(id: String?): Boolean = text("kind") == "a
  * ([PlannedListener.listenOldLoginDocument]). Any other id the server did not answer for (their own id refused, a read
  * that failed, or only the phone's copy) is never read as "no profile": the rule is asked with a blank profile in its
  * place, and when it picks that one the pay counts as not loaded.
+ *
+ * With `privatePay` off that is so only for somebody whose own company is another one ([RosterPayProfiles.Read.kept]): nobody
+ * else has a profile that counts.
  */
 internal class OwnPayProfile(private val engine: RulebookEngine, private val listener: PlannedListener, private val organizationId: String) {
 
@@ -48,13 +53,14 @@ internal class OwnPayProfile(private val engine: RulebookEngine, private val lis
             RosterPayProfiles.Off -> return flowOf(OwnPay(null, loaded = true))
             RosterPayProfiles.RulesUnavailable -> return flowOf(null)
             RosterPayProfiles.Loading, RosterPayProfiles.SwitchLoading, is RosterPayProfiles.Unavailable -> return flowOf(OwnPay(null, loaded = false))
-            is RosterPayProfiles.Read -> roster
+            is RosterPayProfiles.Read -> if (roster.offFor(person.text("id"))) return flowOf(OwnPay(null, loaded = true)) else roster
         }
         val known = read.bySubject
         val ids = engine.personPayProfileIds(person) ?: return flowOf(null)
         val others = ids.filterNot { it in known || it in read.answered.orEmpty() }
         val first = pick(person, known.values, others) ?: return flowOf(null)
         if (first.loaded) return flowOf(first)
+        if (read.waiting) return flowOf(OwnPay(null, loaded = false))
         val own = person.text("id")
         val reads = others.map { id ->
             val path = engine.payProfilePath(organizationId, id) ?: return flowOf(null)
@@ -64,8 +70,9 @@ internal class OwnPayProfile(private val engine: RulebookEngine, private val lis
             val answered = rows.map { it.failedSources == 0 && !it.fromCache }
             val found = rows.filter { it.failedSources == 0 && !it.fromCache }.flatMap { it.documents }
                 .map { engine.parsePayProfileDocument(it.id, it.data) ?: return@combine null }
-            val refused = rows.indices.any { rows[it].failedSources > 0 && others[it] == own }
-            pick(person, known.values + found, others.filterIndexed { i, _ -> !answered[i] })?.let { if (it.loaded) it else it.copy(refused = refused) }
+            val stopped = rows.filterIndexed { i, r -> r.failedSources > 0 && others[i] == own }
+            pick(person, known.values + found, others.filterIndexed { i, _ -> !answered[i] })
+                ?.let { if (it.loaded) it else it.copy(refused = stopped.any { r -> r.refused }, failed = stopped.any { r -> !r.refused }) }
         }.onStart { emit(OwnPay(null, loaded = false)) }.distinctUntilChanged()
     }
 

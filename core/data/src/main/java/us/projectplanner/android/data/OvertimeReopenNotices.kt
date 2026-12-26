@@ -114,8 +114,8 @@ class FirestoreOvertimeRecords(
  *   after a switch) is skipped, as iOS `noticeMayBeSent`: the jobs, people and records below are the open company's.
  * - **The booking, before and after**: the stored copies through their document reader and [overtimeBookingInputs], as
  *   the Overtime page builds them, with the job number and name of the loaded job.
- * - **The person's account**: `notificationRecipientAccountId`. While `privatePay` is on their pay profile is laid over
- *   their row (`overlayPayProfile`), since the notice is for PAYE people only and the pay type is stored there. A pay type
+ * - **The person's account**: `notificationRecipientAccountId`. Where this company keeps their pay on a profile
+ *   (`payKeptInCompanyProfile`) it is laid over their row (`overlayPayProfile`), since the notice is for PAYE people only and the pay type is stored there. A pay type
  *   that cannot be read is not known, never "self-employed": nothing is decided and nobody is told.
  * - **Their overtime records** ([records]), read only when somebody could be told at all (`overtimeReopenedRecipients`),
  *   and passed as null when this viewer may not read them: the rule then takes any overtime change as reopened.
@@ -169,7 +169,7 @@ class OvertimeReopenNotifier(
 
         val account = engine.notificationRecipientAccountId(bookedId, roster, operatives) ?: return NoticeReport(rulesUnavailable = true)
         val accountId = account.value ?: return NoticeReport()
-        val people = withPay(org, accountId, roster) ?: return NoticeReport(rulesUnavailable = true)
+        val people = withPay(org, accountId, roster, reads.session) ?: return NoticeReport(rulesUnavailable = true)
         // Everyone who could hear of it, a returned line's line managers included; nobody saves two reads.
         val could = engine.overtimeReopenedRecipients(bookedId, JsonPrimitive(change.actorUid), people, operatives, returned = true)
             ?: return NoticeReport(rulesUnavailable = true)
@@ -212,14 +212,14 @@ class OvertimeReopenNotifier(
     }
 
     /**
-     * [roster] with [accountId]'s pay type from their pay profile (their own id, else a former id) while `privatePay` is
-     * on. The roster as it is when the switch is off or no profile is stored. Null without an answer, and when the switch or
+     * [roster] with [accountId]'s pay type from their pay profile (their own id, else a former id) where this company keeps one
+     * ([storedPay]). The roster as it is when it keeps none or none is stored. Null without an answer, and when the switch or
      * the profile could not be read: the row of somebody whose pay is private, or who is at home in another company, has no
      * type and would read as self-employed.
      */
-    private suspend fun withPay(org: String, accountId: String, roster: List<JsonObject>): List<JsonObject>? {
+    private suspend fun withPay(org: String, accountId: String, roster: List<JsonObject>, session: Session): List<JsonObject>? {
         val person = roster.firstOrNull { it.text("id") == accountId } ?: return roster
-        val profile = when (val pay = storedPay(engine, reader, org, person)) {
+        val profile = when (val pay = storedPay(engine, reader, org, person, ownCompanyOf(session, person))) {
             StoredPay.NoAnswer, StoredPay.Unreadable -> return null
             StoredPay.OnTheirRow -> return roster
             is StoredPay.Profile -> pay.profile

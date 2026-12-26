@@ -22,6 +22,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.overtimePersonIds
+import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parsePayRateHistoryDocuments
@@ -168,9 +169,9 @@ class TimesheetExportReads(
         withTimeoutOrNull(waitMs) { platformConfig.firstOrNull { !it.fromCache && !it.failed } } ?: return RosterPayProfiles.Loading
         var last: RosterPayProfiles = RosterPayProfiles.Loading
         val settled = withTimeoutOrNull(waitMs) {
-            RosterPayOverlay(engine, listener, session, platformConfig, waitMs).profiles(b.users, b.organization)
+            RosterPayOverlay(engine, listener, session, platformConfig, waitMs, visitorsToo = true).profiles(b.users, b.organization)
                 .onEach { last = it }
-                .firstOrNull { it is RosterPayProfiles.Off || it is RosterPayProfiles.Read || it is RosterPayProfiles.RulesUnavailable }
+                .firstOrNull { it is RosterPayProfiles.Off || it is RosterPayProfiles.Read && !it.waiting || it is RosterPayProfiles.RulesUnavailable }
         }
         return settled ?: last
     }
@@ -199,7 +200,7 @@ class TimesheetExportReads(
             // The viewer may not see this person's pay, so it cannot be known here.
             !mayPrice -> ExportPayStatus.FAILED
             own != null -> ExportPayStatus.READY
-            profiles is RosterPayProfiles.Loading -> ExportPayStatus.LOADING
+            profiles is RosterPayProfiles.Loading || (profiles as? RosterPayProfiles.Read)?.waiting == true -> ExportPayStatus.LOADING
             else -> ExportPayStatus.FAILED
         }
         val base = OwnLabourInputs(
@@ -218,11 +219,12 @@ class TimesheetExportReads(
             bookingsFromServer = false,
             payProfileLoaded = pay == ExportPayStatus.READY,
             rateHistoryLoaded = false,
+            otherCompanyPerson = engine.ownCompanyIsAnother(orgId, ownCompanyOf(session, stored)) ?: return none,
         )
         if (!labour || pay != ExportPayStatus.READY) return PersonRead.Read(ExportPerson(id, name, owners, base, pay))
 
         val ids = engine.overtimePersonIds(person, b.users, b.operatives) ?: return none
-        val plan = engine.rateHistoryQueryPlan(viewer, listOf(subject), roster, privatePay = profiles !is RosterPayProfiles.Off) ?: return none
+        val plan = engine.rateHistoryQueryPlan(viewer, listOf(subject), roster, privatePay = !profiles.offFor(id)) ?: return none
         val history = engine.textConstant("PAY_RATE_HISTORY_COLLECTION") ?: return none
         val rates = if (!plan.asksHistoryOf(id)) null else when (plan.text("kind")) {
             "all" -> whole(history, wholeHistory)
