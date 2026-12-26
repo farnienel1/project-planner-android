@@ -227,8 +227,14 @@ class DeadlineRulesEmulatorTest {
         assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.progress(site.session, site.job, undated, 25))
         val still = site.read().single()
         assertEquals(JsonNull, still.item["dueMs"])
-        assertEquals(DeadlineSave.Refused("Choose a due date."), site.editor.edit(site.session, site.job, still, draft("Undated").copy(dueDayKey = null, people = emptyList())))
-        assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.reschedule(site.session, site.job, still, "2027-01-15", "Weather", ""))
+        // Since rulebook 1.187.0 the form saves it without one; a new deadline still needs one.
+        val undatedForm = draft("Still undated").copy(dueDayKey = null, people = emptyList())
+        assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.edit(site.session, site.job, still, undatedForm))
+        val edited = site.read().single()
+        assertEquals("Still undated", edited.item.text("title"))
+        assertEquals(JsonNull, edited.item["dueMs"])
+        assertEquals(DeadlineSave.Refused("Choose a due date."), site.editor.create(site.session, site.job, newId(), undatedForm))
+        assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.reschedule(site.session, site.job, edited, "2027-01-15", "Weather", ""))
         val moved = site.read().single()
         assertEquals("2027-01-15", moved.item.text("dueDayKey"))
         val stored = moved.raw as JsonObject
