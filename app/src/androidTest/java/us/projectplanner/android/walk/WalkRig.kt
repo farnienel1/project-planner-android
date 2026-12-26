@@ -1,0 +1,362 @@
+package us.projectplanner.android.walk
+
+import android.accessibilityservice.AccessibilityService
+import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.activity.OnBackPressedDispatcher
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import us.projectplanner.android.MainActivity
+import us.projectplanner.android.ProjectPlannerApp
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.ui.legal.LegalPack
+import java.io.File
+
+/**
+ * The real app on a phone, signed in, against the Firebase emulators (`.github/workflows/whole-app-walk.yml`), and the hands
+ * and eyes to use it: open, tap, type, sign, go back, look. Each part of docs/release/PHONE_WALKTHROUGH.md is a test class on
+ * this one; a step has the walkthrough's number. A step that finds something wrong writes it down and the next one goes on;
+ * the part fails at its end if there was any.
+ *
+ * Skipped by every other run of the app's tests: only [WalkRunner] starts it.
+ */
+abstract class WalkRig {
+    @get:Rule val rule: ComposeTestRule = createEmptyComposeRule()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app get() = instrumentation.targetContext.applicationContext as ProjectPlannerApp
+    private var scenario: ActivityScenario<MainActivity>? = null
+    private lateinit var book: WalkBook
+    private var person = ""
+    private val found = mutableListOf<String>()
+
+    @Before
+    fun onlyAgainstTheEmulators() {
+        assumeTrue("The whole-app walk runs only with its own runner and the Firebase emulators", instrumentation is WalkRunner)
+        WalkRunner.requireDemo(app)
+    }
+
+    @After
+    fun close() {
+        scenario?.close()
+    }
+
+    // MARK: - A part and its steps
+
+    /** Puts the invented company into the emulators: the script runs this before the part. */
+    internal fun seedTheCompany() = runBlocking {
+        val state = withTimeout(90_000) { app.engine.state.first { it != EngineState.Starting } }
+        check(state is EngineState.Ready) { "The rulebook did not start: $state" }
+        WalkSeed(app.engine, LegalPack.load(app).version).run()
+    }
+
+    internal fun part(name: String, body: () -> Unit) {
+        book = WalkBook(app, name)
+        launch()
+        body()
+        book.close()
+        assertTrue("${book.faults.size} of ${book.lines.size} steps found something wrong\n${book.table()}", book.faults.isEmpty())
+    }
+
+    /**
+     * One step: [did] is what the hands do, the answer of [body] what the eyes saw. Tried once: a step that was already done
+     * (before a crash) is passed over. Whatever stops it, or it calls [fault] for, is its result.
+     */
+    internal fun step(id: String, did: String, body: () -> String) {
+        if (book.isDone(id)) return
+        found.clear()
+        book.start(id, person, did)
+        var broken = false
+        val saw = try {
+            body()
+        } catch (e: Throwable) {
+            broken = e !is AssertionError && e !is NotThere
+            found += (if (broken) "${e.javaClass.simpleName}: " else "") + (e.message ?: "").lineSequence().filter { it.isNotBlank() }.take(3).joinToString(" ") +
+                if (broken) e.stackTrace.take(4).joinToString("") { " at $it" } else ""
+            runCatching { shot("$id-stopped") }
+            runCatching { "on the page: ${seen().texts.take(12)}" }.getOrDefault("")
+        }
+        val result = when { found.isEmpty() -> WalkBook.OK; broken -> WalkBook.CRASH; else -> WalkBook.FAULT }
+        book.finish(WalkBook.Line(id, person, did, (found + saw).filter { it.isNotBlank() }.joinToString(" / ").take(900), result))
+        // An exception out of the app's own drawing leaves nothing to go on with: the script starts the app again after this step.
+        if (broken && runCatching { seen() }.isFailure) throw IllegalStateException("The app cannot go on after step $id")
+    }
+
+    /** A step no virtual phone can do, written in the table so that nobody thinks it was tried. */
+    internal fun byHand(id: String, did: String, why: String) {
+        if (!book.isDone(id)) book.finish(WalkBook.Line(id, person, did, why, WalkBook.BY_HAND))
+    }
+
+    /** Something wrong, written down; the step goes on. */
+    internal fun fault(what: String) {
+        found += what
+    }
+
+    internal fun keep(id: String, tags: List<String>) = book.keep(id, tags)
+    internal fun keptBy(id: String) = book.keptBy(id)
+
+    // MARK: - Signing in and out
+
+    private fun launch() {
+        scenario?.close()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        await(60) { "signIn.email" in it.tags || "tab.bar" in it.tags }
+    }
+
+    /** Signed in as [who], by typing on the sign-in page, if nobody is yet. */
+    internal fun signIn(who: WalkSeed.Who) {
+        person = who.key
+        if ("tab.bar" in await(60) { "signIn.email" in it.tags || "tab.bar" in it.tags }.tags) return
+        type("signIn.email", who.email)
+        type("signIn.password", WalkSeed.PASSWORD)
+        shot("sign-in")
+        tap("signIn.signIn")
+        val s = await(90) { "tab.bar" in it.tags || "signIn.error" in it.tags }
+        if ("tab.bar" !in s.tags) throw NotThere("Not signed in after 90 s; tags ${s.tags.take(20)}, words ${s.texts.take(20)}")
+    }
+
+    internal fun signOut() {
+        home()
+        tap("tab.more")
+        tap("menu.signOut")
+        tap("more.signOutConfirm")
+        val s = await(30) { "signIn.email" in it.tags }
+        if ("signIn.email" !in s.tags) throw NotThere("Sign out did not end on the sign-in page: ${s.texts.take(12)}")
+    }
+
+    // MARK: - Eyes
+
+    /** What is on the screen now, dialogs and sheets included. */
+    internal class Seen(val tags: Set<String>, val texts: List<String>, val turning: Boolean, val layers: Int) {
+        val loading get() = turning || tags.any { it.endsWith(".loading") } || texts.any { it.startsWith("Loading") }
+        operator fun contains(words: String) = texts.any { it.contains(words, ignoreCase = true) }
+        operator fun plus(more: Seen) = Seen(tags + more.tags, (texts + more.texts).distinct(), more.turning, more.layers)
+    }
+
+    private fun nodes(matcher: SemanticsMatcher = SemanticsMatcher("anything") { true }): List<SemanticsNode> =
+        rule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false)
+
+    internal fun seen(): Seen {
+        val all = nodes()
+        val texts = all.flatMap { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+                listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText)?.text)
+        }
+        return Seen(
+            all.mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.toSet(), texts.filter { it.isNotBlank() }.distinct(),
+            all.any { it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo) == ProgressBarRangeInfo.Indeterminate }, all.count { it.isRoot },
+        )
+    }
+
+    /** Real time goes by, and the page's own clock with it (the test rule holds that one). */
+    internal fun pass(millis: Long = 250) {
+        Thread.sleep(millis)
+        rule.mainClock.advanceTimeBy(millis)
+    }
+
+    /** Looks until [until] is true, at most [seconds]; the last look either way. */
+    internal fun await(seconds: Int = 20, until: (Seen) -> Boolean): Seen {
+        val end = SystemClock.elapsedRealtime() + seconds * 1000L
+        var now = seen()
+        while (!until(now) && SystemClock.elapsedRealtime() < end) {
+            pass()
+            now = seen()
+        }
+        return now
+    }
+
+    /** Waits for these words to be on the page; writes a fault down if they do not come. */
+    internal fun expect(words: String, seconds: Int = 20): Boolean {
+        if (words in await(seconds) { words in it } || words in whole(null)) return true
+        fault("\"$words\" is not on the page")
+        return false
+    }
+
+    /**
+     * The page, looked at as a person would: wait until it has loaded, a picture named [name], down to its end, another picture.
+     * Writes down a rules message, an error, an endless wait.
+     */
+    internal fun whole(name: String?): Seen {
+        val top = await { !it.loading }
+        if (name != null) shot(name)
+        var all = top
+        var down = false
+        repeat(12) {
+            if (!pageDown()) return@repeat
+            down = true
+            all += seen()
+        }
+        if (name != null) {
+            if (down) shot("$name-end")
+            File(book.folder, "${fileName(name)}.txt").writeText("tags:\n${all.tags.sorted().joinToString("\n")}\n\nwords:\n${all.texts.joinToString("\n")}\n")
+            if (top.loading) {
+                val still = await(5) { !it.loading }
+                if (still.loading) fault("Still loading after 25 s: ${still.tags.filter { it.endsWith(".loading") }} ${still.texts.filter { it.startsWith("Loading") }}${if (still.turning) " a turning circle" else ""}")
+            }
+            problems(all).forEach(::fault)
+        }
+        return all
+    }
+
+    /** The words and tags the app uses when something is wrong. */
+    private fun problems(s: Seen): List<String> =
+        s.texts.filter { WRONG.containsMatchIn(it) }.map { "says \"${it.take(160)}\"" } +
+            s.tags.filter { tag -> "rulesUnavailable" in tag || BAD_ENDS.any { tag.endsWith(it) } }.map { "shows $it" }
+
+    internal fun shot(name: String) {
+        val picture = instrumentation.uiAutomation.takeScreenshot() ?: return
+        val small = Bitmap.createScaledBitmap(picture, picture.width / 2, picture.height / 2, true)
+        File(book.folder, "%03d-%s.jpg".format(book.pictures + 1, fileName(name))).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }
+    }
+
+    private fun fileName(name: String) = name.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)
+
+    // MARK: - Hands
+
+    /** What the hands wanted is not on the page. */
+    internal class NotThere(what: String) : Exception(what)
+
+    private fun one(tag: String): SemanticsNodeInteraction = rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).let { it[it.fetchSemanticsNodes().lastIndex] }
+
+    /** Until [matcher] is on the page, scrolling its lists for it now and then. */
+    private fun find(matcher: SemanticsMatcher, what: String, seconds: Int) {
+        val end = SystemClock.elapsedRealtime() + seconds * 1000L
+        var look = 0
+        while (nodes(matcher).isEmpty()) {
+            if (look++ % 8 == 4 && scrollTo(matcher)) return
+            if (SystemClock.elapsedRealtime() > end) {
+                if (scrollTo(matcher)) return
+                throw NotThere("$what is not on the page: ${seen().texts.take(15)}")
+            }
+            pass()
+        }
+    }
+
+    private fun scrollTo(matcher: SemanticsMatcher): Boolean {
+        val lists = rule.onAllNodes(hasScrollToNodeAction(), useUnmergedTree = true)
+        for (i in lists.fetchSemanticsNodes(atLeastOneRootRequired = false).indices) if (runCatching { lists[i].performScrollToNode(matcher) }.isSuccess) return true
+        return false
+    }
+
+    private fun press(node: SemanticsNodeInteraction) {
+        runCatching { node.performScrollTo() }
+        runCatching { node.performClick() }.onFailure { node.performSemanticsAction(SemanticsActions.OnClick) }
+        pass(400)
+    }
+
+    internal fun tap(tag: String, seconds: Int = 20) {
+        find(hasTestTag(tag), tag, seconds)
+        press(one(tag))
+    }
+
+    /** Taps the last thing with exactly these words (a button in a dialog is above the page it covers). */
+    internal fun tapWords(words: String, seconds: Int = 20) {
+        val matcher = hasText(words, ignoreCase = true)
+        find(matcher, "\"$words\"", seconds)
+        val all = rule.onAllNodes(matcher)
+        val merged = all.fetchSemanticsNodes(atLeastOneRootRequired = false)
+        press(if (merged.isNotEmpty()) all[merged.lastIndex] else rule.onAllNodes(matcher, useUnmergedTree = true)[0])
+    }
+
+    internal fun type(tag: String, words: String) {
+        find(hasTestTag(tag), tag, 20)
+        one(tag).performTextReplacement(words)
+        pass(300)
+    }
+
+    /** A signature: a finger drawn across the pad tagged [tag]. */
+    internal fun sign(tag: String) {
+        find(hasTestTag(tag), tag, 20)
+        one(tag).performTouchInput {
+            down(Offset(width * 0.2f, height * 0.6f))
+            for (i in 1..12) moveTo(Offset(width * (0.2f + 0.05f * i), height * (if (i % 2 == 0) 0.7f else 0.35f)))
+            up()
+        }
+        pass(400)
+    }
+
+    /** One screen further down the page; false at its end, or when it does not scroll. */
+    private fun pageDown(): Boolean {
+        val scrolls = SemanticsMatcher("scrolls down") {
+            val range = it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+            range != null && range.value() < range.maxValue() && it.config.getOrNull(SemanticsActions.ScrollBy) != null
+        }
+        val all = nodes(scrolls)
+        val i = all.indices.maxByOrNull { all[it].size.height } ?: return false
+        val height = all[i].size.height
+        rule.onAllNodes(scrolls, useUnmergedTree = true)[i].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, height * 0.7f) }
+        pass(300)
+        return true
+    }
+
+    /** The phone's Back. A sheet or dialog is a window of its own, so it gets the system's; the page gets the app's handler. */
+    internal fun back() {
+        val layers = seen().layers
+        if (layers > 1) {
+            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            pass(700)
+            val dismiss = SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
+            if (seen().layers >= layers && nodes(dismiss).isNotEmpty()) runCatching { rule.onAllNodes(dismiss, useUnmergedTree = true)[0].performSemanticsAction(SemanticsActions.Dismiss) }
+        } else {
+            scenario?.onActivity { activity -> activity.onBackPressedDispatcher.takeIf(OnBackPressedDispatcher::hasEnabledCallbacks)?.onBackPressed() }
+        }
+        pass(500)
+    }
+
+    /** Back until the tab bar shows, then the Home tab. Starts the app's page again if Back does not get there. */
+    internal fun home() {
+        repeat(10) {
+            val now = seen()
+            if (now.layers == 1 && "tab.bar" in now.tags) {
+                tap("tab.home")
+                await(10) { "home.mainMenu" in it.tags }
+                return
+            }
+            back()
+        }
+        launch()
+        tap("tab.home")
+    }
+
+    /** Taps [tag] and waits until something else is on the screen. */
+    internal fun open(tag: String) {
+        find(hasTestTag(tag), tag, 20)
+        val before = seen()
+        press(one(tag))
+        val after = await(8) { it.tags != before.tags || it.layers != before.layers }
+        if (after.tags == before.tags && after.texts == before.texts) throw NotThere("Tapping $tag opened nothing")
+    }
+
+    private companion object {
+        val WRONG = Regex("couldn['’]t|could not|can['’]t be (shown|opened|read|loaded)|something went wrong|try again|may be offline|permission.denied|not opened|failed to|no answer", RegexOption.IGNORE_CASE)
+        val BAD_ENDS = listOf(".notRead", ".notOpened", ".notFound", ".error", ".failed", ".unavailable", ".notVisible")
+    }
+}

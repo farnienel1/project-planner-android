@@ -1,0 +1,89 @@
+package us.projectplanner.android.walk
+
+import android.app.Application
+import android.content.Context
+import android.util.Log
+import androidx.test.runner.AndroidJUnitRunner
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.storage.FirebaseStorage
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
+
+/**
+ * Starts the real app against the Firebase emulators, for [WholeAppWalkTest] only (`-PwholeAppWalk`).
+ *
+ * **It can never reach the production project.** Android asks the runner for the [Application] before it starts any content
+ * provider, so the default [FirebaseApp] is made here, with a `demo-` project and invented keys, before Firebase's own
+ * start-up (`FirebaseInitProvider`) looks: that one finds an app and never reads `google-services.json`. Before the app's
+ * `onCreate`, every [FirebaseApp] is checked to be a `demo-` one, or the run stops ([requireDemo]). And no connection the app
+ * makes itself leaves for anywhere but [ALLOWED_HOSTS]: the website and Google's servers answer as if they were not there.
+ */
+class WalkRunner : AndroidJUnitRunner() {
+    override fun newApplication(cl: ClassLoader, className: String, context: Context): Application {
+        ProxySelector.setDefault(OnlyTheEmulators)
+        val app = super.newApplication(cl, className, context)
+        check(PROJECT.startsWith("demo-"))
+        FirebaseApp.initializeApp(
+            BeforeItsOwnContext(app),
+            FirebaseOptions.Builder().setProjectId(PROJECT).setApplicationId("1:1:android:1").setApiKey("A" + "0".repeat(38)).setStorageBucket("$PROJECT.appspot.com").build(),
+        )
+        requireDemo(app)
+        FirebaseAuth.getInstance().useEmulator(HOST, 9099)
+        FirebaseFirestore.getInstance().useEmulator(HOST, 8080)
+        FirebaseStorage.getInstance().useEmulator(HOST, 9199)
+        return app
+    }
+
+    override fun callApplicationOnCreate(app: Application) {
+        requireDemo(app)
+        super.callApplicationOnCreate(app)
+        requireDemo(app)
+    }
+
+    /** While the [app] is being made it is not yet anybody's `applicationContext`; Firebase asks for one. */
+    private class BeforeItsOwnContext(private val app: Application) : Application() {
+        init {
+            attachBaseContext(app.baseContext)
+        }
+
+        override fun getApplicationContext(): Context = app.applicationContext ?: this
+        override fun registerActivityLifecycleCallbacks(callback: ActivityLifecycleCallbacks) = app.registerActivityLifecycleCallbacks(callback)
+        override fun unregisterActivityLifecycleCallbacks(callback: ActivityLifecycleCallbacks) = app.unregisterActivityLifecycleCallbacks(callback)
+    }
+
+    private object OnlyTheEmulators : ProxySelector() {
+        private val nowhere = listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("127.0.0.1", 9)))
+
+        override fun select(uri: URI): List<Proxy> {
+            if (uri.host in ALLOWED_HOSTS) return listOf(Proxy.NO_PROXY)
+            Log.i(TAG, "blocked: ${uri.host}")
+            return nowhere
+        }
+
+        override fun connectFailed(uri: URI?, address: SocketAddress?, error: IOException?) = Unit
+    }
+
+    companion object {
+        const val TAG = "WALK"
+        const val PROJECT = "demo-pp-walk"
+
+        /** The runner machine, as the phone emulator reaches it. */
+        const val HOST = "10.0.2.2"
+
+        /** The emulators, and two public read-only services the app asks (bank holidays, map pictures). */
+        private val ALLOWED_HOSTS = setOf(HOST, "localhost", "127.0.0.1", "date.nager.at", "tile.openstreetmap.org")
+
+        /** Stops the run unless Firebase is the invented project and nothing else. */
+        fun requireDemo(context: Context) {
+            val projects = FirebaseApp.getApps(context).map { it.options.projectId }
+            check(projects.isNotEmpty() && projects.all { it == PROJECT && it.startsWith("demo-") }) { "Not the emulators' project: $projects. Nothing was run." }
+        }
+    }
+}

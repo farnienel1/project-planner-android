@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# One part of the whole-app walk (.github/workflows/whole-app-walk.yml), inside its emulator step with the Firebase
+# emulators running: puts the app and its tests on the phone, seeds the invented company, runs the part, and starts it
+# again after a crash (the test goes on with the step after the one that crashed). Pulls the pictures and the table to
+# app/build/walk after every start. Fails when a step found something wrong or the part did not get to its end.
+#
+#   scripts/whole-app-walk.sh <test class> <test method>
+set -uo pipefail
+class="us.projectplanner.android.walk.$1"
+method="$2"
+app=us.projectplanner.android
+runner="$app.test/$app.walk.WalkRunner"
+out=app/build/walk
+mkdir -p "$out"
+
+call() { timeout 60 adb "$@"; }
+# The run prints OK or the failure; `instrument` itself always ends with 0.
+run() { timeout 1500 adb shell am instrument -w -e class "$class#$1" "$runner" 2>&1 | tr -d '\r' | tee -a "$out/instrument.txt"; }
+
+# Safety first: the APK must be the walk's own, holding the invented Firebase project and no other.
+aapt2=$(ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/aapt2 | tail -1)
+project=$("$aapt2" dump resources app/build/outputs/apk/debug/app-debug.apk | grep -A1 'string/project_id$' | sed -n 's/.*"\(.*\)".*/\1/p')
+if [ "$project" != demo-pp-walk ]; then
+  echo "::error::This APK is not built for the walk (its Firebase project is not demo-pp-walk). Nothing was run."
+  exit 1
+fi
+
+call root >/dev/null 2>&1 || true
+sleep 3
+timeout 60 adb wait-for-device
+timeout 180 adb install -r -t app/build/outputs/apk/debug/app-debug.apk || exit 1
+timeout 180 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1
+call shell pm grant "$app" android.permission.POST_NOTIFICATIONS || true
+class_seed=us.projectplanner.android.walk.WholeAppWalkTest
+timeout 300 adb shell am instrument -w -e class "$class_seed#seed" "$runner" 2>&1 | tr -d '\r' | tee "$out/seed.txt"
+grep -q '^OK (1 test)' "$out/seed.txt" || { echo "::error::The invented company could not be put into the Firebase emulators"; exit 1; }
+
+for start in 1 2 3 4 5 6 7 8 9 10; do
+  echo "== $class#$method, start $start"
+  run "$method"
+  call shell am force-stop "$app" || true
+  timeout 180 adb pull "/sdcard/Android/data/$app/files/walk/." "$out/" >/dev/null 2>&1 || timeout 180 adb pull "/data/media/0/Android/data/$app/files/walk/." "$out/" || true
+  ls "$out"/*/finished >/dev/null 2>&1 && break
+done
+call shell logcat -b crash -d -v time > "$out/crashes.txt" 2>/dev/null || true
+python3 scripts/whole-app-walk-table.py "$out"
