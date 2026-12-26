@@ -188,6 +188,7 @@ var ProjectPlannerCanonical = (() => {
     DEADLINE_GENERAL_TRADE: () => DEADLINE_GENERAL_TRADE,
     DEADLINE_GROUPINGS: () => DEADLINE_GROUPINGS,
     DEADLINE_GROUPS: () => DEADLINE_GROUPS,
+    DEADLINE_KEPT_PERSON_SUBTITLE: () => DEADLINE_KEPT_PERSON_SUBTITLE,
     DEADLINE_LIST_COPY: () => DEADLINE_LIST_COPY,
     DEADLINE_MULTIPLE_FLOORS_GROUP: () => DEADLINE_MULTIPLE_FLOORS_GROUP,
     DEADLINE_NO_FILTERS: () => DEADLINE_NO_FILTERS,
@@ -305,6 +306,7 @@ var ProjectPlannerCanonical = (() => {
     HEALTH_SAFETY_ARRAY_FIELDS: () => HEALTH_SAFETY_ARRAY_FIELDS,
     HEALTH_SAFETY_DOCUMENT_SEARCH_COPY: () => HEALTH_SAFETY_DOCUMENT_SEARCH_COPY,
     HEALTH_SAFETY_FILE_FIELDS: () => HEALTH_SAFETY_FILE_FIELDS,
+    HEALTH_SAFETY_ISSUABLE_TEXT: () => HEALTH_SAFETY_ISSUABLE_TEXT,
     HEALTH_SAFETY_SIGNED_OFFLINE_LABEL: () => HEALTH_SAFETY_SIGNED_OFFLINE_LABEL,
     HOLIDAY_BOOKED_FOR_YOU_NOTICE_TITLE: () => HOLIDAY_BOOKED_FOR_YOU_NOTICE_TITLE,
     HOLIDAY_CANCELLATION_NOTICE_TITLE: () => HOLIDAY_CANCELLATION_NOTICE_TITLE,
@@ -371,6 +373,7 @@ var ProjectPlannerCanonical = (() => {
     JOB_TASK_LIMIT: () => JOB_TASK_LIMIT,
     JOB_TASK_LIMIT_MESSAGE: () => JOB_TASK_LIMIT_MESSAGE,
     JOB_TYPES_DOCUMENT_ID: () => JOB_TYPES_DOCUMENT_ID,
+    KEPT_ON_DEVICE_DAYS: () => KEPT_ON_DEVICE_DAYS,
     KNOWN_NOTIFICATION_TYPES: () => KNOWN_NOTIFICATION_TYPES,
     LAST_SEEN_TIMINGS: () => LAST_SEEN_TIMINGS,
     LATE_REFUSAL_MESSAGE: () => LATE_REFUSAL_MESSAGE,
@@ -381,6 +384,7 @@ var ProjectPlannerCanonical = (() => {
     LEAVE_COVER_WARNING_TITLE: () => LEAVE_COVER_WARNING_TITLE,
     LEAVE_DAYS_PER_YEAR_MAX: () => LEAVE_DAYS_PER_YEAR_MAX,
     LEAVE_DAYS_PER_YEAR_MESSAGE: () => LEAVE_DAYS_PER_YEAR_MESSAGE,
+    LEAVE_DECISION_CLOSED_MESSAGE: () => LEAVE_DECISION_CLOSED_MESSAGE,
     LEAVE_DECISION_NOTE_LABEL: () => LEAVE_DECISION_NOTE_LABEL,
     LEAVE_PHONE_LIST_COPY: () => LEAVE_PHONE_LIST_COPY,
     LEAVE_PHONE_STATUS_LABELS: () => LEAVE_PHONE_STATUS_LABELS,
@@ -534,7 +538,9 @@ var ProjectPlannerCanonical = (() => {
     OFFLINE_SYNC_RESULT_BANNER: () => OFFLINE_SYNC_RESULT_BANNER,
     OFFLINE_SYNC_RESULT_DETAIL_CHANGED: () => OFFLINE_SYNC_RESULT_DETAIL_CHANGED,
     OFFLINE_SYNC_RESULT_DETAIL_DELETED: () => OFFLINE_SYNC_RESULT_DETAIL_DELETED,
+    OFFLINE_SYNC_RESULT_DETAIL_LEFT_COMPANY: () => OFFLINE_SYNC_RESULT_DETAIL_LEFT_COMPANY,
     OFFLINE_SYNC_RESULT_DETAIL_PERMISSION: () => OFFLINE_SYNC_RESULT_DETAIL_PERMISSION,
+    OFFLINE_SYNC_RESULT_DETAIL_WAITED_TOO_LONG: () => OFFLINE_SYNC_RESULT_DETAIL_WAITED_TOO_LONG,
     OFFLINE_SYNC_RESULT_DISMISS_LABEL: () => OFFLINE_SYNC_RESULT_DISMISS_LABEL,
     OFFLINE_SYNC_RESULT_EMPTY: () => OFFLINE_SYNC_RESULT_EMPTY,
     OFFLINE_SYNC_RESULT_KINDS: () => OFFLINE_SYNC_RESULT_KINDS,
@@ -819,6 +825,7 @@ var ProjectPlannerCanonical = (() => {
     READ_TIMED_OUT_MESSAGE: () => READ_TIMED_OUT_MESSAGE,
     REPORT_CHECKS_COLLECTION: () => REPORT_CHECKS_COLLECTION,
     REPORT_PAY_FAILED_MESSAGE: () => REPORT_PAY_FAILED_MESSAGE,
+    RESEND_INVITATION_REFUSALS: () => RESEND_INVITATION_REFUSALS,
     RESEND_NO_OPEN_INVITATION_MESSAGE: () => RESEND_NO_OPEN_INVITATION_MESSAGE,
     RESTORED_JOB_TYPE_NAMES: () => RESTORED_JOB_TYPE_NAMES,
     ROSTER_DOCUMENT_KEYS: () => ROSTER_DOCUMENT_KEYS,
@@ -857,6 +864,7 @@ var ProjectPlannerCanonical = (() => {
     SIGN_OUT_FINISHING_SYNC_TEXT: () => SIGN_OUT_FINISHING_SYNC_TEXT,
     SITE_AUDIT_EDIT_DATE_MESSAGE: () => SITE_AUDIT_EDIT_DATE_MESSAGE,
     SITE_AUDIT_EDIT_ITEM_TITLE_MESSAGE: () => SITE_AUDIT_EDIT_ITEM_TITLE_MESSAGE,
+    SITE_AUDIT_EDIT_NO_ITEMS_MESSAGE: () => SITE_AUDIT_EDIT_NO_ITEMS_MESSAGE,
     SITE_AUDIT_FIELD_LABELS: () => SITE_AUDIT_FIELD_LABELS,
     SITE_AUDIT_FIELD_LIMITS: () => SITE_AUDIT_FIELD_LIMITS,
     SITE_AUDIT_PDF_PHOTO_SPEC: () => SITE_AUDIT_PDF_PHOTO_SPEC,
@@ -879,6 +887,7 @@ var ProjectPlannerCanonical = (() => {
     STAFF_TRADE_TYPES: () => STAFF_TRADE_TYPES,
     STARTER_QUALIFICATION_LIBRARY: () => STARTER_QUALIFICATION_LIBRARY,
     STARTER_QUALIFICATION_LIBRARY_VERSION: () => STARTER_QUALIFICATION_LIBRARY_VERSION,
+    STORED_DATE_UNREAD_MESSAGE: () => STORED_DATE_UNREAD_MESSAGE,
     STORED_FILE_KINDS: () => STORED_FILE_KINDS,
     SUBCONTRACTOR_ALL_TRADES: () => SUBCONTRACTOR_ALL_TRADES,
     SUBCONTRACTOR_BOOKING_DOCUMENT_KEYS: () => SUBCONTRACTOR_BOOKING_DOCUMENT_KEYS,
@@ -960,6 +969,8 @@ var ProjectPlannerCanonical = (() => {
     TIMESHEET_CREATE_REVISION_HELP: () => TIMESHEET_CREATE_REVISION_HELP,
     TIMESHEET_CREATE_REVISION_LABEL: () => TIMESHEET_CREATE_REVISION_LABEL,
     TIMESHEET_DEADLINE_DAYS_BEFORE_PAYMENT: () => TIMESHEET_DEADLINE_DAYS_BEFORE_PAYMENT,
+    TIMESHEET_DECLINED_ENTRY_AGAIN_NOTICE_TITLE: () => TIMESHEET_DECLINED_ENTRY_AGAIN_NOTICE_TITLE,
+    TIMESHEET_DECLINED_ENTRY_CHANGED_NOTICE_TITLE: () => TIMESHEET_DECLINED_ENTRY_CHANGED_NOTICE_TITLE,
     TIMESHEET_DOCUMENT_BRAND: () => TIMESHEET_DOCUMENT_BRAND,
     TIMESHEET_DOCUMENT_COLUMNS: () => TIMESHEET_DOCUMENT_COLUMNS,
     TIMESHEET_DOCUMENT_EMPTY_MESSAGE: () => TIMESHEET_DOCUMENT_EMPTY_MESSAGE,
@@ -974,8 +985,8 @@ var ProjectPlannerCanonical = (() => {
     TIMESHEET_DOWNLOAD_LABEL: () => TIMESHEET_DOWNLOAD_LABEL,
     TIMESHEET_EARLIER_VERSIONS_LABEL: () => TIMESHEET_EARLIER_VERSIONS_LABEL,
     TIMESHEET_ENTRY_AMOUNT_MAX: () => TIMESHEET_ENTRY_AMOUNT_MAX,
+    TIMESHEET_ENTRY_AMOUNT_MAX_MESSAGE: () => TIMESHEET_ENTRY_AMOUNT_MAX_MESSAGE,
     TIMESHEET_ENTRY_AMOUNT_REQUIRED_MESSAGE: () => TIMESHEET_ENTRY_AMOUNT_REQUIRED_MESSAGE,
-    TIMESHEET_ENTRY_AMOUNT_TOLERANCE: () => TIMESHEET_ENTRY_AMOUNT_TOLERANCE,
     TIMESHEET_ENTRY_ARRAY_FIELDS: () => TIMESHEET_ENTRY_ARRAY_FIELDS,
     TIMESHEET_ENTRY_CHANGE_CLEARS_SIGNATURE_MESSAGE: () => TIMESHEET_ENTRY_CHANGE_CLEARS_SIGNATURE_MESSAGE,
     TIMESHEET_ENTRY_DATE_REQUIRED_MESSAGE: () => TIMESHEET_ENTRY_DATE_REQUIRED_MESSAGE,
@@ -993,6 +1004,8 @@ var ProjectPlannerCanonical = (() => {
     TIMESHEET_EXPENSES_LIST_TITLE: () => TIMESHEET_EXPENSES_LIST_TITLE,
     TIMESHEET_EXPENSES_REVIEWED_LIST_TITLE: () => TIMESHEET_EXPENSES_REVIEWED_LIST_TITLE,
     TIMESHEET_EXPORTED_EXTRAS_MESSAGE: () => TIMESHEET_EXPORTED_EXTRAS_MESSAGE,
+    TIMESHEET_EXPORT_EMAIL_RETRY_DEFAULT_WAIT_MS: () => TIMESHEET_EXPORT_EMAIL_RETRY_DEFAULT_WAIT_MS,
+    TIMESHEET_EXPORT_EMAIL_RETRY_MAX_WAIT_MS: () => TIMESHEET_EXPORT_EMAIL_RETRY_MAX_WAIT_MS,
     TIMESHEET_EXPORT_FILE_NAME_MAX: () => TIMESHEET_EXPORT_FILE_NAME_MAX,
     TIMESHEET_EXPORT_MAX_ATTACHMENTS: () => TIMESHEET_EXPORT_MAX_ATTACHMENTS,
     TIMESHEET_EXPORT_MAX_ATTACHMENT_BASE64_CHARS: () => TIMESHEET_EXPORT_MAX_ATTACHMENT_BASE64_CHARS,
@@ -1209,6 +1222,7 @@ var ProjectPlannerCanonical = (() => {
     VARIATION_LABOUR_WRITE_GROUP: () => VARIATION_LABOUR_WRITE_GROUP,
     VARIATION_LINE_NAME_MESSAGE: () => VARIATION_LINE_NAME_MESSAGE,
     VARIATION_MATERIALS_WRITE_GROUP: () => VARIATION_MATERIALS_WRITE_GROUP,
+    VARIATION_MATERIAL_SUGGESTION_LIMIT: () => VARIATION_MATERIAL_SUGGESTION_LIMIT,
     VARIATION_MATERIAL_UNITS: () => VARIATION_MATERIAL_UNITS,
     VARIATION_NUMBER_CHANGE_BLANK_MESSAGE: () => VARIATION_NUMBER_CHANGE_BLANK_MESSAGE,
     VARIATION_NUMBER_CHANGE_BUTTON_LABEL: () => VARIATION_NUMBER_CHANGE_BUTTON_LABEL,
@@ -1245,6 +1259,7 @@ var ProjectPlannerCanonical = (() => {
     VARIATION_TRADES_DOCUMENT_ID: () => VARIATION_TRADES_DOCUMENT_ID,
     VARIATION_UNLOCK_ORDER_BUTTON_LABEL: () => VARIATION_UNLOCK_ORDER_BUTTON_LABEL,
     VARIATION_WORKBOOK_TEXT: () => VARIATION_WORKBOOK_TEXT,
+    WAITING_CHANGE_MOMENTS: () => WAITING_CHANGE_MOMENTS,
     WARNINGS_EMPTY_PRIORITY_TEXT: () => WARNINGS_EMPTY_PRIORITY_TEXT,
     WARNINGS_EMPTY_TITLE: () => WARNINGS_EMPTY_TITLE,
     WARNINGS_PRIORITY_LEGEND_TEXT: () => WARNINGS_PRIORITY_LEGEND_TEXT,
@@ -1402,6 +1417,7 @@ var ProjectPlannerCanonical = (() => {
     bookingDeleteOfflineAction: () => bookingDeleteOfflineAction,
     bookingDeleteSignedTimesheetWarning: () => bookingDeleteSignedTimesheetWarning,
     bookingFingerprintSlot: () => bookingFingerprintSlot,
+    bookingGroupIdForSave: () => bookingGroupIdForSave,
     bookingHealthRows: () => bookingHealthRows,
     bookingHoursBreakdownDays: () => bookingHoursBreakdownDays,
     bookingHoursBreakdownRows: () => bookingHoursBreakdownRows,
@@ -1434,6 +1450,7 @@ var ProjectPlannerCanonical = (() => {
     bookingQueryPlan: () => bookingQueryPlan,
     bookingRemoveAction: () => bookingRemoveAction,
     bookingReplaceOffer: () => bookingReplaceOffer,
+    bookingReplaceSignedTimesheetQuestion: () => bookingReplaceSignedTimesheetQuestion,
     bookingReplaceWrites: () => bookingReplaceWrites,
     bookingReplayRefusedIsFinal: () => bookingReplayRefusedIsFinal,
     bookingRequestClashIds: () => bookingRequestClashIds,
@@ -1623,6 +1640,7 @@ var ProjectPlannerCanonical = (() => {
     dataParityLogEntry: () => dataParityLogEntry,
     dataParitySumCounts: () => dataParitySumCounts,
     dataParitySummary: () => dataParitySummary,
+    dateOffCalendar: () => dateOffCalendar,
     dayKeyInOrganizationZone: () => dayKeyInOrganizationZone,
     dayOvertimeIncludedText: () => dayOvertimeIncludedText,
     dayRateHourlyEquivalent: () => dayRateHourlyEquivalent,
@@ -1645,6 +1663,7 @@ var ProjectPlannerCanonical = (() => {
     deadlineFiltersActive: () => deadlineFiltersActive,
     deadlineFloorGroup: () => deadlineFloorGroup,
     deadlineFloors: () => deadlineFloors,
+    deadlineFormKept: () => deadlineFormKept,
     deadlineFormOverNewer: () => deadlineFormOverNewer,
     deadlineFormSave: () => deadlineFormSave,
     deadlineFormTrades: () => deadlineFormTrades,
@@ -1711,6 +1730,7 @@ var ProjectPlannerCanonical = (() => {
     documentOrganizationId: () => documentOrganizationId,
     documentValueKey: () => documentValueKey,
     documentWriteFields: () => documentWriteFields,
+    doneInstantMs: () => doneInstantMs,
     dueDayKey: () => dueDayKey,
     dueTimesheetSubmissionNotices: () => dueTimesheetSubmissionNotices,
     duplicateOperativeRows: () => duplicateOperativeRows,
@@ -1732,6 +1752,7 @@ var ProjectPlannerCanonical = (() => {
     effectivePermissions: () => effectivePermissions,
     emailClaimGoesWithPerson: () => emailClaimGoesWithPerson,
     employmentEffectiveLabel: () => employmentEffectiveLabel,
+    employmentTypeChangeUnread: () => employmentTypeChangeUnread,
     employmentTypeNotChosen: () => employmentTypeNotChosen,
     employmentTypeOnDay: () => employmentTypeOnDay,
     employmentTypeTransition: () => employmentTypeTransition,
@@ -1810,6 +1831,7 @@ var ProjectPlannerCanonical = (() => {
     hasAnnualLeaveAllowance: () => hasAnnualLeaveAllowance,
     hasMyWorksList: () => hasMyWorksList,
     hasWorkCatalogueToggle: () => hasWorkCatalogueToggle,
+    healthSafetyCategoryText: () => healthSafetyCategoryText,
     healthSafetyDocumentId: () => healthSafetyDocumentId,
     healthSafetyDocumentIds: () => healthSafetyDocumentIds,
     healthSafetyDocumentSearch: () => healthSafetyDocumentSearch,
@@ -1984,6 +2006,7 @@ var ProjectPlannerCanonical = (() => {
     jobManagerUserIds: () => jobManagerUserIds,
     jobNumberSuggestions: () => jobNumberSuggestions,
     jobQueryPlan: () => jobQueryPlan,
+    jobReadIds: () => jobReadIds,
     jobRecordIds: () => jobRecordIds,
     jobRecordRows: () => jobRecordRows,
     jobSaveFields: () => jobSaveFields,
@@ -2003,6 +2026,7 @@ var ProjectPlannerCanonical = (() => {
     jobWriteFields: () => jobWriteFields,
     jobWriteWithoutManagerList: () => jobWriteWithoutManagerList,
     keepStoredLockedPermissions: () => keepStoredLockedPermissions,
+    keptChangeDecision: () => keptChangeDecision,
     labourBookingKind: () => labourBookingKind,
     labourHolidayInput: () => labourHolidayInput,
     labourPersonIds: () => labourPersonIds,
@@ -2030,6 +2054,7 @@ var ProjectPlannerCanonical = (() => {
     leaveDecisionPeerNotices: () => leaveDecisionPeerNotices,
     leaveDecisionQueue: () => leaveDecisionQueue,
     leaveDecisionRequester: () => leaveDecisionRequester,
+    leaveDecisionState: () => leaveDecisionState,
     leaveHalfDayLabel: () => leaveHalfDayLabel,
     leaveHalfDayWindows: () => leaveHalfDayWindows,
     leaveLastDayKey: () => leaveLastDayKey,
@@ -2228,6 +2253,7 @@ var ProjectPlannerCanonical = (() => {
     navigationPages: () => navigationPages,
     newCompanyToolboxTalk: () => newCompanyToolboxTalk,
     newEmailRefusal: () => newEmailRefusal,
+    newInvitationMessage: () => newInvitationMessage,
     newOrganizationPayrollPolicy: () => newOrganizationPayrollPolicy,
     newOtherHealthSafetyDocument: () => newOtherHealthSafetyDocument,
     newRamsDocument: () => newRamsDocument,
@@ -2630,6 +2656,7 @@ var ProjectPlannerCanonical = (() => {
     payRateHistoryWriteFields: () => payRateHistoryWriteFields,
     payRateOnDay: () => payRateOnDay,
     payRateRequiredError: () => payRateRequiredError,
+    payRunListStartDayKey: () => payRunListStartDayKey,
     payRunsOverlapping: () => payRunsOverlapping,
     payeClaimDayKey: () => payeClaimDayKey,
     payeClaimEditDraft: () => payeClaimEditDraft,
@@ -2819,6 +2846,7 @@ var ProjectPlannerCanonical = (() => {
     readsEveryBooking: () => readsEveryBooking,
     readsOnlyOwnLeave: () => readsOnlyOwnLeave,
     receivesJobNotification: () => receivesJobNotification,
+    recordDatesOffCalendar: () => recordDatesOffCalendar,
     recordsToSave: () => recordsToSave,
     redactClientErrorTokens: () => redactClientErrorTokens,
     rememberedOrganizationSurvivesSignOut: () => rememberedOrganizationSurvivesSignOut,
@@ -2836,6 +2864,7 @@ var ProjectPlannerCanonical = (() => {
     reportPersonPayCell: () => reportPersonPayCell,
     reportReadsCheck: () => reportReadsCheck,
     resendHeadline: () => resendHeadline,
+    resendInvitationPlan: () => resendInvitationPlan,
     resendSubheadline: () => resendSubheadline,
     resolveBookingPerson: () => resolveBookingPerson,
     resolveInviteEmailClaim: () => resolveInviteEmailClaim,
@@ -2849,6 +2878,7 @@ var ProjectPlannerCanonical = (() => {
     resolveWarningDetectionRaw: () => resolveWarningDetectionRaw,
     resolveWeekendCoverageDay: () => resolveWeekendCoverageDay,
     resolvedWarningKeys: () => resolvedWarningKeys,
+    retryAfterMs: () => retryAfterMs,
     reviewApprovalMessage: () => reviewApprovalMessage,
     revisedPayrollLineAmounts: () => revisedPayrollLineAmounts,
     revisedPayrollLineTimesError: () => revisedPayrollLineTimesError,
@@ -2905,10 +2935,12 @@ var ProjectPlannerCanonical = (() => {
     selfEmailChangeSentMessage: () => selfEmailChangeSentMessage,
     selfManageToggles: () => selfManageToggles,
     sensitiveProfileBoxesShown: () => sensitiveProfileBoxesShown,
+    sensitiveProfileChangeFields: () => sensitiveProfileChangeFields,
     sensitiveProfileDocPath: () => sensitiveProfileDocPath,
     sensitiveProfileWriteFields: () => sensitiveProfileWriteFields,
     sessionMembershipIds: () => sessionMembershipIds,
     settingsHeaderText: () => settingsHeaderText,
+    settingsWithMyChanges: () => settingsWithMyChanges,
     sha256Hex: () => sha256Hex,
     sharedDocumentPayWrite: () => sharedDocumentPayWrite,
     sharedWarningResolutionKey: () => sharedWarningResolutionKey,
@@ -3113,9 +3145,11 @@ var ProjectPlannerCanonical = (() => {
     timesheetClaimRows: () => timesheetClaimRows,
     timesheetClearedSignatures: () => timesheetClearedSignatures,
     timesheetCorrectionOption: () => timesheetCorrectionOption,
+    timesheetDayAdjustmentRows: () => timesheetDayAdjustmentRows,
     timesheetDaysForPerson: () => timesheetDaysForPerson,
     timesheetDecisionKey: () => timesheetDecisionKey,
     timesheetDecisionsApply: () => timesheetDecisionsApply,
+    timesheetDeclinedEntryNotices: () => timesheetDeclinedEntryNotices,
     timesheetDocument: () => timesheetDocument,
     timesheetDocumentId: () => timesheetDocumentId,
     timesheetDocumentLines: () => timesheetDocumentLines,
@@ -3148,6 +3182,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetEvidencePages: () => timesheetEvidencePages,
     timesheetExportEmailBatches: () => timesheetExportEmailBatches,
     timesheetExportEmailData: () => timesheetExportEmailData,
+    timesheetExportEmailRetry: () => timesheetExportEmailRetry,
     timesheetExportFileName: () => timesheetExportFileName,
     timesheetExportIsRebuilt: () => timesheetExportIsRebuilt,
     timesheetExportOwnSheetNotice: () => timesheetExportOwnSheetNotice,
@@ -3161,6 +3196,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetExportStampDecision: () => timesheetExportStampDecision,
     timesheetExportStoragePath: () => timesheetExportStoragePath,
     timesheetExportSummaryMessage: () => timesheetExportSummaryMessage,
+    timesheetExportTaxNumbersUnreadText: () => timesheetExportTaxNumbersUnreadText,
     timesheetExportWriteFields: () => timesheetExportWriteFields,
     timesheetExportedFieldSet: () => timesheetExportedFieldSet,
     timesheetExportedTotal: () => timesheetExportedTotal,
@@ -3175,6 +3211,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetInvoiceNumber: () => timesheetInvoiceNumber,
     timesheetInvoiceNumberForRevision: () => timesheetInvoiceNumberForRevision,
     timesheetInvoiceRows: () => timesheetInvoiceRows,
+    timesheetIsEmpty: () => timesheetIsEmpty,
     timesheetKeepDeclinedEntries: () => timesheetKeepDeclinedEntries,
     timesheetLabourDetails: () => timesheetLabourDetails,
     timesheetLabourLineReviewActions: () => timesheetLabourLineReviewActions,
@@ -3187,6 +3224,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetLateExtraRowProblem: () => timesheetLateExtraRowProblem,
     timesheetLateExtraRows: () => timesheetLateExtraRows,
     timesheetLateExtraSignedAmount: () => timesheetLateExtraSignedAmount,
+    timesheetLateExtrasDecidable: () => timesheetLateExtrasDecidable,
     timesheetLateExtrasSnapshotRows: () => timesheetLateExtrasSnapshotRows,
     timesheetLateExtrasSummary: () => timesheetLateExtrasSummary,
     timesheetLatestVersion: () => timesheetLatestVersion,
@@ -3210,6 +3248,8 @@ var ProjectPlannerCanonical = (() => {
     timesheetMakeChangesAction: () => timesheetMakeChangesAction,
     timesheetMakeChangesHelp: () => timesheetMakeChangesHelp,
     timesheetNextStep: () => timesheetNextStep,
+    timesheetNotSavedAfter: () => timesheetNotSavedAfter,
+    timesheetNotSavedMessage: () => timesheetNotSavedMessage,
     timesheetNotificationDedupeKey: () => timesheetNotificationDedupeKey,
     timesheetOwnerCanAddExtras: () => timesheetOwnerCanAddExtras,
     timesheetOwnerCanAddLateExtras: () => timesheetOwnerCanAddLateExtras,
@@ -3246,6 +3286,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetReportWaiting: () => timesheetReportWaiting,
     timesheetRequiresManagerCounterSign: () => timesheetRequiresManagerCounterSign,
     timesheetReviewAmountEdit: () => timesheetReviewAmountEdit,
+    timesheetReviewAmountTyped: () => timesheetReviewAmountTyped,
     timesheetReviewBookingAfterEdit: () => timesheetReviewBookingAfterEdit,
     timesheetReviewBookingDelete: () => timesheetReviewBookingDelete,
     timesheetReviewBookingDocument: () => timesheetReviewBookingDocument,
@@ -3289,6 +3330,7 @@ var ProjectPlannerCanonical = (() => {
     timesheetRevisionWaitingForLabel: () => timesheetRevisionWaitingForLabel,
     timesheetRevisionWaitingLabel: () => timesheetRevisionWaitingLabel,
     timesheetRowFigures: () => timesheetRowFigures,
+    timesheetRowsSaved: () => timesheetRowsSaved,
     timesheetSavePlan: () => timesheetSavePlan,
     timesheetSaveRefusal: () => timesheetSaveRefusal,
     timesheetScheduleLabel: () => timesheetScheduleLabel,
@@ -3449,6 +3491,7 @@ var ProjectPlannerCanonical = (() => {
     variationExtraLineId: () => variationExtraLineId,
     variationFields: () => variationFields,
     variationHourShortcuts: () => variationHourShortcuts,
+    variationHoursText: () => variationHoursText,
     variationIsPinned: () => variationIsPinned,
     variationIssuedNumbers: () => variationIssuedNumbers,
     variationItemCopyFields: () => variationItemCopyFields,
@@ -3471,7 +3514,9 @@ var ProjectPlannerCanonical = (() => {
     variationMaterialQuantityError: () => variationMaterialQuantityError,
     variationMaterialQuantityText: () => variationMaterialQuantityText,
     variationMaterialQuantityTyped: () => variationMaterialQuantityTyped,
+    variationMaterialSuggestions: () => variationMaterialSuggestions,
     variationMaterialUnitFor: () => variationMaterialUnitFor,
+    variationNewLabourHours: () => variationNewLabourHours,
     variationNoticeRecipients: () => variationNoticeRecipients,
     variationNumberChangeChoice: () => variationNumberChangeChoice,
     variationNumberChangeSequence: () => variationNumberChangeSequence,
@@ -3520,6 +3565,8 @@ var ProjectPlannerCanonical = (() => {
     visibleJobsFor: () => visibleJobsFor,
     visibleNotificationPreferenceKeys: () => visibleNotificationPreferenceKeys,
     visibleTasksForViewer: () => visibleTasksForViewer,
+    waitingChangesKeptText: () => waitingChangesKeptText,
+    waitingChangesPlan: () => waitingChangesPlan,
     warningCard: () => warningCard,
     warningDayKeyIsDated: () => warningDayKeyIsDated,
     warningDetectionToFirestore: () => warningDetectionToFirestore,
@@ -3608,6 +3655,7 @@ var ProjectPlannerCanonical = (() => {
     workedHoursSplit: () => workedHoursSplit,
     worksCardDeadline: () => worksCardDeadline,
     worksCardProgress: () => worksCardProgress,
+    worksCards: () => worksCards,
     worksInTab: () => worksInTab,
     worksListMembership: () => worksListMembership,
     worksListPersonIds: () => worksListPersonIds,
@@ -3687,7 +3735,9 @@ var ProjectPlannerCanonical = (() => {
     const wall = Date.UTC(y, m - 1, d, hour, minute, 0);
     if (Number.isNaN(wall)) return /* @__PURE__ */ new Date(NaN);
     const first = wall - zoneOffsetMs(wall, timeZone);
-    return new Date(wall - zoneOffsetMs(first, timeZone));
+    const second = wall - zoneOffsetMs(first, timeZone);
+    if (second + zoneOffsetMs(second, timeZone) === wall) return new Date(second);
+    return new Date(Math.max(first, second));
   }
   function midnightInZone(date, timeZone) {
     const { y, m, d } = partsInZone(date, timeZone);
@@ -3885,8 +3935,8 @@ var ProjectPlannerCanonical = (() => {
     if (typeof value === "number") {
       return Number.isFinite(value) && value >= 0 && value <= 24 * 60 ? Math.round(value) : null;
     }
-    const text105 = String(value ?? "").trim();
-    const match = /^(\d{1,2}):(\d{2})$/.exec(text105);
+    const text106 = String(value ?? "").trim();
+    const match = /^(\d{1,2}):(\d{2})$/.exec(text106);
     if (!match) return null;
     const hours3 = Number(match[1]);
     const minutes = Number(match[2]);
@@ -5573,13 +5623,13 @@ var ProjectPlannerCanonical = (() => {
     }
     return out;
   }
-  function jobsByIdAnyCase(rows4) {
+  function jobsByIdAnyCase(rows5) {
     const out = /* @__PURE__ */ new Map();
-    for (const [id2, value] of rows4) {
-      const text105 = String(id2 ?? "").trim();
-      if (text105) for (const key11 of [text105.toUpperCase(), text105.toLowerCase()]) out.set(key11, value);
+    for (const [id2, value] of rows5) {
+      const text106 = String(id2 ?? "").trim();
+      if (text106) for (const key11 of [text106.toUpperCase(), text106.toLowerCase()]) out.set(key11, value);
     }
-    for (const [id2, value] of rows4) out.set(id2, value);
+    for (const [id2, value] of rows5) out.set(id2, value);
     return out;
   }
   function chunk(values, size) {
@@ -5686,7 +5736,7 @@ var ProjectPlannerCanonical = (() => {
       if (job && idKey2(job.id) && isJobManager(viewer, job, input.managers ?? null)) jobIds.add(idKey2(job.id));
     }
     const roster = (input.roster || []).filter((row4) => row4 && idKey2(row4.id));
-    const rows4 = [
+    const rows5 = [
       ...roster.map((row4) => ({
         ids: [row4.id, ...row4.formerUserIds || [], ...row4.sameEmailUserIds || []],
         email: idKey2(row4.email)
@@ -5709,7 +5759,7 @@ var ProjectPlannerCanonical = (() => {
       if (!lineManagerIds(member, roster).some((id2) => viewerKeys.has(idKey2(id2)))) continue;
       addPerson(personIdSet(member, roster), member.email);
     }
-    for (const row4 of rows4) if (row4.email && emails.has(row4.email)) addPerson(row4.ids, row4.email);
+    for (const row4 of rows5) if (row4.email && emails.has(row4.email)) addPerson(row4.ids, row4.email);
     ids.delete("");
     return {
       kind: "jobs",
@@ -5866,6 +5916,50 @@ var ProjectPlannerCanonical = (() => {
   var DELETED_USER_DISPLAY_NAME = ANONYMISED_DELETED_USER_NAME;
   var userRosterSegment = rosterSegment;
   var matchesUserRosterSegment = matchesRosterSegment;
+
+  // lib/canonical/storedInstants.ts
+  function isRecord(value) {
+    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  }
+  var FIRST_CALENDAR_MS = -621672192e5;
+  var LAST_CALENDAR_MS = 253402300799999;
+  function calendarInstantMs(ms) {
+    return typeof ms === "number" && ms >= FIRST_CALENDAR_MS && ms <= LAST_CALENDAR_MS ? ms : null;
+  }
+  function doneInstantMs(ms) {
+    return typeof ms === "number" && ms > LAST_CALENDAR_MS ? LAST_CALENDAR_MS : calendarInstantMs(ms);
+  }
+  function dateOffCalendar(value) {
+    const ms = storedMs(value);
+    return ms != null && !Number.isNaN(ms) && calendarInstantMs(ms) == null;
+  }
+  function storedMs(value) {
+    if (typeof value === "number") return Number.isFinite(value) ? value : null;
+    if (value instanceof Date) return value.getTime();
+    if (typeof value === "string") return Date.parse(value.trim());
+    if (!isRecord(value)) return null;
+    const seconds = value.seconds ?? value._seconds;
+    if (typeof seconds === "number") return Number.isFinite(seconds) ? seconds * 1e3 : null;
+    try {
+      if (typeof value.toMillis === "function") return Number(value.toMillis());
+      if (typeof value.toDate === "function") return Number(value.toDate());
+    } catch {
+    }
+    return null;
+  }
+  function isSdkInstant(value) {
+    return value instanceof Date || isRecord(value) && typeof value.toMillis === "function";
+  }
+  function isJsonTimestamp(value) {
+    if (!isRecord(value)) return false;
+    const keys = Object.keys(value).sort().join(",");
+    return (keys === "nanoseconds,seconds" || keys === "_nanoseconds,_seconds") && Object.values(value).every((part) => typeof part === "number");
+  }
+  function storedInstantPaths(value, path = "") {
+    if (isSdkInstant(value) || isJsonTimestamp(value)) return [path];
+    if (!value || typeof value !== "object") return [];
+    return Object.entries(value).flatMap(([key11, entry]) => storedInstantPaths(entry, path ? `${path}.${key11}` : key11));
+  }
 
   // lib/canonical/annualLeaveBalance.ts
   var DEFAULT_ANNUAL_LEAVE_DAYS = 25;
@@ -6179,6 +6273,9 @@ var ProjectPlannerCanonical = (() => {
     };
   }
   function documentInstant(value) {
+    return calendarInstantMs(readDocumentInstant(value));
+  }
+  function readDocumentInstant(value) {
     if (!value || typeof value !== "object") return null;
     const v = value;
     if (typeof v.toMillis === "function") {
@@ -6414,15 +6511,15 @@ var ProjectPlannerCanonical = (() => {
     }
     const paymentDays = input.paymentDates.map((value) => monthDayOrZero(value)).filter((day2) => day2 > 0);
     const count2 = Math.max(paymentDays.length, rawList.length, 2);
-    const rows4 = [];
+    const rows5 = [];
     for (let index = 0; index < count2; index += 1) {
       const paymentDay = paymentDays[index] || 0;
       const fallback = defaultTimesheetSubmissionFromPaymentDay(paymentDay);
       const fromList = rawList[index] != null ? parseTimesheetSubmissionEntry(rawList[index], fallback) : null;
       const fromRange = rangeRows[index] != null ? parseTimesheetSubmissionEntry(rangeRows[index], fallback) : null;
-      rows4.push(fromList ?? fromRange ?? fallback);
+      rows5.push(fromList ?? fromRange ?? fallback);
     }
-    return rows4;
+    return rows5;
   }
   function shiftYearMonth(year, month, offset) {
     const date = new Date(Date.UTC(year, month - 1 + offset, 1, 12, 0, 0));
@@ -6622,14 +6719,14 @@ var ProjectPlannerCanonical = (() => {
   function phoneText(value) {
     return (value ?? "").toLowerCase().normalize("NFC");
   }
-  function phoneTextHolds(text105, part) {
-    for (let at4 = text105.indexOf(part); at4 !== -1; at4 = text105.indexOf(part, at4 + 1)) {
-      if (!ACCENT.test(text105.slice(at4 + part.length))) return true;
+  function phoneTextHolds(text106, part) {
+    for (let at4 = text106.indexOf(part); at4 !== -1; at4 = text106.indexOf(part, at4 + 1)) {
+      if (!ACCENT.test(text106.slice(at4 + part.length))) return true;
     }
     return false;
   }
-  function phoneTextStarts(text105, part) {
-    return text105.startsWith(part) && !ACCENT.test(text105.slice(part.length));
+  function phoneTextStarts(text106, part) {
+    return text106.startsWith(part) && !ACCENT.test(text106.slice(part.length));
   }
 
   // lib/canonical/scheduleOptions.ts
@@ -6658,17 +6755,17 @@ var ProjectPlannerCanonical = (() => {
   }
   function enabledScheduleLocations(options) {
     const opts = options ?? {};
-    const rows4 = [];
-    if (opts.showOffice !== false) rows4.push({ id: "office", title: "Office", locationType: "office" });
+    const rows5 = [];
+    if (opts.showOffice !== false) rows5.push({ id: "office", title: "Office", locationType: "office" });
     if (opts.showWorkingFromHome !== false) {
-      rows4.push({ id: "wfh", title: "Working from home", locationType: "working_from_home" });
+      rows5.push({ id: "wfh", title: "Working from home", locationType: "working_from_home" });
     }
-    if (opts.showSiteSurvey !== false) rows4.push({ id: "survey", title: "Site survey", locationType: "site_survey" });
+    if (opts.showSiteSurvey !== false) rows5.push({ id: "survey", title: "Site survey", locationType: "site_survey" });
     for (const name of cleanItems(opts.customItems)) {
       if (!enabledFlag(opts.customItemEnabled, name)) continue;
-      rows4.push({ id: `custom:${name}`, title: name, locationType: "custom", customLocationName: name });
+      rows5.push({ id: `custom:${name}`, title: name, locationType: "custom", customLocationName: name });
     }
-    return rows4;
+    return rows5;
   }
   function scheduleOptionsWriteFields(options) {
     const customItems = cleanItems(options.customItems);
@@ -6686,7 +6783,7 @@ var ProjectPlannerCanonical = (() => {
   var SELF_BOOKING_NO_OWN_JOBS_MESSAGE = "No projects or small works assigned to you.";
   function selfBookingPlaceSearch(input) {
     const query = phoneText(input?.query?.trim());
-    const keep = (rows4, title) => (rows4 ?? []).filter((row4) => query === "" || phoneTextHolds(phoneText(title(row4)), query));
+    const keep = (rows5, title) => (rows5 ?? []).filter((row4) => query === "" || phoneTextHolds(phoneText(title(row4)), query));
     const jobTitle = (job) => `${job.jobNumber ?? ""} ${job.siteName ?? ""}`;
     const ownProjects = keep(input?.ownProjects, jobTitle);
     const ownSmallWorks = keep(input?.ownSmallWorks, jobTitle);
@@ -6719,6 +6816,9 @@ var ProjectPlannerCanonical = (() => {
     return /^\d{4}-\d{2}-\d{2}$/.test(value);
   }
   function timesheetTimestampMs(value) {
+    return doneInstantMs(readTimesheetTimestampMs(value));
+  }
+  function readTimesheetTimestampMs(value) {
     if (value == null || value === "") return null;
     if (value instanceof Date) {
       const ms = value.getTime();
@@ -6823,8 +6923,8 @@ var ProjectPlannerCanonical = (() => {
   function resolveTimesheetExportedAtMs(data) {
     const exportedAt = realSignatureMs(data.exportedAt);
     if (exportedAt == null) return null;
-    const invoiceGeneratedAt = timesheetTimestampMs(data.invoiceGeneratedAt);
-    if (invoiceGeneratedAt != null && Math.abs(exportedAt - invoiceGeneratedAt) <= TIMESHEET_INVOICE_EXPORT_LEFTOVER_MS) {
+    const invoiceGeneratedAt = readTimesheetTimestampMs(data.invoiceGeneratedAt);
+    if (invoiceGeneratedAt != null && Math.abs((readTimesheetTimestampMs(data.exportedAt) ?? exportedAt) - invoiceGeneratedAt) <= TIMESHEET_INVOICE_EXPORT_LEFTOVER_MS) {
       return null;
     }
     return exportedAt;
@@ -6938,10 +7038,10 @@ var ProjectPlannerCanonical = (() => {
     if (!/^[1-9]\d?$/.test(suffix[2]) || !suffix[1].startsWith(TIMESHEET_DOCUMENT_PREFIX)) return null;
     return { documentId: id2, baseDocumentId: suffix[1], revision: Number(suffix[2]) };
   }
-  function versionCandidateIndexes(rows4) {
+  function versionCandidateIndexes(rows5) {
     const keep = /* @__PURE__ */ new Set();
     const chains = /* @__PURE__ */ new Map();
-    rows4.forEach((row4, index) => {
+    rows5.forEach((row4, index) => {
       const ref = parseTimesheetRevisionDocId(row4.documentId);
       if (!ref) {
         keep.add(index);
@@ -6957,14 +7057,14 @@ var ProjectPlannerCanonical = (() => {
     }
     return keep;
   }
-  function pickTimesheetRowForPeriod(rows4, period) {
-    if (rows4.length === 0) return -1;
-    const candidates = versionCandidateIndexes(rows4);
+  function pickTimesheetRowForPeriod(rows5, period) {
+    if (rows5.length === 0) return -1;
+    const candidates = versionCandidateIndexes(rows5);
     const exact = [];
     const startOnly = [];
-    for (let index = 0; index < rows4.length; index += 1) {
+    for (let index = 0; index < rows5.length; index += 1) {
       if (!candidates.has(index)) continue;
-      const row4 = rows4[index];
+      const row4 = rows5[index];
       if (trimmed2(row4.startDayKey) !== period.startDayKey) continue;
       const end = trimmed2(row4.endDayKey);
       if (isDayKey(end)) {
@@ -6973,7 +7073,7 @@ var ProjectPlannerCanonical = (() => {
       }
       startOnly.push(index);
     }
-    const withActivity = (indexes) => indexes.find((index) => rows4[index]?.hasActivity === true);
+    const withActivity = (indexes) => indexes.find((index) => rows5[index]?.hasActivity === true);
     return withActivity(exact) ?? exact[0] ?? withActivity(startOnly) ?? startOnly[0] ?? -1;
   }
   function paymentRunWindowFingerprint(window) {
@@ -7064,7 +7164,7 @@ var ProjectPlannerCanonical = (() => {
   }
   function parsePaymentRunHistory(raw) {
     if (!Array.isArray(raw)) return [];
-    const rows4 = [];
+    const rows5 = [];
     for (const entry of raw) {
       if (!entry || typeof entry !== "object") continue;
       const data = entry;
@@ -7072,7 +7172,7 @@ var ProjectPlannerCanonical = (() => {
       const rangeRows = Array.isArray(data.paymentRunDateRanges) ? data.paymentRunDateRanges : Array.isArray(data.ranges) ? data.ranges : [];
       const ranges = rangeRows.map((row4) => normalizePaymentRunRange(row4 || {})).filter((row4) => row4 != null);
       const recordedAtDayKey = trimmed2(data.recordedAtDayKey);
-      rows4.push({
+      rows5.push({
         paymentRunMode: mode,
         ranges,
         recurringRunStartDay: trimmed2(data.recurringRunStartDay) || "monday",
@@ -7080,7 +7180,7 @@ var ProjectPlannerCanonical = (() => {
         recordedAtDayKey: isDayKey(recordedAtDayKey) ? recordedAtDayKey : ""
       });
     }
-    return rows4;
+    return rows5;
   }
   function paymentRunHistoryToFirestore(history) {
     return history.map((window) => ({
@@ -7101,7 +7201,7 @@ var ProjectPlannerCanonical = (() => {
   }
   function timesheetStoredStartDayKey(weekStart, timeZone) {
     if (typeof weekStart === "string" && isPlainCalendarDay(weekStart.trim())) return weekStart.trim();
-    const ms = timesheetTimestampMs(weekStart);
+    const ms = calendarInstantMs(readTimesheetTimestampMs(weekStart));
     if (ms == null) return "";
     return dayKeyInZone(new Date(ms), zoneOf2(timeZone));
   }
@@ -7679,15 +7779,15 @@ var ProjectPlannerCanonical = (() => {
   }
   var COVERAGE_CLOCK_RE = /^\d{1,2}:\d{2}$/;
   function clockMinutesOf(value) {
-    const text105 = coverageClock(value);
-    if (!text105) return null;
-    const [h4, m] = text105.split(":").map(Number);
+    const text106 = coverageClock(value);
+    if (!text106) return null;
+    const [h4, m] = text106.split(":").map(Number);
     return h4 * 60 + m;
   }
   function coverageClock(value) {
-    const text105 = typeof value === "string" ? value.trim() : "";
-    if (!COVERAGE_CLOCK_RE.test(text105)) return null;
-    const [h4, m] = text105.split(":").map(Number);
+    const text106 = typeof value === "string" ? value.trim() : "";
+    if (!COVERAGE_CLOCK_RE.test(text106)) return null;
+    const [h4, m] = text106.split(":").map(Number);
     return h4 >= 0 && h4 < 24 && m >= 0 && m < 60 ? `${String(h4).padStart(2, "0")}:${String(m).padStart(2, "0")}` : null;
   }
   function parseWeekendCoverage(value, includeWeekends) {
@@ -8045,8 +8145,8 @@ var ProjectPlannerCanonical = (() => {
     const total = plainHoursText(Math.max(0, clock7 * n - brk));
     return roundHundredths(brk) > 0 ? `${multiplied} \u2212 ${plainHoursText(brk)} break = ${total}` : `${multiplied} = ${total}`;
   }
-  function parseMultipliedHoursText(text105) {
-    const match = /(\d+(?:\.\d+)?)h × (\d+(?:\.\d+)?)(?: − (\d+(?:\.\d+)?)h break)? = \d+(?:\.\d+)?h/.exec(String(text105 ?? ""));
+  function parseMultipliedHoursText(text106) {
+    const match = /(\d+(?:\.\d+)?)h × (\d+(?:\.\d+)?)(?: − (\d+(?:\.\d+)?)h break)? = \d+(?:\.\d+)?h/.exec(String(text106 ?? ""));
     if (!match) return null;
     const clockHours = Number(match[1]);
     const multiplier = Number(match[2]);
@@ -8080,8 +8180,8 @@ var ProjectPlannerCanonical = (() => {
   function payrollLineClockRanges(result2) {
     const standard = [];
     const overtime = [];
-    const rows4 = [...result2?.segments ?? []].sort((a, b) => clockStartMinutes(a) - clockStartMinutes(b));
-    for (const row4 of rows4) {
+    const rows5 = [...result2?.segments ?? []].sort((a, b) => clockStartMinutes(a) - clockStartMinutes(b));
+    for (const row4 of rows5) {
       const start = String(row4.clockStart ?? "").trim();
       const end = String(row4.clockEnd ?? "").trim();
       if (!start || !end || start === end) continue;
@@ -8092,9 +8192,9 @@ var ProjectPlannerCanonical = (() => {
     return { standard, overtime, standardText: standard.join(" + "), overtimeText: overtime.join(" + ") };
   }
   function timesheetLineClockText(details) {
-    const text105 = String(details ?? "").trim();
-    const cut = text105.indexOf(" \xB7 OT ");
-    return cut >= 0 ? text105.slice(0, cut).trim() : text105;
+    const text106 = String(details ?? "").trim();
+    const cut = text106.indexOf(" \xB7 OT ");
+    return cut >= 0 ? text106.slice(0, cut).trim() : text106;
   }
   function result(segments, outsideMultiplier) {
     let total = 0;
@@ -8240,18 +8340,18 @@ var ProjectPlannerCanonical = (() => {
     return parts3.filter((part) => part.end > part.start);
   }
   function outsideSegments(span, windowStart, windowEnd, multiplier) {
-    const rows4 = [];
+    const rows5 = [];
     if (span.start < windowStart) {
       const end = Math.min(span.end, windowStart);
       const hours3 = (end - span.start) / 60;
-      if (hours3 > 1e-3) rows4.push(segment("outsideWindow", hours3, multiplier, span.start, end));
+      if (hours3 > 1e-3) rows5.push(segment("outsideWindow", hours3, multiplier, span.start, end));
     }
     if (span.end > windowEnd) {
       const start = Math.max(span.start, windowEnd);
       const hours3 = (span.end - start) / 60;
-      if (hours3 > 1e-3) rows4.push(segment("outsideWindow", hours3, multiplier, start, span.end));
+      if (hours3 > 1e-3) rows5.push(segment("outsideWindow", hours3, multiplier, start, span.end));
     }
-    return rows4;
+    return rows5;
   }
   function weekday(booking, policy, multiplier) {
     if (isHalfDayPaid(booking, policy, false, true)) return halfDayPaid(booking, policy, null, multiplier);
@@ -8263,7 +8363,7 @@ var ProjectPlannerCanonical = (() => {
       const wall = wallHours(booking, policy);
       return result([segment("allHoursMultiplier", wall, multiplier, booking.workStartTime ?? void 0, booking.workEndTime ?? void 0)], multiplier);
     }
-    const rows4 = [];
+    const rows5 = [];
     const insideStart = Math.max(span.start, ds);
     const insideEnd = Math.min(span.end, de);
     if (insideEnd > insideStart) {
@@ -8273,11 +8373,11 @@ var ProjectPlannerCanonical = (() => {
         deducted = Math.min(hours3, breakDeductionMinutes(policy, span) / 60);
         hours3 = Math.max(0, hours3 - deducted);
       }
-      if (hours3 > 1e-3) rows4.push(segment("standardWindow", hours3, 1, insideStart, insideEnd, hours3, deducted));
+      if (hours3 > 1e-3) rows5.push(segment("standardWindow", hours3, 1, insideStart, insideEnd, hours3, deducted));
     }
-    rows4.push(...outsideSegments(span, ds, de, multiplier));
-    if (rows4.length === 0) return nothingPaid(span, multiplier);
-    return result(rows4, multiplier);
+    rows5.push(...outsideSegments(span, ds, de, multiplier));
+    if (rows5.length === 0) return nothingPaid(span, multiplier);
+    return result(rows5, multiplier);
   }
   function weekendFullDayOnly(booking) {
     if (namedSlotKind(booking.timeSlot) !== "FULL_DAY") return false;
@@ -8317,7 +8417,7 @@ var ProjectPlannerCanonical = (() => {
     }
     if (isHalfDayPaid(booking, policy, false, true)) return halfDayPaid(booking, policy, weekend, multiplier);
     const credit = countsAs(weekend, policy);
-    const rows4 = [];
+    const rows5 = [];
     const overlapStart = Math.max(span.start, ws);
     const overlapEnd = Math.min(span.end, we);
     let breakLeft = totalBreak;
@@ -8333,18 +8433,18 @@ var ProjectPlannerCanonical = (() => {
       const inside = Math.min(breakLeft, breakOverlapMinutes(dayBreak, { start: overlapStart, end: overlapEnd }));
       breakLeft -= inside;
       const insideHours = inside / 60;
-      rows4.push(segment("standardWindow", Math.max(0, credited), 1, overlapStart, overlapEnd, Math.max(0, covered / 60 - insideHours), 0));
+      rows5.push(segment("standardWindow", Math.max(0, credited), 1, overlapStart, overlapEnd, Math.max(0, covered / 60 - insideHours), 0));
     }
     for (const part of outsideIntervals(span, ws, we)) {
       const taken = Math.min(breakLeft, breakOverlapMinutes(dayBreak, part));
       breakLeft -= taken;
       const clockHours = (part.end - part.start) / 60;
       if (clockHours > 1e-3) {
-        rows4.push(multipliedLessBreak("outsideWindow", clockHours, Math.min(clockHours, taken / 60), multiplier, part.start, part.end));
+        rows5.push(multipliedLessBreak("outsideWindow", clockHours, Math.min(clockHours, taken / 60), multiplier, part.start, part.end));
       }
     }
-    if (rows4.length === 0) return nothingPaid(span, multiplier);
-    return result(rows4, multiplier);
+    if (rows5.length === 0) return nothingPaid(span, multiplier);
+    return result(rows5, multiplier);
   }
   function weekendCreditsWindow(policy, weekend) {
     if (!weekend || weekend.allHoursAtMultiplierMode) return false;
@@ -8423,7 +8523,7 @@ var ProjectPlannerCanonical = (() => {
       else if (typeof v.seconds === "number") date = new Date(v.seconds * 1e3);
       else if (typeof v._seconds === "number") date = new Date(v._seconds * 1e3);
     }
-    if (!date || Number.isNaN(date.getTime())) return null;
+    if (!date || calendarInstantMs(date.getTime()) == null) return null;
     return dayKeyInZone(date, zone(timeZone));
   }
   function shiftDayKey(dayKey, days, timeZone) {
@@ -8862,10 +8962,10 @@ var ProjectPlannerCanonical = (() => {
   function qualificationDismissKey(operativeId, qualificationId, expiryDayKey) {
     return `qual|${String(operativeId).trim()}|${String(qualificationId).trim()}|${String(expiryDayKey).trim()}`;
   }
-  function withoutDismissedQualificationRows(rows4, dismissedKeys) {
+  function withoutDismissedQualificationRows(rows5, dismissedKeys) {
     const dismissed = dismissedKeys instanceof Set ? dismissedKeys : new Set(dismissedKeys);
-    if (dismissed.size === 0) return [...rows4];
-    return rows4.filter((row4) => !(row4.daysUntilExpiry < 0 && dismissed.has(row4.dismissKey)));
+    if (dismissed.size === 0) return [...rows5];
+    return rows5.filter((row4) => !(row4.daysUntilExpiry < 0 && dismissed.has(row4.dismissKey)));
   }
   var zoneOf3 = zoneOrLondon;
   function emailKey(value) {
@@ -8919,7 +9019,7 @@ var ProjectPlannerCanonical = (() => {
     const todayKey3 = dayKeyFromIso(input.referenceIso, timeZone);
     if (!todayKey3) return [];
     const endKey = addCalendarMonths(todayKey3, 1);
-    const rows4 = [];
+    const rows5 = [];
     for (const operative of input.operatives) {
       if (!operative.isActive) continue;
       if (isAnonymisedDeletedProfile({ email: operative.email, name: operative.name })) continue;
@@ -8931,7 +9031,7 @@ var ProjectPlannerCanonical = (() => {
         const daysUntilExpiry = signedDayDelta(todayKey3, expiryKey);
         const ago = Math.abs(daysUntilExpiry);
         const message = daysUntilExpiry < 0 ? `${operativeName}'s ${name} expired ${ago} day${ago === 1 ? "" : "s"} ago` : daysUntilExpiry === 0 ? `${operativeName}'s ${name} expires today` : `${operativeName}'s ${name} expires in ${daysUntilExpiry} day${daysUntilExpiry === 1 ? "" : "s"}`;
-        rows4.push({
+        rows5.push({
           id: `qual-${operative.id}-${expiry.qualificationId}`,
           operativeId: operative.id,
           operativeName,
@@ -8946,13 +9046,13 @@ var ProjectPlannerCanonical = (() => {
         });
       }
     }
-    return rows4;
+    return rows5;
   }
   function unverifiedOperativeRowsUnscoped(input) {
     const timeZone = zoneOf3(input.timeZone);
     const todayKey3 = dayKeyFromIso(input.referenceIso, timeZone);
     if (!todayKey3) return [];
-    const rows4 = [];
+    const rows5 = [];
     for (const operative of input.operatives) {
       if (isAnonymisedDeletedProfile({ email: operative.email, name: operative.name })) continue;
       if (operative.isActive === false) continue;
@@ -8963,7 +9063,7 @@ var ProjectPlannerCanonical = (() => {
       const createdKey = dayKeyFromIso(person.createdAtIso, timeZone);
       if (!createdKey || workingDaysInclusive(createdKey, todayKey3, timeZone) < 3) continue;
       const operativeName = String(operative.name || "").trim() || operative.email;
-      rows4.push({
+      rows5.push({
         id: `unverified-${operative.id}`,
         operativeId: operative.id,
         operativeName,
@@ -8973,7 +9073,7 @@ var ProjectPlannerCanonical = (() => {
         severity: "low"
       });
     }
-    return rows4;
+    return rows5;
   }
   function bookingOccupiesDay(status) {
     const value = String(status ?? "").trim().toLowerCase();
@@ -9186,7 +9286,7 @@ var ProjectPlannerCanonical = (() => {
     };
     const roster = operatives.filter((operative) => operative.isActive !== false && !operative.isPlaceholder);
     const personIdKeys = new Set(people.flatMap((person) => labourPersonIds(person).map(nid)).filter(Boolean));
-    const rows4 = [];
+    const rows5 = [];
     const bankHolidays = new Set(input.bankHolidayDayKeys || []);
     for (const dayKey of eachDayKey(input.startDayKey, input.endDayKey, timeZone)) {
       if (bankHolidays.has(dayKey)) continue;
@@ -9208,7 +9308,7 @@ var ProjectPlannerCanonical = (() => {
         const missingHours = Math.round(Math.max(0, requiredHours - coveredHours) * 100) / 100;
         if (missingHours <= 1e-3) return;
         const label = formatCoverageHours(missingHours);
-        rows4.push({
+        rows5.push({
           id: `unbooked-${dayKey}-${args.personKey}`,
           operativeId: args.operativeId,
           operativeName: args.name,
@@ -9265,30 +9365,30 @@ var ProjectPlannerCanonical = (() => {
       }
     }
     const compareNames = new Intl.Collator(void 0, { sensitivity: "base" }).compare;
-    return rows4.sort((a, b) => {
+    return rows5.sort((a, b) => {
       if (a.dayKey !== b.dayKey) return a.dayKey < b.dayKey ? -1 : 1;
       return compareNames(a.operativeName, b.operativeName);
     });
   }
   function qualificationExpiryRows(input) {
-    const rows4 = qualificationExpiryRowsUnscoped(input);
+    const rows5 = qualificationExpiryRowsUnscoped(input);
     const scope = input.scope;
-    if (!scope || scope.kind === "all") return rows4;
+    if (!scope || scope.kind === "all") return rows5;
     const emails = new Map(input.operatives.map((operative) => [operative.id, operative.email ?? null]));
-    return rows4.filter((row4) => isPersonInWarningScope(scope, [row4.operativeId], emails.get(row4.operativeId) ?? null));
+    return rows5.filter((row4) => isPersonInWarningScope(scope, [row4.operativeId], emails.get(row4.operativeId) ?? null));
   }
   function unverifiedOperativeRows(input) {
-    const rows4 = unverifiedOperativeRowsUnscoped(input);
+    const rows5 = unverifiedOperativeRowsUnscoped(input);
     const scope = input.scope;
-    if (!scope || scope.kind === "all") return rows4;
-    return rows4.filter((row4) => isPersonInWarningScope(scope, [row4.operativeId], row4.email));
+    if (!scope || scope.kind === "all") return rows5;
+    return rows5.filter((row4) => isPersonInWarningScope(scope, [row4.operativeId], row4.email));
   }
   function unbookedLabourRows(input) {
     const scope = input.scope;
     if (scope && scope.kind === "jobs" && !scope.unbookedLabour) return [];
-    const rows4 = unbookedLabourRowsUnscoped(input);
-    if (!scope || scope.kind === "all") return rows4;
-    return rows4.filter((row4) => isPersonInWarningScope(scope, [row4.operativeId, row4.userId, row4.personKey], row4.personKey));
+    const rows5 = unbookedLabourRowsUnscoped(input);
+    if (!scope || scope.kind === "all") return rows5;
+    return rows5.filter((row4) => isPersonInWarningScope(scope, [row4.operativeId, row4.userId, row4.personKey], row4.personKey));
   }
   function unbookedLabourRowsOnDay(input) {
     return unbookedLabourRows({
@@ -9317,9 +9417,9 @@ var ProjectPlannerCanonical = (() => {
     const ascending = left < right ? -1 : 1;
     return parseWarningsSortDirection(direction) === "newest" ? -ascending : ascending;
   }
-  function sortWarningsByDate(rows4, direction = DEFAULT_WARNINGS_SORT_DIRECTION) {
+  function sortWarningsByDate(rows5, direction = DEFAULT_WARNINGS_SORT_DIRECTION) {
     const dir = parseWarningsSortDirection(direction);
-    return rows4.map((row4, index) => ({ row: row4, index })).sort((left, right) => {
+    return rows5.map((row4, index) => ({ row: row4, index })).sort((left, right) => {
       const byDate = compareWarningDayKeys(left.row.dayKey ?? "", right.row.dayKey ?? "", dir);
       return byDate !== 0 ? byDate : left.index - right.index;
     }).map((entry) => entry.row);
@@ -9346,8 +9446,8 @@ var ProjectPlannerCanonical = (() => {
   }
   function formatHours(hours3) {
     const rounded = Math.round(hours3 * 4) / 4;
-    const text105 = Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/0+$/, "");
-    return `${text105} hour${rounded === 1 ? "" : "s"}`;
+    const text106 = Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/0+$/, "");
+    return `${text106} hour${rounded === 1 ? "" : "s"}`;
   }
   function joinRanges(intervals) {
     const labels = intervals.map(rangeLabel);
@@ -9396,7 +9496,7 @@ var ProjectPlannerCanonical = (() => {
       list5.push(booking);
       bookingsByPersonDay.set(key11, list5);
     }
-    const rows4 = [];
+    const rows5 = [];
     const seen = /* @__PURE__ */ new Set();
     for (const dayKey of eachDayKey(input.startDayKey, input.endDayKey, timeZone)) {
       const iso3 = isoWeekdayOfDayKey(dayKey, timeZone);
@@ -9432,7 +9532,7 @@ var ProjectPlannerCanonical = (() => {
         if (clashes.length > 0) {
           const bookedText = clashes.map((clash) => `${clash.label} ${formatClockMinutes(clash.start)}\u2013${formatClockMinutes(clash.end)}`).join(", ");
           const leaveText = leaveSlot2 === "FULL_DAY" ? "full-day annual leave" : `${leaveLabel} annual leave (${rangeLabel(leaveWindow)})`;
-          rows4.push({
+          rows5.push({
             id: `leave-clash-${dayKey}-${person.personKey}-${record26.id}`,
             kind: "leave_clash",
             personKey: person.personKey,
@@ -9473,7 +9573,7 @@ var ProjectPlannerCanonical = (() => {
         );
         const bookedHours = hoursOf(bookedInWorking);
         const message = bookedHours > 0 ? `${personName} has ${leaveLabel} annual leave on ${longDay}. The ${workingLabel} (${rangeLabel(workingWindow)}) is only booked ${joinRanges(bookedInWorking)}; ${joinRanges(missing)} (${formatHours(missingHours)}) is not booked.` : `${personName} has ${leaveLabel} annual leave on ${longDay} but is not booked for the ${workingLabel} (${rangeLabel(workingWindow)}, ${formatHours(missingHours)}).`;
-        rows4.push({
+        rows5.push({
           id: `leave-cover-${dayKey}-${person.personKey}-${record26.id}`,
           kind: "leave_cover",
           personKey: person.personKey,
@@ -9496,7 +9596,7 @@ var ProjectPlannerCanonical = (() => {
         });
       }
     }
-    return rows4.sort((a, b) => {
+    return rows5.sort((a, b) => {
       if (a.dayKey !== b.dayKey) return a.dayKey < b.dayKey ? -1 : 1;
       if (a.kind !== b.kind) return a.kind === "leave_clash" ? -1 : 1;
       return a.personName.localeCompare(b.personName, void 0, { sensitivity: "base" });
@@ -9857,6 +9957,9 @@ var ProjectPlannerCanonical = (() => {
     return isScheduledNotificationType(row4.type) ? created <= at4 : created <= at4 + INBOX_CREATED_AT_SKEW_MS;
   }
   function createdAtInstantMs(value) {
+    return calendarInstantMs(readCreatedAtInstantMs(value));
+  }
+  function readCreatedAtInstantMs(value) {
     if (value == null) return null;
     if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.getTime();
     if (typeof value === "number") return Number.isFinite(value) ? value : null;
@@ -9900,9 +10003,9 @@ var ProjectPlannerCanonical = (() => {
   }
   function unreadNotificationBadgeCount(notifications, userId, now) {
     if (ownerKeys(userId).size === 0) return 0;
-    const rows4 = Array.isArray(notifications) ? notifications : [];
+    const rows5 = Array.isArray(notifications) ? notifications : [];
     let count2 = 0;
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       if (!inboxNotificationVisibleToUser(row4, userId, now)) continue;
       if (row4.isRead === true) continue;
       count2 += 1;
@@ -10430,7 +10533,7 @@ var ProjectPlannerCanonical = (() => {
   function taskOwnPerson(input) {
     const email = (input.email || "").trim().toLowerCase();
     if (!email) return null;
-    const own = (rows4) => rows4.find((row4) => (row4.email || "").trim().toLowerCase() === email && row4.isActive !== false);
+    const own = (rows5) => rows5.find((row4) => (row4.email || "").trim().toLowerCase() === email && row4.isActive !== false);
     const manager = own(input.managers);
     if (manager) return { kind: "manager", id: manager.id };
     const operative = own(input.operatives);
@@ -10622,7 +10725,7 @@ var ProjectPlannerCanonical = (() => {
   }
   function personQualifications(input) {
     const preferred = trimId(input.preferredRowId).toLowerCase();
-    const rows4 = [...input.rows || []].filter((row4) => row4 && trimId(row4.id)).sort((a, b) => {
+    const rows5 = [...input.rows || []].filter((row4) => row4 && trimId(row4.id)).sort((a, b) => {
       if (a.isActive !== false !== (b.isActive !== false)) return a.isActive !== false ? -1 : 1;
       const ap = trimId(a.id).toLowerCase() === preferred ? 1 : 0;
       const bp = trimId(b.id).toLowerCase() === preferred ? 1 : 0;
@@ -10630,7 +10733,7 @@ var ProjectPlannerCanonical = (() => {
       return rowWeight(b) - rowWeight(a);
     });
     const out = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       for (const qual of row4.qualifications || []) {
         const id2 = trimId(qual?.id);
         const key11 = id2.toLowerCase();
@@ -10677,12 +10780,12 @@ var ProjectPlannerCanonical = (() => {
     return operativeRowsByPerson({ operatives: input.operatives, roster })(personId2);
   }
   function operativeRowsByPerson(input) {
-    const rows4 = (input.operatives || []).filter(
+    const rows5 = (input.operatives || []).filter(
       (row4) => row4 && trimId(row4.id) && !isPlaceholderOperativeRow(row4)
     );
-    const index = taskPersonIndex({ managers: [], operatives: rows4, roster: input.roster });
+    const index = taskPersonIndex({ managers: [], operatives: rows5, roster: input.roster });
     const byKey = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const key11 = index.keyOf("operative", row4.id);
       const own = byKey.get(key11);
       if (own) own.push(row4);
@@ -10705,7 +10808,7 @@ var ProjectPlannerCanonical = (() => {
     return `${typeof first === "string" ? first.trim() : ""} ${typeof last === "string" ? last.trim() : ""}`.trim();
   }
   function qualificationsMissingOwnExpiry(input) {
-    const rows4 = (input?.operatives || []).filter(
+    const rows5 = (input?.operatives || []).filter(
       (row4) => row4 && trimId(row4.id) && !isPlaceholderOperativeRow(row4) && // As the expiry warnings (`qualificationExpiryRowsUnscoped`): an anonymised deleted profile is never listed.
       !isAnonymisedDeletedProfile({
         email: row4.email ?? "",
@@ -10721,10 +10824,10 @@ var ProjectPlannerCanonical = (() => {
       const name = String(entry.name ?? "").trim().toLowerCase();
       if (name && !libraryByName.has(name)) libraryByName.set(name, entry);
     }
-    const { keys } = taskPersonKeys({ managers: [], operatives: rows4, roster });
+    const { keys } = taskPersonKeys({ managers: [], operatives: rows5, roster });
     const keyOf3 = (id2) => keys[id2.toLowerCase()] || `id:${id2.toLowerCase()}`;
     const groups = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const k = keyOf3(trimId(row4.id));
       const list5 = groups.get(k);
       if (list5) list5.push(row4);
@@ -10909,6 +11012,9 @@ var ProjectPlannerCanonical = (() => {
     return null;
   }
   function bookingDateMs(raw) {
+    return calendarInstantMs(readBookingDateMs(raw));
+  }
+  function readBookingDateMs(raw) {
     if (raw == null || raw === "") return null;
     if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
     if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.getTime();
@@ -11101,7 +11207,7 @@ var ProjectPlannerCanonical = (() => {
     if (!job) return empty;
     const today = todayKey(input.nowIso, input.timeZone);
     const upcoming = (row4) => Number.isFinite(row4?.dateMs) && onOrAfterToday(row4.dateMs, today, input.timeZone);
-    const byProject = (rows4) => (rows4 || []).filter((row4) => row4 && text3(row4.id) && text3(row4.projectId).toLowerCase() === job && upcoming(row4)).map((row4) => text3(row4.id));
+    const byProject = (rows5) => (rows5 || []).filter((row4) => row4 && text3(row4.id) && text3(row4.projectId).toLowerCase() === job && upcoming(row4)).map((row4) => text3(row4.id));
     return {
       bookings: byProject(input.bookings),
       subcontractorBookings: byProject(input.subcontractorBookings),
@@ -11122,30 +11228,30 @@ var ProjectPlannerCanonical = (() => {
   function bookingHealthRows(input) {
     const people = new Set([...input.operativeIds, ...input.userIds].map((id2) => text3(id2).toUpperCase()).filter(Boolean));
     const jobs = new Set(input.projectIds.map((id2) => text3(id2).toUpperCase()).filter(Boolean));
-    const rows4 = [];
+    const rows5 = [];
     for (const doc of input.docs) {
       const parsed = parseBookingDocument(doc.id, doc.data);
       if (!parsed.ok) {
-        rows4.push({ id: doc.id, kind: "refused", detail: parsed.errors.join(", ") });
+        rows5.push({ id: doc.id, kind: "refused", detail: parsed.errors.join(", ") });
         continue;
       }
       const booking = parsed.booking;
-      if (parsed.repairs.length > 0) rows4.push({ id: doc.id, kind: "repaired", detail: parsed.repairs.join(", ") });
+      if (parsed.repairs.length > 0) rows5.push({ id: doc.id, kind: "repaired", detail: parsed.repairs.join(", ") });
       if (!people.has(booking.operativeId.toUpperCase())) {
-        rows4.push({ id: doc.id, kind: "missing_operative", detail: booking.operativeId });
+        rows5.push({ id: doc.id, kind: "missing_operative", detail: booking.operativeId });
       }
       if (!jobs.has(booking.projectId.toUpperCase())) {
-        rows4.push({ id: doc.id, kind: "missing_job", detail: booking.projectId });
+        rows5.push({ id: doc.id, kind: "missing_job", detail: booking.projectId });
       }
       if (!booking.operativeIdIsUuid || !booking.projectIdIsUuid) {
-        rows4.push({
+        rows5.push({
           id: doc.id,
           kind: "ios_cannot_read",
           detail: !booking.operativeIdIsUuid ? `operativeId ${booking.operativeId}` : `projectId ${booking.projectId}`
         });
       }
     }
-    return rows4;
+    return rows5;
   }
   var MANAGER_TIME_SLOTS = ["AM", "PM", "FULL_DAY", "CUSTOM_HOURS"];
   var MANAGER_LOCATION_TYPES = [
@@ -11407,8 +11513,8 @@ var ProjectPlannerCanonical = (() => {
   function historyRowBasis(row4) {
     return row4.payBasis === "hourly" ? "hourly" : "day";
   }
-  function historyPayRowOnDay(rows4, day2, livePayBasis, dayOf2) {
-    const candidates = rows4.filter((row4) => dayOf2(row4.effectiveAt) <= day2).slice().sort((a, b) => {
+  function historyPayRowOnDay(rows5, day2, livePayBasis, dayOf2) {
+    const candidates = rows5.filter((row4) => dayOf2(row4.effectiveAt) <= day2).slice().sort((a, b) => {
       const byEffective = a.effectiveAt.getTime() - b.effectiveAt.getTime();
       if (byEffective !== 0) return byEffective;
       return a.createdAt.getTime() - b.createdAt.getTime();
@@ -11429,12 +11535,8 @@ var ProjectPlannerCanonical = (() => {
     return candidates[candidates.length - 1];
   }
   function toDate(value) {
-    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-    if (typeof value === "number" || typeof value === "string") {
-      const parsed = new Date(value);
-      return Number.isNaN(parsed.getTime()) ? null : parsed;
-    }
-    return null;
+    const read = value instanceof Date ? value : typeof value === "number" || typeof value === "string" ? new Date(value) : null;
+    return read && calendarInstantMs(read.getTime()) != null ? read : null;
   }
   function idSet(values) {
     return new Set(values.map((value) => String(value || "").trim()).filter(Boolean));
@@ -11464,7 +11566,7 @@ var ProjectPlannerCanonical = (() => {
     ]);
     const operativeIds = idSet(input.operativeIds && input.operativeIds.length > 0 ? input.operativeIds : [operative?.id]);
     const seen = /* @__PURE__ */ new Set();
-    const rows4 = [];
+    const rows5 = [];
     (input.history || []).forEach((row4, index) => {
       if (!row4) return;
       const amount = finiteNumber2(row4.dayRate);
@@ -11477,14 +11579,14 @@ var ProjectPlannerCanonical = (() => {
       const key11 = String(row4.id || "").trim() || `#${index}`;
       if (seen.has(key11)) return;
       seen.add(key11);
-      rows4.push({
+      rows5.push({
         payBasis: cleared2 ? null : row4.payBasis ?? null,
         dayRate: cleared2 ? null : amount,
         effectiveAt,
         createdAt: toDate(row4.createdAt) || effectiveAt
       });
     });
-    const match = historyPayRowOnDay(rows4, dayKey, live.payBasis, (date) => dayKeyInZone(date, timeZone));
+    const match = historyPayRowOnDay(rows5, dayKey, live.payBasis, (date) => dayKeyInZone(date, timeZone));
     if (match && match.dayRate == null) {
       return { payBasis: liveBasis, rate: null, employmentType, isPaye: false, hasRate: false, source: "none" };
     }
@@ -11550,7 +11652,7 @@ var ProjectPlannerCanonical = (() => {
     if (!Array.isArray(input.history)) {
       return { ok: false, reason: "history_not_loaded", message: PAY_HISTORY_NOT_LOADED_MESSAGE };
     }
-    const rows4 = [];
+    const rows5 = [];
     if (next == null) {
       const cleared2 = payRateHistoryWriteFields({ ...base, rate: null, effective: input.effectiveDayKey });
       return { ok: true, rows: cleared2 ? [cleared2] : [] };
@@ -11562,11 +11664,11 @@ var ProjectPlannerCanonical = (() => {
         payBasis: prevBasis === "hourly" ? "hourly" : "day",
         effective: input.seedEffective
       });
-      if (seed) rows4.push(seed);
+      if (seed) rows5.push(seed);
     }
     const row4 = payRateHistoryWriteFields({ ...base, rate: next, payBasis: nextBasis, effective: input.effectiveDayKey });
-    if (row4) rows4.push(row4);
-    return { ok: true, rows: rows4 };
+    if (row4) rows5.push(row4);
+    return { ok: true, rows: rows5 };
   }
   function roundPennies(amount) {
     return Math.round(Number(amount) * 100) / 100;
@@ -11632,15 +11734,15 @@ var ProjectPlannerCanonical = (() => {
     return ok ? null : PAY_RATE_REQUIRED_MESSAGE;
   }
   function usersMissingPayRate(roster) {
-    const rows4 = (roster || []).filter((row4) => row4 && typeof row4.id === "string" && row4.id.trim());
+    const rows5 = (roster || []).filter((row4) => row4 && typeof row4.id === "string" && row4.id.trim());
     const done = /* @__PURE__ */ new Set();
     const out = [];
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const key11 = row4.id.trim().toLowerCase();
       if (done.has(key11)) continue;
-      const ids = new Set(personIdSet(row4, rows4).map((id2) => id2.toLowerCase()));
+      const ids = new Set(personIdSet(row4, rows5).map((id2) => id2.toLowerCase()));
       ids.add(key11);
-      const group = rows4.filter((other) => ids.has(other.id.trim().toLowerCase()));
+      const group = rows5.filter((other) => ids.has(other.id.trim().toLowerCase()));
       for (const member of group) done.add(member.id.trim().toLowerCase());
       const active = group.filter((member) => member.isActive !== false && !isAnonymisedDeletedProfile(member));
       if (active.length === 0) continue;
@@ -11654,15 +11756,15 @@ var ProjectPlannerCanonical = (() => {
     return value === "paye" || value === "self_employed";
   }
   function usersMissingEmploymentType(roster) {
-    const rows4 = (roster || []).filter((row4) => row4 && typeof row4.id === "string" && row4.id.trim());
+    const rows5 = (roster || []).filter((row4) => row4 && typeof row4.id === "string" && row4.id.trim());
     const done = /* @__PURE__ */ new Set();
     const out = [];
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const key11 = row4.id.trim().toLowerCase();
       if (done.has(key11)) continue;
-      const ids = new Set(personIdSet(row4, rows4).map((id2) => id2.toLowerCase()));
+      const ids = new Set(personIdSet(row4, rows5).map((id2) => id2.toLowerCase()));
       ids.add(key11);
-      const group = rows4.filter((other) => ids.has(other.id.trim().toLowerCase()));
+      const group = rows5.filter((other) => ids.has(other.id.trim().toLowerCase()));
       for (const member of group) done.add(member.id.trim().toLowerCase());
       const active = group.filter((member) => member.isActive !== false && !isAnonymisedDeletedProfile(member));
       if (active.length === 0) continue;
@@ -11705,6 +11807,9 @@ var ProjectPlannerCanonical = (() => {
     return null;
   }
   function documentInstantMs(raw) {
+    return calendarInstantMs(readDocumentInstantMs(raw));
+  }
+  function readDocumentInstantMs(raw) {
     if (raw == null || raw === "") return null;
     if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.getTime();
     if (typeof raw === "number") {
@@ -11886,7 +11991,7 @@ var ProjectPlannerCanonical = (() => {
     const employmentType = normalizeEmploymentType(text5(row4.employmentType) || null);
     const transitionRaw = text5(row4.employmentTypeTransitionFrom);
     const effectiveAtMs = documentInstantMs(row4.employmentTypeEffectiveAt);
-    const transitionFrom = transitionRaw && effectiveAtMs != null ? normalizeEmploymentType(transitionRaw) : null;
+    const transitionFrom = transitionRaw && (effectiveAtMs != null || dateOffCalendar(row4.employmentTypeEffectiveAt)) ? normalizeEmploymentType(transitionRaw) : null;
     const leaveStored = {
       daysPerYear: documentNumber(row4.annualLeaveDaysPerYear),
       startMonth: wholeMonth(row4.annualLeaveYearStartMonth),
@@ -12638,9 +12743,9 @@ var ProjectPlannerCanonical = (() => {
       former: (operativeId) => formerPersonForId(operativeId, input.formerPeople)
     };
   }
-  function firstByKey(rows4, keysOf2) {
+  function firstByKey(rows5, keysOf2) {
     const map = /* @__PURE__ */ new Map();
-    for (const row4 of Array.isArray(rows4) ? rows4 : []) {
+    for (const row4 of Array.isArray(rows5) ? rows5 : []) {
       if (!row4 || typeof row4 !== "object") continue;
       for (const key11 of keysOf2(row4)) {
         if (key11 && !map.has(key11)) map.set(key11, row4);
@@ -12820,8 +12925,8 @@ var ProjectPlannerCanonical = (() => {
     return typeof value === "string" ? value.trim().toLowerCase() : "";
   }
   function dayKeyText(value) {
-    const text105 = typeof value === "string" ? value.trim() : "";
-    return DAY_KEY2.test(text105) ? text105 : null;
+    const text106 = typeof value === "string" ? value.trim() : "";
+    return DAY_KEY2.test(text106) ? text106 : null;
   }
   function compareText(a, b) {
     if (a === b) return 0;
@@ -12894,8 +12999,8 @@ var ProjectPlannerCanonical = (() => {
       const aliases = [];
       const former = [];
       for (const doc of group) {
-        aliases.push(...doc.sameEmailUserIds || []);
-        former.push(...doc.formerUserIds || []);
+        aliases.push(...Array.isArray(doc.sameEmailUserIds) ? doc.sameEmailUserIds : []);
+        former.push(...Array.isArray(doc.formerUserIds) ? doc.formerUserIds : []);
         if (doc !== kept) {
           aliases.push(doc.id);
           userIdAliases[idText2(doc.id)] = keptId;
@@ -12949,8 +13054,8 @@ var ProjectPlannerCanonical = (() => {
   function personDayItems(input) {
     const managerIdByKey = /* @__PURE__ */ new Map();
     for (const id2 of input?.managerIds || []) {
-      const text105 = idText2(id2);
-      if (text105) managerIdByKey.set(text105.toLowerCase(), text105);
+      const text106 = idText2(id2);
+      if (text106) managerIdByKey.set(text106.toLowerCase(), text106);
     }
     const people = input?.people || { accounts: [], operatives: [] };
     const managerIdByEmail = /* @__PURE__ */ new Map();
@@ -13053,9 +13158,9 @@ var ProjectPlannerCanonical = (() => {
     return [idText2(bookingAId), idText2(bookingBId)].sort(compareText).join("|");
   }
   function comparableKey(key11) {
-    const text105 = normalizeDocumentId(key11);
-    const parts3 = text105.split("|");
-    return parts3.length === 2 && parts3[0] && parts3[1] ? [...parts3].sort(compareText).join("|") : text105;
+    const text106 = normalizeDocumentId(key11);
+    const parts3 = text106.split("|");
+    return parts3.length === 2 && parts3[0] && parts3[1] ? [...parts3].sort(compareText).join("|") : text106;
   }
   function isClashAccepted(bookingAId, bookingBId, accepted) {
     const a = idKey5(bookingAId);
@@ -14865,7 +14970,7 @@ var ProjectPlannerCanonical = (() => {
     );
     const adder = new Set((input.adderIds ?? []).map(key2).filter(Boolean));
     const seen = /* @__PURE__ */ new Set();
-    const rows4 = [];
+    const rows5 = [];
     for (const account of input.accounts ?? []) {
       const id2 = key2(account.id);
       if (!id2 || seen.has(id2)) continue;
@@ -14875,9 +14980,9 @@ var ProjectPlannerCanonical = (() => {
       const named = ids.some((value) => jobIds.has(value)) || key2(account.email) !== "" && jobEmails.has(key2(account.email));
       if (!named) continue;
       seen.add(id2);
-      rows4.push({ userId: account.id });
+      rows5.push({ userId: account.id });
     }
-    return rows4;
+    return rows5;
   }
 
   // lib/canonical/userTimesheetAccess.ts
@@ -15126,15 +15231,115 @@ var ProjectPlannerCanonical = (() => {
     return false;
   }
 
+  // lib/canonical/timesheetSnapshot.ts
+  var TIMESHEET_SNAPSHOT_LOADING_MESSAGE = "Loading bookings\u2026";
+  var TIMESHEET_SNAPSHOT_FAILED_MESSAGE = "Could not load the bookings for this timesheet, so it cannot be signed yet. Check your connection and try again.";
+  var TIMESHEET_PAY_INPUTS_LOADING_MESSAGE = "Loading pay settings and rate history\u2026";
+  var TIMESHEET_SIGNED_OFF_EXTRAS_MESSAGE = "This timesheet is signed off \u2014 add it to your next timesheet.";
+  var TIMESHEET_EXPORTED_EXTRAS_MESSAGE = "This timesheet has been exported \u2014 add it to your next timesheet.";
+  var TIMESHEET_REVISION_EXTRAS_MESSAGE = "This is a revision of an exported timesheet \u2014 add price work or expenses to your next timesheet.";
+  function timesheetSheetIsRevision(sheet) {
+    const n = typeof sheet?.revision === "number" ? sheet.revision : Number(sheet?.revision);
+    return Number.isFinite(n) && n > 0 || typeof sheet?.revisionOf === "string" && sheet.revisionOf.trim() !== "";
+  }
+  function timesheetSnapshotReady(input) {
+    if (input.bookingsFailed === true && input.bookingsLoaded !== true) {
+      return { ready: false, failed: true, message: TIMESHEET_SNAPSHOT_FAILED_MESSAGE };
+    }
+    if (input.bookingsLoaded !== true) return { ready: false, failed: false, message: TIMESHEET_SNAPSHOT_LOADING_MESSAGE };
+    if (input.payProfileLoaded === false || input.rateHistoryLoaded === false) {
+      return { ready: false, failed: false, message: TIMESHEET_PAY_INPUTS_LOADING_MESSAGE };
+    }
+    return { ready: true, failed: false, message: null };
+  }
+  function present(value) {
+    if (value == null || value === "" || value === false) return false;
+    if (value instanceof Date) return !Number.isNaN(value.getTime());
+    return true;
+  }
+  function timesheetSnapshotNeedsRebuild(sheet, liveLabourLines) {
+    const override = sheet?.weeklyReportOverride;
+    if (!override) return false;
+    if (present(sheet?.exportedAt)) return false;
+    const stored = Array.isArray(override.lines) ? override.lines.length : 0;
+    if (stored > 0) return false;
+    const approvedMs = documentInstantMs(override.approvedAt) ?? documentInstantMs(sheet?.managerSignedAt) ?? documentInstantMs(sheet?.approvedAt);
+    if (approvedMs == null) return false;
+    return (liveLabourLines ?? []).some((line) => {
+      if (!line || line.isPayeDay === true || line.scheduleOptionPlace === true) return false;
+      const created = documentInstantMs(line.bookingCreatedAt);
+      const updated = documentInstantMs(line.bookingUpdatedAt);
+      if (created == null || updated == null) return false;
+      return Math.max(created, updated) <= approvedMs;
+    });
+  }
+  function timesheetExportedFieldSet(value) {
+    if (value == null) return false;
+    if (typeof value === "number") return Number.isFinite(value);
+    if (value instanceof Date) return !Number.isNaN(value.getTime());
+    if (typeof value === "object") {
+      const row4 = value;
+      return typeof row4.toMillis === "function" || typeof row4.seconds === "number" || typeof row4._seconds === "number";
+    }
+    if (typeof value === "string") return value.trim() !== "" && !Number.isNaN(Date.parse(value));
+    return false;
+  }
+  function timesheetOwnerCanAddExtras(sheet, options = {}) {
+    if (timesheetSheetIsRevision(sheet)) return { allowed: false, message: TIMESHEET_REVISION_EXTRAS_MESSAGE };
+    if (options.selfSigned === true) return { allowed: true, message: null };
+    if (present(sheet?.managerSignedAt) || present(sheet?.approvedAt)) {
+      return { allowed: false, message: TIMESHEET_SIGNED_OFF_EXTRAS_MESSAGE };
+    }
+    return { allowed: true, message: null };
+  }
+  function timesheetOwnerCanAddLateExtras(sheet, options = {}) {
+    if (timesheetSheetIsRevision(sheet)) return { allowed: false, message: TIMESHEET_REVISION_EXTRAS_MESSAGE };
+    if (options.selfSigned === true) return { allowed: false, message: null };
+    if (!present(sheet?.managerSignedAt) && !present(sheet?.approvedAt)) return { allowed: false, message: null };
+    const exported = typeof sheet?.exportedAtStored === "boolean" ? sheet.exportedAtStored : timesheetExportedFieldSet(sheet?.exportedAt);
+    if (exported) return { allowed: false, message: TIMESHEET_EXPORTED_EXTRAS_MESSAGE };
+    return { allowed: true, message: null };
+  }
+
   // lib/canonical/ownTimesheets.ts
-  function newestFirstOwnIdLast(rows4, ownId) {
+  var WRITTEN_FIELDS = [
+    "priceWorkEntries",
+    "expenseEntries",
+    "lateExtras",
+    "lateExtrasUnread",
+    "payrollLineReviews",
+    "extraEntryReviews",
+    "reviewerBookingEdits",
+    "managerNote",
+    "operativeSignedAt",
+    "managerSignedAt",
+    "approvedAt",
+    "exportedAt"
+  ];
+  function blank(value) {
+    if (typeof value === "string") return value.trim() === "";
+    return value == null || Array.isArray(value) && value.length === 0 || Object.getPrototypeOf(value) === Object.prototype && Object.keys(value).length === 0;
+  }
+  function timesheetIsSigned(sheet) {
+    const status = parseTimesheetStatusFields(sheet);
+    return isTimesheetOperativeSigned(status) || isTimesheetManagerSigned(status) || isTimesheetExported(status);
+  }
+  function timesheetIsEmpty(sheet) {
+    const fields = sheet;
+    return fields != null && !timesheetSheetIsRevision(fields) && WRITTEN_FIELDS.every((field) => blank(fields[field]));
+  }
+  function newestFirstOwnIdLast(rows5, ownId) {
     const own = normalizeDocumentId(ownId);
     const isOwn = (row4) => Number(normalizeDocumentId(row4.userId) === own);
-    return [...rows4].sort((a, b) => Number(b.weekStart) - Number(a.weekStart) || isOwn(a) - isOwn(b));
+    return [...rows5].sort((a, b) => Number(b.weekStart) - Number(a.weekStart) || isOwn(a) - isOwn(b));
   }
   function ownTimesheetPerPeriod(sheets, currentUserId) {
     const listed = /* @__PURE__ */ new Map();
-    for (const sheet of newestFirstOwnIdLast(sheets ?? [], currentUserId)) listed.set(`${sheet.startDayKey}|${sheet.endDayKey}`, sheet);
+    for (const sheet of newestFirstOwnIdLast(sheets ?? [], currentUserId)) {
+      const payRun = `${sheet.startDayKey}|${sheet.endDayKey}`;
+      const before = listed.get(payRun);
+      if (!before || !timesheetIsSigned(before.sheet) || !timesheetIsEmpty(sheet.sheet)) listed.set(payRun, sheet);
+    }
     return [...listed.values()];
   }
 
@@ -15296,15 +15501,15 @@ var ProjectPlannerCanonical = (() => {
     }
     return permissionLevelOf(row4);
   }
-  function rosterPersonGroups(rows4) {
+  function rosterPersonGroups(rows5) {
     const groups = [];
     const grouped = /* @__PURE__ */ new Set();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const key11 = idKey(row4.id);
       if (grouped.has(key11)) continue;
-      const keys = new Set(personIdSet(row4, rows4).map(idKey));
+      const keys = new Set(personIdSet(row4, rows5).map(idKey));
       keys.add(key11);
-      const members = rows4.filter((other) => keys.has(idKey(other.id)));
+      const members = rows5.filter((other) => keys.has(idKey(other.id)));
       for (const member of members) grouped.add(idKey(member.id));
       const aliasKeys = /* @__PURE__ */ new Set();
       for (const member of members) {
@@ -15319,10 +15524,10 @@ var ProjectPlannerCanonical = (() => {
     return groups;
   }
   function lineManagerCandidates(person, roster) {
-    const rows4 = (roster || []).filter((row4) => row4 && text9(row4.id));
-    const self = new Set(person ? personIdSet(person, rows4).map(idKey) : []);
+    const rows5 = (roster || []).filter((row4) => row4 && text9(row4.id));
+    const self = new Set(person ? personIdSet(person, rows5).map(idKey) : []);
     const out = [];
-    for (const group of rosterPersonGroups(rows4)) {
+    for (const group of rosterPersonGroups(rows5)) {
       if ([...group.keys].some((key11) => self.has(key11))) continue;
       const row4 = group.primary;
       if (!rosterMemberActive(row4) || row4.passwordSet === false) continue;
@@ -15338,9 +15543,9 @@ var ProjectPlannerCanonical = (() => {
     const listed = (person.assignedManagerUserIds || []).map(text9).filter(Boolean);
     const stored = listed.length > 0 ? listed : [text9(person.assignedManagerUserId)].filter(Boolean);
     if (stored.length === 0) return [];
-    const rows4 = (roster || []).filter((row4) => row4 && text9(row4.id));
-    const candidates = lineManagerCandidates(person, rows4);
-    const groups = rosterPersonGroups(rows4);
+    const rows5 = (roster || []).filter((row4) => row4 && text9(row4.id));
+    const candidates = lineManagerCandidates(person, rows5);
+    const groups = rosterPersonGroups(rows5);
     const out = [];
     const seen = /* @__PURE__ */ new Set();
     for (const id2 of stored) {
@@ -15365,13 +15570,13 @@ var ProjectPlannerCanonical = (() => {
     if (person.hasNoLineManager === true) return { label: NO_LINE_MANAGER_LABEL, ids: [], moreCount: 0 };
     const listed = (person.assignedManagerUserIds || []).map(text9).filter(Boolean);
     const stored = listed.length > 0 ? listed : [text9(person.assignedManagerUserId)].filter(Boolean);
-    const rows4 = (roster || []).filter((row4) => row4 && text9(row4.id));
+    const rows5 = (roster || []).filter((row4) => row4 && text9(row4.id));
     const ids = [];
     const seen = /* @__PURE__ */ new Set();
-    const groups = rosterPersonGroups(rows4);
+    const groups = rosterPersonGroups(rows5);
     for (const id2 of stored) {
       const group = groups.find((entry) => entry.keys.has(idKey(id2)));
-      const row4 = group ? group.primary : rosterMemberFor(id2, rows4);
+      const row4 = group ? group.primary : rosterMemberFor(id2, rows5);
       const key11 = group ? `g:${idKey(group.primary.id)}` : idKey(row4 ? row4.id : id2);
       if (seen.has(key11)) continue;
       seen.add(key11);
@@ -15390,9 +15595,9 @@ var ProjectPlannerCanonical = (() => {
       adminAccess: resolved === "admin",
       operativeMode: resolved === "operative"
     };
-    const rows4 = (roster || []).filter((row4) => row4 && text9(row4.id));
-    const candidates = lineManagerCandidates(person || null, rows4);
-    const groups = rosterPersonGroups(rows4);
+    const rows5 = (roster || []).filter((row4) => row4 && text9(row4.id));
+    const candidates = lineManagerCandidates(person || null, rows5);
+    const groups = rosterPersonGroups(rows5);
     const lineManagerIds2 = [];
     const dropped = [];
     const seen = /* @__PURE__ */ new Set();
@@ -15468,14 +15673,14 @@ var ProjectPlannerCanonical = (() => {
   var MANAGER_ROW_NOT_LINKED_LABEL = "Not linked to an account";
   function unresolvedBookingPeople(input) {
     const groups = /* @__PURE__ */ new Map();
-    const rows4 = /* @__PURE__ */ new Map();
+    const rows5 = /* @__PURE__ */ new Map();
     for (const booking of input.bookings || []) {
       const key11 = idKey7(booking.personId);
       if (!key11) continue;
-      let row4 = rows4.get(key11);
+      let row4 = rows5.get(key11);
       if (!row4) {
         row4 = scheduleRowPerson(booking.personId, input);
-        rows4.set(key11, row4);
+        rows5.set(key11, row4);
       }
       const managerRowOnly = !row4.unresolved && !row4.accountId && !row4.operativeId && Boolean(row4.managerId);
       if (!row4.unresolved && !managerRowOnly) continue;
@@ -15680,76 +15885,6 @@ var ProjectPlannerCanonical = (() => {
         sourceId: text12(input.sourceId)
       }
     };
-  }
-
-  // lib/canonical/timesheetSnapshot.ts
-  var TIMESHEET_SNAPSHOT_LOADING_MESSAGE = "Loading bookings\u2026";
-  var TIMESHEET_SNAPSHOT_FAILED_MESSAGE = "Could not load the bookings for this timesheet, so it cannot be signed yet. Check your connection and try again.";
-  var TIMESHEET_PAY_INPUTS_LOADING_MESSAGE = "Loading pay settings and rate history\u2026";
-  var TIMESHEET_SIGNED_OFF_EXTRAS_MESSAGE = "This timesheet is signed off \u2014 add it to your next timesheet.";
-  var TIMESHEET_EXPORTED_EXTRAS_MESSAGE = "This timesheet has been exported \u2014 add it to your next timesheet.";
-  var TIMESHEET_REVISION_EXTRAS_MESSAGE = "This is a revision of an exported timesheet \u2014 add price work or expenses to your next timesheet.";
-  function timesheetSheetIsRevision(sheet) {
-    const n = typeof sheet?.revision === "number" ? sheet.revision : Number(sheet?.revision);
-    return Number.isFinite(n) && n > 0 || typeof sheet?.revisionOf === "string" && sheet.revisionOf.trim() !== "";
-  }
-  function timesheetSnapshotReady(input) {
-    if (input.bookingsFailed === true && input.bookingsLoaded !== true) {
-      return { ready: false, failed: true, message: TIMESHEET_SNAPSHOT_FAILED_MESSAGE };
-    }
-    if (input.bookingsLoaded !== true) return { ready: false, failed: false, message: TIMESHEET_SNAPSHOT_LOADING_MESSAGE };
-    if (input.payProfileLoaded === false || input.rateHistoryLoaded === false) {
-      return { ready: false, failed: false, message: TIMESHEET_PAY_INPUTS_LOADING_MESSAGE };
-    }
-    return { ready: true, failed: false, message: null };
-  }
-  function present(value) {
-    if (value == null || value === "" || value === false) return false;
-    if (value instanceof Date) return !Number.isNaN(value.getTime());
-    return true;
-  }
-  function timesheetSnapshotNeedsRebuild(sheet, liveLabourLines) {
-    const override = sheet?.weeklyReportOverride;
-    if (!override) return false;
-    if (present(sheet?.exportedAt)) return false;
-    const stored = Array.isArray(override.lines) ? override.lines.length : 0;
-    if (stored > 0) return false;
-    const approvedMs = documentInstantMs(override.approvedAt) ?? documentInstantMs(sheet?.managerSignedAt) ?? documentInstantMs(sheet?.approvedAt);
-    if (approvedMs == null) return false;
-    return (liveLabourLines ?? []).some((line) => {
-      if (!line || line.isPayeDay === true || line.scheduleOptionPlace === true) return false;
-      const created = documentInstantMs(line.bookingCreatedAt);
-      const updated = documentInstantMs(line.bookingUpdatedAt);
-      if (created == null || updated == null) return false;
-      return Math.max(created, updated) <= approvedMs;
-    });
-  }
-  function timesheetExportedFieldSet(value) {
-    if (value == null) return false;
-    if (typeof value === "number") return Number.isFinite(value);
-    if (value instanceof Date) return !Number.isNaN(value.getTime());
-    if (typeof value === "object") {
-      const row4 = value;
-      return typeof row4.toMillis === "function" || typeof row4.seconds === "number" || typeof row4._seconds === "number";
-    }
-    if (typeof value === "string") return value.trim() !== "" && !Number.isNaN(Date.parse(value));
-    return false;
-  }
-  function timesheetOwnerCanAddExtras(sheet, options = {}) {
-    if (timesheetSheetIsRevision(sheet)) return { allowed: false, message: TIMESHEET_REVISION_EXTRAS_MESSAGE };
-    if (options.selfSigned === true) return { allowed: true, message: null };
-    if (present(sheet?.managerSignedAt) || present(sheet?.approvedAt)) {
-      return { allowed: false, message: TIMESHEET_SIGNED_OFF_EXTRAS_MESSAGE };
-    }
-    return { allowed: true, message: null };
-  }
-  function timesheetOwnerCanAddLateExtras(sheet, options = {}) {
-    if (timesheetSheetIsRevision(sheet)) return { allowed: false, message: TIMESHEET_REVISION_EXTRAS_MESSAGE };
-    if (options.selfSigned === true) return { allowed: false, message: null };
-    if (!present(sheet?.managerSignedAt) && !present(sheet?.approvedAt)) return { allowed: false, message: null };
-    const exported = typeof sheet?.exportedAtStored === "boolean" ? sheet.exportedAtStored : timesheetExportedFieldSet(sheet?.exportedAt);
-    if (exported) return { allowed: false, message: TIMESHEET_EXPORTED_EXTRAS_MESSAGE };
-    return { allowed: true, message: null };
   }
 
   // lib/canonical/bookingFingerprint.ts
@@ -16702,8 +16837,8 @@ var ProjectPlannerCanonical = (() => {
     const keys = /* @__PURE__ */ new Set();
     if (!sheet || typeof sheet !== "object") return keys;
     for (const [field, kind] of [["priceWorkEntries", "priceWork"], ["expenseEntries", "expense"]]) {
-      const rows4 = Array.isArray(sheet[field]) ? sheet[field] : [];
-      rows4.forEach((raw, index) => {
+      const rows5 = Array.isArray(sheet[field]) ? sheet[field] : [];
+      rows5.forEach((raw, index) => {
         if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
         const row4 = raw;
         const stored = normalizeDocumentId(row4.id);
@@ -16731,8 +16866,8 @@ var ProjectPlannerCanonical = (() => {
     if (!copy || typeof copy !== "object") return false;
     const key11 = normalizeDocumentId(id2);
     return ["priceWork", "expenses"].some((list5) => {
-      const rows4 = copy[list5];
-      return (Array.isArray(rows4) ? rows4 : []).some((row4) => row4 && row4.lateExtra !== true && row4.decision !== "declined" && normalizeDocumentId(row4.id) === key11);
+      const rows5 = copy[list5];
+      return (Array.isArray(rows5) ? rows5 : []).some((row4) => row4 && row4.lateExtra !== true && row4.decision !== "declined" && normalizeDocumentId(row4.id) === key11);
     });
   }
   function timesheetEntryDecision(sheet, entry, kind, trustedFingerprint) {
@@ -16887,8 +17022,8 @@ var ProjectPlannerCanonical = (() => {
     for (const key11 of TIMESHEET_REVIEWER_ONLY_FIELDS) drop(key11);
     drop(TIMESHEET_PAY_CHANGE_MARKER_FIELD);
     for (const key11 of TIMESHEET_MANAGER_SIGN_OFF_FIELDS) {
-      const blank = output[key11] === null || output[key11] === "";
-      if (!(clearing && blank && !key11.startsWith("exportedAt"))) drop(key11);
+      const blank2 = output[key11] === null || output[key11] === "";
+      if (!(clearing && blank2 && !key11.startsWith("exportedAt"))) drop(key11);
     }
     if (input.subjectHasLineManager) {
       for (const key11 of TIMESHEET_SELF_SIGNED_OWNER_FIELDS) drop(key11);
@@ -17066,9 +17201,9 @@ var ProjectPlannerCanonical = (() => {
   }
   function parseTimesheetLateExtras(sheetDocId, sheet, options) {
     const data = sheet && typeof sheet === "object" ? sheet : {};
-    const rows4 = timesheetLateExtraRows(data, { sheetDocId });
+    const rows5 = timesheetLateExtraRows(data, { sheetDocId });
     const byId2 = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const key11 = normalizeDocumentId(row4.id);
       if (!byId2.has(key11)) byId2.set(key11, row4);
     }
@@ -17135,17 +17270,17 @@ var ProjectPlannerCanonical = (() => {
     }
     return null;
   }
-  function timesheetSnapshotMoneyRowsCurrent(sheet, rows4, options = {}) {
+  function timesheetSnapshotMoneyRowsCurrent(sheet, rows5, options = {}) {
     const data = sheet && typeof sheet === "object" ? sheet : {};
     const exported = typeof options.exportedAtStored === "boolean" ? options.exportedAtStored : timesheetExportedFieldSet(data.exportedAt);
-    if (exported || !rows4.some((row4) => row4?.lateExtra === true)) return [...rows4];
+    if (exported || !rows5.some((row4) => row4?.lateExtra === true)) return [...rows5];
     const approved = /* @__PURE__ */ new Map();
     const changedWaiting = /* @__PURE__ */ new Set();
     for (const late of timesheetLateExtraRows(data, options)) {
       if (late.decision.state === "approved" && late.decision.paid > 0) approved.set(normalizeDocumentId(late.id), late.decision.paid);
       if (late.decision.state === "pending" && late.decision.reason === "stale-review") changedWaiting.add(normalizeDocumentId(late.id));
     }
-    return rows4.filter((row4) => {
+    return rows5.filter((row4) => {
       if (row4?.lateExtra !== true) return true;
       if (changedWaiting.has(normalizeDocumentId(row4.id))) return true;
       const paid = approved.get(normalizeDocumentId(row4.id));
@@ -17175,9 +17310,9 @@ var ProjectPlannerCanonical = (() => {
     const out = [];
     const docId = typeof options.sheetDocId === "string" ? options.sheetDocId.trim() : "";
     for (const [field, kind] of [["priceWorkEntries", "priceWork"], ["expenseEntries", "expense"]]) {
-      const rows4 = Array.isArray(data[field]) ? data[field] : [];
-      for (let index = 0; index < rows4.length; index += 1) {
-        const raw = rows4[index];
+      const rows5 = Array.isArray(data[field]) ? data[field] : [];
+      for (let index = 0; index < rows5.length; index += 1) {
+        const raw = rows5[index];
         if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
         const row4 = raw;
         const storedId = typeof row4.id === "string" ? row4.id.trim() : "";
@@ -17197,8 +17332,8 @@ var ProjectPlannerCanonical = (() => {
   }
   function timesheetLateExtrasSummary(sheet, options = {}) {
     const data = sheet && typeof sheet === "object" ? sheet : {};
-    const rows4 = timesheetLateExtraRows(data, options);
-    const count2 = (state) => rows4.filter((row4) => row4.decision.state === state).length;
+    const rows5 = timesheetLateExtraRows(data, options);
+    const count2 = (state) => rows5.filter((row4) => row4.decision.state === state).length;
     const exported = typeof options.exportedAtStored === "boolean" ? options.exportedAtStored : timesheetExportedFieldSet(data.exportedAt);
     let snapshotInStep = true;
     const override = data.weeklyReportOverride;
@@ -17211,7 +17346,7 @@ var ProjectPlannerCanonical = (() => {
         }
       }
       const approved = /* @__PURE__ */ new Map();
-      for (const row4 of rows4) {
+      for (const row4 of rows5) {
         if (row4.decision.state === "approved" && row4.decision.paid > 0) approved.set(normalizeDocumentId(row4.id), row4.decision.paid);
       }
       snapshotInStep = signedLate.size === approved.size && [...approved].every(([id2, paid]) => signedLate.has(id2) && Math.abs((signedLate.get(id2) ?? 0) - paid) < AMOUNT_EPSILON2);
@@ -17280,6 +17415,11 @@ var ProjectPlannerCanonical = (() => {
   function timesheetLateExtraReviewable(decision, options = {}) {
     if (options.exported === true) return false;
     return decision != null && decision.state !== "ignored";
+  }
+  function timesheetLateExtrasDecidable(sheet, viewer) {
+    if (!sheet || !viewer?.viewerIsReviewer || viewer.waitingFor === "person") return false;
+    const signedOff = timesheetTimestampMs(sheet.managerSignedAt) != null || timesheetTimestampMs(sheet.approvedAt) != null;
+    return signedOff && timesheetLineReviewActionsAllowed(sheet);
   }
 
   // lib/canonical/bookingTombstones.ts
@@ -17382,9 +17522,9 @@ var ProjectPlannerCanonical = (() => {
     return "apply";
   }
   function offlineDeleteRefusalDecision(code) {
-    const text105 = errorCodeText(code);
-    if (text105 === "not-found" || text105 === "5") return "alreadyGone";
-    if (text105 === "permission-denied" || text105 === "7") return "refusePermission";
+    const text106 = errorCodeText(code);
+    if (text106 === "not-found" || text106 === "5") return "alreadyGone";
+    if (text106 === "permission-denied" || text106 === "7") return "refusePermission";
     return "retry";
   }
   function bookingDeleteSignedTimesheetWarning(dayKey, sheets) {
@@ -17395,6 +17535,21 @@ var ProjectPlannerCanonical = (() => {
       if (isTimesheetOperativeSigned(fields) || isTimesheetManagerSigned(fields) || isTimesheetExported(fields)) {
         return BOOKING_DELETE_SIGNED_TIMESHEET_WARNING;
       }
+    }
+    return null;
+  }
+  function bookingReplaceSignedTimesheetQuestion(input) {
+    for (const dayKey of input.dayKeys ?? []) {
+      const warning = bookingDeleteSignedTimesheetWarning(dayKey, input.sheets);
+      if (!warning) continue;
+      return {
+        message: `${warning}
+
+Replace the booking anyway?`,
+        confirmLabel: "OK",
+        cancelLabel: "Cancel",
+        nothingSavedMessage: "Not replaced \u2014 nothing was saved."
+      };
     }
     return null;
   }
@@ -17457,15 +17612,15 @@ var ProjectPlannerCanonical = (() => {
     const inv = invoicingOf(source);
     if (!inv) return [];
     const raw = Array.isArray(inv.payePaydayHistory) ? inv.payePaydayHistory : [];
-    const rows4 = [];
+    const rows5 = [];
     raw.forEach((entry, index) => {
       const row4 = record6(entry);
       const day2 = dayOfMonth(row4?.day);
       const from = String(row4?.effectiveFrom ?? "").trim();
-      if (day2 != null && DAY_KEY5.test(from)) rows4.push({ day: day2, effectiveFrom: from, index });
+      if (day2 != null && DAY_KEY5.test(from)) rows5.push({ day: day2, effectiveFrom: from, index });
     });
-    rows4.sort((a, b) => a.effectiveFrom === b.effectiveFrom ? a.index - b.index : a.effectiveFrom < b.effectiveFrom ? -1 : 1);
-    const out = rows4.map(({ day: day2, effectiveFrom }) => ({ day: day2, effectiveFrom }));
+    rows5.sort((a, b) => a.effectiveFrom === b.effectiveFrom ? a.index - b.index : a.effectiveFrom < b.effectiveFrom ? -1 : 1);
+    const out = rows5.map(({ day: day2, effectiveFrom }) => ({ day: day2, effectiveFrom }));
     if (out.length === 0) {
       const day2 = dayOfMonth(inv.payePayday);
       if (day2 != null) return [{ day: day2, effectiveFrom: "1970-01-01" }];
@@ -17630,8 +17785,8 @@ var ProjectPlannerCanonical = (() => {
     for (const member of members) {
       const memberKey = idKey(member.id);
       if (!same.has(memberKey) || !rosterMemberActive(member) || isGhostUser(member)) continue;
-      const signedUp = member.passwordSet === true ? 2 : member.passwordSet === false ? 0 : 1;
-      const score = signedUp * 2 + (formerOfOther.has(memberKey) ? 0 : 1);
+      const signedUp2 = member.passwordSet === true ? 2 : member.passwordSet === false ? 0 : 1;
+      const score = signedUp2 * 2 + (formerOfOther.has(memberKey) ? 0 : 1);
       if (!best || score > best.score) best = { id: idText(member.id), score };
     }
     return best ? best.id : null;
@@ -18097,11 +18252,12 @@ var ProjectPlannerCanonical = (() => {
   function holidayDocumentDayKey(raw, timeZone) {
     const zone3 = zoneOrLondon(timeZone);
     if (raw == null || raw === "") return "";
-    if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? "" : dayKeyInZone(raw, zone3);
-    if (typeof raw === "number") {
-      const ms = epochMs(raw);
+    const dayOf2 = (instant4) => {
+      const ms = calendarInstantMs(instant4);
       return ms == null ? "" : dayKeyInZone(new Date(ms), zone3);
-    }
+    };
+    if (raw instanceof Date) return dayOf2(raw.getTime());
+    if (typeof raw === "number") return dayOf2(epochMs(raw));
     if (typeof raw === "string") {
       const value = raw.trim();
       if (!value) return "";
@@ -18109,20 +18265,19 @@ var ProjectPlannerCanonical = (() => {
       if (match) return validCalendarDay(Number(match[1]), Number(match[2]), Number(match[3]));
       match = value.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
       if (match) return validCalendarDay(Number(match[3]), Number(match[2]), Number(match[1]));
-      const ms = Date.parse(value);
-      return Number.isNaN(ms) ? "" : dayKeyInZone(new Date(ms), zone3);
+      return dayOf2(Date.parse(value));
     }
     if (typeof raw === "object") {
       const row4 = raw;
       const seconds = typeof row4.seconds === "number" ? row4.seconds : typeof row4._seconds === "number" ? row4._seconds : null;
       if (seconds != null && Number.isFinite(seconds)) {
         const nanos = typeof row4.nanoseconds === "number" ? row4.nanoseconds : typeof row4._nanoseconds === "number" ? row4._nanoseconds : 0;
-        return dayKeyInZone(new Date(seconds * 1e3 + Math.floor((Number(nanos) || 0) / 1e6)), zone3);
+        return dayOf2(seconds * 1e3 + Math.floor((Number(nanos) || 0) / 1e6));
       }
       if (typeof row4.toDate === "function") {
         try {
           const date = row4.toDate();
-          if (date instanceof Date && !Number.isNaN(date.getTime())) return dayKeyInZone(date, zone3);
+          if (date instanceof Date) return dayOf2(date.getTime());
         } catch {
           return "";
         }
@@ -18609,12 +18764,12 @@ var ProjectPlannerCanonical = (() => {
     3204031479,
     3329325298
   ]);
-  function utf8Bytes2(text105) {
+  function utf8Bytes2(text106) {
     const out = [];
-    for (let i = 0; i < text105.length; i += 1) {
-      let code = text105.charCodeAt(i);
+    for (let i = 0; i < text106.length; i += 1) {
+      let code = text106.charCodeAt(i);
       if (code >= 55296 && code <= 57343) {
-        const next = i + 1 < text105.length ? text105.charCodeAt(i + 1) : 0;
+        const next = i + 1 < text106.length ? text106.charCodeAt(i + 1) : 0;
         if (code <= 56319 && next >= 56320 && next <= 57343) {
           code = 65536 + (code - 55296 << 10) + (next - 56320);
           i += 1;
@@ -18689,8 +18844,8 @@ var ProjectPlannerCanonical = (() => {
     for (let i = 0; i < 8; i += 1) out.push(h4[i] >>> 24 & 255, h4[i] >>> 16 & 255, h4[i] >>> 8 & 255, h4[i] & 255);
     return out;
   }
-  function sha256Hex(text105) {
-    return sha256Bytes(utf8Bytes2(String(text105 ?? ""))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  function sha256Hex(text106) {
+    return sha256Bytes(utf8Bytes2(String(text106 ?? ""))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 
   // lib/canonical/bookingLeaveNotices.ts
@@ -18776,8 +18931,8 @@ var ProjectPlannerCanonical = (() => {
   function leaveRequesterName(input) {
     const user = input?.user;
     if (user && text20(user.id)) {
-      const rows4 = operativeRowsForPerson({ person: { id: user.id, email: user.email }, operatives: input.operatives || [], roster: input.roster });
-      const ordered = [...rows4.filter((row4) => row4.isActive !== false), ...rows4.filter((row4) => row4.isActive === false)];
+      const rows5 = operativeRowsForPerson({ person: { id: user.id, email: user.email }, operatives: input.operatives || [], roster: input.roster });
+      const ordered = [...rows5.filter((row4) => row4.isActive !== false), ...rows5.filter((row4) => row4.isActive === false)];
       for (const row4 of ordered) {
         const name = [text20(row4.firstName), text20(row4.lastName)].filter(Boolean).join(" ");
         if (name) return name;
@@ -18891,6 +19046,12 @@ var ProjectPlannerCanonical = (() => {
       if (!start || !end) return [];
       return [{ label: `Period ${index + 1}`, text: `${start} \u2013 ${end} of ${range.startDay <= range.endDay ? "each" : "the following"} month` }];
     });
+  }
+  function payRunListStartDayKey(input) {
+    const created = documentInstantMs(input.createdAt);
+    if (created != null && created > Date.UTC(2e3, 0, 1)) return dayKeyInZone(new Date(created), zoneOrLondon(input.timeZone));
+    const stored = (input.storedDayKeys ?? []).filter((key11) => typeof key11 === "string" && /^\d{4}-\d{2}-\d{2}$/.test(key11));
+    return stored.length > 0 ? stored.reduce((earliest, key11) => key11 < earliest ? key11 : earliest) : null;
   }
 
   // lib/canonical/reportHeader.ts
@@ -19098,6 +19259,9 @@ var ProjectPlannerCanonical = (() => {
     "deleted"
   ];
   function instantMs(raw) {
+    return doneInstantMs(readInstantMs(raw));
+  }
+  function readInstantMs(raw) {
     if (raw == null || raw === "") return null;
     if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
     if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.getTime();
@@ -19988,7 +20152,7 @@ var ProjectPlannerCanonical = (() => {
     const accountId = notificationRecipientAccountId(before.personId, roster, catalogue);
     if (!accountId) return [];
     const actorUserId = idText(input.actorUserId);
-    const byId2 = (rows4, id2) => rows4.find((row4) => idKey(row4?.id) === idKey(id2));
+    const byId2 = (rows5, id2) => rows5.find((row4) => idKey(row4?.id) === idKey(id2));
     const recipients = overtimeReopenedRecipients({
       bookedId: before.personId,
       actor: actorUserId ? byId2(roster, actorUserId) ?? actorUserId : null,
@@ -20160,7 +20324,7 @@ var ProjectPlannerCanonical = (() => {
         declined
       };
     });
-    const rows4 = table.map((row4) => [row4.day, row4.job, row4.time, row4.overtime, row4.note].filter(Boolean).join(" \xB7 "));
+    const rows5 = table.map((row4) => [row4.day, row4.job, row4.time, row4.overtime, row4.note].filter(Boolean).join(" \xB7 "));
     const totalValue = hoursText(snapshot.totals.overtimeHours);
     const period = `${formatPaymentRunDay(snapshot.rangeStart)} \u2013 ${formatPaymentRunDay(snapshot.rangeEnd)}`;
     const generated = reportGeneratedText({
@@ -20176,7 +20340,7 @@ var ProjectPlannerCanonical = (() => {
     return {
       title: `${OVERTIME_REPORT_TITLE} \xB7 ${text22(snapshot.userName)}`,
       subtitle: period,
-      rows: rows4,
+      rows: rows5,
       total: `${OVERTIME_REPORT_TOTAL_LABEL}: ${totalValue}`,
       documentTitle: OVERTIME_REPORT_TITLE,
       companyName: text22(snapshot.companyName),
@@ -20220,7 +20384,7 @@ var ProjectPlannerCanonical = (() => {
   }
   function weeklyReportPayeOvertime(input) {
     const zone3 = zoneOrLondon(input.timeZone);
-    const rows4 = /* @__PURE__ */ new Map();
+    const rows5 = /* @__PURE__ */ new Map();
     for (const person of input.people || []) {
       const ids = (person.ids && person.ids.length > 0 ? person.ids : [person.id]).map(String);
       const lines = payeOvertimeLines({ personIds: ids, bookings: input.bookings, organization: input.organization, timeZone: zone3, range: input.range });
@@ -20229,7 +20393,7 @@ var ProjectPlannerCanonical = (() => {
         const figures = line.figures;
         const changed2 = figures.customMultiplier != null && Math.abs(figures.customMultiplier - figures.organizationMultiplier) > 1e-9;
         const key11 = `${idKey(person.id)}|${idKey(line.jobId ?? line.jobNumber)}|${figures.multiplier}|${changed2 ? "c" : "o"}|${figures.organizationMultiplier}`;
-        const row4 = rows4.get(key11) ?? {
+        const row4 = rows5.get(key11) ?? {
           personId: idText(person.id),
           name: text22(person.name),
           jobId: line.jobId,
@@ -20245,10 +20409,10 @@ var ProjectPlannerCanonical = (() => {
         row4.clockHours = round2(row4.clockHours + figures.clockHours);
         row4.breakHours = round2(row4.breakHours + figures.breakHours);
         row4.overtimeHours = round2(row4.overtimeHours + figures.overtimeHours);
-        rows4.set(key11, row4);
+        rows5.set(key11, row4);
       }
     }
-    return [...rows4.values()].sort((a, b) => a.name.localeCompare(b.name) || a.jobNumber.localeCompare(b.jobNumber) || a.multiplier - b.multiplier).map((row4) => {
+    return [...rows5.values()].sort((a, b) => a.name.localeCompare(b.name) || a.jobNumber.localeCompare(b.jobNumber) || a.multiplier - b.multiplier).map((row4) => {
       const multiplierText2 = overtimeMultiplierText(row4);
       const mark = row4.changedFromOrganization ? ` \xB7 ${OVERTIME_RATE_CHANGED_MARK} (\xD7${row4.organizationMultiplier})` : "";
       return { ...row4, multiplierText: multiplierText2, label: `${[row4.name, row4.jobNumber, multiplierText2].filter(Boolean).join(" \xB7 ")}${mark}` };
@@ -20391,8 +20555,8 @@ var ProjectPlannerCanonical = (() => {
     return Math.round(value * 1e4) / 1e4;
   }
   function basisOf(value) {
-    const text105 = String(value ?? "").trim().toLowerCase();
-    return text105 === "hourly" || text105 === "hour" ? "hourly" : "day";
+    const text106 = String(value ?? "").trim().toLowerCase();
+    return text106 === "hourly" || text106 === "hour" ? "hourly" : "day";
   }
   var PAYROLL_LINE_EDIT_TIMES_MESSAGE = "Enter a start and a finish time that are different.";
   function clockMinutes(value) {
@@ -21870,19 +22034,19 @@ var ProjectPlannerCanonical = (() => {
   function payEditorStartingValues(person, profile, options) {
     const organizationId = options?.organizationId;
     const own = person && organizationId ? organizationPayPerson({ organizationId, person }) : person;
-    const laidOver = Boolean(profile) && (options?.privatePay === true || own !== person);
-    const record26 = (laidOver ? overlayPayProfile(own, profile) : own) || {};
+    const laidOver2 = Boolean(profile) && (options?.privatePay === true || own !== person);
+    const record26 = (laidOver2 ? overlayPayProfile(own, profile) : own) || {};
     const pay = readStoredRates(record26);
     const rate = pay.payBasis === "hourly" ? pay.hourlyRate : pay.dayRate;
     const employmentType = Object.prototype.hasOwnProperty.call(record26, "employmentType") ? record26.employmentType ?? null : null;
-    return { record: record26, pay, rate, employmentType, source: laidOver ? "payProfile" : "users" };
+    return { record: record26, pay, rate, employmentType, source: laidOver2 ? "payProfile" : "users" };
   }
   function organizationUsersMissingPayRate(input) {
     const { organizationId } = input;
     const privatePay = input.privatePay === true;
     const visitor = (person) => ownCompanyIsAnother({ organizationId, homeOrganizationId: person.homeOrganizationId || person.organizationId });
-    const rows4 = (input.roster ?? []).filter((person) => person && (privatePay || input.otherCompanyPayRead === true || !visitor(person))).map((person) => payEditorStartingValues(person, personPayProfile(person, input.payProfiles), { privatePay, organizationId }).record);
-    return usersMissingPayRate(rows4);
+    const rows5 = (input.roster ?? []).filter((person) => person && (privatePay || input.otherCompanyPayRead === true || !visitor(person))).map((person) => payEditorStartingValues(person, personPayProfile(person, input.payProfiles), { privatePay, organizationId }).record);
+    return usersMissingPayRate(rows5);
   }
 
   // lib/canonical/reportPay.ts
@@ -21947,7 +22111,7 @@ var ProjectPlannerCanonical = (() => {
     const lines = input.payrollLines || [];
     const liveById = new Map(lines.map((line) => [normalizeDocumentId(line.id), line]));
     const override = sheet.weeklyReportOverride;
-    const rows4 = [];
+    const rows5 = [];
     const days = input.timesheetDays ? new Set(input.timesheetDays.map((day2) => String(day2).trim())) : null;
     const zone3 = zoneOrLondon(input.timeZone);
     const onCountedDay = (dayKey) => !days || !dayKey || days.has(dayKey);
@@ -21961,18 +22125,18 @@ var ProjectPlannerCanonical = (() => {
         const id2 = String(row4.id ?? "").trim();
         const live = liveById.get(normalizeDocumentId(id2)) ?? null;
         if (!isInvoiceLine(row4)) continue;
-        rows4.push({ kind: "labour", id: id2, amount, source: "override", line: live, stored: row4, jobNumber: jobNumberOf(live && live.jobNumber, row4.jobNumber) });
+        rows5.push({ kind: "labour", id: id2, amount, source: "override", line: live, stored: row4, jobNumber: jobNumberOf(live && live.jobNumber, row4.jobNumber) });
       }
       for (const [kind, key11] of [["priceWork", "priceWork"], ["expense", "expenses"]]) {
         for (const row4 of rowsOf2(snapshot[key11])) {
           const amount = amountOf(row4.amount);
           if (row4.decision === "declined" || amount <= INVOICE_AMOUNT_EPSILON) continue;
-          rows4.push({ kind, id: String(row4.id ?? "").trim(), amount, source: "override", line: null, stored: row4, jobNumber: jobNumberOf(row4.jobNumber) });
+          rows5.push({ kind, id: String(row4.id ?? "").trim(), amount, source: "override", line: null, stored: row4, jobNumber: jobNumberOf(row4.jobNumber) });
         }
       }
-      return rows4;
+      return rows5;
     }
-    if (days && days.size === 0) return rows4;
+    if (days && days.size === 0) return rows5;
     const decided = input.extrasMode === "decided";
     const { managerSignedAtMs, exportedAtMs } = parseTimesheetStatusFields(sheet);
     const exported = exportedAtMs != null;
@@ -21998,7 +22162,7 @@ var ProjectPlannerCanonical = (() => {
       if (input.omitEmptyStandardParts === true && Math.abs(amount) <= INVOICE_AMOUNT_EPSILON && timesheetLineIsEmptyStandardPart({ ...line, id: line.id, amount }, lines)) {
         continue;
       }
-      rows4.push({ kind: "labour", id: line.id, amount, source: "live", line, stored: null, jobNumber: jobNumberOf(line.jobNumber), review: applied });
+      rows5.push({ kind: "labour", id: line.id, amount, source: "live", line, stored: null, jobNumber: jobNumberOf(line.jobNumber), review: applied });
     }
     for (const [kind, key11] of [["priceWork", "priceWorkEntries"], ["expense", "expenseEntries"]]) {
       for (const entry of rowsOf2(sheet[key11])) {
@@ -22010,26 +22174,26 @@ var ProjectPlannerCanonical = (() => {
           if (decision.decision === "declined" || timesheetEntryDeclinedWaiting({ managerDecision: decision.decision, managerRevisedAmount: decision.revisedAmount })) continue;
           if (decided) amount = timesheetEntryEffectiveAmount(decision.decision, decision.revisedAmount, own);
         }
-        rows4.push({ kind, id: String(entry.id ?? "").trim(), amount, source: "live", line: null, stored: entry, jobNumber: jobNumberOf(entry.jobNumber) });
+        rows5.push({ kind, id: String(entry.id ?? "").trim(), amount, source: "live", line: null, stored: entry, jobNumber: jobNumberOf(entry.jobNumber) });
       }
     }
     for (const late of timesheetLateExtraRows(sheet, { entryFingerprints: input.entryFingerprints })) {
       if (late.decision.state !== "approved" || late.decision.paid <= INVOICE_AMOUNT_EPSILON) continue;
       if (!onCountedDay(entryDay(late.row))) continue;
-      rows4.push({ kind: late.kind, id: late.id, amount: late.decision.paid, source: "live", line: null, stored: late.row, jobNumber: jobNumberOf(late.row.jobNumber) });
+      rows5.push({ kind: late.kind, id: late.id, amount: late.decision.paid, source: "live", line: null, stored: late.row, jobNumber: jobNumberOf(late.row.jobNumber) });
     }
-    return rows4;
+    return rows5;
   }
   var PAY_HIDDEN_CELL_LABEL = "\u2014";
   var PAY_HIDDEN_NOTE = "Rates and pay are shown only for people whose pay you may see; the grand total covers those people only.";
-  function reportPayForViewer(rows4, input) {
+  function reportPayForViewer(rows5, input) {
     const viewer = input.viewer ?? null;
     const viewerIsAdmin2 = Boolean(viewer) && viewer?.isActive !== false && (viewer?.isPlatformOwner === true || permissionLevelOf(viewer) === "admin");
     const canView = (subject) => canViewPersonPay(viewer, subject, input.roster || []);
     let hiddenPeople = 0;
     const out = [];
     const visibleLines = [];
-    for (const row4 of rows4 || []) {
+    for (const row4 of rows5 || []) {
       const visible = row4.paySubject ? viewerIsAdmin2 || canView(row4.paySubject) : viewerIsAdmin2;
       if (visible) {
         out.push(row4);
@@ -22098,6 +22262,14 @@ var ProjectPlannerCanonical = (() => {
       return { ok: false, error: "too_long" };
     }
     return { ok: true, fields: { utrNumber, vatNumber, updatedByUserId } };
+  }
+  function sensitiveProfileChangeFields(input) {
+    const stored = resolveSensitiveProfile(input);
+    return sensitiveProfileWriteFields({
+      utrNumber: input.changed.utrNumber ?? stored.utrNumber,
+      vatNumber: input.changed.vatNumber ?? stored.vatNumber,
+      updatedByUserId: input.updatedByUserId
+    });
   }
   function exportIncludesSensitiveFields(input) {
     return input.requested === true && input.canView === true;
@@ -22331,8 +22503,8 @@ var ProjectPlannerCanonical = (() => {
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.189.0" : "",
-      sha256: true ? "2b27b1e5ac5da8e781ad3653778d713c2329f557f49833063c5a77bdc3f93fcb" : ""
+      version: true ? "1.190.0" : "",
+      sha256: true ? "27d86cd9bf783837579d5f53bed016dd8876d3d224caad7fedcc89c2d932eba1" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -22465,8 +22637,8 @@ var ProjectPlannerCanonical = (() => {
     const override = sheet.weeklyReportOverride;
     if (!override || typeof override !== "object") return false;
     return ["priceWork", "expenses"].some((key11) => {
-      const rows4 = override[key11];
-      return Array.isArray(rows4) && rows4.some((row4) => row4 && typeof row4 === "object" && row4.lateExtra !== true);
+      const rows5 = override[key11];
+      return Array.isArray(rows5) && rows5.some((row4) => row4 && typeof row4 === "object" && row4.lateExtra !== true);
     });
   }
   function signedCopyHasSomethingToChange(sheet) {
@@ -22679,7 +22851,7 @@ var ProjectPlannerCanonical = (() => {
     if (meaningful.length > MATERIAL_CATALOGUE_CSV_MAX_ROWS) {
       return { rows: [], errors: [MATERIAL_CATALOGUE_CSV_TOO_MANY_ROWS_MESSAGE], duplicateRows: [] };
     }
-    const rows4 = [];
+    const rows5 = [];
     const errors = [];
     const duplicateRows = [];
     body.forEach((cells, offset) => {
@@ -22745,7 +22917,7 @@ var ProjectPlannerCanonical = (() => {
         contentAmount = model.contentAmount;
         contentMeasure = model.contentMeasure;
       }
-      rows4.push({
+      rows5.push({
         id: fields.id,
         name,
         category: fields.category || "Other",
@@ -22759,7 +22931,7 @@ var ProjectPlannerCanonical = (() => {
       });
     });
     const groups = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const key11 = rowKey(row4.name, row4.productCode);
       groups.set(key11, [...groups.get(key11) ?? [], row4]);
     }
@@ -22775,8 +22947,8 @@ var ProjectPlannerCanonical = (() => {
       const unnamed = group.find((row4) => !row4.id);
       for (const row4 of unnamed ? [...named, unnamed] : named) kept.add(row4);
     }
-    for (const row4 of rows4) if (!kept.has(row4)) duplicateRows.push(row4.rowNumber);
-    return { rows: rows4.filter((row4) => kept.has(row4)), errors, duplicateRows };
+    for (const row4 of rows5) if (!kept.has(row4)) duplicateRows.push(row4.rowNumber);
+    return { rows: rows5.filter((row4) => kept.has(row4)), errors, duplicateRows };
   }
   function materialCatalogueCsvExport(items) {
     const lines = [MATERIAL_CATALOGUE_CSV_HEADER];
@@ -22983,13 +23155,13 @@ var ProjectPlannerCanonical = (() => {
     if (startsWith(bytes, [208, 207, 17, 224, 161, 177, 26, 225])) return "application/x-ole-storage";
     if (startsWith(bytes, [66, 77])) return "image/bmp";
     if (startsWith(bytes, [73, 73, 42, 0]) || startsWith(bytes, [77, 77, 0, 42])) return "image/tiff";
-    const text105 = ascii(bytes, 0, bytes.length);
-    const lead = text105.replace(/^(\uFEFF|\xEF\xBB\xBF)/, "").trimStart().toLowerCase();
+    const text106 = ascii(bytes, 0, bytes.length);
+    const lead = text106.replace(/^(\uFEFF|\xEF\xBB\xBF)/, "").trimStart().toLowerCase();
     if (lead.startsWith("<")) {
       return lead.includes("<svg") ? "image/svg+xml" : "text/html";
     }
-    const pdfAt = text105.indexOf("%PDF-");
-    if (pdfAt >= 0 && !text105.slice(0, pdfAt).includes("<")) return "application/pdf";
+    const pdfAt = text106.indexOf("%PDF-");
+    if (pdfAt >= 0 && !text106.slice(0, pdfAt).includes("<")) return "application/pdf";
     if (!bytes.includes(0)) {
       if (lead.includes("<svg")) return "image/svg+xml";
       if (lead.includes("<html") || lead.includes("<script")) return "text/html";
@@ -23416,9 +23588,9 @@ var ProjectPlannerCanonical = (() => {
     const subdivisions = listed?.subdivisionCodes ?? GB_DEFAULT_SUBDIVISIONS;
     return counties.some((county) => subdivisions.includes(county));
   }
-  function bankHolidaysForRegion(rows4, region) {
+  function bankHolidaysForRegion(rows5, region) {
     const byDay = /* @__PURE__ */ new Map();
-    for (const row4 of rows4 ?? []) {
+    for (const row4 of rows5 ?? []) {
       if (!row4) continue;
       const dayKey = text30(row4.date);
       const name = text30(row4.localName) || text30(row4.name);
@@ -23428,8 +23600,8 @@ var ProjectPlannerCanonical = (() => {
     }
     return [...byDay.values()].sort((a, b) => a.dayKey < b.dayKey ? -1 : a.dayKey > b.dayKey ? 1 : 0);
   }
-  function bankHolidayDayKeysForRegion(rows4, region) {
-    return bankHolidaysForRegion(rows4, region).map((holiday) => holiday.dayKey);
+  function bankHolidayDayKeysForRegion(rows5, region) {
+    return bankHolidaysForRegion(rows5, region).map((holiday) => holiday.dayKey);
   }
 
   // lib/canonical/companyDetails.ts
@@ -23729,7 +23901,7 @@ var ProjectPlannerCanonical = (() => {
   }
   function annualLeaveAdjustmentsCard(input) {
     const yearKey = text32(input?.yearKey);
-    const rows4 = annualLeaveAdjustmentsForPerson(input?.adjustments, input?.personIds).filter((row4) => text32(row4.yearKey) === yearKey).map((row4) => {
+    const rows5 = annualLeaveAdjustmentsForPerson(input?.adjustments, input?.personIds).filter((row4) => text32(row4.yearKey) === yearKey).map((row4) => {
       const date = row4.createdAtMs == null ? "Saving\u2026" : englishDayKeyText(dayKeyInZone(new Date(row4.createdAtMs), text32(input.timeZone) || "Europe/London"), "dayShortMonthYear");
       return {
         id: row4.id,
@@ -23742,7 +23914,7 @@ var ProjectPlannerCanonical = (() => {
     return {
       title: "Adjustments this leave year",
       notCountedNote: input?.hasAllowance === false ? "Kept, but not counted while there is no paid allowance." : null,
-      rows: rows4
+      rows: rows5
     };
   }
 
@@ -23873,9 +24045,9 @@ var ProjectPlannerCanonical = (() => {
     return UK_POSTCODE_WHOLE.test(postcodeLookalikesToX(value).replace(/\s+/g, ""));
   }
   function formatPostcodeForDisplay(value) {
-    const text105 = postcodeLookalikesToX(String(value ?? "")).trim();
-    if (!text105) return "";
-    return isUkPostcode(text105) ? formatUkPostcode(text105) : text105;
+    const text106 = postcodeLookalikesToX(String(value ?? "")).trim();
+    if (!text106) return "";
+    return isUkPostcode(text106) ? formatUkPostcode(text106) : text106;
   }
   function formatPostcodeForSave(value) {
     return formatPostcodeForDisplay(value);
@@ -23884,8 +24056,8 @@ var ProjectPlannerCanonical = (() => {
     return postcodeLookalikesToX(value).toUpperCase();
   }
   var UK_POSTCODE_IN_TEXT = /(^|[^A-Za-z0-9×✕✖⨯хХ])([A-Za-z×✕✖⨯хХ]{1,2}\d[A-Za-z\d×✕✖⨯хХ]?\s*\d[A-Za-z×✕✖⨯хХ]{2})(?=$|[^A-Za-z0-9×✕✖⨯хХ])/g;
-  function tidyUkPostcodesInText(text105) {
-    return text105.replace(UK_POSTCODE_IN_TEXT, (_m, before, code) => `${before}${formatUkPostcode(code)}`);
+  function tidyUkPostcodesInText(text106) {
+    return text106.replace(UK_POSTCODE_IN_TEXT, (_m, before, code) => `${before}${formatUkPostcode(code)}`);
   }
   var UNMAPPABLE = ["site location not available", "n/a", "tbc", "tba"];
   function scheduleBookingClientLine(project) {
@@ -24413,7 +24585,7 @@ var ProjectPlannerCanonical = (() => {
     });
     const userIds = new Set(users.map((user) => idKey(user.id)));
     const userEmails = new Set(users.map((user) => idKey(user.email)).filter(Boolean));
-    const rows4 = (input?.operatives || []).filter((row4) => {
+    const rows5 = (input?.operatives || []).filter((row4) => {
       if (!row4 || !idText(row4.id) || row4.isActive === false) return false;
       if (isAnonymisedDeletedProfile({ email: row4.email ?? "", firstName: row4.firstName ?? "", surname: row4.lastName ?? "", name: row4.name ?? "" })) return false;
       if (userIds.has(idKey(row4.id))) return false;
@@ -24423,7 +24595,7 @@ var ProjectPlannerCanonical = (() => {
       return true;
     });
     const groups = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const key11 = personDedupeKey(row4);
       const list5 = groups.get(key11) || [];
       list5.push(row4);
@@ -24506,10 +24678,10 @@ var ProjectPlannerCanonical = (() => {
     converted: "Converted from a no-login operative: check the name, rate and line manager"
   };
   function ghostsToCheck(roster) {
-    const rows4 = (roster || []).filter((row4) => row4 && idText(row4.id));
-    const active = new Set(rows4.filter((row4) => row4.isActive !== false && !isGhostUser(row4)).map((row4) => idKey(row4.id)));
+    const rows5 = (roster || []).filter((row4) => row4 && idText(row4.id));
+    const active = new Set(rows5.filter((row4) => row4.isActive !== false && !isGhostUser(row4)).map((row4) => idKey(row4.id)));
     const out = [];
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       if (!isGhostUser(row4) || row4.isActive === false) continue;
       const issues = [];
       if (!idText(row4.firstName) || !idText(row4.surname)) issues.push("name");
@@ -24548,13 +24720,13 @@ var ProjectPlannerCanonical = (() => {
     const first = normalizePersonNamePart(draft?.firstName);
     const last = normalizePersonNamePart(draft?.lastName);
     if (!first || !last) return [];
-    const rows4 = (roster || []).filter((row4) => row4 && typeof row4 === "object" && idText(row4.id));
+    const rows5 = (roster || []).filter((row4) => row4 && typeof row4 === "object" && idText(row4.id));
     const groups = [];
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       if (isAnonymisedDeletedProfile(row4)) continue;
       if (isIdentifiablePendingLeftover(row4, options.claimedEmails)) continue;
       if (!rowMatches(row4, first, last)) continue;
-      const keys = new Set(personIdSet(row4, rows4).map(idKey));
+      const keys = new Set(personIdSet(row4, rows5).map(idKey));
       const segment2 = rosterSegment(row4);
       const existing = groups.find((group) => [...keys].some((key11) => group.keys.has(key11)));
       if (!existing) {
@@ -24642,21 +24814,21 @@ var ProjectPlannerCanonical = (() => {
   var PLAIN = /^(\d+(\.\d{0,2})?|\.\d{1,2})$/;
   var WITH_THOUSANDS = /^[1-9]\d{0,2}(,\d{3})+(\.\d{0,2})?$/;
   var SYMBOLS = [...new Set(CURRENCY_OPTIONS.map((row4) => row4.symbol))].sort((a, b) => b.length - a.length);
-  function withoutSymbol(text105) {
-    const typed = text105.toLowerCase();
+  function withoutSymbol(text106) {
+    const typed = text106.toLowerCase();
     const front = SYMBOLS.find((row4) => typed.startsWith(row4.toLowerCase()));
-    if (front) return text105.slice(front.length).trim();
+    if (front) return text106.slice(front.length).trim();
     const end = SYMBOLS.find((row4) => typed.endsWith(row4.toLowerCase()));
-    return end ? text105.slice(0, -end.length).trim() : text105;
+    return end ? text106.slice(0, -end.length).trim() : text106;
   }
   function moneyFieldValue(typed, stored) {
     return typeof stored === "number" && typed.trim() === String(stored) ? stored : typed;
   }
   function typedMoney(typed) {
     if (typeof typed === "number") return Number.isFinite(typed) && typed >= 0 ? { amount: typed, error: null } : { amount: null, error: TYPED_MONEY_UNCLEAR_MESSAGE };
-    const text105 = typeof typed === "string" ? typed.trim() : "";
-    if (!text105) return { amount: null, error: null };
-    const digits = withoutSymbol(text105);
+    const text106 = typeof typed === "string" ? typed.trim() : "";
+    if (!text106) return { amount: null, error: null };
+    const digits = withoutSymbol(text106);
     if (!PLAIN.test(digits) && !WITH_THOUSANDS.test(digits)) return { amount: null, error: TYPED_MONEY_UNCLEAR_MESSAGE };
     const amount = Number(digits.replace(/,/g, ""));
     return Number.isFinite(amount) ? { amount, error: null } : { amount: null, error: TYPED_MONEY_UNCLEAR_MESSAGE };
@@ -24675,9 +24847,9 @@ var ProjectPlannerCanonical = (() => {
     const width = Math.max(1, Math.floor(Number.isFinite(raw) ? raw : DEFAULT_VARIATION_PADDING));
     return `${prefix ?? DEFAULT_VARIATION_PREFIX}${String(safe).padStart(width, "0")}`;
   }
-  function variationIssuedNumbers(rows4) {
+  function variationIssuedNumbers(rows5) {
     const out = [];
-    for (const row4 of rows4 || []) {
+    for (const row4 of rows5 || []) {
       if (row4 == null) continue;
       if (typeof row4 === "string") {
         out.push(row4);
@@ -24774,12 +24946,15 @@ var ProjectPlannerCanonical = (() => {
     const hoursEach = Math.max(0, documentNumber(input?.hoursEach) ?? 0);
     return { id: text34(input?.id), trade: text34(input?.trade), hours: round22(operatives * hoursEach), operatives, hoursEach };
   }
+  function variationHoursText(hours3) {
+    return String(round22(documentNumber(hours3) ?? 0));
+  }
   function variationLabourText(crew) {
     const operatives = Math.trunc(documentNumber(crew?.operatives) ?? 1);
     const hours3 = documentNumber(crew?.hours) ?? 0;
     const each = documentNumber(crew?.hoursEach) ?? hours3;
-    const fmt = (n) => String(round22(n));
-    return operatives > 1 ? `${operatives} \xD7 ${fmt(each)}h = ${fmt(hours3)}h` : `${fmt(hours3)}h`;
+    const text106 = variationHoursText;
+    return operatives > 1 ? `${operatives} \xD7 ${text106(each)}h = ${text106(hours3)}h` : `${text106(hours3)}h`;
   }
   var VARIATION_STANDARD_TRADES = [
     "Electrician",
@@ -24820,11 +24995,9 @@ var ProjectPlannerCanonical = (() => {
     return (lines || []).find((line) => line.trade === trade)?.id ?? null;
   }
   function variationLabourTwinWarning(trade, hoursEach) {
-    const hours3 = documentNumber(hoursEach) ?? 0;
-    const shown = Math.abs(hours3 - Math.round(hours3)) < 0.05 ? String(Math.round(hours3)) : hours3.toFixed(1);
     return {
       bold: `${typeof trade === "string" ? trade : ""} is already on this variation`,
-      rest: ` at ${shown} hrs each. Merge them into one line, or add a second line if this was a separate visit.`
+      rest: ` at ${variationHoursText(hoursEach)} hrs each. Merge them into one line, or add a second line if this was a separate visit.`
     };
   }
   function labourLineHours(line) {
@@ -24872,12 +25045,24 @@ var ProjectPlannerCanonical = (() => {
     if (n == null || round3(n) < VARIATION_QUANTITY_MIN || n > VARIATION_QUANTITY_MAX) return VARIATION_QUANTITY_MESSAGE;
     return null;
   }
-  function variationMaterialQuantityTyped(typed) {
-    return (text34(typed) || "1").replace(",", ".");
+  function variationMaterialQuantityTyped(typed, notANumber) {
+    const blank2 = typeof notANumber === "string" && notANumber.trim() ? "" : "1";
+    return (text34(typed) || blank2).replace(",", ".");
   }
   function variationMaterialUnitFor(defaultUnit) {
     const unit = normalizeMaterialUnit(defaultUnit);
     return unit === "Box" ? "box" : unit === "Length" ? "m" : "no";
+  }
+  var VARIATION_MATERIAL_SUGGESTION_LIMIT = 80;
+  function variationMaterialSuggestions(input) {
+    const typed = text34(input.typed);
+    if (!typed) return [];
+    const byName3 = /* @__PURE__ */ new Map();
+    for (const { index } of rankMaterialRecords(typed, input.catalogue.map(catalogueRecordFromItem), VARIATION_MATERIAL_SUGGESTION_LIMIT)) {
+      const name = text34(input.catalogue[index].name);
+      if (name && !byName3.has(name)) byName3.set(name, { name, unit: variationMaterialUnitFor(input.catalogue[index].defaultUnit) });
+    }
+    return [...byName3.values()];
   }
   function variationMaterialLineFields(input) {
     const value = round3(documentNumber(typeof input?.quantity === "string" ? input.quantity.replace(",", ".") : input?.quantity) ?? 0);
@@ -25124,10 +25309,10 @@ var ProjectPlannerCanonical = (() => {
   function variationExportRows(variations, options = {}) {
     const includeCost = options.includeCost !== false;
     const cost = (n) => includeCost ? n : null;
-    const rows4 = [...variations || []].filter((row4) => row4 && documentBool(row4.isDeleted) !== true).sort(byNumber);
+    const rows5 = [...variations || []].filter((row4) => row4 && documentBool(row4.isDeleted) !== true).sort(byNumber);
     const summaryRows = [];
     const lineRows = [];
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const t = variationTotals(row4);
       const voNumber = text34(row4.voNumber);
       summaryRows.push({
@@ -25198,7 +25383,7 @@ var ProjectPlannerCanonical = (() => {
         });
       }
     }
-    const totals = variationListTotals(rows4);
+    const totals = variationListTotals(rows5);
     return {
       currency: text34(options.currency) || "GBP",
       includeCost,
@@ -25258,14 +25443,14 @@ var ProjectPlannerCanonical = (() => {
     const next = normalizeVariationStatus(status);
     return { status: next, voNumberLocked: next !== "open" };
   }
-  function variationStaleNumberLocks(rows4) {
-    return (rows4 || []).filter((row4) => row4 && text34(row4.id) && documentBool(row4.isDeleted) !== true).filter((row4) => documentBool(row4.voNumberLocked) === true && !variationIsPinned(row4)).map((row4) => text34(row4.id));
+  function variationStaleNumberLocks(rows5) {
+    return (rows5 || []).filter((row4) => row4 && text34(row4.id) && documentBool(row4.isDeleted) !== true).filter((row4) => documentBool(row4.voNumberLocked) === true && !variationIsPinned(row4)).map((row4) => text34(row4.id));
   }
   function compareVariationTrackerOrder(a, b) {
     return (documentNumber(a.sequence) ?? 0) - (documentNumber(b.sequence) ?? 0) || variationNumberValue(a.voNumber) - variationNumberValue(b.voNumber) || normalizeDocumentId(a.id).localeCompare(normalizeDocumentId(b.id));
   }
-  function variationTrackerOrder(rows4) {
-    return (rows4 || []).filter((row4) => row4 && text34(row4.id) && documentBool(row4.isDeleted) !== true).slice().sort(compareVariationTrackerOrder).map((row4) => text34(row4.id));
+  function variationTrackerOrder(rows5) {
+    return (rows5 || []).filter((row4) => row4 && text34(row4.id) && documentBool(row4.isDeleted) !== true).slice().sort(compareVariationTrackerOrder).map((row4) => text34(row4.id));
   }
   function variationRenumberPlan(input) {
     const prefix = text34(input?.prefix) || DEFAULT_VARIATION_PREFIX;
@@ -25368,12 +25553,12 @@ var ProjectPlannerCanonical = (() => {
     return { rows: out, changes: out.filter((row4) => row4.changed || row4.sequenceChanged), refused: refused2 };
   }
   function variationNumberChangeSequence(input) {
-    const rows4 = (input?.variations || []).filter((row4) => !!row4 && !!text34(row4.id));
+    const rows5 = (input?.variations || []).filter((row4) => !!row4 && !!text34(row4.id));
     const key11 = normalizeDocumentId(input?.variationId);
-    const at4 = key11 ? rows4.findIndex((row4) => normalizeDocumentId(row4.id) === key11) : -1;
+    const at4 = key11 ? rows5.findIndex((row4) => normalizeDocumentId(row4.id) === key11) : -1;
     const to = text34(input?.number);
     if (at4 < 0 || !to) return null;
-    const target = rows4[at4];
+    const target = rows5[at4];
     if (documentBool(target.isDeleted) === true || variationIsPinned(target)) return null;
     const prefix = text34(input?.tracker?.prefix) || null;
     const padding = Number.isFinite(Number(input?.tracker?.padding)) ? Number(input?.tracker?.padding) : null;
@@ -25384,16 +25569,16 @@ var ProjectPlannerCanonical = (() => {
       numberHistory: [...target.numberHistory || [], { from, to }]
     };
     const own = documentNumber(target.sequence) ?? 0;
-    const before = variationTrackerOrder(rows4).indexOf(text34(target.id));
+    const before = variationTrackerOrder(rows5).indexOf(text34(target.id));
     const candidates = /* @__PURE__ */ new Set([own]);
-    rows4.forEach((row4, index) => {
+    rows5.forEach((row4, index) => {
       if (index !== at4 && documentBool(row4.isDeleted) !== true) candidates.add(documentNumber(row4.sequence) ?? 0);
     });
     const wanted = variationNumberValue(to);
     let best = null;
     const better = (a, b) => a.keeps - b.keeps || a.changes - b.changes || a.outOfOrder - b.outOfOrder || a.distance - b.distance || a.sequence - b.sequence;
     for (const sequence of candidates) {
-      const trial = rows4.map((row4, index) => index === at4 ? { ...renamed, sequence } : row4);
+      const trial = rows5.map((row4, index) => index === at4 ? { ...renamed, sequence } : row4);
       const plan = variationRenumberPlan({ rows: trial, prefix, padding });
       const place = plan.rows.findIndex((row4) => normalizeDocumentId(row4.id) === key11);
       const score = {
@@ -25441,16 +25626,16 @@ var ProjectPlannerCanonical = (() => {
     return `${text34(voNumber) || "The variation"} is open again. Drag it to its new place.`;
   }
   function variationRenumberSavedMessage(changed2, copiesFailed) {
-    const rows4 = (changed2 || []).filter((row4) => row4 && text34(row4.from) !== text34(row4.to));
-    const saved = rows4.length === 0 ? VARIATION_ORDER_SAVED_NO_CHANGE_MESSAGE : `Saved: ${rows4.map((row4) => `${text34(row4.from)} \u2192 ${text34(row4.to)}`).join(", ")}.`;
+    const rows5 = (changed2 || []).filter((row4) => row4 && text34(row4.from) !== text34(row4.to));
+    const saved = rows5.length === 0 ? VARIATION_ORDER_SAVED_NO_CHANGE_MESSAGE : `Saved: ${rows5.map((row4) => `${text34(row4.from)} \u2192 ${text34(row4.to)}`).join(", ")}.`;
     return copiesFailed ? `${saved} ${VARIATION_RENUMBER_COPIES_FAILED_TEXT}` : saved;
   }
   function variationRenumberFailedMessage(reason) {
     const why = text34(reason);
     return why ? `Nothing was renumbered: ${why}` : "Nothing was renumbered.";
   }
-  function renumberFingerprint(rows4) {
-    return (rows4 || []).filter((row4) => row4 && text34(row4.id)).map((row4) => [normalizeDocumentId(row4.id), text34(row4.voNumber).toLowerCase(), Math.trunc(documentNumber(row4.sequence) ?? 0), text34(row4.status).toLowerCase(), documentBool(row4.isDeleted) === true ? 1 : 0].join("|")).sort().join("\n");
+  function renumberFingerprint(rows5) {
+    return (rows5 || []).filter((row4) => row4 && text34(row4.id)).map((row4) => [normalizeDocumentId(row4.id), text34(row4.voNumber).toLowerCase(), Math.trunc(documentNumber(row4.sequence) ?? 0), text34(row4.status).toLowerCase(), documentBool(row4.isDeleted) === true ? 1 : 0].join("|")).sort().join("\n");
   }
   function variationRenumberConflict(base, live) {
     return renumberFingerprint(base) !== renumberFingerprint(live);
@@ -25503,9 +25688,9 @@ var ProjectPlannerCanonical = (() => {
     if (!canRenumberVariations(input?.role, { managesJob: input?.managesJob === true })) {
       return { ok: false, message: VARIATION_NUMBER_CHANGE_NOT_ALLOWED_MESSAGE };
     }
-    const rows4 = (input?.variations || []).filter((row4) => !!row4 && !!text34(row4.id));
+    const rows5 = (input?.variations || []).filter((row4) => !!row4 && !!text34(row4.id));
     const key11 = normalizeDocumentId(input?.variationId);
-    const target = key11 ? rows4.find((row4) => normalizeDocumentId(row4.id) === key11) : void 0;
+    const target = key11 ? rows5.find((row4) => normalizeDocumentId(row4.id) === key11) : void 0;
     if (!target || documentBool(target.isDeleted) === true) return { ok: false, message: VARIATION_NUMBER_CHANGE_NOT_FOUND_MESSAGE };
     if (variationIsPinned(target)) return { ok: false, message: VARIATION_NUMBER_CHANGE_PINNED_MESSAGE };
     if (documentBool(input?.tracker?.orderLocked) === true) return { ok: false, message: VARIATION_ORDER_LOCKED_MESSAGE };
@@ -25526,7 +25711,7 @@ var ProjectPlannerCanonical = (() => {
       }
       return out.filter(Boolean).map(variationNumberKey);
     };
-    const others = rows4.filter((row4) => row4 !== target && normalizeDocumentId(row4.id) !== key11);
+    const others = rows5.filter((row4) => row4 !== target && normalizeDocumentId(row4.id) !== key11);
     if (others.some((row4) => documentBool(row4.isDeleted) !== true && variationNumberKey(row4.voNumber) === wanted)) {
       return { ok: false, message: variationNumberTakenMessage(number) };
     }
@@ -26794,10 +26979,10 @@ var ProjectPlannerCanonical = (() => {
   }
   function lineManagerReports(person, roster) {
     if (!person || !text37(person.id)) return [];
-    const rows4 = (roster || []).filter((row4) => row4 && text37(row4.id));
-    const keys = new Set(personIdSet(person, rows4).map(idKey));
+    const rows5 = (roster || []).filter((row4) => row4 && text37(row4.id));
+    const keys = new Set(personIdSet(person, rows5).map(idKey));
     const out = [];
-    for (const group of rosterPersonGroups(rows4)) {
+    for (const group of rosterPersonGroups(rows5)) {
       if ([...group.keys].some((key11) => keys.has(key11))) continue;
       const primary = group.primary;
       if (!rosterMemberActive(primary) || isAnonymisedDeletedProfile(primary)) continue;
@@ -26862,19 +27047,19 @@ var ProjectPlannerCanonical = (() => {
     const org = text37(input?.organizationId);
     const person = input?.person;
     if (!org || !person || !text37(person.id) || !changeRemovesJobManager(person, input.change)) return [];
-    const rows4 = (input.roster || []).filter((row4) => row4 && text37(row4.id));
+    const rows5 = (input.roster || []).filter((row4) => row4 && text37(row4.id));
     const keys = /* @__PURE__ */ new Set();
     const onEmail = { accounts: input.accounts, emailClaimUserId: input.emailClaimUserId };
     const others = otherPeopleOnEmail({ person, email: person.email, ...onEmail });
     const theirs = accountIdKeys2(others);
-    const ids = personIdSet(person, rows4).filter((id2) => !theirs.has(idKey(id2)));
+    const ids = personIdSet(person, rows5).filter((id2) => !theirs.has(idKey(id2)));
     for (const id2 of ids) {
       keys.add(idKey(id2));
       keys.add(idKey(`user:${id2}`));
     }
     const emails = /* @__PURE__ */ new Set();
     if (idKey(person.email)) emails.add(idKey(person.email));
-    for (const row4 of rows4) if (keys.has(idKey(row4.id)) && idKey(row4.email)) emails.add(idKey(row4.email));
+    for (const row4 of rows5) if (keys.has(idKey(row4.id)) && idKey(row4.email)) emails.add(idKey(row4.email));
     for (const row4 of input.managers || []) {
       if (!row4 || !text37(row4.id) || !emails.has(idKey(row4.email))) continue;
       if (others.length > 0 && !personRosterRowBelongs({ id: row4.id, data: { ...row4 } }, { ids, email: text37(person.email), ...onEmail })) continue;
@@ -26915,9 +27100,9 @@ var ProjectPlannerCanonical = (() => {
     const from = text37(input?.fromUserId);
     const to = text37(input?.toUserId);
     if (!org || !to || idKey(to) === idKey(from) || org.includes("/") || to.includes("/")) return null;
-    const rows4 = (input.roster || []).filter((row4) => row4 && text37(row4.id));
-    const toRow = rows4.find((row4) => idKey(row4.id) === idKey(to));
-    const toKeys = new Set(personIdSet(toRow ?? { id: to }, rows4).map(idKey));
+    const rows5 = (input.roster || []).filter((row4) => row4 && text37(row4.id));
+    const toRow = rows5.find((row4) => idKey(row4.id) === idKey(to));
+    const toKeys = new Set(personIdSet(toRow ?? { id: to }, rows5).map(idKey));
     const writes = [
       { path: `organizations/${org}`, kind: "organization", fields: { creatorUserId: to, [`members.${to}`]: "admin" } }
     ];
@@ -26933,7 +27118,7 @@ var ProjectPlannerCanonical = (() => {
     };
     const inOrg = (row4) => sameOrg2(row4.organizationId, org);
     writes.push({ path: `users/${to}`, kind: "userProfile", fields: { ...promote } });
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       if (idKey(row4.id) !== idKey(to) && toKeys.has(idKey(row4.id)) && inOrg(row4) && idKey(row4.email) === idKey(toRow?.email)) {
         writes.push({ path: `users/${text37(row4.id)}`, kind: "userProfile", fields: { ...promote, isSuperAdmin: false } });
       }
@@ -26944,15 +27129,15 @@ var ProjectPlannerCanonical = (() => {
       fields: { role: "admin", isSuperAdmin: true, "permissions.adminAccess": true, "permissions.annualLeaveSelfBook": true, "permissions.timesheetSelfSign": true }
     });
     const demote = /* @__PURE__ */ new Map();
-    if (from) demote.set(idKey(from), rows4.find((row4) => idKey(row4.id) === idKey(from)) ?? null);
+    if (from) demote.set(idKey(from), rows5.find((row4) => idKey(row4.id) === idKey(from)) ?? null);
     const creator = text37(input.previousCreatorUserId);
-    if (creator) demote.set(idKey(creator), rows4.find((row4) => idKey(row4.id) === idKey(creator)) ?? null);
-    for (const row4 of rows4) if (storedPermissionFlag(row4, "isSuperAdmin") === true && inOrg(row4)) demote.set(idKey(row4.id), row4);
+    if (creator) demote.set(idKey(creator), rows5.find((row4) => idKey(row4.id) === idKey(creator)) ?? null);
+    for (const row4 of rows5) if (storedPermissionFlag(row4, "isSuperAdmin") === true && inOrg(row4)) demote.set(idKey(row4.id), row4);
     for (const key11 of toKeys) demote.delete(key11);
     for (const [key11, row4] of demote) {
       const id2 = text37(row4?.id) || (idKey(from) === key11 ? from : creator);
       if (!id2 || id2.includes("/")) continue;
-      const needsSelfApproval = !hasActiveLineManager(row4 ?? { id: id2 }, rows4);
+      const needsSelfApproval = !hasActiveLineManager(row4 ?? { id: id2 }, rows5);
       const fields = { isSuperAdmin: false, adminAccess: true, role: "admin", "permissions.adminAccess": true };
       if (needsSelfApproval) {
         Object.assign(fields, {
@@ -27319,15 +27504,35 @@ var ProjectPlannerCanonical = (() => {
     return value ? `${LEAVE_DECISION_NOTE_LABEL}: ${value}` : "";
   }
   function leaveDecisionActions(viewer, record26, roster) {
-    if (!record26) return [];
-    const status = normalizeHolidayStatus(record26.status);
-    const cancellation = status === "approved" && holidayCancellationRequested(record26);
-    if (status !== "pending" && !cancellation) return [];
+    const waiting = leaveDecisionsWaiting(record26);
+    if (!record26 || waiting.length === 0) return [];
     const members = (roster || []).filter((member) => member && text39(member.id));
     const requester = leaveDecisionRequester(record26, members);
-    if (!requester || !canDecideLeave(viewer, requester, members)) return [];
-    return cancellation ? ["approveCancellation", "keepBooking"] : ["approve", "decline"];
+    return requester && canDecideLeave(viewer, requester, members) ? waiting : [];
   }
+  function leaveDecisionsWaiting(record26) {
+    if (!record26) return [];
+    const status = normalizeHolidayStatus(record26.status);
+    if (status === "pending") return ["approve", "decline"];
+    return status === "approved" && holidayCancellationRequested(record26) ? ["approveCancellation", "keepBooking"] : [];
+  }
+  function leaveDecisionState(input) {
+    const { action, stored } = input ?? {};
+    if (leaveDecisionsWaiting(stored).includes(action)) {
+      const other = ["startDayKey", "endDayKey", "timeSlot"].some((field) => {
+        const [was, is] = [text39(input.seen?.[field]), text39(stored?.[field])];
+        return was !== "" && is !== "" && was.toUpperCase() !== is.toUpperCase();
+      });
+      return other ? "closed" : "open";
+    }
+    const status = stored ? normalizeHolidayStatus(stored.status) : null;
+    if (action === "approveCancellation") return !stored && input?.sentBefore ? "made" : "closed";
+    if (action === "keepBooking") return status === "approved" && input?.sentBefore ? "made" : "closed";
+    const me = text39(input?.approverUid);
+    const mine = Boolean(me) && text39(stored?.approvedByUserId) === me && !holidayCancellationRequested(stored);
+    return mine && status === (action === "approve" ? "approved" : "rejected") ? "made" : "closed";
+  }
+  var LEAVE_DECISION_CLOSED_MESSAGE = "This request was already decided or changed by somebody else. Your decision was not saved. Look at it again.";
   function noticeActorName(name, person, blankWord) {
     const known2 = (value) => value && value !== NOTICE_PERSON_UNKNOWN_NAME ? value : "";
     return known2(text39(name)) || known2(noticePersonName(person)) || blankWord;
@@ -27499,17 +27704,17 @@ var ProjectPlannerCanonical = (() => {
     );
   }
   function leaveOperativeRowIdForAccount(input) {
-    const rows4 = (Array.isArray(input?.operatives) ? input.operatives : []).filter(
+    const rows5 = (Array.isArray(input?.operatives) ? input.operatives : []).filter(
       (row5) => Boolean(row5 && text39(row5.id)) && !isPlaceholderOperativeRosterRow(row5)
     );
     const email = text39(input?.account?.email).toLowerCase();
     if (email) {
-      const row5 = rows4.find((candidate) => text39(candidate.email).toLowerCase() === email);
+      const row5 = rows5.find((candidate) => text39(candidate.email).toLowerCase() === email);
       return row5 ? text39(row5.id) : null;
     }
     const id2 = text39(input?.account?.id).toLowerCase();
     if (!id2) return null;
-    const row4 = rows4.find((candidate) => text39(candidate.id).toLowerCase() === id2);
+    const row4 = rows5.find((candidate) => text39(candidate.id).toLowerCase() === id2);
     return row4 ? text39(row4.id) : null;
   }
   var OTHER_LEAVE_REMOVE_COPY = Object.freeze({
@@ -27571,6 +27776,63 @@ var ProjectPlannerCanonical = (() => {
       deepLinkWeekStartMs: dateFromDayKeyInZone(input.periodStartDayKey, zoneOrLondon(input.timeZone)).getTime()
     };
   }
+  var TIMESHEET_DECLINED_ENTRY_AGAIN_NOTICE_TITLE = "Check a new timesheet item";
+  var TIMESHEET_DECLINED_ENTRY_CHANGED_NOTICE_TITLE = "Timesheet item to approve";
+  function noticeEntries(sheet) {
+    return [["expenseEntries", "expense"], ["priceWorkEntries", "priceWork"]].flatMap(
+      ([field, kind]) => (Array.isArray(sheet?.[field]) ? sheet[field] : []).flatMap((raw) => {
+        if (!raw || typeof raw !== "object") return [];
+        const row4 = raw;
+        return [{ kind, id: normalizeDocumentId(row4.id), title: String(row4.title ?? "").trim(), amount: Number(row4.amount) || 0, row: row4 }];
+      })
+    );
+  }
+  var likeness = (entry) => `${entry.kind}|${entry.title.toLowerCase().replace(/\s+/g, " ")}|${roundPennies(entry.amount)}`;
+  function declinedReviewLikeness(fingerprint) {
+    try {
+      const [kind, title, , , , , , , amount] = JSON.parse(fingerprint ?? "");
+      if (kind !== "expense" && kind !== "priceWork") return null;
+      return likeness({ kind, title: String(title ?? ""), amount: Number(amount) || 0 });
+    } catch {
+      return null;
+    }
+  }
+  function timesheetDeclinedEntryNotices(input) {
+    const { subject, before, after, roster } = input;
+    const subjectId = subject?.id ?? "";
+    const [had, has2] = [noticeEntries(before), noticeEntries(after)];
+    const [hadIds, hasIds] = [had, has2].map((entries) => new Set(entries.map((entry) => entry.id)));
+    const allReviews = Object.entries(parseTimesheetEntryReviews(before) ?? {});
+    const reviews = allReviews.filter(([, review]) => review.decision === "declined" && !review.lateExtra);
+    const deletedNow = had.filter(({ id: id2, row: row4 }) => !hasIds.has(id2) && (row4.managerDecision === "declined" || timesheetEntryDeclinedWaiting(row4))).map(likeness);
+    const gone = /* @__PURE__ */ new Set([
+      ...deletedNow,
+      ...reviews.filter(([id2]) => !hasIds.has(normalizeDocumentId(id2))).map(([, review]) => declinedReviewLikeness(review.reviewedFingerprint))
+    ]);
+    const reviewed = new Set(allReviews.map(([id2]) => normalizeDocumentId(id2)));
+    const undecided = ({ id: id2, row: row4 }) => !reviewed.has(id2) && row4.managerDecision !== "declined" && !timesheetEntryDeclinedWaiting(row4);
+    const again = has2.filter((entry) => hadIds.has(entry.id) ? undecided(entry) && deletedNow.includes(likeness(entry)) : gone.has(likeness(entry)));
+    const declined = new Set(had.filter(({ row: row4 }) => row4.managerDecision === "declined").map(({ id: id2 }) => id2));
+    const changed2 = timesheetSelfSigned(subject) ? has2.filter(({ id: id2, row: row4 }) => declined.has(id2) && timesheetEntryDeclinedWaiting(row4)) : [];
+    const sheet = {
+      type: TIMESHEET_PENDING_NOTICE_TYPE,
+      deepLinkUserId: subjectId,
+      deepLinkWeekStartMs: dateFromDayKeyInZone(input.periodStartDayKey, zoneOrLondon(input.timeZone)).getTime()
+    };
+    const rows5 = (entries, recipients, title, message) => entries.flatMap((entry) => {
+      const declinedAtMs = reviews.find(([id2]) => normalizeDocumentId(id2) === entry.id)?.[1].reviewedAtMs ?? 0;
+      const words2 = message(entry.kind === "expense" ? "an expense" : "price work", `${entry.title}, ${formatMoney(entry.amount, input.currency)}`);
+      return recipients.flatMap((userId) => {
+        const key11 = timesheetNotificationDedupeKey({ ...input, type: sheet.type, subjectId, recipientId: userId });
+        const id2 = key11 && notificationDocumentId(`${key11}|declined|${entry.id}|${declinedAtMs}`);
+        return id2 ? [{ id: id2, title, message: `${noticePersonName(subject)} ${words2}`, userId, ...sheet }] : [];
+      });
+    });
+    return [
+      ...rows5(again, timesheetSubmittedRecipients(subject, roster), TIMESHEET_DECLINED_ENTRY_AGAIN_NOTICE_TITLE, (kind, what) => `added ${kind} like one that was declined and deleted: ${what}. Check it before you sign.`),
+      ...rows5(changed2, companyActivityRecipients(subject, roster), TIMESHEET_DECLINED_ENTRY_CHANGED_NOTICE_TITLE, (kind, what) => `changed ${kind} that was declined: ${what}. It pays nothing until an admin approves it.`)
+    ];
+  }
   function bookingHoursChangedNotice(input) {
     const { id: id2, dayKey, jobNumber } = input.booking;
     const name = noticePersonName(input.owner);
@@ -27594,15 +27856,15 @@ var ProjectPlannerCanonical = (() => {
       deepLinkUserId: subjectId,
       deepLinkWeekStartMs: dateFromDayKeyInZone(input.periodStartDayKey, zoneOrLondon(input.timeZone)).getTime()
     };
-    const text105 = timesheetSignedNoticeText(input);
+    const text106 = timesheetSignedNoticeText(input);
     const actionSummary = timesheetPeerSummaryText(input);
     const actorName = input.signedByName ?? "";
     return [
       ...timesheetSignedRecipients(input.subject, input.signer, input.roster).map((userId) => ({
         id: notificationDocumentId(key11),
         type: TIMESHEET_SIGNED_NOTICE_TYPE,
-        title: text105.title,
-        message: text105.message,
+        title: text106.title,
+        message: text106.message,
         userId,
         ...sheet
       })),
@@ -27657,7 +27919,7 @@ var ProjectPlannerCanonical = (() => {
     const words2 = typed.split(/\s+/).filter(Boolean);
     return (input?.people ?? []).filter((person) => {
       const texts = [person.firstName, person.surname, person.email, person.mobileNumber].map(phoneText);
-      return words2.every((word) => texts.some((text105) => phoneTextHolds(text105, word)));
+      return words2.every((word) => texts.some((text106) => phoneTextHolds(text106, word)));
     }).map((person) => ({ person, rank: typed ? searchRank(person, typed) : 0, name: personSignatureName(person) })).sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, void 0, { sensitivity: "accent" })).map((row4) => row4.person);
   }
   var FILTER_LABELS = {
@@ -27686,8 +27948,8 @@ var ProjectPlannerCanonical = (() => {
       pendingFields: filterFields(["firstName", "surname", "email", "mobileNumber"], "Enter search term")
     }
   };
-  function typedPence(text105) {
-    const plain2 = text105.replace(/[£$€,\s]/g, "");
+  function typedPence(text106) {
+    const plain2 = text106.replace(/[£$€,\s]/g, "");
     return /^\d+(\.\d*)?$|^\.\d+$/.test(plain2) ? Math.round(Number(plain2) * 100) : null;
   }
   function peopleFilter(input) {
@@ -27709,8 +27971,8 @@ var ProjectPlannerCanonical = (() => {
     }
     return people.filter((person) => holds(person[field]));
   }
-  function peopleFilterLine(field, text105) {
-    return text105 ? `Filter: ${FILTER_LABELS[field]} - ${text105}` : null;
+  function peopleFilterLine(field, text106) {
+    return text106 ? `Filter: ${FILTER_LABELS[field]} - ${text106}` : null;
   }
 
   // lib/canonical/jobRecordIds.ts
@@ -27718,9 +27980,9 @@ var ProjectPlannerCanonical = (() => {
     const id2 = (jobId ?? "").trim();
     return [.../* @__PURE__ */ new Set([...jobIdQueryValues([id2]), ...variationParentIdForms(id2)])];
   }
-  function jobRecordRows(rows4, jobId) {
+  function jobRecordRows(rows5, jobId) {
     const ids = new Set(jobRecordIds(jobId).map(normalizeDocumentId));
-    return (rows4 ?? []).filter((row4) => ids.has(normalizeDocumentId(row4?.projectId)));
+    return (rows5 ?? []).filter((row4) => ids.has(normalizeDocumentId(row4?.projectId)));
   }
 
   // lib/canonical/materialCutOffWarnings.ts
@@ -27760,9 +28022,9 @@ var ProjectPlannerCanonical = (() => {
     return orderedMaterialIds(sendRecords).has(normalizeDocumentId(line.id));
   }
   function materialCutOffWarningRows(input) {
-    const rows4 = materialCutOffWarningRowsUnscoped(input);
-    if (!input.scope || input.scope.kind === "all") return rows4;
-    return rows4.filter((row4) => isJobInWarningScope(input.scope, row4.projectId));
+    const rows5 = materialCutOffWarningRowsUnscoped(input);
+    if (!input.scope || input.scope.kind === "all") return rows5;
+    return rows5.filter((row4) => isJobInWarningScope(input.scope, row4.projectId));
   }
   function materialCutOffWarningRowsUnscoped(input) {
     const timeZone = zoneOrLondon(input.timeZone);
@@ -27790,7 +28052,7 @@ var ProjectPlannerCanonical = (() => {
     }
     const ordered = orderedMaterialIds(input.sendRecords);
     const cutOffLabel = formatMaterialCutOffClock(clock7);
-    const rows4 = [];
+    const rows5 = [];
     for (const projectId of bookedProjectIds) {
       const project = projectsById.get(projectId);
       if (!project) continue;
@@ -27802,7 +28064,7 @@ var ProjectPlannerCanonical = (() => {
       const jobNumber = text40(project.jobNumber) || text40(project.siteName) || projectId.slice(0, 8);
       const message = lines.length === 0 ? `No materials have been ordered for ${jobNumber} tomorrow's work (cut-off ${cutOffLabel}).` : `Materials for ${jobNumber} were not fully ordered by the cut-off ${cutOffLabel} for tomorrow's work (${unordered.length} line${unordered.length === 1 ? "" : "s"} still not ordered).`;
       const id2 = `materials-${projectId}-${tomorrowKey}`;
-      rows4.push({
+      rows5.push({
         id: id2,
         resolutionKey: id2,
         type: "missed_material_order",
@@ -27817,7 +28079,7 @@ var ProjectPlannerCanonical = (() => {
         message
       });
     }
-    return rows4.sort((a, b) => a.projectLabel.localeCompare(b.projectLabel));
+    return rows5.sort((a, b) => a.projectLabel.localeCompare(b.projectLabel));
   }
 
   // lib/canonical/passwordPolicy.ts
@@ -28128,6 +28390,9 @@ var ProjectPlannerCanonical = (() => {
     return null;
   }
   function instantMs2(raw) {
+    return calendarInstantMs(readInstantMs2(raw));
+  }
+  function readInstantMs2(raw) {
     if (raw == null || raw === "") return null;
     if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
     if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.getTime();
@@ -28675,8 +28940,8 @@ var ProjectPlannerCanonical = (() => {
     if (typeof value === "string") return Date.parse(value) || 0;
     return 0;
   }
-  function pickOpenInvitation(rows4) {
-    const open = rows4.filter((row4) => row4.data.isUsed !== true).map((row4) => {
+  function pickOpenInvitation(rows5) {
+    const open = rows5.filter((row4) => row4.data.isUsed !== true).map((row4) => {
       const role = invitationRole(row4.data);
       return {
         id: row4.id,
@@ -29366,7 +29631,7 @@ var ProjectPlannerCanonical = (() => {
     const dayPolicy = dayPolicyOf(policy, key11);
     const iso3 = isoWeekdayOfDayKey(key11, zone3);
     const label = WEEKDAY_NAMES[iso3] || key11;
-    const rows4 = bookings.filter(Boolean).map((booking) => ({
+    const rows5 = bookings.filter(Boolean).map((booking) => ({
       timeSlot: booking.timeSlot ?? "CUSTOM_HOURS",
       workStartTime: booking.workStartTime ?? null,
       workEndTime: booking.workEndTime ?? null
@@ -29379,12 +29644,12 @@ var ProjectPlannerCanonical = (() => {
       window = weekendFullDayWindow(dayPolicy, weekend);
       if (!window) return null;
       const lunch = payrollBreakOnDay(dayPolicy, key11, zone3);
-      coverage = windowCoverage(window, dayPolicy, rows4, lunch && lunch.end > lunch.start ? { start: lunch.start, end: lunch.end } : null);
+      coverage = windowCoverage(window, dayPolicy, rows5, lunch && lunch.end > lunch.start ? { start: lunch.start, end: lunch.end } : null);
     } else {
       const start = parseClockMinutes(dayPolicy.standardDayStart);
       const end = parseClockMinutes(dayPolicy.standardDayEnd);
       window = start != null && end != null && end > start ? { start, end } : null;
-      coverage = standardDayCoverage(dayPolicy, rows4);
+      coverage = standardDayCoverage(dayPolicy, rows5);
     }
     const missing = round(coverage.missingHours);
     if (!(missing >= 0.05)) return null;
@@ -29397,10 +29662,10 @@ var ProjectPlannerCanonical = (() => {
   var WEEKEND_TIME_SLOTS = ["CUSTOM"];
   function isoWeekdayOf(day2, timeZone) {
     if (typeof day2 === "number") return day2;
-    const text105 = String(day2 || "").trim().toLowerCase();
-    if (text105 === "saturday") return 6;
-    if (text105 === "sunday") return 7;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(text105)) return isoWeekdayOfDayKey(text105, zoneOrLondon(timeZone));
+    const text106 = String(day2 || "").trim().toLowerCase();
+    if (text106 === "saturday") return 6;
+    if (text106 === "sunday") return 7;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text106)) return isoWeekdayOfDayKey(text106, zoneOrLondon(timeZone));
     return 0;
   }
   function isWeekendDayKey(dayKey, timeZone) {
@@ -29627,9 +29892,9 @@ var ProjectPlannerCanonical = (() => {
     const window = weekendCustomHoursDefault(policy, dayKey, zone3);
     const standard = halfDayWindows(policy).day;
     const span = window ?? { start: formatClockMinutes(standard.start), end: formatClockMinutes(standard.end) };
-    const rows4 = weekendBookingBreakdown(policy, [dayKey], span.start, span.end, false, zone3);
-    if (rows4.length === 0) return null;
-    const row4 = rows4[0];
+    const rows5 = weekendBookingBreakdown(policy, [dayKey], span.start, span.end, false, zone3);
+    if (rows5.length === 0) return null;
+    const row4 = rows5[0];
     const iso3 = weekday2 === "saturday" ? 6 : 7;
     const rule = weekendRuleForIsoWeekday(iso3, policy);
     const dayBreak = payrollBreakOnDay(policy, dayKey, zone3);
@@ -29643,7 +29908,7 @@ var ProjectPlannerCanonical = (() => {
       else parts3.push(`Unpaid break ${window2} \u2014 ${Math.round(row4.unpaidBreakHours * 60)} min taken off`);
     }
     parts3.push(`${hoursText2(row4.paidHoursEquivalent)} paid`);
-    return { dayKey, start: span.start, end: span.end, summary: parts3.join(" \xB7 "), rows: rows4 };
+    return { dayKey, start: span.start, end: span.end, summary: parts3.join(" \xB7 "), rows: rows5 };
   }
   function weekendCountsAsCopy(weekday2) {
     return { label: "Counts as", sameAsWeekdayLabel: "Same as Monday\u2013Friday", dayName: weekday2 === "saturday" ? "Saturday" : "Sunday" };
@@ -29793,8 +30058,8 @@ var ProjectPlannerCanonical = (() => {
         return "Full day";
     }
   }
-  function spoken(text105) {
-    return text105.replace(/–/g, " to ").replace(/ − /g, " less ").replace(/×(\d+(?:\.\d+)?)/g, "$1 times").replace(/(\d+(?:\.\d+)?)h\b/g, (_, n) => `${n} ${n === "1" ? "hour" : "hours"}`);
+  function spoken(text106) {
+    return text106.replace(/–/g, " to ").replace(/ − /g, " less ").replace(/×(\d+(?:\.\d+)?)/g, "$1 times").replace(/(\d+(?:\.\d+)?)h\b/g, (_, n) => `${n} ${n === "1" ? "hour" : "hours"}`);
   }
   function row2(kind, label, details, hours3) {
     const value = h2(hours3);
@@ -29807,8 +30072,8 @@ var ProjectPlannerCanonical = (() => {
       accessibilityLabel: [label, ...details, value].map(spoken).join(", ")
     };
   }
-  function sumPaid(rows4) {
-    return rows4.reduce((sum, segment2) => sum + (Number(segment2.paidHours) || 0), 0);
+  function sumPaid(rows5) {
+    return rows5.reduce((sum, segment2) => sum + (Number(segment2.paidHours) || 0), 0);
   }
   function bookingHoursBreakdownRows(policy, dayKey, booking, timeZone) {
     const key11 = validDayKey3(dayKey);
@@ -29864,7 +30129,7 @@ var ProjectPlannerCanonical = (() => {
       return Math.min(end > start ? end : end + 24 * 60, dayBreak.end) > Math.max(start, dayBreak.start);
     };
     const breakInWindow = Boolean(window && dayBreak && dayBreak.minutes > 0 && Math.min(window.end, dayBreak.end) > Math.max(window.start, dayBreak.start));
-    const rows4 = [];
+    const rows5 = [];
     const showNormal = standard.length > 0 && (normalPaid > 1e-3 || multiplied.length === 0);
     if (showNormal) {
       let detail = ranges.standard.length > 0 ? ranges.standard.join(" and ") : slotName(slot);
@@ -29886,7 +30151,7 @@ var ProjectPlannerCanonical = (() => {
         if (round4(standardBreakHours) > 0) detail += `, less ${Math.round(standardBreakHours * 60)} min break`;
         else if (!breakUnpaid && dayBreak && standard.some(coversBreak)) detail += `, ${dayBreak.minutes} min break paid`;
       }
-      rows4.push(row2("normal", "Normal hours", [detail], shownNormal));
+      rows5.push(row2("normal", "Normal hours", [detail], shownNormal));
     }
     if (multiplied.length > 0) {
       const sum = payrollMultipliedHours(paid);
@@ -29896,9 +30161,9 @@ var ProjectPlannerCanonical = (() => {
         const rate = `${round4(sum.clockHours)}h at \xD7${round4(sum.multiplier)}`;
         details.push(round4(sum.breakHours) > 0 ? `${rate} \u2212 ${h2(sum.breakHours)} break` : rate);
       }
-      rows4.push(row2("overtime", "Overtime", details, shownOvertime));
+      rows5.push(row2("overtime", "Overtime", details, shownOvertime));
     }
-    rows4.push(row2("total", "Total paid hours", [], total));
+    rows5.push(row2("total", "Total paid hours", [], total));
     const range = custom && startMinutes != null && endMinutes != null ? `${formatClockMinutes(startMinutes)}\u2013${formatClockMinutes(endMinutes)}` : slotName(slot);
     const summaryHours = `${round4(total)} paid hours`;
     return {
@@ -29910,7 +30175,7 @@ var ProjectPlannerCanonical = (() => {
       range,
       summaryHours,
       summary: `${range} \xB7 ${summaryHours}`,
-      rows: rows4,
+      rows: rows5,
       normalPaidHours: shownNormal,
       overtimePaidHours: shownOvertime,
       totalPaidHours: total
@@ -29961,8 +30226,8 @@ var ProjectPlannerCanonical = (() => {
     return round5(brk) > 0 ? `${h3(clock7)} OT \xD7 ${round5(n)} \u2212 ${h3(brk)} break = ${total}` : `${h3(clock7)} OT \xD7 ${round5(n)} = ${total}`;
   }
   function overtimeIncludedText(input) {
-    const text105 = overtimeTotalText(input);
-    return text105 ? `incl. ${text105}` : "";
+    const text106 = overtimeTotalText(input);
+    return text106 ? `incl. ${text106}` : "";
   }
   function dayOvertimeIncludedText(results) {
     const parts3 = (results ?? []).map((result2) => payrollMultipliedHours(result2)).filter((part) => part !== null);
@@ -30407,9 +30672,9 @@ var ProjectPlannerCanonical = (() => {
     if (!viewer || !text46(viewer.id) || !org) return "delete";
     if (organizationDeletionState(org).state !== "active") return "delete";
     if (!isOrganizationSuperAdmin(viewer, org)) return "delete";
-    const rows4 = roster || [];
-    const own = new Set(personIdSet(viewer, rows4).map((id2) => id2.toLowerCase()));
-    const others = rows4.filter((row4) => {
+    const rows5 = roster || [];
+    const own = new Set(personIdSet(viewer, rows5).map((id2) => id2.toLowerCase()));
+    const others = rows5.filter((row4) => {
       const id2 = text46(row4?.id).toLowerCase();
       if (!id2 || own.has(id2)) return false;
       return rosterSegment(row4) === "active";
@@ -30694,6 +30959,694 @@ var ProjectPlannerCanonical = (() => {
     return out;
   }
 
+  // lib/canonical/priceWorkJobNumber.ts
+  var PRICE_WORK_JOB_NUMBER_MAX = 60;
+  var PRICE_WORK_JOB_NUMBER_REQUIRED_MESSAGE = "Add the job number for this price work.";
+  var PRICE_WORK_JOB_NUMBER_TOO_LONG_MESSAGE = "The job number can be up to 60 characters.";
+  var PRICE_WORK_JOB_NUMBER_MISSING_TEXT = "\u2014";
+  var PRICE_WORK_JOB_NUMBER_LABEL = "Job number";
+  function text48(value) {
+    if (value == null) return "";
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    return typeof value === "string" ? value.trim() : "";
+  }
+  function priceWorkJobNumberError(value) {
+    const job = text48(value);
+    if (!job) return PRICE_WORK_JOB_NUMBER_REQUIRED_MESSAGE;
+    if (job.length > PRICE_WORK_JOB_NUMBER_MAX) return PRICE_WORK_JOB_NUMBER_TOO_LONG_MESSAGE;
+    return null;
+  }
+  function priceWorkJobNumberText(value) {
+    return text48(value) || PRICE_WORK_JOB_NUMBER_MISSING_TEXT;
+  }
+  var OWNER_ENTRY_FIELDS = {
+    priceWork: ["title", "details", "jobNumber", "agreedManagerName", "amount"],
+    expense: ["title", "details", "jobNumber", "amount"]
+  };
+  var OWNER_ENTRY_DATE_FIELDS = { priceWork: ["startDate", "endDate"], expense: ["date"] };
+  function record14(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  }
+  function evidencePaths(value) {
+    return (Array.isArray(value) ? value : []).map((entry) => text48(record14(entry).path)).filter(Boolean);
+  }
+  function sameOwnerFields(a, b, kind) {
+    for (const key11 of OWNER_ENTRY_FIELDS[kind]) {
+      if (key11 === "amount") {
+        if ((Number(a.amount) || 0) !== (Number(b.amount) || 0)) return false;
+      } else if (text48(a[key11]) !== text48(b[key11])) return false;
+    }
+    for (const key11 of OWNER_ENTRY_DATE_FIELDS[kind]) {
+      if ((documentInstantMs(a[key11]) ?? null) !== (documentInstantMs(b[key11]) ?? null)) return false;
+    }
+    const left = evidencePaths(a.evidence);
+    const right = evidencePaths(b.evidence);
+    return left.length === right.length && left.every((path, index) => path === right[index]);
+  }
+  function timesheetOwnerTouchedEntries(previous, next, kind) {
+    const before = /* @__PURE__ */ new Map();
+    const withoutId = [];
+    for (const raw of previous || []) {
+      const row4 = record14(raw);
+      const id2 = normalizeDocumentId(row4.id);
+      if (!id2) withoutId.push(row4);
+      else if (!before.has(id2)) before.set(id2, row4);
+    }
+    const out = [];
+    for (const raw of next || []) {
+      const row4 = record14(raw);
+      const id2 = normalizeDocumentId(row4.id);
+      const stored = id2 ? before.get(id2) : void 0;
+      if (stored && sameOwnerFields(stored, row4, kind)) continue;
+      if (!stored && withoutId.some((old) => sameOwnerFields(old, row4, kind))) continue;
+      out.push(row4);
+    }
+    return out;
+  }
+  function timesheetPriceWorkJobNumberError(previous, next) {
+    for (const row4 of timesheetOwnerTouchedEntries(previous, next, "priceWork")) {
+      const error = priceWorkJobNumberError(row4.jobNumber);
+      if (error) return error;
+    }
+    return null;
+  }
+
+  // lib/canonical/payeClaims.ts
+  var PRICE_WORK_ITEMS_COLLECTION = "priceWorkItems";
+  var EXPENSE_ITEMS_COLLECTION = "expenseItems";
+  var PAYE_CLAIM_REPORTS_COLLECTION = "payeClaimReports";
+  var PAYE_CLAIM_KINDS = ["priceWork", "expense"];
+  var PRICE_WORK_ADD_LABEL = "Add Price Work";
+  var EXPENSE_ADD_LABEL = "Add Expense";
+  var PRICE_WORK_GENERATE_REPORT_LABEL = "Generate price work report";
+  var EXPENSES_GENERATE_REPORT_LABEL = "Generate expenses report";
+  var PRICE_WORK_REPORT_TITLE = "Price work report";
+  var EXPENSES_REPORT_TITLE = "Expenses report";
+  var PRICE_WORK_TOTAL_LABEL = "Total price work";
+  var EXPENSES_TOTAL_LABEL = "Total expenses";
+  var EXPENSE_AMOUNT_LABEL = "Amount inc VAT";
+  var PRICE_WORK_AMOUNT_LABEL = "Amount";
+  var PAYE_CLAIM_EDIT_LABEL = "Edit";
+  var PAYE_CLAIM_DELETE_LABEL = "Delete";
+  var PAYE_CLAIM_SAVE_CHANGES_LABEL = "Save changes";
+  var PAYE_CLAIM_DELETE_CONFIRM_MESSAGE = "Delete this item? Its evidence is kept for recovery unless you added it in the last few minutes.";
+  var PAYE_CLAIM_EDIT_REVIEW_NOTE = "Saving changes sends it back to Needs review.";
+  var PRICE_WORK_EMPTY_MESSAGE = "No price work in this range.";
+  var EXPENSES_EMPTY_MESSAGE = "No expenses in this range.";
+  var PAYE_CLAIM_TITLE_MESSAGE = "Enter a name.";
+  var PAYE_CLAIM_AMOUNT_MESSAGE = "Enter an amount greater than zero.";
+  var PAYE_CLAIM_DATE_MESSAGE = "Choose a date.";
+  var PRICE_WORK_DATES_MESSAGE = "Choose the dates from and to (the same day is allowed).";
+  var PRICE_WORK_APPROVER_REQUIRED_MESSAGE = "Choose who approved this price work.";
+  var PRICE_WORK_APPROVER_INVALID_MESSAGE = "Choose an active admin or manager other than yourself.";
+  var PAYE_CLAIM_APPROVER_NOT_NOTIFIED_NOTE = "They are not notified; the report names them.";
+  var PAYE_CLAIM_TITLE_MAX = 200;
+  var PAYE_CLAIM_DETAILS_MAX = 4e3;
+  var PAYE_CLAIM_AMOUNT_MAX = 1e6;
+  var DAY_KEY10 = /^\d{4}-\d{2}-\d{2}$/;
+  function text49(value) {
+    return value == null ? "" : String(value).trim();
+  }
+  function record15(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  }
+  function round23(value) {
+    return Math.round((Number(value) || 0) * 100) / 100;
+  }
+  function amountOf2(value) {
+    if (value == null || value === "") return null;
+    const n = typeof value === "string" ? Number(value.replace(/[^0-9.-]/g, "")) : Number(value);
+    return Number.isFinite(n) ? round23(n) : null;
+  }
+  function draftAmount(value) {
+    return amountOf2(typeof value === "string" ? typedMoney(value).amount : value);
+  }
+  function isDayKey3(value) {
+    if (typeof value !== "string" || !DAY_KEY10.test(value)) return false;
+    const [y, m, d] = value.split("-").map(Number);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+  }
+  function jobNumberText(value) {
+    return typeof value === "number" && Number.isFinite(value) ? String(value) : text49(value);
+  }
+  function sameText(a, b) {
+    return idKey(a) === idKey(b) && idKey(a) !== "";
+  }
+  function priceWorkApproverCandidates(person, roster, options) {
+    if (!person || !idText(person.id)) return [];
+    const rows5 = roster || [];
+    const org = text49(options?.organizationId);
+    return lineManagerCandidates(person, rows5).filter((candidate) => {
+      const row4 = rows5.find((member) => idText(member?.id) === candidate.id);
+      if (!row4) return false;
+      if (org && !homeOrganizationIs(record15(row4).organizationId, org)) return false;
+      return candidate.level === "admin" || storedManager(row4);
+    });
+  }
+  var AGREED_MANAGER_SUGGESTIONS_MAX = 6;
+  function agreedManagerSuggestions(query, person, roster, options) {
+    const needle = text49(query).toLowerCase();
+    if (!needle) return [];
+    const names = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const candidate of priceWorkApproverCandidates(person, roster, options)) {
+      const name = text49(candidate.name);
+      const key11 = name.toLowerCase();
+      if (!name || key11 === needle || seen.has(key11) || !key11.includes(needle)) continue;
+      seen.add(key11);
+      names.push(name);
+      if (names.length >= AGREED_MANAGER_SUGGESTIONS_MAX) break;
+    }
+    return names;
+  }
+  function homeOrganizationIs(value, organizationId) {
+    const raw = typeof value === "string" ? value : value && typeof value === "object" && "path" in value ? String(value.path) : "";
+    const v = raw.trim().toLowerCase();
+    const org = organizationId.toLowerCase();
+    return v === org || v.endsWith(`organizations/${org}`);
+  }
+  function storedManager(row4) {
+    const data = record15(row4);
+    const on = (value) => value === true || value === 1;
+    const role = typeof data.role === "string" ? data.role.trim().toLowerCase() : record15(data.role).isManager === true ? "manager" : "";
+    return on(data.manager) || on(record15(data.permissions).manager) || role === "manager";
+  }
+  function amountError(value) {
+    if (typeof value === "string" && typedMoney(value).error) return typedMoney(value).error;
+    const amount = draftAmount(value);
+    return amount == null || amount <= 0 || amount > PAYE_CLAIM_AMOUNT_MAX ? PAYE_CLAIM_AMOUNT_MESSAGE : null;
+  }
+  function evidenceError(evidence, context) {
+    return claimEvidenceListError(evidence, {
+      organizationId: context.organizationId,
+      ownerUserIds: context.organizationId != null && context.userId != null ? [context.userId] : null
+    });
+  }
+  function priceWorkValidationError(draft, context) {
+    if (!text49(draft.title)) return PAYE_CLAIM_TITLE_MESSAGE;
+    const job = priceWorkJobNumberError(draft.jobNumber);
+    if (job) return job;
+    const start = text49(draft.startDate);
+    const end = text49(draft.endDate) || start;
+    if (!isDayKey3(start) || !isDayKey3(end) || end < start) return PRICE_WORK_DATES_MESSAGE;
+    const approver = text49(draft.approvedByUserId);
+    if (!approver) return PRICE_WORK_APPROVER_REQUIRED_MESSAGE;
+    const candidates = priceWorkApproverCandidates(context.person, context.roster, { organizationId: context.organizationId });
+    if (!candidates.some((row4) => row4.id === approver)) return PRICE_WORK_APPROVER_INVALID_MESSAGE;
+    const money2 = amountError(draft.amount);
+    if (money2) return money2;
+    return evidenceError(draft.evidence, { organizationId: context.organizationId ?? void 0, userId: context.organizationId != null ? context.person?.id : void 0 });
+  }
+  function expenseValidationError(draft, context) {
+    if (!text49(draft.title)) return PAYE_CLAIM_TITLE_MESSAGE;
+    if (!isDayKey3(text49(draft.date))) return PAYE_CLAIM_DATE_MESSAGE;
+    const money2 = amountError(draft.amount);
+    if (money2) return money2;
+    if (!draft.evidence || draft.evidence.length === 0) return EXPENSE_EVIDENCE_REQUIRED_MESSAGE;
+    return evidenceError(draft.evidence, { organizationId: context?.organizationId ?? void 0, userId: context?.userId ?? void 0 });
+  }
+  function payeClaimPersonFields(creatorUserId) {
+    const id2 = text49(creatorUserId);
+    return id2 ? { personUserId: id2 } : {};
+  }
+  function payeClaimPersonUserIdBackfill(input) {
+    const item = input.item;
+    if (!item || text49(item.personUserId)) return null;
+    const key11 = idKey(item.userId);
+    if (!key11) return null;
+    const users = (input.users || []).filter((row4) => row4 && text49(row4.id));
+    const own = users.find((row4) => idKey(row4.id) === key11);
+    if (own) return { personUserId: text49(own.id) };
+    const listed = (value) => Array.isArray(value) ? value.some((id2) => idKey(id2) === key11) : false;
+    const claims = users.filter((row4) => listed(row4.formerUserIds) || listed(row4.sameEmailUserIds));
+    const ids = Array.from(new Set(claims.map((row4) => text49(row4.id))));
+    return ids.length === 1 ? { personUserId: ids[0] } : null;
+  }
+  function priceWorkWriteFields(input) {
+    const userId = text49(input.userId);
+    if (!userId || idText(input.person?.id) !== userId) return null;
+    if (priceWorkValidationError(input.draft, { person: input.person, roster: input.roster, organizationId: input.organizationId })) return null;
+    const start = text49(input.draft.startDate);
+    const end = text49(input.draft.endDate) || start;
+    const approver = priceWorkApproverCandidates(input.person, input.roster, { organizationId: input.organizationId }).find((row4) => row4.id === text49(input.draft.approvedByUserId));
+    return {
+      userId,
+      title: text49(input.draft.title).slice(0, PAYE_CLAIM_TITLE_MAX),
+      details: text49(input.draft.details).slice(0, PAYE_CLAIM_DETAILS_MAX),
+      jobNumber: text49(input.draft.jobNumber).slice(0, PRICE_WORK_JOB_NUMBER_MAX),
+      startDate: start,
+      endDate: end,
+      approvedByUserId: approver?.id ?? "",
+      approvedByName: approver?.name ?? "",
+      amount: draftAmount(input.draft.amount),
+      currency: normalizeCurrencyCode(input.currency) ?? "GBP",
+      evidence: (input.draft.evidence || []).map(payeClaimEvidenceWriteFields),
+      createdBy: userId,
+      ...payeClaimPersonFields(userId)
+    };
+  }
+  function expenseWriteFields(input) {
+    const userId = text49(input.userId);
+    if (!userId) return null;
+    if (expenseValidationError(input.draft, { organizationId: input.organizationId, userId })) return null;
+    return {
+      userId,
+      title: text49(input.draft.title).slice(0, PAYE_CLAIM_TITLE_MAX),
+      details: text49(input.draft.details).slice(0, PAYE_CLAIM_DETAILS_MAX),
+      jobNumber: text49(input.draft.jobNumber).slice(0, 60),
+      date: text49(input.draft.date),
+      amount: draftAmount(input.draft.amount),
+      currency: normalizeCurrencyCode(input.currency) ?? "GBP",
+      evidence: (input.draft.evidence || []).map(payeClaimEvidenceWriteFields),
+      createdBy: userId,
+      ...payeClaimPersonFields(userId)
+    };
+  }
+  var PRICE_WORK_EDIT_FIELDS = ["title", "details", "jobNumber", "startDate", "endDate", "approvedByUserId", "approvedByName", "amount", "evidence"];
+  var EXPENSE_EDIT_FIELDS = ["title", "details", "jobNumber", "date", "amount", "evidence"];
+  function changedClaimFields(stored, next, keys) {
+    const set = {};
+    const current = stored;
+    for (const key11 of keys) {
+      if (key11 === "evidence") {
+        const nextEvidence = Array.isArray(next.evidence) ? next.evidence : [];
+        const same = claimEvidenceSameList(stored.evidence, nextEvidence) && stored.evidence.every((entry, index) => entry.name === text49(nextEvidence[index]?.name));
+        if (!same) set.evidence = next.evidence;
+        continue;
+      }
+      if (key11 === "amount") {
+        if (round23(Number(current.amount)) !== round23(Number(next.amount))) set.amount = next.amount;
+        continue;
+      }
+      if (text49(current[key11]) !== text49(next[key11])) set[key11] = next[key11];
+    }
+    return { set, remove: [] };
+  }
+  function canEditPayeClaim(viewerId, item) {
+    return canWritePayeClaim(viewerId, item);
+  }
+  function priceWorkUpdateWriteFields(input) {
+    if (!canEditPayeClaim(input.userId, input.item)) return null;
+    const next = priceWorkWriteFields({
+      userId: input.userId,
+      draft: input.draft,
+      person: input.person,
+      roster: input.roster,
+      currency: input.item.currency || "GBP",
+      organizationId: input.organizationId
+    });
+    if (!next) return null;
+    return changedClaimFields(input.item, next, PRICE_WORK_EDIT_FIELDS);
+  }
+  function expenseUpdateWriteFields(input) {
+    if (!canEditPayeClaim(input.userId, input.item)) return null;
+    const next = expenseWriteFields({ userId: input.userId, draft: input.draft, currency: input.item.currency || "GBP", organizationId: input.organizationId });
+    if (!next) return null;
+    return changedClaimFields(input.item, next, EXPENSE_EDIT_FIELDS);
+  }
+  function payeClaimEditDraft(item) {
+    if (item.kind === "priceWork") {
+      return {
+        title: item.title,
+        details: item.details,
+        jobNumber: item.jobNumber,
+        startDate: item.startDate,
+        endDate: item.endDate || item.startDate,
+        approvedByUserId: item.approvedByUserId,
+        amount: item.amount,
+        evidence: item.evidence.map((entry) => ({ ...entry }))
+      };
+    }
+    return {
+      title: item.title,
+      details: item.details,
+      jobNumber: item.jobNumber,
+      date: item.date,
+      amount: item.amount,
+      evidence: item.evidence.map((entry) => ({ ...entry }))
+    };
+  }
+  function baseOf(docId, row4, organizationId) {
+    return {
+      id: text49(docId),
+      userId: text49(row4.userId),
+      title: text49(row4.title),
+      details: text49(row4.details),
+      amount: amountOf2(row4.amount) ?? 0,
+      currency: normalizeCurrencyCode(row4.currency) ?? "",
+      evidence: parsePayeClaimEvidence(row4.evidence, { userId: row4.userId, organizationId }),
+      createdAtMs: documentInstantMs(row4.createdAt),
+      createdBy: text49(row4.createdBy),
+      personUserId: text49(row4.personUserId) || null
+    };
+  }
+  function parsePriceWorkDocument(docId, data, options) {
+    const row4 = record15(data);
+    const zone3 = zoneOrLondon(options?.timeZone);
+    const startDate = documentDayKey(row4.startDate, zone3) ?? "";
+    const endRaw = documentDayKey(row4.endDate, zone3) || startDate;
+    const [a, b] = startDate && endRaw && endRaw < startDate ? [endRaw, startDate] : [startDate, endRaw];
+    return {
+      ...baseOf(docId, row4, options?.organizationId),
+      kind: "priceWork",
+      jobNumber: jobNumberText(row4.jobNumber),
+      startDate: a,
+      endDate: b,
+      approvedByUserId: text49(row4.approvedByUserId),
+      approvedByName: text49(row4.approvedByName)
+    };
+  }
+  function parseExpenseDocument(docId, data, options) {
+    const row4 = record15(data);
+    const zone3 = zoneOrLondon(options?.timeZone);
+    return {
+      ...baseOf(docId, row4, options?.organizationId),
+      kind: "expense",
+      jobNumber: text49(row4.jobNumber),
+      date: documentDayKey(row4.date, zone3) ?? ""
+    };
+  }
+  function payeClaimDayKey(item) {
+    return item.kind === "expense" ? item.date : item.startDate;
+  }
+  function payeClaimsInRange(items, range) {
+    if (!range || !isDayKey3(range.start) || !isDayKey3(range.end)) return [];
+    const out = (items || []).filter((item) => {
+      if (item.kind === "expense") return isDayKey3(item.date) && item.date >= range.start && item.date <= range.end;
+      const start = item.startDate;
+      const end = item.endDate || start;
+      return isDayKey3(start) && start <= range.end && end >= range.start;
+    });
+    return out.sort(
+      (a, b) => payeClaimDayKey(a).localeCompare(payeClaimDayKey(b)) || a.title.localeCompare(b.title, "en", { sensitivity: "base" }) || a.id.localeCompare(b.id)
+    );
+  }
+  function payeClaimsTotal(items) {
+    return round23((items || []).reduce((sum, item) => sum + (Number(item.amount) || 0), 0));
+  }
+  function payeClaimReportReady(items) {
+    return (items || []).length > 0;
+  }
+  function payeClaimListRow(item, currency) {
+    const code = item.currency || currency;
+    const subtitle = item.kind === "expense" ? [formatPaymentRunDay(item.date), item.jobNumber].filter(Boolean).join(" \xB7 ") : [
+      item.startDate === item.endDate || !item.endDate ? formatPaymentRunDay(item.startDate) : `${formatPaymentRunDay(item.startDate)} \u2013 ${formatPaymentRunDay(item.endDate)}`,
+      priceWorkJobNumberText(item.jobNumber),
+      item.approvedByName ? `Approved by ${item.approvedByName}` : ""
+    ].filter(Boolean).join(" \xB7 ");
+    return { title: item.title || "Untitled", figure: formatMoney(item.amount, code), subtitle };
+  }
+  function canViewPayeClaims(viewer, subject, roster) {
+    if (!viewer || !subject || !idText(viewer.id) || !idText(subject.id)) return false;
+    if (viewer.isActive === false) return false;
+    const members = roster || [];
+    const viewerIds = new Set(personIdSet(viewer, members).map(idKey));
+    if (viewerIds.has(idKey(subject.id))) return true;
+    if (isAdminOutsideOperativeMode(viewer)) return true;
+    const managers = lineManagerIds(subject, members).map(idKey);
+    if (!managers.some((id2) => viewerIds.has(id2))) return false;
+    const member = members.find((row4) => sameText(row4.id, viewer.id));
+    return member ? rosterMemberActive(member) : true;
+  }
+  function canWritePayeClaim(viewerId, item) {
+    const viewer = text49(viewerId);
+    return Boolean(viewer) && Boolean(item) && text49(item?.userId) === viewer;
+  }
+  function timesheetClaimLatestSheets(sheets) {
+    const latest = /* @__PURE__ */ new Map();
+    for (const sheet of sheets || []) {
+      const ref = parseTimesheetRevisionDocId(sheet?.id);
+      if (!ref) continue;
+      latest.set(ref.baseDocumentId, Math.max(latest.get(ref.baseDocumentId) ?? 0, ref.revision));
+    }
+    return (sheets || []).filter((sheet) => {
+      const ref = parseTimesheetRevisionDocId(sheet?.id);
+      return !ref || latest.get(ref.baseDocumentId) === ref.revision;
+    });
+  }
+  function timesheetClaimRows(sheets, kind, range) {
+    if (!range || !isDayKey3(range.start) || !isDayKey3(range.end)) return [];
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const sheet of timesheetClaimLatestSheets(sheets)) {
+      if (kind === "expense") {
+        for (const entry of sheet.entries.expenseEntries) {
+          const day2 = entry.dayKey || "";
+          if (!day2 || day2 < range.start || day2 > range.end || seen.has(idKey(entry.id))) continue;
+          seen.add(idKey(entry.id));
+          out.push({
+            id: entry.id,
+            sheetId: text49(sheet.id),
+            kind,
+            title: entry.title,
+            details: entry.details,
+            jobNumber: entry.jobNumber,
+            amount: round23(entry.managerRevisedAmount ?? entry.amount),
+            startDate: day2,
+            endDate: day2,
+            approvedByName: "",
+            receiptName: entry.receiptName,
+            evidence: entry.evidence ?? [],
+            managerDecision: entry.managerDecision
+          });
+        }
+      } else {
+        for (const entry of sheet.entries.priceWorkEntries) {
+          const start = entry.startDayKey || "";
+          const end = entry.endDayKey && entry.endDayKey >= start ? entry.endDayKey : start;
+          if (!start || start > range.end || end < range.start || seen.has(idKey(entry.id))) continue;
+          seen.add(idKey(entry.id));
+          out.push({
+            id: entry.id,
+            sheetId: text49(sheet.id),
+            kind,
+            title: entry.title,
+            details: entry.details,
+            jobNumber: entry.jobNumber,
+            amount: round23(entry.managerRevisedAmount ?? entry.amount),
+            startDate: start,
+            endDate: end,
+            approvedByName: entry.agreedManagerName,
+            receiptName: null,
+            evidence: entry.evidence ?? [],
+            managerDecision: entry.managerDecision
+          });
+        }
+      }
+    }
+    return out.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  }
+  function payeClaimReportSnapshot(input) {
+    const items = input.items.filter((item) => item.kind === input.kind).map((item) => ({
+      id: item.id,
+      title: item.title,
+      details: item.details,
+      jobNumber: item.jobNumber,
+      startDate: item.kind === "expense" ? item.date : item.startDate,
+      endDate: item.kind === "expense" ? item.date : item.endDate || item.startDate,
+      approvedByName: item.kind === "priceWork" ? item.approvedByName : "",
+      amount: round23(item.amount),
+      evidence: item.evidence.map((entry) => ({ ...entry }))
+    }));
+    return {
+      userId: text49(input.userId),
+      userName: text49(input.userName),
+      companyName: text49(input.companyName),
+      kind: input.kind,
+      rangeStart: text49(input.rangeStart),
+      rangeEnd: text49(input.rangeEnd),
+      currency: normalizeCurrencyCode(input.currency) ?? "GBP",
+      items,
+      totals: {
+        amount: payeClaimsTotal(items),
+        itemCount: items.length,
+        evidenceCount: items.reduce((sum, item) => sum + item.evidence.length, 0)
+      },
+      generatedBy: text49(input.generatedBy)
+    };
+  }
+  function parsePayeClaimReportDocument(docId, data) {
+    const row4 = record15(data);
+    const kind = text49(row4.kind) === "priceWork" ? "priceWork" : "expense";
+    const owner = { userId: row4.userId };
+    const items = (Array.isArray(row4.items) ? row4.items : []).map((raw) => {
+      const r = record15(raw);
+      const start = isDayKey3(text49(r.startDate)) ? text49(r.startDate) : "";
+      return {
+        id: text49(r.id),
+        title: text49(r.title),
+        details: text49(r.details),
+        jobNumber: text49(r.jobNumber),
+        startDate: start,
+        endDate: isDayKey3(text49(r.endDate)) ? text49(r.endDate) : start,
+        approvedByName: text49(r.approvedByName),
+        amount: amountOf2(r.amount) ?? 0,
+        evidence: parsePayeClaimEvidence(r.evidence, owner)
+      };
+    });
+    const totals = record15(row4.totals);
+    return {
+      id: text49(docId),
+      userId: text49(row4.userId),
+      userName: text49(row4.userName),
+      companyName: text49(row4.companyName),
+      kind,
+      rangeStart: isDayKey3(text49(row4.rangeStart)) ? text49(row4.rangeStart) : "",
+      rangeEnd: isDayKey3(text49(row4.rangeEnd)) ? text49(row4.rangeEnd) : "",
+      currency: normalizeCurrencyCode(row4.currency) ?? "GBP",
+      items,
+      totals: {
+        amount: amountOf2(totals.amount) ?? payeClaimsTotal(items),
+        itemCount: Number(totals.itemCount) || items.length,
+        evidenceCount: Number(totals.evidenceCount) || items.reduce((sum, item) => sum + item.evidence.length, 0)
+      },
+      generatedBy: text49(row4.generatedBy),
+      generatedAtMs: documentInstantMs(row4.generatedAt)
+    };
+  }
+  function dateText(start, end) {
+    if (!start) return "";
+    return !end || end === start ? formatPaymentRunDay(start) : `${formatPaymentRunDay(start)} \u2013 ${formatPaymentRunDay(end)}`;
+  }
+  var PRICE_WORK_REPORT_COLUMNS = ["From \u2013 To", "Job number", "Name", "Approved by", "Amount"];
+  var EXPENSES_REPORT_COLUMNS = ["Date", "Job number", "Name", EXPENSE_AMOUNT_LABEL];
+  function payeClaimReportRows(snapshot, options) {
+    const priceWork = snapshot.kind === "priceWork";
+    const rows5 = snapshot.items.map((item) => {
+      const date = dateText(item.startDate, item.endDate);
+      const jobNumber = priceWork ? priceWorkJobNumberText(item.jobNumber) : text49(item.jobNumber);
+      const approvedBy = priceWork ? text49(item.approvedByName) : "";
+      const evidenceNote = item.evidence.length > 0 ? `Evidence: ${item.evidence.length} (${item.evidence.map((entry) => entry.name).join(", ")})` : "";
+      const amount = formatMoney(item.amount, snapshot.currency);
+      return {
+        heading: [date, jobNumber, item.title].filter(Boolean).join(" \xB7 "),
+        figure: amount,
+        lines: [item.details, approvedBy ? `Approved by ${approvedBy}` : "", evidenceNote].filter(Boolean),
+        itemId: text49(item.id),
+        date,
+        jobNumber,
+        name: text49(item.title),
+        approvedBy,
+        amount,
+        description: text49(item.details),
+        evidenceNote
+      };
+    });
+    const documentTitle = priceWork ? PRICE_WORK_REPORT_TITLE : EXPENSES_REPORT_TITLE;
+    const totalLabel = priceWork ? PRICE_WORK_TOTAL_LABEL : EXPENSES_TOTAL_LABEL;
+    const totalAmount = formatMoney(snapshot.totals.amount, snapshot.currency);
+    const period = `${formatPaymentRunDay(snapshot.rangeStart)} \u2013 ${formatPaymentRunDay(snapshot.rangeEnd)}`;
+    const companyName = text49(snapshot.companyName);
+    const personName = text49(snapshot.userName);
+    return {
+      title: `${documentTitle} \xB7 ${personName}`,
+      subtitle: period,
+      rows: rows5,
+      total: `${totalLabel}: ${totalAmount}`,
+      empty: priceWork ? PRICE_WORK_EMPTY_MESSAGE : EXPENSES_EMPTY_MESSAGE,
+      documentTitle,
+      companyName,
+      personName,
+      period,
+      ...reportGeneratedText({
+        generatedAtMs: snapshot.generatedAtMs,
+        nowMs: options?.nowMs,
+        timeZone: options?.timeZone,
+        generatedBy: snapshot.generatedBy,
+        userId: snapshot.userId,
+        userName: snapshot.userName,
+        generatedByName: options?.generatedByName
+      }),
+      columns: [...priceWork ? PRICE_WORK_REPORT_COLUMNS : EXPENSES_REPORT_COLUMNS],
+      totalLabel,
+      totalAmount,
+      itemCount: Number(snapshot.totals.itemCount) || snapshot.items.length,
+      evidenceCount: Number(snapshot.totals.evidenceCount) || snapshot.items.reduce((sum, item) => sum + item.evidence.length, 0),
+      footer: [companyName, documentTitle, personName].filter(Boolean).join(" \xB7 ")
+    };
+  }
+  function payeClaimEvidencePages(snapshot) {
+    const priceWork = snapshot.kind === "priceWork";
+    const out = [];
+    for (const item of snapshot.items) {
+      const date = dateText(item.startDate, item.endDate);
+      const amount = formatMoney(item.amount, snapshot.currency);
+      item.evidence.forEach((entry, index) => {
+        const evidenceTitle = `Evidence ${index + 1} of ${item.evidence.length}: ${entry.name}${entry.kind === "personalSiteAudit" ? " (personal site audit copy)" : ""}`;
+        out.push({
+          itemId: item.id,
+          heading: [item.title, date, amount].filter(Boolean).join(" \xB7 "),
+          details: [evidenceTitle, item.details].filter(Boolean),
+          path: entry.path,
+          name: entry.name,
+          contentType: entry.contentType,
+          drawAs: payeClaimEvidenceDrawAs(entry),
+          itemName: text49(item.title) || "Untitled",
+          date,
+          jobNumber: priceWork ? priceWorkJobNumberText(item.jobNumber) : text49(item.jobNumber),
+          approvedBy: priceWork ? text49(item.approvedByName) : "",
+          amount,
+          evidenceTitle,
+          notes: [text49(item.details)].filter(Boolean)
+        });
+      });
+    }
+    return out;
+  }
+  function payeClaimReportsOfKind(reports, kind) {
+    return (reports || []).filter((row4) => row4.kind === kind).sort((a, b) => (b.generatedAtMs ?? 0) - (a.generatedAtMs ?? 0) || b.rangeEnd.localeCompare(a.rangeEnd));
+  }
+  var PAYE_CLAIM_REPORT_PDF_FAILED_MESSAGE = "The report was saved but the PDF could not be made.";
+  function payeClaimReportNotice(input) {
+    if (!input.pdfMade) return PAYE_CLAIM_REPORT_PDF_FAILED_MESSAGE;
+    const first = input.delivery === "downloaded" ? "Report downloaded." : "Report ready.";
+    const notDrawn = Number(input.notDrawn ?? 0);
+    return notDrawn > 0 ? `${first} ${notDrawn} piece(s) of evidence could not be shown in the PDF and are listed instead.` : `${first} Send it to payroll yourself.`;
+  }
+  function payeClaimEvidencePagesText(pages) {
+    return pages === 1 ? "The file's page follows." : `The file's ${pages} pages follow.`;
+  }
+  var PAYE_CLAIM_REPORT_CAPTIONS = {
+    company: "Company",
+    name: "Name",
+    generated: "Generated",
+    period: "Period",
+    items: "Items",
+    evidence: "Evidence",
+    date: "Date",
+    jobNumber: "Job number",
+    amount: "Amount",
+    approvedBy: "Approved by",
+    agreedWith: "Agreed with"
+  };
+
+  // lib/canonical/figureDates.ts
+  var STORED_DATE_UNREAD_MESSAGE = "A stored date could not be read.";
+  var isRow2 = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  var rows3 = (value) => Array.isArray(value) ? value.filter(isRow2) : [];
+  var anyOf = (row4, keys) => keys.some((key11) => dateOffCalendar(row4[key11]));
+  var firstOf = (row4, keys) => dateOffCalendar(row4[keys.find((key11) => row4[key11] != null && row4[key11] !== "") ?? ""]);
+  var CHECKS = {
+    bookings: (row4) => dateOffCalendar(row4.date),
+    managerSiteBookings: (row4) => dateOffCalendar(row4.date),
+    subcontractorBookings: (row4) => dateOffCalendar(row4.date),
+    holidayBookings: (row4) => firstOf(row4, HOLIDAY_DOCUMENT_KEYS.start) || firstOf(row4, HOLIDAY_DOCUMENT_KEYS.end),
+    [PAY_RATE_HISTORY_COLLECTION]: (row4) => dateOffCalendar(row4.effectiveAt),
+    [PRICE_WORK_ITEMS_COLLECTION]: (row4) => anyOf(row4, ["startDate", "endDate"]),
+    [EXPENSE_ITEMS_COLLECTION]: (row4) => dateOffCalendar(row4.date),
+    // A timesheet: its days and those of what it claims. Its signatures and export are read with `doneInstantMs`.
+    settings: (row4) => anyOf(row4, ["weekStart", "weekEnd"]) || [...rows3(row4.expenseEntries), ...rows3(row4.priceWorkEntries), ...rows3(row4.lateExtras)].some((entry) => anyOf(entry, ["date", "startDate", "endDate"]))
+  };
+  function recordDatesOffCalendar(collection, data) {
+    return Boolean(data) && (CHECKS[collection]?.(data) ?? false);
+  }
+  function employmentTypeChangeUnread(person) {
+    if (!person?.employmentTypeTransitionFrom) return false;
+    const at4 = person.employmentTypeEffectiveAt ?? person.employmentTypeEffectiveAtMs;
+    return at4 == null || at4 === "" || dateOffCalendar(at4);
+  }
+
   // lib/canonical/worksLists.ts
   var WORKS_TABS = ["active", "upcoming", "completed", "all"];
   function idKey8(value) {
@@ -30704,10 +31657,10 @@ var ProjectPlannerCanonical = (() => {
   function emailKey5(value) {
     return typeof value === "string" ? value.trim().toLowerCase() : "";
   }
-  var DAY_KEY10 = /^\d{4}-\d{2}-\d{2}$/;
+  var DAY_KEY11 = /^\d{4}-\d{2}-\d{2}$/;
   function instantDayKey(value, timeZone) {
     if (value == null || value === "") return null;
-    if (typeof value === "string" && DAY_KEY10.test(value.trim())) return value.trim();
+    if (typeof value === "string" && DAY_KEY11.test(value.trim())) return value.trim();
     let ms = null;
     if (typeof value === "number") ms = value;
     else if (value instanceof Date) ms = value.getTime();
@@ -30715,8 +31668,8 @@ var ProjectPlannerCanonical = (() => {
     else if (typeof value === "object" && value && typeof value.getTime === "function") {
       ms = Number(value.getTime());
     }
-    if (ms == null || !Number.isFinite(ms)) return null;
-    return dayKeyInZone(new Date(ms), timeZone);
+    const read = calendarInstantMs(ms);
+    return read == null ? null : dayKeyInZone(new Date(read), timeZone);
   }
   function jobDayKeys(job, timeZone) {
     const zone3 = zoneOrLondon(timeZone);
@@ -30787,11 +31740,11 @@ var ProjectPlannerCanonical = (() => {
     if (!viewer?.role?.isOperativeMode) return false;
     const jobCount = Number(input?.jobCount);
     if (!Number.isFinite(jobCount) || jobCount <= 0) return false;
-    const rows4 = (Array.isArray(input?.operatives) ? input.operatives : []).filter(
+    const rows5 = (Array.isArray(input?.operatives) ? input.operatives : []).filter(
       (row4) => Boolean(row4 && typeof row4.id === "string" && row4.id.trim()) && !isPlaceholderOperativeRosterRow(row4)
     );
-    const theirs = new Set(worksListPersonIds(viewer, { operatives: rows4 }).map(idKey8));
-    return !rows4.some((row4) => theirs.has(idKey8(row4.id)));
+    const theirs = new Set(worksListPersonIds(viewer, { operatives: rows5 }).map(idKey8));
+    return !rows5.some((row4) => theirs.has(idKey8(row4.id)));
   }
   function taskAssigneeIds(task) {
     return [
@@ -30823,6 +31776,15 @@ var ProjectPlannerCanonical = (() => {
     }
     for (const id2 of context?.deadlineJobIds || []) add(id2);
     return out;
+  }
+  function jobReadIds(viewer, context) {
+    if (!viewer || !viewer.role || readsEveryBooking(viewer)) return [];
+    const ids = [
+      ...(context?.bookings || []).map((booking) => bookingJobId(booking ? { collection: "bookings", projectId: booking.projectId } : null)),
+      ...(context?.managerSiteBookings || []).map((booking) => bookingJobId(booking ? { collection: "managerSiteBookings", locationType: booking.locationType, locationId: booking.locationId } : null)),
+      ...operativeJobIds(viewer, { ...context, bookings: [] })
+    ];
+    return [...new Set(ids.filter((id2) => Boolean(id2)))].sort();
   }
   function hiddenFrom(list5, viewerIds) {
     return (list5 || []).some((id2) => viewerIds.has(idKey8(id2)));
@@ -30977,13 +31939,13 @@ var ProjectPlannerCanonical = (() => {
   }
   function timesheetTotals(input) {
     const sheet = input.sheet && typeof input.sheet === "object" ? input.sheet : {};
-    const rows4 = timesheetInvoiceRows(input);
+    const rows5 = timesheetInvoiceRows(input);
     let labour = 0;
     let standardLabour = 0;
     let overtimeLabour = 0;
     let priceWork = 0;
     let expenses = 0;
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       if (row4.kind === "labour") {
         labour += row4.amount;
         const split = row4.review && row4.review.revisedStandardAmount != null && row4.review.revisedStandardHours != null;
@@ -31016,12 +31978,12 @@ var ProjectPlannerCanonical = (() => {
     }
     const withBookingFigures = byBookingStandard.size > 0;
     const reviewedLines = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       if (row4.kind === "labour" && row4.source === "live" && row4.review && row4.review.revisedStandardHours != null && row4.review.revisedOvertimeHours != null) {
         reviewedLines.set(normalizeDocumentId(row4.id), row4.review);
       }
     }
-    const liveRowIds = new Set(rows4.filter((row4) => row4.kind === "labour" && row4.source === "live").map((row4) => normalizeDocumentId(row4.id)));
+    const liveRowIds = new Set(rows5.filter((row4) => row4.kind === "labour" && row4.source === "live").map((row4) => normalizeDocumentId(row4.id)));
     const declinedByInvoice = (line) => !liveRowIds.has(normalizeDocumentId(line.id)) && payrollLineReview(sheet, line.id, line)?.decision === "declined";
     const groupOf = (line) => payrollLineBookingKey(line);
     const bookingGroups = /* @__PURE__ */ new Map();
@@ -31113,8 +32075,8 @@ var ProjectPlannerCanonical = (() => {
       submittedExpenses: round9(submittedExpenses),
       submittedExtras: round9(submittedPriceWork + submittedExpenses),
       pendingEntries,
-      source: rows4.some((row4) => row4.source === "override") || hasOverride(sheet) ? "override" : "live",
-      invoiceRowCount: rows4.length
+      source: rows5.some((row4) => row4.source === "override") || hasOverride(sheet) ? "override" : "live",
+      invoiceRowCount: rows5.length
     };
   }
   function hasOverride(sheet) {
@@ -31151,7 +32113,7 @@ var ProjectPlannerCanonical = (() => {
     const statuses = new Set((input.statuses && input.statuses.length > 0 ? input.statuses : ["approved"]).map((s) => normalizeHolidayStatus(s)));
     const nonWorking = input.nonWorkingDayKeys ?? [];
     const range = { startDayKey: year.startDayKey, endDayKey: year.endDayKey };
-    const rows4 = [];
+    const rows5 = [];
     for (const record26 of input.records || []) {
       if (!record26) continue;
       const mine = record26.userId != null && ids.has(normalizeDocumentId(record26.userId)) || record26.operativeId != null && ids.has(normalizeDocumentId(record26.operativeId));
@@ -31163,15 +32125,15 @@ var ProjectPlannerCanonical = (() => {
       const end = endRaw && endRaw >= start ? endRaw : start;
       if (!start || end < range.startDayKey || start > range.endDayKey) continue;
       const days = leaveReportDayCount({ startDayKey: start, endDayKey: end, timeSlot: record26.timeSlot }, range, zone3, nonWorking);
-      rows4.push({ id: String(record26.id ?? ""), startDayKey: start, endDayKey: end, timeSlot: normalizeHolidayTimeSlot(record26.timeSlot), status, days });
+      rows5.push({ id: String(record26.id ?? ""), startDayKey: start, endDayKey: end, timeSlot: normalizeHolidayTimeSlot(record26.timeSlot), status, days });
     }
-    rows4.sort((a, b) => a.startDayKey === b.startDayKey ? a.id.localeCompare(b.id) : a.startDayKey < b.startDayKey ? 1 : -1);
+    rows5.sort((a, b) => a.startDayKey === b.startDayKey ? a.id.localeCompare(b.id) : a.startDayKey < b.startDayKey ? 1 : -1);
     return {
       startDayKey: year.startDayKey,
       endDayKey: year.endDayKey,
       yearKey: year.yearKey,
-      rows: rows4,
-      totalDays: snapLeaveDays(rows4.reduce((sum, row4) => sum + row4.days, 0))
+      rows: rows5,
+      totalDays: snapLeaveDays(rows5.reduce((sum, row4) => sum + row4.days, 0))
     };
   }
   function leaveReportYears(input) {
@@ -31332,7 +32294,7 @@ var ProjectPlannerCanonical = (() => {
   }
 
   // lib/canonical/managerCoverage.ts
-  function round23(value) {
+  function round24(value) {
     return Math.round(value * 100) / 100;
   }
   function managerCoverageHours(input) {
@@ -31348,7 +32310,7 @@ var ProjectPlannerCanonical = (() => {
     }
     const blocks = mergeMinuteIntervals(intervals).map((block) => ({ start: block.start, end: block.end }));
     const base = {
-      paidDayHours: round23(paidDay),
+      paidDayHours: round24(paidDay),
       blocks,
       requiredHours: coverage.requiredHours,
       coveredHours: coverage.coveredHours,
@@ -31361,7 +32323,7 @@ var ProjectPlannerCanonical = (() => {
     );
     const day2 = standardDayWindow(policy);
     const spansDay = blocks.some((block) => block.start <= day2.start && block.end >= day2.end);
-    if (plainFullDay || spansDay) return { ...base, paidHours: round23(paidDay) };
+    if (plainFullDay || spansDay) return { ...base, paidHours: round24(paidDay) };
     let paid = 0;
     for (const block of blocks) {
       const noBreak = intervals.some((row4) => row4.noBreak && row4.start < block.end && row4.end > block.start);
@@ -31378,7 +32340,7 @@ var ProjectPlannerCanonical = (() => {
       });
       paid += result2.workedHours;
     }
-    return { ...base, paidHours: round23(paid) };
+    return { ...base, paidHours: round24(paid) };
   }
   function bookedWorkedHours(input) {
     const bookings = (input.bookings || []).filter(Boolean);
@@ -31411,7 +32373,7 @@ var ProjectPlannerCanonical = (() => {
         timeZone: input.timeZone
       }).workedHours;
     }
-    return round23(worked);
+    return round24(worked);
   }
 
   // lib/canonical/rosterLists.ts
@@ -31425,10 +32387,10 @@ var ProjectPlannerCanonical = (() => {
     return `${String(row4.firstName ?? "").trim()} ${String(row4.surname ?? row4.lastName ?? "").trim()}`.trim();
   }
   function rosterListFor(kind, roster, claimedEmails) {
-    const rows4 = (roster || []).filter((row4) => row4 && idText(row4.id));
+    const rows5 = (roster || []).filter((row4) => row4 && idText(row4.id));
     const byId2 = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) if (!byId2.has(idText(row4.id))) byId2.set(idText(row4.id), row4);
-    const docs = rows4.map((row4) => ({
+    for (const row4 of rows5) if (!byId2.has(idText(row4.id))) byId2.set(idText(row4.id), row4);
+    const docs = rows5.map((row4) => ({
       id: idText(row4.id),
       email: row4.email ?? "",
       passwordSet: row4.passwordSet ?? void 0,
@@ -31478,14 +32440,14 @@ var ProjectPlannerCanonical = (() => {
 
   // lib/canonical/homeOverview.ts
   function personFolder(roster) {
-    const rows4 = (roster || []).filter((row4) => row4 && idText(row4.id));
+    const rows5 = (roster || []).filter((row4) => row4 && idText(row4.id));
     const cache = /* @__PURE__ */ new Map();
     return (id2) => {
       const key11 = idKey(id2);
       if (!key11) return "";
       const hit = cache.get(key11);
       if (hit != null) return hit;
-      const ids = personIdSet({ id: idText(id2) }, rows4).map(idKey).filter(Boolean).sort();
+      const ids = personIdSet({ id: idText(id2) }, rows5).map(idKey).filter(Boolean).sort();
       const folded = ids[0] || key11;
       for (const each of ids) cache.set(each, folded);
       cache.set(key11, folded);
@@ -31620,9 +32582,9 @@ var ProjectPlannerCanonical = (() => {
   }
   function qualificationExpiryCount(input) {
     const only = input.operativeIds ? new Set(input.operativeIds.map(idKey).filter(Boolean)) : null;
-    const rows4 = qualificationExpiryRows(input).filter((row4) => !only || only.has(idKey(row4.operativeId)));
-    const expired = rows4.filter((row4) => row4.daysUntilExpiry < 0).length;
-    return { expired, expiringSoon: rows4.length - expired, total: rows4.length };
+    const rows5 = qualificationExpiryRows(input).filter((row4) => !only || only.has(idKey(row4.operativeId)));
+    const expired = rows5.filter((row4) => row4.daysUntilExpiry < 0).length;
+    return { expired, expiringSoon: rows5.length - expired, total: rows5.length };
   }
 
   // lib/canonical/homeUpNext.ts
@@ -31658,7 +32620,7 @@ var ProjectPlannerCanonical = (() => {
         (input.operatives || []).filter((row4) => row4 && idText(row4.id))
       ).map(idKey).filter(Boolean)
     );
-    const rows4 = [];
+    const rows5 = [];
     const add = (booking, kind, ids) => {
       if (!booking || !idText(booking.id)) return;
       if (!ids.has(idKey(booking.personId))) return;
@@ -31671,7 +32633,7 @@ var ProjectPlannerCanonical = (() => {
         day2
       );
       const start = interval2?.start ?? slotInterval({ timeSlot: "FULL DAY" }, day2)?.start ?? 0;
-      rows4.push({
+      rows5.push({
         id: idText(booking.id),
         kind,
         dayKey,
@@ -31682,8 +32644,8 @@ var ProjectPlannerCanonical = (() => {
     };
     for (const booking of input.bookings || []) add(booking, "labour", labourIds);
     for (const booking of input.managerSiteBookings || []) add(booking, "manager", managerIds);
-    rows4.sort((a, b) => a.dayKey < b.dayKey ? -1 : a.dayKey > b.dayKey ? 1 : a.startMinutes - b.startMinutes || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const limited = rows4.slice(0, Math.max(0, Number(input.limit ?? 48) || 0));
+    rows5.sort((a, b) => a.dayKey < b.dayKey ? -1 : a.dayKey > b.dayKey ? 1 : a.startMinutes - b.startMinutes || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const limited = rows5.slice(0, Math.max(0, Number(input.limit ?? 48) || 0));
     const byDay = /* @__PURE__ */ new Map();
     for (const row4 of limited) {
       const list5 = byDay.get(row4.dayKey) ?? [];
@@ -32018,10 +32980,10 @@ var ProjectPlannerCanonical = (() => {
     });
   }
   function jobBookedPersonFolder(people, formerPeople) {
-    const rows4 = (people || []).filter((row4) => row4 && idText(row4.id));
-    const fold = personFolder(rows4);
+    const rows5 = (people || []).filter((row4) => row4 && idText(row4.id));
+    const fold = personFolder(rows5);
     const known2 = /* @__PURE__ */ new Set();
-    for (const row4 of rows4) for (const id2 of [row4.id, ...row4.formerUserIds || [], ...row4.sameEmailUserIds || []]) known2.add(idKey(id2));
+    for (const row4 of rows5) for (const id2 of [row4.id, ...row4.formerUserIds || [], ...row4.sameEmailUserIds || []]) known2.add(idKey(id2));
     return (personId2) => {
       const key11 = idKey(personId2);
       if (!key11 || known2.has(key11) || !formerPeople?.length) return fold(personId2);
@@ -32069,8 +33031,8 @@ var ProjectPlannerCanonical = (() => {
     }
     return [...byId2.values()];
   }
-  function openVariationCount(rows4) {
-    return (rows4 || []).filter((row4) => row4 && row4.isDeleted !== true && idKey(row4.status) === "open").length;
+  function openVariationCount(rows5) {
+    return (rows5 || []).filter((row4) => row4 && row4.isDeleted !== true && idKey(row4.status) === "open").length;
   }
 
   // lib/canonical/overtimeChoices.ts
@@ -32087,11 +33049,11 @@ var ProjectPlannerCanonical = (() => {
     changed: "Changed",
     needsMark: "Changed \u2014 tick or cross it"
   };
-  function text48(value) {
+  function text50(value) {
     return value == null ? "" : String(value).trim();
   }
   function clock3(value) {
-    const minutes = parseClockMinutes(text48(value));
+    const minutes = parseClockMinutes(text50(value));
     return minutes == null ? "" : formatClockMinutes(minutes);
   }
   function multiplierOf3(value) {
@@ -32248,8 +33210,8 @@ var ProjectPlannerCanonical = (() => {
           booking: input.booking,
           organization: input.organization,
           timeZone: input.timeZone,
-          start: text48(input.booking.workStartTime),
-          end: text48(input.booking.workEndTime),
+          start: text50(input.booking.workStartTime),
+          end: text50(input.booking.workEndTime),
           multiplier: multiplierOf3(input.booking.otMultiplierOverride)
         });
         oldFigure = preview.beforeText;
@@ -32313,668 +33275,6 @@ var ProjectPlannerCanonical = (() => {
       return open.length > 0 && open.every((line) => sending.has(idKey(line.bookingId)));
     }).map((row4) => row4.id);
   }
-
-  // lib/canonical/priceWorkJobNumber.ts
-  var PRICE_WORK_JOB_NUMBER_MAX = 60;
-  var PRICE_WORK_JOB_NUMBER_REQUIRED_MESSAGE = "Add the job number for this price work.";
-  var PRICE_WORK_JOB_NUMBER_TOO_LONG_MESSAGE = "The job number can be up to 60 characters.";
-  var PRICE_WORK_JOB_NUMBER_MISSING_TEXT = "\u2014";
-  var PRICE_WORK_JOB_NUMBER_LABEL = "Job number";
-  function text49(value) {
-    if (value == null) return "";
-    if (typeof value === "number" && Number.isFinite(value)) return String(value);
-    return typeof value === "string" ? value.trim() : "";
-  }
-  function priceWorkJobNumberError(value) {
-    const job = text49(value);
-    if (!job) return PRICE_WORK_JOB_NUMBER_REQUIRED_MESSAGE;
-    if (job.length > PRICE_WORK_JOB_NUMBER_MAX) return PRICE_WORK_JOB_NUMBER_TOO_LONG_MESSAGE;
-    return null;
-  }
-  function priceWorkJobNumberText(value) {
-    return text49(value) || PRICE_WORK_JOB_NUMBER_MISSING_TEXT;
-  }
-  var OWNER_ENTRY_FIELDS = {
-    priceWork: ["title", "details", "jobNumber", "agreedManagerName", "amount"],
-    expense: ["title", "details", "jobNumber", "amount"]
-  };
-  var OWNER_ENTRY_DATE_FIELDS = { priceWork: ["startDate", "endDate"], expense: ["date"] };
-  function record14(value) {
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  }
-  function evidencePaths(value) {
-    return (Array.isArray(value) ? value : []).map((entry) => text49(record14(entry).path)).filter(Boolean);
-  }
-  function sameOwnerFields(a, b, kind) {
-    for (const key11 of OWNER_ENTRY_FIELDS[kind]) {
-      if (key11 === "amount") {
-        if ((Number(a.amount) || 0) !== (Number(b.amount) || 0)) return false;
-      } else if (text49(a[key11]) !== text49(b[key11])) return false;
-    }
-    for (const key11 of OWNER_ENTRY_DATE_FIELDS[kind]) {
-      if ((documentInstantMs(a[key11]) ?? null) !== (documentInstantMs(b[key11]) ?? null)) return false;
-    }
-    const left = evidencePaths(a.evidence);
-    const right = evidencePaths(b.evidence);
-    return left.length === right.length && left.every((path, index) => path === right[index]);
-  }
-  function timesheetOwnerTouchedEntries(previous, next, kind) {
-    const before = /* @__PURE__ */ new Map();
-    const withoutId = [];
-    for (const raw of previous || []) {
-      const row4 = record14(raw);
-      const id2 = normalizeDocumentId(row4.id);
-      if (!id2) withoutId.push(row4);
-      else if (!before.has(id2)) before.set(id2, row4);
-    }
-    const out = [];
-    for (const raw of next || []) {
-      const row4 = record14(raw);
-      const id2 = normalizeDocumentId(row4.id);
-      const stored = id2 ? before.get(id2) : void 0;
-      if (stored && sameOwnerFields(stored, row4, kind)) continue;
-      if (!stored && withoutId.some((old) => sameOwnerFields(old, row4, kind))) continue;
-      out.push(row4);
-    }
-    return out;
-  }
-  function timesheetPriceWorkJobNumberError(previous, next) {
-    for (const row4 of timesheetOwnerTouchedEntries(previous, next, "priceWork")) {
-      const error = priceWorkJobNumberError(row4.jobNumber);
-      if (error) return error;
-    }
-    return null;
-  }
-
-  // lib/canonical/payeClaims.ts
-  var PRICE_WORK_ITEMS_COLLECTION = "priceWorkItems";
-  var EXPENSE_ITEMS_COLLECTION = "expenseItems";
-  var PAYE_CLAIM_REPORTS_COLLECTION = "payeClaimReports";
-  var PAYE_CLAIM_KINDS = ["priceWork", "expense"];
-  var PRICE_WORK_ADD_LABEL = "Add Price Work";
-  var EXPENSE_ADD_LABEL = "Add Expense";
-  var PRICE_WORK_GENERATE_REPORT_LABEL = "Generate price work report";
-  var EXPENSES_GENERATE_REPORT_LABEL = "Generate expenses report";
-  var PRICE_WORK_REPORT_TITLE = "Price work report";
-  var EXPENSES_REPORT_TITLE = "Expenses report";
-  var PRICE_WORK_TOTAL_LABEL = "Total price work";
-  var EXPENSES_TOTAL_LABEL = "Total expenses";
-  var EXPENSE_AMOUNT_LABEL = "Amount inc VAT";
-  var PRICE_WORK_AMOUNT_LABEL = "Amount";
-  var PAYE_CLAIM_EDIT_LABEL = "Edit";
-  var PAYE_CLAIM_DELETE_LABEL = "Delete";
-  var PAYE_CLAIM_SAVE_CHANGES_LABEL = "Save changes";
-  var PAYE_CLAIM_DELETE_CONFIRM_MESSAGE = "Delete this item? Its evidence is kept for recovery unless you added it in the last few minutes.";
-  var PAYE_CLAIM_EDIT_REVIEW_NOTE = "Saving changes sends it back to Needs review.";
-  var PRICE_WORK_EMPTY_MESSAGE = "No price work in this range.";
-  var EXPENSES_EMPTY_MESSAGE = "No expenses in this range.";
-  var PAYE_CLAIM_TITLE_MESSAGE = "Enter a name.";
-  var PAYE_CLAIM_AMOUNT_MESSAGE = "Enter an amount greater than zero.";
-  var PAYE_CLAIM_DATE_MESSAGE = "Choose a date.";
-  var PRICE_WORK_DATES_MESSAGE = "Choose the dates from and to (the same day is allowed).";
-  var PRICE_WORK_APPROVER_REQUIRED_MESSAGE = "Choose who approved this price work.";
-  var PRICE_WORK_APPROVER_INVALID_MESSAGE = "Choose an active admin or manager other than yourself.";
-  var PAYE_CLAIM_APPROVER_NOT_NOTIFIED_NOTE = "They are not notified; the report names them.";
-  var PAYE_CLAIM_TITLE_MAX = 200;
-  var PAYE_CLAIM_DETAILS_MAX = 4e3;
-  var PAYE_CLAIM_AMOUNT_MAX = 1e6;
-  var DAY_KEY11 = /^\d{4}-\d{2}-\d{2}$/;
-  function text50(value) {
-    return value == null ? "" : String(value).trim();
-  }
-  function record15(value) {
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-  }
-  function round24(value) {
-    return Math.round((Number(value) || 0) * 100) / 100;
-  }
-  function amountOf2(value) {
-    if (value == null || value === "") return null;
-    const n = typeof value === "string" ? Number(value.replace(/[^0-9.-]/g, "")) : Number(value);
-    return Number.isFinite(n) ? round24(n) : null;
-  }
-  function draftAmount(value) {
-    return amountOf2(typeof value === "string" ? typedMoney(value).amount : value);
-  }
-  function isDayKey3(value) {
-    if (typeof value !== "string" || !DAY_KEY11.test(value)) return false;
-    const [y, m, d] = value.split("-").map(Number);
-    const date = new Date(Date.UTC(y, m - 1, d));
-    return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
-  }
-  function jobNumberText(value) {
-    return typeof value === "number" && Number.isFinite(value) ? String(value) : text50(value);
-  }
-  function sameText(a, b) {
-    return idKey(a) === idKey(b) && idKey(a) !== "";
-  }
-  function priceWorkApproverCandidates(person, roster, options) {
-    if (!person || !idText(person.id)) return [];
-    const rows4 = roster || [];
-    const org = text50(options?.organizationId);
-    return lineManagerCandidates(person, rows4).filter((candidate) => {
-      const row4 = rows4.find((member) => idText(member?.id) === candidate.id);
-      if (!row4) return false;
-      if (org && !homeOrganizationIs(record15(row4).organizationId, org)) return false;
-      return candidate.level === "admin" || storedManager(row4);
-    });
-  }
-  var AGREED_MANAGER_SUGGESTIONS_MAX = 6;
-  function agreedManagerSuggestions(query, person, roster, options) {
-    const needle = text50(query).toLowerCase();
-    if (!needle) return [];
-    const names = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (const candidate of priceWorkApproverCandidates(person, roster, options)) {
-      const name = text50(candidate.name);
-      const key11 = name.toLowerCase();
-      if (!name || key11 === needle || seen.has(key11) || !key11.includes(needle)) continue;
-      seen.add(key11);
-      names.push(name);
-      if (names.length >= AGREED_MANAGER_SUGGESTIONS_MAX) break;
-    }
-    return names;
-  }
-  function homeOrganizationIs(value, organizationId) {
-    const raw = typeof value === "string" ? value : value && typeof value === "object" && "path" in value ? String(value.path) : "";
-    const v = raw.trim().toLowerCase();
-    const org = organizationId.toLowerCase();
-    return v === org || v.endsWith(`organizations/${org}`);
-  }
-  function storedManager(row4) {
-    const data = record15(row4);
-    const on = (value) => value === true || value === 1;
-    const role = typeof data.role === "string" ? data.role.trim().toLowerCase() : record15(data.role).isManager === true ? "manager" : "";
-    return on(data.manager) || on(record15(data.permissions).manager) || role === "manager";
-  }
-  function amountError(value) {
-    if (typeof value === "string" && typedMoney(value).error) return typedMoney(value).error;
-    const amount = draftAmount(value);
-    return amount == null || amount <= 0 || amount > PAYE_CLAIM_AMOUNT_MAX ? PAYE_CLAIM_AMOUNT_MESSAGE : null;
-  }
-  function evidenceError(evidence, context) {
-    return claimEvidenceListError(evidence, {
-      organizationId: context.organizationId,
-      ownerUserIds: context.organizationId != null && context.userId != null ? [context.userId] : null
-    });
-  }
-  function priceWorkValidationError(draft, context) {
-    if (!text50(draft.title)) return PAYE_CLAIM_TITLE_MESSAGE;
-    const job = priceWorkJobNumberError(draft.jobNumber);
-    if (job) return job;
-    const start = text50(draft.startDate);
-    const end = text50(draft.endDate) || start;
-    if (!isDayKey3(start) || !isDayKey3(end) || end < start) return PRICE_WORK_DATES_MESSAGE;
-    const approver = text50(draft.approvedByUserId);
-    if (!approver) return PRICE_WORK_APPROVER_REQUIRED_MESSAGE;
-    const candidates = priceWorkApproverCandidates(context.person, context.roster, { organizationId: context.organizationId });
-    if (!candidates.some((row4) => row4.id === approver)) return PRICE_WORK_APPROVER_INVALID_MESSAGE;
-    const money2 = amountError(draft.amount);
-    if (money2) return money2;
-    return evidenceError(draft.evidence, { organizationId: context.organizationId ?? void 0, userId: context.organizationId != null ? context.person?.id : void 0 });
-  }
-  function expenseValidationError(draft, context) {
-    if (!text50(draft.title)) return PAYE_CLAIM_TITLE_MESSAGE;
-    if (!isDayKey3(text50(draft.date))) return PAYE_CLAIM_DATE_MESSAGE;
-    const money2 = amountError(draft.amount);
-    if (money2) return money2;
-    if (!draft.evidence || draft.evidence.length === 0) return EXPENSE_EVIDENCE_REQUIRED_MESSAGE;
-    return evidenceError(draft.evidence, { organizationId: context?.organizationId ?? void 0, userId: context?.userId ?? void 0 });
-  }
-  function payeClaimPersonFields(creatorUserId) {
-    const id2 = text50(creatorUserId);
-    return id2 ? { personUserId: id2 } : {};
-  }
-  function payeClaimPersonUserIdBackfill(input) {
-    const item = input.item;
-    if (!item || text50(item.personUserId)) return null;
-    const key11 = idKey(item.userId);
-    if (!key11) return null;
-    const users = (input.users || []).filter((row4) => row4 && text50(row4.id));
-    const own = users.find((row4) => idKey(row4.id) === key11);
-    if (own) return { personUserId: text50(own.id) };
-    const listed = (value) => Array.isArray(value) ? value.some((id2) => idKey(id2) === key11) : false;
-    const claims = users.filter((row4) => listed(row4.formerUserIds) || listed(row4.sameEmailUserIds));
-    const ids = Array.from(new Set(claims.map((row4) => text50(row4.id))));
-    return ids.length === 1 ? { personUserId: ids[0] } : null;
-  }
-  function priceWorkWriteFields(input) {
-    const userId = text50(input.userId);
-    if (!userId || idText(input.person?.id) !== userId) return null;
-    if (priceWorkValidationError(input.draft, { person: input.person, roster: input.roster, organizationId: input.organizationId })) return null;
-    const start = text50(input.draft.startDate);
-    const end = text50(input.draft.endDate) || start;
-    const approver = priceWorkApproverCandidates(input.person, input.roster, { organizationId: input.organizationId }).find((row4) => row4.id === text50(input.draft.approvedByUserId));
-    return {
-      userId,
-      title: text50(input.draft.title).slice(0, PAYE_CLAIM_TITLE_MAX),
-      details: text50(input.draft.details).slice(0, PAYE_CLAIM_DETAILS_MAX),
-      jobNumber: text50(input.draft.jobNumber).slice(0, PRICE_WORK_JOB_NUMBER_MAX),
-      startDate: start,
-      endDate: end,
-      approvedByUserId: approver?.id ?? "",
-      approvedByName: approver?.name ?? "",
-      amount: draftAmount(input.draft.amount),
-      currency: normalizeCurrencyCode(input.currency) ?? "GBP",
-      evidence: (input.draft.evidence || []).map(payeClaimEvidenceWriteFields),
-      createdBy: userId,
-      ...payeClaimPersonFields(userId)
-    };
-  }
-  function expenseWriteFields(input) {
-    const userId = text50(input.userId);
-    if (!userId) return null;
-    if (expenseValidationError(input.draft, { organizationId: input.organizationId, userId })) return null;
-    return {
-      userId,
-      title: text50(input.draft.title).slice(0, PAYE_CLAIM_TITLE_MAX),
-      details: text50(input.draft.details).slice(0, PAYE_CLAIM_DETAILS_MAX),
-      jobNumber: text50(input.draft.jobNumber).slice(0, 60),
-      date: text50(input.draft.date),
-      amount: draftAmount(input.draft.amount),
-      currency: normalizeCurrencyCode(input.currency) ?? "GBP",
-      evidence: (input.draft.evidence || []).map(payeClaimEvidenceWriteFields),
-      createdBy: userId,
-      ...payeClaimPersonFields(userId)
-    };
-  }
-  var PRICE_WORK_EDIT_FIELDS = ["title", "details", "jobNumber", "startDate", "endDate", "approvedByUserId", "approvedByName", "amount", "evidence"];
-  var EXPENSE_EDIT_FIELDS = ["title", "details", "jobNumber", "date", "amount", "evidence"];
-  function changedClaimFields(stored, next, keys) {
-    const set = {};
-    const current = stored;
-    for (const key11 of keys) {
-      if (key11 === "evidence") {
-        const nextEvidence = Array.isArray(next.evidence) ? next.evidence : [];
-        const same = claimEvidenceSameList(stored.evidence, nextEvidence) && stored.evidence.every((entry, index) => entry.name === text50(nextEvidence[index]?.name));
-        if (!same) set.evidence = next.evidence;
-        continue;
-      }
-      if (key11 === "amount") {
-        if (round24(Number(current.amount)) !== round24(Number(next.amount))) set.amount = next.amount;
-        continue;
-      }
-      if (text50(current[key11]) !== text50(next[key11])) set[key11] = next[key11];
-    }
-    return { set, remove: [] };
-  }
-  function canEditPayeClaim(viewerId, item) {
-    return canWritePayeClaim(viewerId, item);
-  }
-  function priceWorkUpdateWriteFields(input) {
-    if (!canEditPayeClaim(input.userId, input.item)) return null;
-    const next = priceWorkWriteFields({
-      userId: input.userId,
-      draft: input.draft,
-      person: input.person,
-      roster: input.roster,
-      currency: input.item.currency || "GBP",
-      organizationId: input.organizationId
-    });
-    if (!next) return null;
-    return changedClaimFields(input.item, next, PRICE_WORK_EDIT_FIELDS);
-  }
-  function expenseUpdateWriteFields(input) {
-    if (!canEditPayeClaim(input.userId, input.item)) return null;
-    const next = expenseWriteFields({ userId: input.userId, draft: input.draft, currency: input.item.currency || "GBP", organizationId: input.organizationId });
-    if (!next) return null;
-    return changedClaimFields(input.item, next, EXPENSE_EDIT_FIELDS);
-  }
-  function payeClaimEditDraft(item) {
-    if (item.kind === "priceWork") {
-      return {
-        title: item.title,
-        details: item.details,
-        jobNumber: item.jobNumber,
-        startDate: item.startDate,
-        endDate: item.endDate || item.startDate,
-        approvedByUserId: item.approvedByUserId,
-        amount: item.amount,
-        evidence: item.evidence.map((entry) => ({ ...entry }))
-      };
-    }
-    return {
-      title: item.title,
-      details: item.details,
-      jobNumber: item.jobNumber,
-      date: item.date,
-      amount: item.amount,
-      evidence: item.evidence.map((entry) => ({ ...entry }))
-    };
-  }
-  function baseOf(docId, row4, organizationId) {
-    return {
-      id: text50(docId),
-      userId: text50(row4.userId),
-      title: text50(row4.title),
-      details: text50(row4.details),
-      amount: amountOf2(row4.amount) ?? 0,
-      currency: normalizeCurrencyCode(row4.currency) ?? "",
-      evidence: parsePayeClaimEvidence(row4.evidence, { userId: row4.userId, organizationId }),
-      createdAtMs: documentInstantMs(row4.createdAt),
-      createdBy: text50(row4.createdBy),
-      personUserId: text50(row4.personUserId) || null
-    };
-  }
-  function parsePriceWorkDocument(docId, data, options) {
-    const row4 = record15(data);
-    const zone3 = zoneOrLondon(options?.timeZone);
-    const startDate = documentDayKey(row4.startDate, zone3) ?? "";
-    const endRaw = documentDayKey(row4.endDate, zone3) || startDate;
-    const [a, b] = startDate && endRaw && endRaw < startDate ? [endRaw, startDate] : [startDate, endRaw];
-    return {
-      ...baseOf(docId, row4, options?.organizationId),
-      kind: "priceWork",
-      jobNumber: jobNumberText(row4.jobNumber),
-      startDate: a,
-      endDate: b,
-      approvedByUserId: text50(row4.approvedByUserId),
-      approvedByName: text50(row4.approvedByName)
-    };
-  }
-  function parseExpenseDocument(docId, data, options) {
-    const row4 = record15(data);
-    const zone3 = zoneOrLondon(options?.timeZone);
-    return {
-      ...baseOf(docId, row4, options?.organizationId),
-      kind: "expense",
-      jobNumber: text50(row4.jobNumber),
-      date: documentDayKey(row4.date, zone3) ?? ""
-    };
-  }
-  function payeClaimDayKey(item) {
-    return item.kind === "expense" ? item.date : item.startDate;
-  }
-  function payeClaimsInRange(items, range) {
-    if (!range || !isDayKey3(range.start) || !isDayKey3(range.end)) return [];
-    const out = (items || []).filter((item) => {
-      if (item.kind === "expense") return isDayKey3(item.date) && item.date >= range.start && item.date <= range.end;
-      const start = item.startDate;
-      const end = item.endDate || start;
-      return isDayKey3(start) && start <= range.end && end >= range.start;
-    });
-    return out.sort(
-      (a, b) => payeClaimDayKey(a).localeCompare(payeClaimDayKey(b)) || a.title.localeCompare(b.title, "en", { sensitivity: "base" }) || a.id.localeCompare(b.id)
-    );
-  }
-  function payeClaimsTotal(items) {
-    return round24((items || []).reduce((sum, item) => sum + (Number(item.amount) || 0), 0));
-  }
-  function payeClaimReportReady(items) {
-    return (items || []).length > 0;
-  }
-  function payeClaimListRow(item, currency) {
-    const code = item.currency || currency;
-    const subtitle = item.kind === "expense" ? [formatPaymentRunDay(item.date), item.jobNumber].filter(Boolean).join(" \xB7 ") : [
-      item.startDate === item.endDate || !item.endDate ? formatPaymentRunDay(item.startDate) : `${formatPaymentRunDay(item.startDate)} \u2013 ${formatPaymentRunDay(item.endDate)}`,
-      priceWorkJobNumberText(item.jobNumber),
-      item.approvedByName ? `Approved by ${item.approvedByName}` : ""
-    ].filter(Boolean).join(" \xB7 ");
-    return { title: item.title || "Untitled", figure: formatMoney(item.amount, code), subtitle };
-  }
-  function canViewPayeClaims(viewer, subject, roster) {
-    if (!viewer || !subject || !idText(viewer.id) || !idText(subject.id)) return false;
-    if (viewer.isActive === false) return false;
-    const members = roster || [];
-    const viewerIds = new Set(personIdSet(viewer, members).map(idKey));
-    if (viewerIds.has(idKey(subject.id))) return true;
-    if (isAdminOutsideOperativeMode(viewer)) return true;
-    const managers = lineManagerIds(subject, members).map(idKey);
-    if (!managers.some((id2) => viewerIds.has(id2))) return false;
-    const member = members.find((row4) => sameText(row4.id, viewer.id));
-    return member ? rosterMemberActive(member) : true;
-  }
-  function canWritePayeClaim(viewerId, item) {
-    const viewer = text50(viewerId);
-    return Boolean(viewer) && Boolean(item) && text50(item?.userId) === viewer;
-  }
-  function timesheetClaimLatestSheets(sheets) {
-    const latest = /* @__PURE__ */ new Map();
-    for (const sheet of sheets || []) {
-      const ref = parseTimesheetRevisionDocId(sheet?.id);
-      if (!ref) continue;
-      latest.set(ref.baseDocumentId, Math.max(latest.get(ref.baseDocumentId) ?? 0, ref.revision));
-    }
-    return (sheets || []).filter((sheet) => {
-      const ref = parseTimesheetRevisionDocId(sheet?.id);
-      return !ref || latest.get(ref.baseDocumentId) === ref.revision;
-    });
-  }
-  function timesheetClaimRows(sheets, kind, range) {
-    if (!range || !isDayKey3(range.start) || !isDayKey3(range.end)) return [];
-    const out = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (const sheet of timesheetClaimLatestSheets(sheets)) {
-      if (kind === "expense") {
-        for (const entry of sheet.entries.expenseEntries) {
-          const day2 = entry.dayKey || "";
-          if (!day2 || day2 < range.start || day2 > range.end || seen.has(idKey(entry.id))) continue;
-          seen.add(idKey(entry.id));
-          out.push({
-            id: entry.id,
-            sheetId: text50(sheet.id),
-            kind,
-            title: entry.title,
-            details: entry.details,
-            jobNumber: entry.jobNumber,
-            amount: round24(entry.managerRevisedAmount ?? entry.amount),
-            startDate: day2,
-            endDate: day2,
-            approvedByName: "",
-            receiptName: entry.receiptName,
-            evidence: entry.evidence ?? [],
-            managerDecision: entry.managerDecision
-          });
-        }
-      } else {
-        for (const entry of sheet.entries.priceWorkEntries) {
-          const start = entry.startDayKey || "";
-          const end = entry.endDayKey && entry.endDayKey >= start ? entry.endDayKey : start;
-          if (!start || start > range.end || end < range.start || seen.has(idKey(entry.id))) continue;
-          seen.add(idKey(entry.id));
-          out.push({
-            id: entry.id,
-            sheetId: text50(sheet.id),
-            kind,
-            title: entry.title,
-            details: entry.details,
-            jobNumber: entry.jobNumber,
-            amount: round24(entry.managerRevisedAmount ?? entry.amount),
-            startDate: start,
-            endDate: end,
-            approvedByName: entry.agreedManagerName,
-            receiptName: null,
-            evidence: entry.evidence ?? [],
-            managerDecision: entry.managerDecision
-          });
-        }
-      }
-    }
-    return out.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
-  }
-  function payeClaimReportSnapshot(input) {
-    const items = input.items.filter((item) => item.kind === input.kind).map((item) => ({
-      id: item.id,
-      title: item.title,
-      details: item.details,
-      jobNumber: item.jobNumber,
-      startDate: item.kind === "expense" ? item.date : item.startDate,
-      endDate: item.kind === "expense" ? item.date : item.endDate || item.startDate,
-      approvedByName: item.kind === "priceWork" ? item.approvedByName : "",
-      amount: round24(item.amount),
-      evidence: item.evidence.map((entry) => ({ ...entry }))
-    }));
-    return {
-      userId: text50(input.userId),
-      userName: text50(input.userName),
-      companyName: text50(input.companyName),
-      kind: input.kind,
-      rangeStart: text50(input.rangeStart),
-      rangeEnd: text50(input.rangeEnd),
-      currency: normalizeCurrencyCode(input.currency) ?? "GBP",
-      items,
-      totals: {
-        amount: payeClaimsTotal(items),
-        itemCount: items.length,
-        evidenceCount: items.reduce((sum, item) => sum + item.evidence.length, 0)
-      },
-      generatedBy: text50(input.generatedBy)
-    };
-  }
-  function parsePayeClaimReportDocument(docId, data) {
-    const row4 = record15(data);
-    const kind = text50(row4.kind) === "priceWork" ? "priceWork" : "expense";
-    const owner = { userId: row4.userId };
-    const items = (Array.isArray(row4.items) ? row4.items : []).map((raw) => {
-      const r = record15(raw);
-      const start = isDayKey3(text50(r.startDate)) ? text50(r.startDate) : "";
-      return {
-        id: text50(r.id),
-        title: text50(r.title),
-        details: text50(r.details),
-        jobNumber: text50(r.jobNumber),
-        startDate: start,
-        endDate: isDayKey3(text50(r.endDate)) ? text50(r.endDate) : start,
-        approvedByName: text50(r.approvedByName),
-        amount: amountOf2(r.amount) ?? 0,
-        evidence: parsePayeClaimEvidence(r.evidence, owner)
-      };
-    });
-    const totals = record15(row4.totals);
-    return {
-      id: text50(docId),
-      userId: text50(row4.userId),
-      userName: text50(row4.userName),
-      companyName: text50(row4.companyName),
-      kind,
-      rangeStart: isDayKey3(text50(row4.rangeStart)) ? text50(row4.rangeStart) : "",
-      rangeEnd: isDayKey3(text50(row4.rangeEnd)) ? text50(row4.rangeEnd) : "",
-      currency: normalizeCurrencyCode(row4.currency) ?? "GBP",
-      items,
-      totals: {
-        amount: amountOf2(totals.amount) ?? payeClaimsTotal(items),
-        itemCount: Number(totals.itemCount) || items.length,
-        evidenceCount: Number(totals.evidenceCount) || items.reduce((sum, item) => sum + item.evidence.length, 0)
-      },
-      generatedBy: text50(row4.generatedBy),
-      generatedAtMs: documentInstantMs(row4.generatedAt)
-    };
-  }
-  function dateText(start, end) {
-    if (!start) return "";
-    return !end || end === start ? formatPaymentRunDay(start) : `${formatPaymentRunDay(start)} \u2013 ${formatPaymentRunDay(end)}`;
-  }
-  var PRICE_WORK_REPORT_COLUMNS = ["From \u2013 To", "Job number", "Name", "Approved by", "Amount"];
-  var EXPENSES_REPORT_COLUMNS = ["Date", "Job number", "Name", EXPENSE_AMOUNT_LABEL];
-  function payeClaimReportRows(snapshot, options) {
-    const priceWork = snapshot.kind === "priceWork";
-    const rows4 = snapshot.items.map((item) => {
-      const date = dateText(item.startDate, item.endDate);
-      const jobNumber = priceWork ? priceWorkJobNumberText(item.jobNumber) : text50(item.jobNumber);
-      const approvedBy = priceWork ? text50(item.approvedByName) : "";
-      const evidenceNote = item.evidence.length > 0 ? `Evidence: ${item.evidence.length} (${item.evidence.map((entry) => entry.name).join(", ")})` : "";
-      const amount = formatMoney(item.amount, snapshot.currency);
-      return {
-        heading: [date, jobNumber, item.title].filter(Boolean).join(" \xB7 "),
-        figure: amount,
-        lines: [item.details, approvedBy ? `Approved by ${approvedBy}` : "", evidenceNote].filter(Boolean),
-        itemId: text50(item.id),
-        date,
-        jobNumber,
-        name: text50(item.title),
-        approvedBy,
-        amount,
-        description: text50(item.details),
-        evidenceNote
-      };
-    });
-    const documentTitle = priceWork ? PRICE_WORK_REPORT_TITLE : EXPENSES_REPORT_TITLE;
-    const totalLabel = priceWork ? PRICE_WORK_TOTAL_LABEL : EXPENSES_TOTAL_LABEL;
-    const totalAmount = formatMoney(snapshot.totals.amount, snapshot.currency);
-    const period = `${formatPaymentRunDay(snapshot.rangeStart)} \u2013 ${formatPaymentRunDay(snapshot.rangeEnd)}`;
-    const companyName = text50(snapshot.companyName);
-    const personName = text50(snapshot.userName);
-    return {
-      title: `${documentTitle} \xB7 ${personName}`,
-      subtitle: period,
-      rows: rows4,
-      total: `${totalLabel}: ${totalAmount}`,
-      empty: priceWork ? PRICE_WORK_EMPTY_MESSAGE : EXPENSES_EMPTY_MESSAGE,
-      documentTitle,
-      companyName,
-      personName,
-      period,
-      ...reportGeneratedText({
-        generatedAtMs: snapshot.generatedAtMs,
-        nowMs: options?.nowMs,
-        timeZone: options?.timeZone,
-        generatedBy: snapshot.generatedBy,
-        userId: snapshot.userId,
-        userName: snapshot.userName,
-        generatedByName: options?.generatedByName
-      }),
-      columns: [...priceWork ? PRICE_WORK_REPORT_COLUMNS : EXPENSES_REPORT_COLUMNS],
-      totalLabel,
-      totalAmount,
-      itemCount: Number(snapshot.totals.itemCount) || snapshot.items.length,
-      evidenceCount: Number(snapshot.totals.evidenceCount) || snapshot.items.reduce((sum, item) => sum + item.evidence.length, 0),
-      footer: [companyName, documentTitle, personName].filter(Boolean).join(" \xB7 ")
-    };
-  }
-  function payeClaimEvidencePages(snapshot) {
-    const priceWork = snapshot.kind === "priceWork";
-    const out = [];
-    for (const item of snapshot.items) {
-      const date = dateText(item.startDate, item.endDate);
-      const amount = formatMoney(item.amount, snapshot.currency);
-      item.evidence.forEach((entry, index) => {
-        const evidenceTitle = `Evidence ${index + 1} of ${item.evidence.length}: ${entry.name}${entry.kind === "personalSiteAudit" ? " (personal site audit copy)" : ""}`;
-        out.push({
-          itemId: item.id,
-          heading: [item.title, date, amount].filter(Boolean).join(" \xB7 "),
-          details: [evidenceTitle, item.details].filter(Boolean),
-          path: entry.path,
-          name: entry.name,
-          contentType: entry.contentType,
-          drawAs: payeClaimEvidenceDrawAs(entry),
-          itemName: text50(item.title) || "Untitled",
-          date,
-          jobNumber: priceWork ? priceWorkJobNumberText(item.jobNumber) : text50(item.jobNumber),
-          approvedBy: priceWork ? text50(item.approvedByName) : "",
-          amount,
-          evidenceTitle,
-          notes: [text50(item.details)].filter(Boolean)
-        });
-      });
-    }
-    return out;
-  }
-  function payeClaimReportsOfKind(reports, kind) {
-    return (reports || []).filter((row4) => row4.kind === kind).sort((a, b) => (b.generatedAtMs ?? 0) - (a.generatedAtMs ?? 0) || b.rangeEnd.localeCompare(a.rangeEnd));
-  }
-  var PAYE_CLAIM_REPORT_PDF_FAILED_MESSAGE = "The report was saved but the PDF could not be made.";
-  function payeClaimReportNotice(input) {
-    if (!input.pdfMade) return PAYE_CLAIM_REPORT_PDF_FAILED_MESSAGE;
-    const first = input.delivery === "downloaded" ? "Report downloaded." : "Report ready.";
-    const notDrawn = Number(input.notDrawn ?? 0);
-    return notDrawn > 0 ? `${first} ${notDrawn} piece(s) of evidence could not be shown in the PDF and are listed instead.` : `${first} Send it to payroll yourself.`;
-  }
-  function payeClaimEvidencePagesText(pages) {
-    return pages === 1 ? "The file's page follows." : `The file's ${pages} pages follow.`;
-  }
-  var PAYE_CLAIM_REPORT_CAPTIONS = {
-    company: "Company",
-    name: "Name",
-    generated: "Generated",
-    period: "Period",
-    items: "Items",
-    evidence: "Evidence",
-    date: "Date",
-    jobNumber: "Job number",
-    amount: "Amount",
-    approvedBy: "Approved by",
-    agreedWith: "Agreed with"
-  };
 
   // lib/canonical/payePages.ts
   var PAYE_PAGES_COPY = {
@@ -33110,6 +33410,9 @@ var ProjectPlannerCanonical = (() => {
     return value == null ? "" : String(value).trim();
   }
   function instantMs5(raw) {
+    return doneInstantMs(readInstantMs3(raw));
+  }
+  function readInstantMs3(raw) {
     if (raw == null || raw === "") return null;
     if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
     if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.getTime();
@@ -33833,7 +34136,7 @@ var ProjectPlannerCanonical = (() => {
         size,
         lineHeight,
         width: round6(nameW),
-        lines: lines.map((text105, index) => ({ text: text105, baseline: round6(firstCentre + index * lineHeight + capHalf) }))
+        lines: lines.map((text106, index) => ({ text: text106, baseline: round6(firstCentre + index * lineHeight + capHalf) }))
       },
       nameRest
     };
@@ -33849,9 +34152,9 @@ var ProjectPlannerCanonical = (() => {
   var SQUARE = { width: 1280, height: 1280 };
   var PANORAMA = { width: 4e3, height: 600 };
   var AT = Date.UTC(2026, 10, 17, 9, 30);
-  var repeat = (text105, length) => {
+  var repeat = (text106, length) => {
     let out = "";
-    while (out.length < length) out += text105;
+    while (out.length < length) out += text106;
     return out.slice(0, length);
   };
   var SITE_AUDIT_REPORT_FIXTURE_INPUTS = [
@@ -34082,7 +34385,7 @@ var ProjectPlannerCanonical = (() => {
   var EXTRA_LATIN = { \u0142: "l", \u0141: "L", \u0111: "d", \u0110: "D", \u0127: "h", \u0126: "H", \u0131: "i", \u00F8: "\xF8", \u00D8: "\xD8" };
   function siteAuditReportText(value) {
     const table = widthTable(false);
-    const drawable = (text105) => text105.length > 0 && Array.from(text105).every((c) => table.has(c.codePointAt(0) ?? 0));
+    const drawable = (text106) => text106.length > 0 && Array.from(text106).every((c) => table.has(c.codePointAt(0) ?? 0));
     const source = String(value ?? "").normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, " ");
     let out = "";
     for (const cluster of siteAuditGraphemes(source)) {
@@ -34125,23 +34428,23 @@ var ProjectPlannerCanonical = (() => {
     return out;
   }
   function siteAuditReportFitLine(value, size, maxWidth, bold = false) {
-    const text105 = siteAuditReportText(value).replace(/\n/g, " ");
-    if (siteAuditReportTextWidth(text105, size, bold) <= maxWidth + 0.01) return text105;
-    const chars = Array.from(text105);
+    const text106 = siteAuditReportText(value).replace(/\n/g, " ");
+    if (siteAuditReportTextWidth(text106, size, bold) <= maxWidth + 0.01) return text106;
+    const chars = Array.from(text106);
     while (chars.length > 0 && siteAuditReportTextWidth(chars.join("") + "\u2026", size, bold) > maxWidth + 0.01) chars.pop();
     return chars.join("").trimEnd() + "\u2026";
   }
-  function siteAuditReportTextWidth(text105, size, bold = false) {
+  function siteAuditReportTextWidth(text106, size, bold = false) {
     const table = widthTable(bold);
     let units = 0;
-    for (const ch of Array.from(text105)) units += table.get(ch.codePointAt(0) ?? 0) ?? 556;
+    for (const ch of Array.from(text106)) units += table.get(ch.codePointAt(0) ?? 0) ?? 556;
     return units * size / 1e3;
   }
   function wrapSiteAuditReportText(value, size, maxWidth, bold = false) {
-    const text105 = siteAuditReportText(value);
+    const text106 = siteAuditReportText(value);
     const fits = (line) => siteAuditReportTextWidth(line, size, bold) <= maxWidth + 0.01;
     const lines = [];
-    for (const paragraph of text105.split("\n")) {
+    for (const paragraph of text106.split("\n")) {
       const words2 = paragraph.split(" ");
       let line = "";
       for (const word of words2) {
@@ -34248,9 +34551,9 @@ var ProjectPlannerCanonical = (() => {
     });
     return top + lines.length * lineHeight;
   }
-  function flowLine(b, text105, x, size, lineHeight, bold, color) {
+  function flowLine(b, text106, x, size, lineHeight, bold, color) {
     if (b.y + lineHeight > BODY_BOTTOM) b.newPage();
-    textOps(b.ops, [text105], x, b.y, size, lineHeight, bold, color);
+    textOps(b.ops, [text106], x, b.y, size, lineHeight, bold, color);
     b.y += lineHeight;
   }
   var SITE_AUDIT_REPORT_LOGO_PADDING = 6;
@@ -34287,10 +34590,10 @@ var ProjectPlannerCanonical = (() => {
     const headerTextW = contentW;
     const subtitle = `${jobNumber} \xB7 ${str(input.siteAddress) || str(audit.projectName)}`;
     const leftLines = [];
-    wrapSiteAuditReportText(type, 22, headerTextW, true).forEach((text105, i) => leftLines.push({ text: text105, size: 22, lh: 26, bold: true, color: C.white, gap: i === 0 ? 2 : 0 }));
-    wrapSiteAuditReportText(subtitle, 12, headerTextW).forEach((text105, i) => leftLines.push({ text: text105, size: 12, lh: 15, bold: false, color: C.whiteSoft, gap: i === 0 ? 4 : 0 }));
+    wrapSiteAuditReportText(type, 22, headerTextW, true).forEach((text106, i) => leftLines.push({ text: text106, size: 22, lh: 26, bold: true, color: C.white, gap: i === 0 ? 2 : 0 }));
+    wrapSiteAuditReportText(subtitle, 12, headerTextW).forEach((text106, i) => leftLines.push({ text: text106, size: 12, lh: 15, bold: false, color: C.whiteSoft, gap: i === 0 ? 4 : 0 }));
     if (str(audit.customTitle)) {
-      wrapSiteAuditReportText(str(audit.customTitle), 10.5, headerTextW).forEach((text105) => leftLines.push({ text: text105, size: 10.5, lh: 13, bold: false, color: C.whiteSoft, gap: 0 }));
+      wrapSiteAuditReportText(str(audit.customTitle), 10.5, headerTextW).forEach((text106) => leftLines.push({ text: text106, size: 10.5, lh: 13, bold: false, color: C.whiteSoft, gap: 0 }));
     }
     const linesTop = 24 + brand.height + 10;
     const leftHeight = linesTop + leftLines.reduce((sum, line) => sum + line.gap + line.lh, 0) + 20;
@@ -34774,6 +35077,16 @@ var ProjectPlannerCanonical = (() => {
       };
     }).sort((a, b) => Number(b.isLive) - Number(a.isLive) || compareNameThenId(a, b));
   }
+  var DEADLINE_KEPT_PERSON_SUBTITLE = "Already on this deadline";
+  function deadlineFormKept(input) {
+    const { item } = input ?? {};
+    const offered = (rows5, id2) => (rows5 ?? []).some((row4) => normalizeDocumentId(row4.id) === normalizeDocumentId(id2));
+    const people = (item?.assigneeUserIds ?? []).flatMap(
+      (id2, at4) => offered(input.people, id2) ? [] : [{ id: id2, name: String(item?.assignees?.[at4] ?? "").trim() || NOTICE_PERSON_UNKNOWN_NAME, subtitle: DEADLINE_KEPT_PERSON_SUBTITLE, isLive: false }]
+    );
+    const auditId = String(item?.siteAuditId ?? "").trim();
+    return { people, audit: auditId && !offered(input.audits, auditId) ? { id: auditId, title: String(item?.siteAuditTitle ?? "").trim() } : null };
+  }
 
   // lib/canonical/timesheetClarity.ts
   function text55(value) {
@@ -35008,7 +35321,7 @@ var ProjectPlannerCanonical = (() => {
       if (fingerprint == null) return null;
       return sideFrom({ fingerprint, place: "", storedJob: snapshot.get(id2)?.storedJob ?? "" }, jobs);
     };
-    const rows4 = [];
+    const rows5 = [];
     const seen = /* @__PURE__ */ new Set();
     const add = (bookingId, kind, chipOverride) => {
       const id2 = normalizeDocumentId(bookingId);
@@ -35034,7 +35347,7 @@ var ProjectPlannerCanonical = (() => {
       }
       const where = [longDayLabel(dayKey), title].filter(Boolean).join(", ");
       const accessibilityLabel = kind === "added" ? `${where}: added${afterText ? `, ${afterText}` : ""}` : kind === "removed" ? `${where}: removed${beforeText ? `, was ${beforeText}` : ""}` : `${where}: ${changedParts.length ? `${changedParts.map((part) => PART_WORDS[part]).join(" and ")} changed` : "booking changed"}${beforeText && afterText ? ` from ${beforeText} to ${afterText}` : ""}`;
-      rows4.push({
+      rows5.push({
         key: `booking:${id2}`,
         type: "booking",
         kind,
@@ -35100,7 +35413,7 @@ var ProjectPlannerCanonical = (() => {
       const beforeText = was;
       const afterText = now ? `${now} (${TIMESHEET_CHANGE_PAY_REASON})` : TIMESHEET_CHANGE_PAY_REASON;
       const where = [longDayLabel(dayKey), title].filter(Boolean).join(", ");
-      rows4.push({
+      rows5.push({
         key: `pay:${id2}`,
         type: "booking",
         kind: "pay",
@@ -35128,7 +35441,7 @@ var ProjectPlannerCanonical = (() => {
           )
         );
         const title = titles.join(", ") || "Bookings on this day";
-        rows4.push({
+        rows5.push({
           key: `pay-day:${dayKey}`,
           type: "booking",
           kind: "pay",
@@ -35147,14 +35460,14 @@ var ProjectPlannerCanonical = (() => {
         });
       }
     }
-    rows4.sort((a, b) => a.dayKey < b.dayKey ? -1 : a.dayKey > b.dayKey ? 1 : 0);
+    rows5.sort((a, b) => a.dayKey < b.dayKey ? -1 : a.dayKey > b.dayKey ? 1 : 0);
     const entries = timesheetSignedEntryChanges(sheet, input.entryOptions ?? {});
     for (const entry of entries) {
       const kind = entry.removed ? "removed" : "changed";
       const label = `${entry.kind === "priceWork" ? "Price work" : "Expense"}${entry.title ? ` \xB7 ${entry.title}` : ""}`;
       const beforeText = formatMoney(entry.signedAmount, currency);
       const afterText = entry.removed ? null : formatMoney(entry.paidAmount, currency);
-      rows4.push({
+      rows5.push({
         key: `entry:${normalizeDocumentId(entry.id)}`,
         type: "entry",
         kind,
@@ -35172,10 +35485,10 @@ var ProjectPlannerCanonical = (() => {
         accessibilityLabel: entry.removed ? `${label}: removed, was ${beforeText}` : `${label}: amount changed from ${beforeText} to ${afterText}`
       });
     }
-    const payRowList = rows4.filter((row4) => row4.kind === "pay");
+    const payRowList = rows5.filter((row4) => row4.kind === "pay");
     const payRows = payRowList.length;
-    const bookingRows = rows4.filter((row4) => row4.type === "booking" && row4.kind !== "pay").length;
-    const entryRows = rows4.length - bookingRows - payRows;
+    const bookingRows = rows5.filter((row4) => row4.type === "booking" && row4.kind !== "pay").length;
+    const entryRows = rows5.length - bookingRows - payRows;
     const summaryParts = [];
     if (bookingRows) summaryParts.push(plural(bookingRows, "booking", "bookings"));
     if (entryRows) summaryParts.push(plural(entryRows, "price work or expense item", "price work or expense items"));
@@ -35184,17 +35497,17 @@ var ProjectPlannerCanonical = (() => {
     const payParts = [];
     if (payBookings) payParts.push(`pay changed on ${plural(payBookings, "booking", "bookings")}`);
     if (payDayRows) payParts.push(`pay changed on ${plural(payDayRows, "day", "days")}`);
-    const collapsedCount = Math.min(rows4.length, TIMESHEET_CHANGE_DETAILS_COLLAPSED_ROWS);
+    const collapsedCount = Math.min(rows5.length, TIMESHEET_CHANGE_DETAILS_COLLAPSED_ROWS);
     return {
-      rows: rows4,
+      rows: rows5,
       bookingRows,
       entryRows,
       payRows,
-      firstDayLabel: rows4.find((row4) => row4.type === "booking" && row4.kind !== "pay" && row4.dayLabel)?.dayLabel ?? payRowList.find((row4) => row4.dayLabel)?.dayLabel ?? "",
+      firstDayLabel: rows5.find((row4) => row4.type === "booking" && row4.kind !== "pay" && row4.dayLabel)?.dayLabel ?? payRowList.find((row4) => row4.dayLabel)?.dayLabel ?? "",
       heading: input.viewerIsReviewer === true ? TIMESHEET_CHANGE_DETAILS_REVIEWER_HEADING : TIMESHEET_CHANGE_DETAILS_HEADING,
       summary: [summaryParts.length ? `${summaryParts.join(" and ")} changed` : "", ...payParts].filter(Boolean).join(" and "),
       collapsedCount,
-      showAllLabel: rows4.length > TIMESHEET_CHANGE_DETAILS_COLLAPSED_ROWS ? `Show all (${rows4.length})` : null
+      showAllLabel: rows5.length > TIMESHEET_CHANGE_DETAILS_COLLAPSED_ROWS ? `Show all (${rows5.length})` : null
     };
   }
   var TIMESHEET_NEXT_STEP_INVOICE_TEXT = "Signed off \u2014 next: generate your timesheet";
@@ -35382,6 +35695,9 @@ var ProjectPlannerCanonical = (() => {
       { label: "Day + 2", hours: full + 2 }
     ];
   }
+  function variationNewLabourHours(shortcuts) {
+    return (shortcuts ?? []).find((shortcut) => shortcut.label === "Full day")?.hours ?? 0;
+  }
 
   // lib/canonical/siteAuditEdit.ts
   var text56 = (value) => typeof value === "string" ? value.trim() : "";
@@ -35401,6 +35717,7 @@ var ProjectPlannerCanonical = (() => {
     return (viewer.earlierIds ?? []).some((id2) => text56(id2) === author);
   }
   var SITE_AUDIT_EDIT_ITEM_TITLE_MESSAGE = "Each photo needs a title before the audit can be saved.";
+  var SITE_AUDIT_EDIT_NO_ITEMS_MESSAGE = "Add at least one photo.";
   var SITE_AUDIT_EDIT_DATE_MESSAGE = "Enter a valid audit date.";
   var ITEM_TEXTS = ["title", "location", "comments", "assignee", "annotations"];
   var itemTexts = (item) => Object.fromEntries(ITEM_TEXTS.map((key11) => [key11, text56(item[key11])]));
@@ -35408,6 +35725,7 @@ var ProjectPlannerCanonical = (() => {
     const { opened, next } = input;
     const day2 = /* @__PURE__ */ new Date(`${next.dateKey}T00:00:00Z`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(next.dateKey) || Number.isNaN(day2.getTime()) || day2.toISOString().slice(0, 10) !== next.dateKey) return SITE_AUDIT_EDIT_DATE_MESSAGE;
+    if (next.items.length === 0 && opened.items.length > 0) return SITE_AUDIT_EDIT_NO_ITEMS_MESSAGE;
     const openedItem = (item) => opened.items.find((row4) => row4.id === item.id) ?? null;
     if (next.items.some((item) => !text56(item.title) && text56(openedItem(item)?.title ?? "new"))) return SITE_AUDIT_EDIT_ITEM_TITLE_MESSAGE;
     const title = siteAuditFieldLimitError({ customTitle: next.customTitle }, { customTitle: opened.customTitle });
@@ -35466,7 +35784,8 @@ var ProjectPlannerCanonical = (() => {
         }
       });
     }
-    return { fields, dateKey, ...whole ? { droppedItemIds } : {} };
+    const emptied = Array.isArray(fields.items) && fields.items.length === 0 && Array.isArray(stored.items) && stored.items.length > 0;
+    return { fields, dateKey, ...whole ? { droppedItemIds } : {}, ...emptied ? { error: SITE_AUDIT_EDIT_NO_ITEMS_MESSAGE } : {} };
   }
   function siteAuditDroppedItemsText(droppedItemIds) {
     const count2 = (droppedItemIds ?? []).length;
@@ -35542,67 +35861,76 @@ var ProjectPlannerCanonical = (() => {
     return out.sort(byName);
   }
   function jobManagerAssignments(job, roster, catalogue) {
+    return jobManagerAssignmentsFor(roster, catalogue)(job);
+  }
+  function firstByKey2(entries) {
+    let first = null;
+    return (key11) => {
+      if (!first) {
+        first = /* @__PURE__ */ new Map();
+        for (const [entryKey, item] of entries()) if (entryKey && !first.has(entryKey)) first.set(entryKey, item);
+      }
+      return first.get(key11);
+    };
+  }
+  function jobManagerAssignmentsFor(roster, catalogue) {
     const groups = groupsOf(roster);
-    const rows4 = (catalogue || []).filter((row4) => row4 && text57(row4.id));
-    const out = [];
-    const seenPeople = /* @__PURE__ */ new Set();
-    for (const storedId of jobManagerIds(job)) {
-      const key11 = bareKey(storedId);
-      if (!key11) continue;
-      let group = groups.find((entry) => entry.keys.has(key11));
-      let catalogueRow;
-      if (!group) {
-        catalogueRow = rows4.find((row4) => idKey(row4.id) === key11 || idKey(stableManagerId(row4.id)) === key11);
-        const email = emailKey6(catalogueRow?.email);
-        if (email) group = groups.find((entry) => entry.rows.some((row4) => emailKey6(row4.email) === email));
-      }
-      if (group) {
-        if (seenPeople.has(group)) continue;
-        seenPeople.add(group);
+    const rows5 = (catalogue || []).filter((row4) => row4 && text57(row4.id));
+    const groupById = firstByKey2(() => groups.flatMap((group) => [...group.keys].map((key11) => [key11, group])));
+    const groupByEmail = firstByKey2(() => groups.flatMap((group) => group.rows.map((row4) => [emailKey6(row4.email), group])));
+    const rowById2 = firstByKey2(() => rows5.flatMap((row4) => [[idKey(row4.id), row4], [idKey(stableManagerId(row4.id)), row4]]));
+    const read = /* @__PURE__ */ new Map();
+    const personOf = (group) => {
+      let known2 = read.get(group);
+      if (!known2) {
         const candidate = candidateOf(group);
-        const reason = candidate ? null : exclusion(group.primary);
-        out.push({
-          storedId,
-          state: candidate ? "current" : "former",
-          candidate,
-          name: rosterPersonName2(group.primary),
-          reason,
-          note: reason ? JOB_MANAGER_FORMER_NOTES[reason] : null
-        });
-        continue;
+        known2 = { candidate, reason: candidate ? null : exclusion(group.primary) };
+        read.set(group, known2);
       }
-      if (catalogueRow) {
-        out.push({
-          storedId,
-          state: "former",
-          candidate: null,
-          name: `${text57(catalogueRow.firstName)} ${text57(catalogueRow.lastName)}`.trim() || text57(catalogueRow.email),
-          reason: "no_account",
-          note: JOB_MANAGER_FORMER_NOTES.no_account
-        });
-        continue;
+      return known2;
+    };
+    return (job) => {
+      const out = [];
+      const seenPeople = /* @__PURE__ */ new Set();
+      for (const storedId of jobManagerIds(job)) {
+        const key11 = bareKey(storedId);
+        if (!key11) continue;
+        let group = groupById(key11);
+        let catalogueRow;
+        if (!group) {
+          catalogueRow = rowById2(key11);
+          const email = emailKey6(catalogueRow?.email);
+          if (email) group = groupByEmail(email);
+        }
+        if (group) {
+          if (seenPeople.has(group)) continue;
+          seenPeople.add(group);
+          const { candidate, reason } = personOf(group);
+          out.push({
+            storedId,
+            state: candidate ? "current" : "former",
+            candidate,
+            name: rosterPersonName2(group.primary),
+            reason,
+            note: reason ? JOB_MANAGER_FORMER_NOTES[reason] : null
+          });
+          continue;
+        }
+        if (catalogueRow) {
+          out.push({
+            storedId,
+            state: "former",
+            candidate: null,
+            name: `${text57(catalogueRow.firstName)} ${text57(catalogueRow.lastName)}`.trim() || text57(catalogueRow.email),
+            reason: "no_account",
+            note: JOB_MANAGER_FORMER_NOTES.no_account
+          });
+          continue;
+        }
+        out.push({ storedId, state: "unknown", candidate: null, name: "", reason: null, note: null });
       }
-      out.push({ storedId, state: "unknown", candidate: null, name: "", reason: null, note: null });
-    }
-    return out;
-  }
-
-  // lib/canonical/storedInstants.ts
-  function isRecord(value) {
-    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-  }
-  function isSdkInstant(value) {
-    return value instanceof Date || isRecord(value) && typeof value.toMillis === "function";
-  }
-  function isJsonTimestamp(value) {
-    if (!isRecord(value)) return false;
-    const keys = Object.keys(value).sort().join(",");
-    return (keys === "nanoseconds,seconds" || keys === "_nanoseconds,_seconds") && Object.values(value).every((part) => typeof part === "number");
-  }
-  function storedInstantPaths(value, path = "") {
-    if (isSdkInstant(value) || isJsonTimestamp(value)) return [path];
-    if (!value || typeof value !== "object") return [];
-    return Object.entries(value).flatMap(([key11, entry]) => storedInstantPaths(entry, path ? `${path}.${key11}` : key11));
+      return out;
+    };
   }
 
   // lib/canonical/timesheetRevisions.ts
@@ -36355,6 +36683,9 @@ var ProjectPlannerCanonical = (() => {
   var TIMESHEET_OVERTIME_LINE_MIN_HOURS = 0.05;
   var TIMESHEET_CHANGE_SCAN_RUNS = 6;
   function toMs(value) {
+    return calendarInstantMs(readToMs(value));
+  }
+  function readToMs(value) {
     if (value == null || value === "") return null;
     if (value instanceof Date) {
       const ms = value.getTime();
@@ -36807,10 +37138,10 @@ var ProjectPlannerCanonical = (() => {
     };
   }
   function entryFingerprintsOf(sheet) {
-    const rows4 = (value) => Array.isArray(value) ? value : [];
+    const rows5 = (value) => Array.isArray(value) ? value : [];
     return {
-      ...timesheetEntryFingerprintMap([...rows4(sheet.priceWorkEntries), ...rows4(sheet.expenseEntries)]),
-      ...timesheetLateExtraFingerprintMap(rows4(sheet.lateExtras))
+      ...timesheetEntryFingerprintMap([...rows5(sheet.priceWorkEntries), ...rows5(sheet.expenseEntries)]),
+      ...timesheetLateExtraFingerprintMap(rows5(sheet.lateExtras))
     };
   }
   function signedTimesheetChangeForPeriod(input) {
@@ -37056,7 +37387,7 @@ var ProjectPlannerCanonical = (() => {
       if (!parts3) continue;
       const standardDay = line.days > 1e-4 && line.paidHours > 0 ? line.paidHours / line.days : null;
       const appliedReviewKey = payrollLineReviewKey(review);
-      const rows4 = parts3.map((part) => ({
+      const rows5 = parts3.map((part) => ({
         ...line,
         id: part.id,
         paidHours: part.paidHours,
@@ -37068,8 +37399,8 @@ var ProjectPlannerCanonical = (() => {
         appliedReviewKey,
         ...part.id.toLowerCase() !== line.id.toLowerCase() ? { reviewPartOf: line.id, ...part.isOvertime && !line.isOvertime ? { projectName: `${line.projectName} (Overtime)` } : {} } : {}
       }));
-      partsFrom.set(line.id.toLowerCase(), rows4);
-      for (const row4 of rows4) {
+      partsFrom.set(line.id.toLowerCase(), rows5);
+      for (const row4 of rows5) {
         const key11 = row4.id.toLowerCase();
         const own = key11 === line.id.toLowerCase();
         const held = partById.get(key11);
@@ -37307,10 +37638,10 @@ var ProjectPlannerCanonical = (() => {
     return signed ? TIMESHEET_ENTRY_CHANGE_CLEARS_SIGNATURE_MESSAGE : null;
   }
   function timesheetOwnerEntriesChanged(before, next) {
-    const rows4 = (sheet, key11) => Array.isArray(sheet?.[key11]) ? sheet[key11] : [];
+    const rows5 = (sheet, key11) => Array.isArray(sheet?.[key11]) ? sheet[key11] : [];
     return [["priceWorkEntries", "priceWork"], ["expenseEntries", "expense"]].some(([key11, kind]) => {
-      const old = rows4(before, key11);
-      const now = rows4(next, key11);
+      const old = rows5(before, key11);
+      const now = rows5(next, key11);
       return old.length !== now.length || timesheetOwnerTouchedEntries(old, now, kind).length > 0 || timesheetOwnerTouchedEntries(now, old, kind).length > 0;
     });
   }
@@ -37328,7 +37659,7 @@ var ProjectPlannerCanonical = (() => {
       }
       if (old.size === 0) continue;
       let moved = false;
-      const rows4 = sheet[key11].map((row4) => {
+      const rows5 = sheet[key11].map((row4) => {
         const was = old.get(normalizeDocumentId(row4?.id));
         if (!was) return row4;
         const { managerDecision, managerRevisedAmount } = timesheetOwnerTouchedEntries([withDates(was)], [withDates(row4)], kind).length > 0 ? pendingAtNothing : { managerDecision: was.managerDecision, managerRevisedAmount: was.managerRevisedAmount ?? null };
@@ -37336,7 +37667,7 @@ var ProjectPlannerCanonical = (() => {
         moved = true;
         return { ...row4, managerDecision, managerRevisedAmount };
       });
-      if (moved) out[key11] = rows4;
+      if (moved) out[key11] = rows5;
     }
     return Object.keys(out).length > 0 ? { ...sheet, ...out } : sheet;
   }
@@ -37365,8 +37696,8 @@ var ProjectPlannerCanonical = (() => {
   }
 
   // lib/canonical/timesheetEntryRows.ts
-  var isRow2 = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-  var rowsOf5 = (value) => Array.isArray(value) ? value.filter(isRow2) : [];
+  var isRow3 = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  var rowsOf5 = (value) => Array.isArray(value) ? value.filter(isRow3) : [];
   var text61 = (value) => typeof value === "string" ? value.trim() : "";
   var DECISION_FIELDS = ["managerDecision", "managerRevisedAmount"];
   var READER_FIELDS = ["id", "kind", "reviewFingerprint", "idStored"];
@@ -37378,12 +37709,12 @@ var ProjectPlannerCanonical = (() => {
   function lateExtraRowKey(row4) {
     return JSON.stringify(
       row4,
-      (_key, value) => isRow2(value) ? Object.fromEntries(Object.keys(value).sort().map((key11) => [key11, value[key11]])) : value
+      (_key, value) => isRow3(value) ? Object.fromEntries(Object.keys(value).sort().map((key11) => [key11, value[key11]])) : value
     );
   }
-  function keysOf(rows4) {
+  function keysOf(rows5) {
     const seen = /* @__PURE__ */ new Map();
-    return rows4.map((row4) => {
+    return rows5.map((row4) => {
       const id2 = normalizeDocumentId(text61(row4.id));
       const key11 = `${text61(row4.kind)}|${id2 || lateExtraRowKey(row4)}`;
       const nth = seen.get(key11) ?? 0;
@@ -37425,12 +37756,12 @@ var ProjectPlannerCanonical = (() => {
     });
     return out;
   }
-  function timesheetEntryRowsApplied(sources, rows4) {
+  function timesheetEntryRowsApplied(sources, rows5) {
     return sources.map((source) => {
-      if (source.next == null) return rows4.storedRows?.[source.stored] ?? rows4.stored[source.stored];
-      const row4 = { ...rows4.next[source.next] };
+      if (source.next == null) return rows5.storedRows?.[source.stored] ?? rows5.stored[source.stored];
+      const row4 = { ...rows5.next[source.next] };
       for (const field of source.storedFields) {
-        const value = rows4.stored[source.stored][field];
+        const value = rows5.stored[source.stored][field];
         if (value === void 0) delete row4[field];
         else row4[field] = value;
       }
@@ -37438,13 +37769,55 @@ var ProjectPlannerCanonical = (() => {
         row4.managerRevisedAmount = ["declined", "pending at 0"].includes(timesheetDecisionKey(row4)) ? 0 : null;
         row4.managerDecision = "pending";
       }
-      if (source.storedFiles.length > 0) row4.evidence = [...rowsOf5(row4.evidence), ...source.storedFiles.map((n) => rowsOf5(rows4.stored[source.stored].evidence)[n])];
+      if (source.storedFiles.length > 0) row4.evidence = [...rowsOf5(row4.evidence), ...source.storedFiles.map((n) => rowsOf5(rows5.stored[source.stored].evidence)[n])];
       return row4;
     });
   }
   function timesheetEmptyFields(fields) {
     const empty = (value) => value == null || value === "" || (Array.isArray(value) ? value.length === 0 : isPlainObject(value) && Object.keys(value).length === 0);
     return Object.keys(fields).filter((key11) => empty(fields[key11])).sort();
+  }
+  var comparedFields = (a, b) => [.../* @__PURE__ */ new Set([...Object.keys(a), ...Object.keys(b)])].filter(
+    (field) => field !== "evidence" && !DECISION_FIELDS.includes(field) && !READER_FIELDS.includes(field) && !sameFirestoreValue(a[field] ?? null, b[field] ?? null)
+  );
+  function timesheetRowsSaved(input) {
+    const byKey = (rows5) => new Map(keysOf(rowsOf5(rows5)).map((key11, index) => [key11, rowsOf5(rows5)[index]]));
+    const [before, after] = [byKey(input.loaded), byKey(input.after)];
+    const out = { saved: [], notSaved: [] };
+    for (const [key11, row4] of byKey(input.next)) {
+      const [was, is] = [before.get(key11), after.get(key11)];
+      const said = { kind: input.kind, title: text61(row4.title) };
+      const mine = was ? comparedFields(was, row4) : null;
+      const kept = mine ? mine.every((field) => is && sameFirestoreValue(is[field] ?? null, row4[field] ?? null)) : is != null;
+      if (!mine || mine.length > 0) out[kept ? "saved" : "notSaved"].push({ ...said, what: "line" });
+      if (kept) {
+        const paths = (held) => new Set(rowsOf5(held?.evidence).map((file2) => text61(file2.path)));
+        const [had, has2] = [paths(was), paths(is)];
+        for (const file2 of rowsOf5(row4.evidence)) {
+          const path = text61(file2.path);
+          if (path && !had.has(path)) out[has2.has(path) ? "saved" : "notSaved"].push({ ...said, what: "photo", photo: text61(file2.name) });
+        }
+      }
+      const decided = input.decisions && was != null && timesheetDecisionKey(was) !== timesheetDecisionKey(row4);
+      const counts = is != null && timesheetDecisionKey(is) === timesheetDecisionKey(row4) && comparedFields(is, row4).length === 0;
+      if (decided) out[counts ? "saved" : "notSaved"].push({ ...said, what: "decision" });
+    }
+    return out;
+  }
+  function timesheetNotSavedAfter(shown, lists) {
+    const same = (a, b) => a.kind === b.kind && a.what === b.what && text61(a.title).toLowerCase() === text61(b.title).toLowerCase() && (!text61(a.photo) || text61(a.photo) === text61(b.photo));
+    const notSaved = lists.flatMap((list5) => list5.notSaved);
+    const done = [...lists.flatMap((list5) => list5.saved), ...notSaved];
+    return [...(shown ?? []).filter((item) => !done.some((other) => same(item, other))), ...notSaved];
+  }
+  function timesheetNotSavedMessage(notSaved) {
+    const names = (notSaved ?? []).map(({ kind, title, what, photo }) => {
+      const line = title ? `\u201C${title}\u201D` : kind === "priceWork" ? "price work" : "an expense";
+      if (what === "photo") return photo ? `the photo \u201C${photo}\u201D on ${line}` : `a photo on ${line}`;
+      return what === "decision" ? `your decision on ${line}` : `your change to ${line}`;
+    });
+    if (names.length === 0) return null;
+    return `Not saved: ${names.join(", ")}. Somebody else changed this timesheet at the same time. Check it, then try again.`;
   }
 
   // lib/canonical/timesheetReviewerUndo.ts
@@ -37526,20 +37899,21 @@ var ProjectPlannerCanonical = (() => {
     const id2 = text62(input.entryId);
     if (!id2) return null;
     if (record20(input.after).lateExtra === true || record20(input.before).lateExtra === true) return null;
-    const lateIds = (Array.isArray(row4.lateExtras) ? row4.lateExtras : []).map((entry2) => normalizeDocumentId(text62(record20(entry2).id)));
+    const lateIds = (Array.isArray(row4.lateExtras) ? row4.lateExtras : []).map((entry) => normalizeDocumentId(text62(record20(entry).id)));
     if (lateIds.includes(normalizeDocumentId(id2))) return null;
     if (!session.draft && input.makingChanges !== true && timesheetReviewerSessionRecords(row4).length === 0) return null;
     const key11 = `${TIMESHEET_REVIEWER_REVIEW_RECORD_PREFIX}${normalizeDocumentId(id2)}`.replace(/[^A-Za-z0-9_-]/g, "_");
     const existing = record20(record20(row4.reviewerBookingEdits)[key11]);
     if (Object.keys(existing).length > 0 && timesheetReviewerSessionRecords(row4).some((r) => r.key === key11)) return null;
-    const entry = storedEntry(row4, id2, text62(input.sheetDocId));
+    const copies = storedEntries(row4, id2, text62(input.sheetDocId)).map((entry) => ({ managerDecision: entry.row.managerDecision ?? null, managerRevisedAmount: entry.row.managerRevisedAmount ?? null }));
     return {
       key: key11,
       value: {
         kind: "extraReview",
         entryId: id2,
         before: input.before && typeof input.before === "object" ? input.before : null,
-        ...entry ? { beforeEntry: { managerDecision: entry.row.managerDecision ?? null, managerRevisedAmount: entry.row.managerRevisedAmount ?? null } } : {},
+        ...copies.length > 0 ? { beforeEntry: copies[0] } : {},
+        ...copies.length > 1 ? { beforeEntries: copies } : {},
         ...parseTimesheetEntryReviews(row4) == null ? { beforeReviews: false } : {},
         editedBy: text62(input.editedBy),
         forSignedAtMs: session.forSignedAtMs,
@@ -37549,22 +37923,25 @@ var ProjectPlannerCanonical = (() => {
     };
   }
   var ENTRY_LISTS2 = ["priceWorkEntries", "expenseEntries"];
-  function storedEntry(sheet, id2, sheetDocId = "") {
-    for (const list5 of ENTRY_LISTS2) {
-      const rows4 = Array.isArray(sheet[list5]) ? sheet[list5] : [];
-      const idOf = (row4, index2) => text62(row4.id) || (sheetDocId ? timesheetEntryId(sheetDocId, list5 === "priceWorkEntries" ? "priceWork" : "expense", index2, row4) : "");
-      const index = rows4.findIndex((row4, at4) => normalizeDocumentId(idOf(record20(row4), at4)) === normalizeDocumentId(id2));
-      if (index >= 0) return { list: list5, index, row: record20(rows4[index]) };
-    }
-    return null;
+  function storedEntries(sheet, id2, sheetDocId = "") {
+    const wanted = normalizeDocumentId(id2);
+    return ENTRY_LISTS2.flatMap(
+      (list5) => (Array.isArray(sheet[list5]) ? sheet[list5] : []).flatMap((stored, index) => {
+        const row4 = record20(stored);
+        const own = text62(row4.id) || (sheetDocId ? timesheetEntryId(sheetDocId, list5 === "priceWorkEntries" ? "priceWork" : "expense", index, row4) : "");
+        return normalizeDocumentId(own) === wanted ? [{ list: list5, index, row: row4 }] : [];
+      })
+    );
   }
-  function entryDecisionBefore(value) {
-    if (value.beforeEntry && typeof value.beforeEntry === "object") {
-      const { managerDecision, managerRevisedAmount } = value.beforeEntry;
-      return { managerDecision: managerDecision ?? null, managerRevisedAmount: managerRevisedAmount ?? null };
-    }
+  var entryDecision = ({ managerDecision, managerRevisedAmount }) => ({
+    managerDecision: managerDecision ?? null,
+    managerRevisedAmount: managerRevisedAmount ?? null
+  });
+  function entryDecisionsBefore(value, copies) {
+    if (copies > 1 && Array.isArray(value.beforeEntries) && value.beforeEntries.length === copies) return value.beforeEntries.map((row4) => entryDecision(record20(row4)));
+    if (value.beforeEntry && typeof value.beforeEntry === "object") return [entryDecision(value.beforeEntry)];
     const { decision, revisedAmount } = record20(value.before);
-    return text62(decision) ? { managerDecision: decision, managerRevisedAmount: revisedAmount ?? null } : null;
+    return text62(decision) ? [{ managerDecision: decision, managerRevisedAmount: revisedAmount ?? null }] : [];
   }
   function timesheetReviewerUndoPlan(input) {
     const records = timesheetReviewerSessionRecords(input?.sheet);
@@ -37578,6 +37955,7 @@ var ProjectPlannerCanonical = (() => {
     const remove = [];
     const entries = [];
     const removeRecordKeys = [];
+    const copiesPutBack = /* @__PURE__ */ new Set();
     for (const entry of records) {
       const value = entry.value;
       if (entry.kind === "review") {
@@ -37586,11 +37964,13 @@ var ProjectPlannerCanonical = (() => {
         const before2 = value.before && typeof value.before === "object" ? value.before : null;
         if (before2) set[`extraEntryReviews.${entryId}`] = before2;
         else remove.push(`extraEntryReviews.${entryId}`);
-        const held = storedEntry(record20(input.sheet), entryId);
-        const was = entryDecisionBefore(value);
-        if (held && was && ((held.row.managerDecision ?? null) !== was.managerDecision || (held.row.managerRevisedAmount ?? null) !== was.managerRevisedAmount)) {
-          entries.push({ list: held.list, index: held.index, id: entryId, set: was });
-        }
+        const held = storedEntries(record20(input.sheet), entryId);
+        const was = entryDecisionsBefore(value, held.length);
+        held.slice(0, was.length).forEach(({ list: list5, index, row: row4 }, at4) => {
+          const now2 = entryDecision(row4);
+          if (now2.managerDecision !== was[at4].managerDecision || now2.managerRevisedAmount !== was[at4].managerRevisedAmount) entries.push({ list: list5, index, id: entryId, set: was[at4] });
+        });
+        if (held.length > 1 && was.length === held.length) copiesPutBack.add(normalizeDocumentId(entryId));
         removeRecordKeys.push(entry.key);
         continue;
       }
@@ -37638,7 +38018,7 @@ var ProjectPlannerCanonical = (() => {
     const refusedCount = actions.filter((a) => a.kind === "refuse").length;
     const kept = Object.keys(record20(record20(input?.sheet)[TIMESHEET_ENTRY_REVIEWS_FIELD])).filter((id2) => !remove.includes(`${TIMESHEET_ENTRY_REVIEWS_FIELD}.${id2}`));
     const ids = ENTRY_LISTS2.flatMap((list5) => (Array.isArray(record20(input?.sheet)[list5]) ? record20(input?.sheet)[list5] : []).map((row4) => normalizeDocumentId(text62(record20(row4).id))));
-    const allPutBack = new Set(ids).size === ids.length && ids.every(timesheetEntryReviewKeyUsable);
+    const allPutBack = ids.every((id2, at4) => timesheetEntryReviewKeyUsable(id2) && (ids.indexOf(id2) === at4 || copiesPutBack.has(id2)));
     if (allPutBack && kept.length === 0 && Object.keys(set).length === 0 && records.some((entry) => entry.value.beforeReviews === false)) {
       remove.splice(0, remove.length, TIMESHEET_ENTRY_REVIEWS_FIELD);
     }
@@ -37686,7 +38066,7 @@ var ProjectPlannerCanonical = (() => {
   function instantMs6(value) {
     if (!isJsonTimestamp(value)) return timesheetTimestampMs(value);
     const row4 = value;
-    return (row4.seconds ?? row4._seconds) * 1e3 + Math.floor((row4.nanoseconds ?? row4._nanoseconds) / 1e6);
+    return doneInstantMs((row4.seconds ?? row4._seconds) * 1e3 + Math.floor((row4.nanoseconds ?? row4._nanoseconds) / 1e6));
   }
   function instant2(...values) {
     for (const value of values) {
@@ -37695,7 +38075,7 @@ var ProjectPlannerCanonical = (() => {
     }
     return null;
   }
-  function isRow3(value) {
+  function isRow4(value) {
     return Boolean(value) && typeof value === "object" && !Array.isArray(value);
   }
   function rowsOf6(value) {
@@ -37718,7 +38098,7 @@ var ProjectPlannerCanonical = (() => {
       return value;
     }
     if (Array.isArray(value)) return value.map((entry, index) => flatten(entry, `${path}.${index}`, paths, json));
-    if (isRow3(value) && !isSdkInstant(value)) {
+    if (isRow4(value) && !isSdkInstant(value)) {
       return Object.fromEntries(Object.entries(value).map(([key11, entry]) => [key11, flatten(entry, path ? `${path}.${key11}` : key11, paths, json)]));
     }
     return value;
@@ -37726,7 +38106,7 @@ var ProjectPlannerCanonical = (() => {
   function alignInstants(next, stored) {
     if (next instanceof Instant) return instantMs6(stored) === next.ms ? next : stored;
     if (Array.isArray(next) && Array.isArray(stored)) return stored.map((entry, index) => alignInstants(next[index], entry));
-    if (isRow3(next) && isRow3(stored) && !isSdkInstant(next) && !isSdkInstant(stored)) {
+    if (isRow4(next) && isRow4(stored) && !isSdkInstant(next) && !isSdkInstant(stored)) {
       return Object.fromEntries(Object.entries(stored).map(([key11, entry]) => [key11, alignInstants(next[key11], entry)]));
     }
     return stored;
@@ -37750,11 +38130,11 @@ var ProjectPlannerCanonical = (() => {
     }
     return out;
   }
-  var datedRows = (value) => Array.isArray(value) ? value.map((row4) => isRow3(row4) ? timesAsStored(row4, DATE_FIELDS) : row4) : value;
+  var datedRows = (value) => Array.isArray(value) ? value.map((row4) => isRow4(row4) ? timesAsStored(row4, DATE_FIELDS) : row4) : value;
   function storedWithTimes(stored) {
     const out = timesAsStored(stored, SHEET_TIME_FIELDS);
     for (const key11 of ["priceWorkEntries", "expenseEntries", TIMESHEET_LATE_EXTRAS_FIELD]) if (key11 in out) out[key11] = datedRows(out[key11]);
-    if (isRow3(out.weeklyReportOverride)) {
+    if (isRow4(out.weeklyReportOverride)) {
       const copy = timesAsStored(out.weeklyReportOverride, ["approvedAt"]);
       for (const key11 of ["lines", "priceWork", "expenses"]) if (key11 in copy) copy[key11] = datedRows(copy[key11]);
       out.weeklyReportOverride = copy;
@@ -37767,7 +38147,7 @@ var ProjectPlannerCanonical = (() => {
     for (const list5 of lists) {
       if (!Array.isArray(sheet[list5])) continue;
       out[list5] = rowsOf6(sheet[list5]).map((entry) => {
-        if (!isRow3(entry)) return entry;
+        if (!isRow4(entry)) return entry;
         const priceWork = list5 === "priceWorkEntries" || entry.kind === "priceWork";
         const lost = (priceWork ? ["startDate", "endDate"] : ["date"]).filter((key11) => {
           const msKey = key11.replace("Date", "Ms").replace(/^date$/, "dateMs");
@@ -37778,7 +38158,7 @@ var ProjectPlannerCanonical = (() => {
         const kept = { ...entry };
         for (const key11 of lost) {
           const msKey = key11.replace("Date", "Ms").replace(/^date$/, "dateMs");
-          const before = [stored, loaded].map((source) => id2 ? rowsOf6(source?.[list5]).find((row4) => isRow3(row4) && row4.kind === entry.kind && normalizeDocumentId(row4.id) === id2) : void 0).map((row4) => row4 ? instant2(row4[key11], row4[msKey]) : null).find((at4) => at4 != null);
+          const before = [stored, loaded].map((source) => id2 ? rowsOf6(source?.[list5]).find((row4) => isRow4(row4) && row4.kind === entry.kind && normalizeDocumentId(row4.id) === id2) : void 0).map((row4) => row4 ? instant2(row4[key11], row4[msKey]) : null).find((at4) => at4 != null);
           if (before) kept[key11] = new Date(before.ms);
         }
         return kept;
@@ -37786,13 +38166,32 @@ var ProjectPlannerCanonical = (() => {
     }
     return out;
   }
+  function withoutFilledDates(sheet, held, loaded, reviewer) {
+    const out = { ...sheet };
+    for (const list5 of ["priceWorkEntries", "expenseEntries", TIMESHEET_LATE_EXTRAS_FIELD]) {
+      if (!Array.isArray(sheet[list5])) continue;
+      const [stored, before] = [rowsById(rowsOf6(held[list5])), rowsById(rowsOf6(loaded?.[list5]))];
+      out[list5] = rowsOf6(sheet[list5]).map((entry) => {
+        if (!isRow4(entry)) return entry;
+        const id2 = normalizeDocumentId(entry.id);
+        const now = stored.get(id2);
+        const late = list5 === TIMESHEET_LATE_EXTRAS_FIELD;
+        if (!now || late && now.kind !== entry.kind) return entry;
+        const [key11, msKey] = list5 === "priceWorkEntries" || late && entry.kind === "priceWork" ? ["startDate", "startMs"] : ["date", "dateMs"];
+        const [shown, was] = [entry, before.get(id2)].map((row4) => row4 ? instant2(row4[key11], row4[msKey]) : null);
+        if (instant2(now[key11], now[msKey]) || !shown || !(reviewer || was?.ms === shown.ms)) return entry;
+        return { ...entry, [key11]: null, [msKey]: null };
+      });
+    }
+    return out;
+  }
   function unreadLateExtraRows(data, read) {
-    const { rows: rows4, readIndexes } = lateExtraReadIndexes(data, read);
-    return rows4.flatMap((row4, index) => row4 && !readIndexes.has(index) ? [row4] : []);
+    const { rows: rows5, readIndexes } = lateExtraReadIndexes(data, read);
+    return rows5.flatMap((row4, index) => row4 && !readIndexes.has(index) ? [row4] : []);
   }
   function lateExtrasStoredLayout(data, read) {
-    const { rows: rows4, readIndexes } = lateExtraReadIndexes(data, read);
-    return rows4.flatMap((row4, index) => {
+    const { rows: rows5, readIndexes } = lateExtraReadIndexes(data, read);
+    return rows5.flatMap((row4, index) => {
       if (!row4) return [];
       return [readIndexes.has(index) ? { read: normalizeDocumentId(row4.id) } : { unread: lateExtraRowKey(row4) }];
     });
@@ -37819,24 +38218,24 @@ var ProjectPlannerCanonical = (() => {
     const returned = new Set(read.map((entry) => normalizeDocumentId(entry.id)));
     const str3 = (value) => typeof value === "string" ? value.trim() : "";
     const kindOf = (row4) => row4.kind === "priceWork" || row4.kind === "expense" ? row4.kind : null;
-    const rows4 = stored.map((raw) => raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null);
+    const rows5 = stored.map((raw) => raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null);
     const readIndexes = /* @__PURE__ */ new Set();
     const seen = /* @__PURE__ */ new Set();
-    rows4.forEach((row4) => {
+    rows5.forEach((row4) => {
       if (!row4) return;
       const kind = kindOf(row4);
       const id2 = str3(row4.id);
       if (!kind || !id2) return;
       const key11 = normalizeDocumentId(id2);
       if (seen.has(key11) || !returned.has(key11)) return;
-      const index = rows4.findIndex(
+      const index = rows5.findIndex(
         (other) => other != null && kindOf(other) === kind && str3(other.id) !== "" && normalizeDocumentId(other.id) === key11 && str3(other.title) !== ""
       );
       if (index < 0) return;
       readIndexes.add(index);
       seen.add(key11);
     });
-    return { rows: rows4, readIndexes };
+    return { rows: rows5, readIndexes };
   }
   function lateExtrasUnreadAfter(unread, before, next) {
     const kept = new Set(next.map((entry) => normalizeDocumentId(entry.id)));
@@ -37882,7 +38281,7 @@ var ProjectPlannerCanonical = (() => {
     return { kind: "expense", ...common, date: instant2(entry.date, entry.dateMs), amount: entry.amount, ...evidenceFields(entry) };
   }
   function signedCopyFields(copy) {
-    const money2 = (rows4) => rowsOf6(rows4).map((row4) => ({ ...row4, dateMs: instant2(row4.date, row4.dateMs) }));
+    const money2 = (rows5) => rowsOf6(rows5).map((row4) => ({ ...row4, dateMs: instant2(row4.date, row4.dateMs) }));
     return timesheetSignedCopyStoredFields({
       ...copy,
       approvedAtMs: instant2(copy.approvedAt, copy.approvedAtMs),
@@ -37952,7 +38351,7 @@ var ProjectPlannerCanonical = (() => {
           { decision: review.decision, revisedAmount: review.revisedAmount ?? null, ...payrollLineEditFieldsOf(review) }
         ])
       ),
-      weeklyReportOverride: isRow3(sheet.weeklyReportOverride) ? signedCopyFields(sheet.weeklyReportOverride) : null
+      weeklyReportOverride: isRow4(sheet.weeklyReportOverride) ? signedCopyFields(sheet.weeklyReportOverride) : null
     };
   }
   function sheetServerFields(sheet) {
@@ -37976,8 +38375,8 @@ var ProjectPlannerCanonical = (() => {
   }
   function timesheetOwnerLateExtrasError(input) {
     const byKind = (sheet) => {
-      const rows4 = rowsOf6(sheet?.lateExtras).map(lateExtraFields);
-      return { priceWorkEntries: rows4.filter((row4) => row4.kind === "priceWork"), expenseEntries: rows4.filter((row4) => row4.kind === "expense") };
+      const rows5 = rowsOf6(sheet?.lateExtras).map(lateExtraFields);
+      return { priceWorkEntries: rows5.filter((row4) => row4.kind === "priceWork"), expenseEntries: rows5.filter((row4) => row4.kind === "expense") };
     };
     return timesheetOwnerEntriesError({
       previous: byKind(input.loaded),
@@ -38046,9 +38445,9 @@ var ProjectPlannerCanonical = (() => {
   }
   var TIMESHEET_SIGN_CHANGED_MESSAGE = "This timesheet changed after you opened it. Check the new figures, then sign.";
   var TIMESHEET_REVIEW_CHANGED_MESSAGE = "This timesheet changed after you opened it, so nothing was saved. Check the new figures, then do it again.";
-  var rowsById = (rows4) => {
+  var rowsById = (rows5) => {
     const out = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const id2 = normalizeDocumentId(row4?.id);
       if (id2 && !out.has(id2)) out.set(id2, row4);
     }
@@ -38069,21 +38468,21 @@ var ProjectPlannerCanonical = (() => {
     const next = unread.length > 0 ? { ...input.next, lateExtrasUnread: unread, lateExtrasLayout: lateExtrasStoredLayout(stored, nowLate) } : input.next;
     let others = false;
     const kept = (raw2, read, before, after) => {
-      const rows5 = read.map((row4, index) => {
+      const rows6 = read.map((row4, index) => {
         const { evidence: _read, ...fields } = row4;
         const { evidence, id: id2 } = raw2[index];
         return { ...fields, ...Array.isArray(evidence) && evidence.length > 0 ? { evidence } : {}, idStored: typeof id2 === "string" && id2.trim() !== "" };
       });
-      const sources = timesheetEntryRowsForSave({ stored: rows5, loaded: before, next: after });
-      const shown2 = timesheetEntryRowsForSave({ stored: rows5.map((row4, index) => ({ ...row4, evidence: read[index].evidence })), loaded: before, next: after });
+      const sources = timesheetEntryRowsForSave({ stored: rows6, loaded: before, next: after });
+      const shown2 = timesheetEntryRowsForSave({ stored: rows6.map((row4, index) => ({ ...row4, evidence: read[index].evidence })), loaded: before, next: after });
       others || (others = [sources, shown2].every((plan) => plan.length !== after.length || plan.some((source) => source.next == null || source.stored != null)));
       const waiting = new Set(shown2.filter((source) => source.waits).map((source) => source.next));
       const settled = sources.map((source) => source.waits && !waiting.has(source.next) ? { ...source, waits: false } : source);
-      return timesheetEntryRowsApplied(settled, { next: after, stored: rows5, storedRows: raw2 });
+      return timesheetEntryRowsApplied(settled, { next: after, stored: rows6, storedRows: raw2 });
     };
     for (const key11 of ["priceWorkEntries", "expenseEntries"]) {
       if (!Array.isArray(payload[key11])) continue;
-      const raw2 = rowsOf6(stored[key11]).filter((row4) => isRow3(row4) && typeof row4.title === "string" && row4.title.trim() !== "");
+      const raw2 = rowsOf6(stored[key11]).filter((row4) => isRow4(row4) && typeof row4.title === "string" && row4.title.trim() !== "");
       const read = rowsOf6(now[key11]);
       if (raw2.length !== read.length) continue;
       const untouched2 = base != null && sameFirestoreValue(base[key11], payload[key11]);
@@ -38092,8 +38491,8 @@ var ProjectPlannerCanonical = (() => {
     }
     const late = TIMESHEET_LATE_EXTRAS_FIELD;
     if (!Array.isArray(payload[late])) return others;
-    const { rows: rows4, readIndexes } = lateExtraReadIndexes(stored, nowLate);
-    const rawById = rowsById(rows4.filter((row4, index) => row4 != null && readIndexes.has(index)));
+    const { rows: rows5, readIndexes } = lateExtraReadIndexes(stored, nowLate);
+    const rawById = rowsById(rows5.filter((row4, index) => row4 != null && readIndexes.has(index)));
     const raw = nowLate.map((row4) => rawById.get(normalizeDocumentId(row4.id)));
     if (raw.some((row4) => !row4)) return others;
     const shown = (sheet) => rowsOf6(sheet[late]).map((row4) => clean(lateExtraFields(row4)));
@@ -38115,7 +38514,7 @@ var ProjectPlannerCanonical = (() => {
     return out;
   }
   function lineReviewEffect(review) {
-    const row4 = isRow3(review) ? review : {};
+    const row4 = isRow4(review) ? review : {};
     if (row4.decision === "declined") return "declined";
     if (row4.decision !== "edited") return "";
     const { reviewedBookingFingerprint: _made, ...figures } = payrollLineEditFieldsOf(row4);
@@ -38128,7 +38527,7 @@ var ProjectPlannerCanonical = (() => {
     return stored && holdsUnseenFigures({ ...input, stored }) ? TIMESHEET_SIGN_CHANGED_MESSAGE : null;
   }
   function reviewerCopyRefusal(input) {
-    const copy = (sheet) => sheet && isRow3(sheet.weeklyReportOverride) ? clean(signedCopyFields(sheet.weeklyReportOverride)) : null;
+    const copy = (sheet) => sheet && isRow4(sheet.weeklyReportOverride) ? clean(signedCopyFields(sheet.weeklyReportOverride)) : null;
     const [had, made, held] = [copy(input.loaded), copy(input.next), copy(input.stored)];
     const makes = made != null && !sameFirestoreValue(had, made) && !sameFirestoreValue(held, made);
     const signedOff = (sheet) => sheet ? instant2(sheet.managerSignedAt, sheet.managerSignedAtMs)?.ms ?? null : null;
@@ -38141,7 +38540,7 @@ var ProjectPlannerCanonical = (() => {
   }
   function signedCopyPays(sheet) {
     const copy = sheet?.weeklyReportOverride;
-    if (!isRow3(copy)) return "";
+    if (!isRow4(copy)) return "";
     const figure = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0).toFixed(2);
     return JSON.stringify(
       ["lines", "priceWork", "expenses"].map(
@@ -38149,7 +38548,7 @@ var ProjectPlannerCanonical = (() => {
       )
     );
   }
-  var lineReviewEffects = (sheet) => new Map(Object.entries(isRow3(sheet?.payrollLineReviews) ? sheet.payrollLineReviews : {}).map(([id2, review]) => [normalizeDocumentId(id2), lineReviewEffect(review)]));
+  var lineReviewEffects = (sheet) => new Map(Object.entries(isRow4(sheet?.payrollLineReviews) ? sheet.payrollLineReviews : {}).map(([id2, review]) => [normalizeDocumentId(id2), lineReviewEffect(review)]));
   function decidesHere(loaded, next) {
     const [was, is] = [lineReviewEffects(loaded), lineReviewEffects(next)];
     if ([.../* @__PURE__ */ new Set([...was.keys(), ...is.keys()])].some((id2) => (was.get(id2) ?? "") !== (is.get(id2) ?? ""))) return true;
@@ -38165,8 +38564,8 @@ var ProjectPlannerCanonical = (() => {
       const undated = Object.fromEntries((kind === "priceWork" ? ["startDate", "endDate"] : ["date"]).filter((key11) => !instant2(now.fields[key11])).map((key11) => [key11, null]));
       return kindOf(other.fields) === kind && timesheetOwnerTouchedEntries([now.fields], [{ ...other.fields, id: now.fields.id, ...undated }], kind).length === 0;
     };
-    const unseen = (read2, was, signed, rows4, kindOf) => {
-      const storedIds = rowsById(rowsOf6(rows4));
+    const unseen = (read2, was, signed, rows5, kindOf) => {
+      const storedIds = rowsById(rowsOf6(rows5));
       const now = /* @__PURE__ */ new Map();
       for (const [id2, item] of read2) {
         const shownAs = storedIds.has(id2) || was.has(id2) || signed.has(id2) ? id2 : [...was, ...signed].find(([other, held]) => !storedIds.has(other) && !now.has(other) && sameFields(item, held, kindOf))?.[0];
@@ -38190,8 +38589,8 @@ var ProjectPlannerCanonical = (() => {
     for (const [key11, kind] of [["priceWorkEntries", "priceWork"], ["expenseEntries", "expense"]]) {
       if (unseen(entries(nowRead, key11, nowRead), entries(loaded, key11, wasRead), entries(next, key11, signedRead), stored[key11], () => kind)) return true;
     }
-    const late = (rows4) => new Map(
-      [...rowsById(rows4)].map(([id2, row4]) => {
+    const late = (rows5) => new Map(
+      [...rowsById(rows5)].map(([id2, row4]) => {
         const decision = row4.managerDecision;
         const paid = decision === "approved" || decision === "edited" ? timesheetEntryEffectiveAmount(decision, row4.managerRevisedAmount, Number(row4.amount) || 0) : 0;
         return [id2, { fields: lateExtraFields(row4), pays: decision === "declined" ? "declined" : paid.toFixed(2) }];
@@ -38200,7 +38599,7 @@ var ProjectPlannerCanonical = (() => {
     if (unseen(late(readLateExtras(stored)), late(rowsOf6(loaded?.lateExtras)), late(rowsOf6(next.lateExtras)), stored[TIMESHEET_LATE_EXTRAS_FIELD], (row4) => row4.kind === "priceWork" ? "priceWork" : "expense")) {
       return true;
     }
-    if (isRow3(next.payrollLineReviews) || isRow3(loaded?.payrollLineReviews)) {
+    if (isRow4(next.payrollLineReviews) || isRow4(loaded?.payrollLineReviews)) {
       const [now, was, signed] = [lineReviewEffects(stored), lineReviewEffects(loaded), lineReviewEffects(next)];
       for (const id2 of /* @__PURE__ */ new Set([...now.keys(), ...was.keys()])) {
         const effect = now.get(id2) ?? "";
@@ -38234,10 +38633,6 @@ var ProjectPlannerCanonical = (() => {
   function timesheetSavePlan(given3) {
     const json = given3.storedInstants !== "sdk";
     const stored = json && given3.stored ? storedWithTimes(given3.stored) : given3.stored;
-    const readable = (sheet, before2) => withKeptDates(json && stored ? withHiddenLateExtras(sheet, stored, given3, before2) : sheet, stored, given3.loaded);
-    const before = Array.isArray(given3.loaded?.lateExtras) ? rowsOf6(given3.loaded.lateExtras) : null;
-    const edited = readable(given3.next, before);
-    const loaded = given3.loaded ? readable(given3.loaded, before) : given3.loaded;
     const reviewer = given3.writerIsReviewer;
     const selfSigned = given3.subjectHasLineManager === false;
     const read = (sheet) => sheetFields(
@@ -38247,12 +38642,20 @@ var ProjectPlannerCanonical = (() => {
         ownerUserIds: [given3.writerUserId, ...given3.ownerUserIds ?? []]
       })
     );
-    const signatures2 = !reviewer && stored ? ownerSignatureChange({ stored, loaded, next: edited, selfSigned, read }) : null;
     const readLateExtras = (sheet) => parseTimesheetLateExtras(
       given3.documentId ?? "",
       { userId: given3.userId || given3.writerUserId, ...sheet },
       { timeZone: given3.timeZone, organizationId: given3.organizationId, ownerUserIds: [given3.writerUserId, ...given3.ownerUserIds ?? []] }
     );
+    const held = stored ? { ...read(stored), [TIMESHEET_LATE_EXTRAS_FIELD]: readLateExtras(stored) } : null;
+    const readable = (sheet, before2) => {
+      const dated = withKeptDates(json && stored ? withHiddenLateExtras(sheet, stored, given3, before2) : sheet, stored, given3.loaded);
+      return held ? withoutFilledDates(dated, held, given3.loaded, reviewer) : dated;
+    };
+    const before = Array.isArray(given3.loaded?.lateExtras) ? rowsOf6(given3.loaded.lateExtras) : null;
+    const edited = readable(given3.next, before);
+    const loaded = given3.loaded ? readable(given3.loaded, before) : given3.loaded;
+    const signatures2 = !reviewer && stored ? ownerSignatureChange({ stored, loaded, next: edited, selfSigned, read }) : null;
     const closed = signatures2 && "refusal" in signatures2 ? signatures2.refusal : reviewer ? stored ? (selfSigned ? null : counterSignRefusal(stored, loaded, edited)) ?? reviewerCopyRefusal({ stored, loaded, next: edited, read, readLateExtras }) : null : ownerSignRefusal({ stored, loaded, next: edited, bookingsShown: given3.bookingsShown, read, readLateExtras });
     const taken = signatures2 && "next" in signatures2 ? signatures2 : null;
     const signedNext = taken?.next ?? edited;
@@ -38261,6 +38664,7 @@ var ProjectPlannerCanonical = (() => {
     const userId = input.userId || input.writerUserId;
     const priorReviews = next.extraEntryReviews ?? null;
     const nothing = { update: {}, deleteKeys: [], serverTimestampFields: [], timestampFields: [], withWriteMetadata: false, signatureRemoved: false };
+    if (recordDatesOffCalendar("settings", given3.stored)) return { ...nothing, action: "refused", refusal: STORED_DATE_UNREAD_MESSAGE, entryReviews: priorReviews };
     const refusal = input.refusalChecked ? null : timesheetSaveRefusal(input);
     if (refusal) return { ...nothing, action: "refused", refusal, entryReviews: priorReviews };
     if (closed) return { ...nothing, action: "refused", refusal: closed, entryReviews: priorReviews };
@@ -38308,9 +38712,13 @@ var ProjectPlannerCanonical = (() => {
         entryReviews
       };
     };
+    const saying = (saves2) => {
+      const notSaved = timesheetNotSavedAfter(given3.notSavedShown, saves2);
+      return notSaved.length > 0 ? { notSaved } : {};
+    };
     if (!stored) {
       const nested = reviewIds.length > 0 ? { [TIMESHEET_ENTRY_REVIEWS_FIELD]: Object.fromEntries(reviewIds.map((id2) => [id2, reviewFields[prefix + id2]])) } : {};
-      return planned("create", { ...payloadOf(next, Boolean(next.managerSignedAt ?? next.managerSignedAtMs)), ...nested });
+      return { ...planned("create", { ...payloadOf(next, Boolean(next.managerSignedAt ?? next.managerSignedAtMs)), ...nested }), ...saying([]) };
     }
     const managerSigned = Boolean(parseTimesheetStatusFields(stored).managerSignedAtMs);
     const payload = payloadOf(next, managerSigned);
@@ -38331,7 +38739,18 @@ var ProjectPlannerCanonical = (() => {
       if (record26) undoRecords[`${TIMESHEET_REVIEWER_BOOKING_EDITS_FIELD}.${record26.key}`] = record26.value;
     }
     const base = loaded ? payloadOf(loaded, managerSigned) : null;
+    const [mine, was] = [payload, base].map((sheet) => ({ ...sheet }));
     const changedElsewhere = keepOthersEntries({ stored, now: read(stored), nowLate: readLateExtras(stored), loaded, next, base, payload }) || others.size > 0 || !loaded;
+    const saves = ["priceWorkEntries", "expenseEntries", TIMESHEET_LATE_EXTRAS_FIELD].flatMap((key11) => {
+      if (!loaded || !Array.isArray(mine[key11])) return [];
+      const lists = { loaded: rowsOf6(was[key11]), next: rowsOf6(mine[key11]), after: rowsOf6(payload[key11]) };
+      const kindOf = (row4) => key11 === "priceWorkEntries" || row4.kind === "priceWork" ? "priceWork" : "expense";
+      return ["priceWork", "expense"].map((kind) => {
+        const only = (rows5) => rows5.filter((row4) => kindOf(row4) === kind);
+        return timesheetRowsSaved({ kind, loaded: only(lists.loaded), next: only(lists.next), after: only(lists.after), decisions: reviewer });
+      });
+    });
+    const said = saying(saves);
     let set;
     let remove = [];
     if (base) {
@@ -38350,13 +38769,13 @@ var ProjectPlannerCanonical = (() => {
     }
     if (!reviewer && !timesheetSheetIsRevision(stored) && isNewPersonSignature(next, loaded, stored)) {
       for (const key11 of ["priceWorkEntries", "expenseEntries"]) {
-        const held = rowsById(rowsOf6(stored[key11]));
-        const unsaid = rowsOf6(next[key11]).some((row4) => timesheetEntryDeclinedWaiting(row4) && !timesheetEntryDeclinedWaiting(held.get(normalizeDocumentId(row4.id))));
+        const held2 = rowsById(rowsOf6(stored[key11]));
+        const unsaid = rowsOf6(next[key11]).some((row4) => timesheetEntryDeclinedWaiting(row4) && !timesheetEntryDeclinedWaiting(held2.get(normalizeDocumentId(row4.id))));
         if (unsaid && payload[key11] !== void 0) set[key11] = payload[key11];
       }
     }
-    if (Object.keys(set).length === 0 && remove.length === 0 && !hasReviews) return { ...nothing, action: "none", refusal: null, entryReviews };
-    return { ...planned("update", { ...set, ...reviewFields, ...undoRecords }, remove), ...changedElsewhere ? { changedElsewhere } : {} };
+    if (Object.keys(set).length === 0 && remove.length === 0 && !hasReviews) return { ...nothing, action: "none", refusal: null, entryReviews, ...said };
+    return { ...planned("update", { ...set, ...reviewFields, ...undoRecords }, remove), ...changedElsewhere ? { changedElsewhere } : {}, ...said };
   }
 
   // lib/canonical/timesheetLoadedSheet.ts
@@ -38527,14 +38946,15 @@ var ProjectPlannerCanonical = (() => {
       return lateExtrasUnread.length > 0 ? { lateExtras, lateExtrasUnread, lateExtrasLayout: lateExtrasStoredLayout(data, lateExtras) } : { lateExtras };
     };
     return {
+      ...recordDatesOffCalendar("settings", data) ? { datesUnread: true } : {},
       managerNote: textOf(data.managerNote),
       operativeSignedAt: iso(status.operativeSignedAtMs || null),
       operativeSignedByName: status.operativeSignedByName || null,
       operativeSignatureImageBase64: signatures2 ? status.operativeSignatureImageBase64 || null : null,
       // Rulebook 1.47.0 §8: what the person signed (missing before 1.47.0).
       operativeSignedBookings: signedBookingsOf(data.operativeSignedBookings),
-      operativeSignedBookingsAt: iso(documentInstantMs(data.operativeSignedBookingsAt)),
-      operativeSignedBookingsSignedAt: iso(documentInstantMs(data.operativeSignedBookingsSignedAt)),
+      operativeSignedBookingsAt: iso(timesheetTimestampMs(data.operativeSignedBookingsAt)),
+      operativeSignedBookingsSignedAt: iso(timesheetTimestampMs(data.operativeSignedBookingsSignedAt)),
       // Rulebook 1.74.0: the reviewer's own booking edits (read only; never written by a draft save).
       ...isMap(data.reviewerBookingEdits) ? { reviewerBookingEdits: reviewerBookingEditsOf(data.reviewerBookingEdits) } : {},
       // Rulebook 1.99.0: the server's pay-change marker (read only; never written by a draft save).
@@ -38685,15 +39105,15 @@ var ProjectPlannerCanonical = (() => {
     return input.users.filter((user) => runs.some((run) => takesPart(user, run, zone3))).map((user) => ({ personId: user.id, userIds: [user.id], limit: WEEKLY_REPORT_TIMESHEET_LIMIT }));
   }
   function sheetsByRunStart(stored, read, zone3, nowMs2) {
-    const rows4 = stored.flatMap((sheet) => {
+    const rows5 = stored.flatMap((sheet) => {
       if (!sheet.id.startsWith("timesheet_") || !read.userIds.includes(sheet.data.userId)) return [];
       const startMs = documentInstantMs(sheet.data.weekStart);
       return startMs == null ? [] : [{ documentId: sheet.id, data: sheet.data, startMs }];
     });
-    rows4.sort((a, b) => a.documentId < b.documentId ? -1 : a.documentId > b.documentId ? 1 : 0);
-    const latest = new Set(timesheetVersionsForPeriod(rows4).map((chain) => timesheetLatestVersion(chain)?.documentId));
+    rows5.sort((a, b) => a.documentId < b.documentId ? -1 : a.documentId > b.documentId ? 1 : 0);
+    const latest = new Set(timesheetVersionsForPeriod(rows5).map((chain) => timesheetLatestVersion(chain)?.documentId));
     return new Map(
-      rows4.filter((row4) => latest.has(row4.documentId) || !parseTimesheetRevisionDocId(row4.documentId)).sort((a, b) => b.startMs - a.startMs).slice(0, Math.max(1, read.limit)).map((row4) => [
+      rows5.filter((row4) => latest.has(row4.documentId) || !parseTimesheetRevisionDocId(row4.documentId)).sort((a, b) => b.startMs - a.startMs).slice(0, Math.max(1, read.limit)).map((row4) => [
         documentDayKey(row4.data.weekStart, zone3) ?? "",
         timesheetLoadedSheet(row4.data, { documentId: row4.documentId, timeZone: zone3, includeSignatures: false, nowMs: nowMs2 })
       ])
@@ -39137,10 +39557,10 @@ var ProjectPlannerCanonical = (() => {
     if (!isPlainMap(perms)) return false;
     return truthy(get(perms, kind, get(m, kind, false)));
   }
-  function utf8Bytes3(text105) {
+  function utf8Bytes3(text106) {
     let bytes = 0;
-    for (let i = 0; i < text105.length; i += 1) {
-      const code = text105.charCodeAt(i);
+    for (let i = 0; i < text106.length; i += 1) {
+      const code = text106.charCodeAt(i);
       if (code < 128) bytes += 1;
       else if (code < 2048) bytes += 2;
       else if (code >= 55296 && code <= 56319) {
@@ -39718,10 +40138,10 @@ var ProjectPlannerCanonical = (() => {
     return `${String(parts3.h).padStart(2, "0")}:${String(parts3.min).padStart(2, "0")}`;
   }
   function skippedReasonLines(skipped) {
-    const rows4 = Array.isArray(skipped) ? skipped : [];
+    const rows5 = Array.isArray(skipped) ? skipped : [];
     const lines = [];
     for (const reason of Object.keys(DATA_PARITY_SKIP_REASONS)) {
-      const labels = rows4.filter((row4) => row4?.reason === reason).map((row4) => dataParityCheckDefinition(row4.key)?.label ?? String(row4.key));
+      const labels = rows5.filter((row4) => row4?.reason === reason).map((row4) => dataParityCheckDefinition(row4.key)?.label ?? String(row4.key));
       if (labels.length > 0) lines.push(`${labels.join(", ")}: ${DATA_PARITY_SKIP_REASONS[reason]}`);
     }
     return lines;
@@ -39794,9 +40214,9 @@ var ProjectPlannerCanonical = (() => {
   function bookingReplaceOffer(input) {
     const out = [];
     const seen = /* @__PURE__ */ new Set();
-    const rows4 = input?.clashing || [];
-    if (rows4.length === 0) return { offered: false, bookings: [] };
-    for (const row4 of rows4) {
+    const rows5 = input?.clashing || [];
+    if (rows5.length === 0) return { offered: false, bookings: [] };
+    for (const row4 of rows5) {
       const bookingId = text63(row4?.bookingId);
       const collection = text63(row4?.collection);
       if (!row4 || !bookingId || bookingId.includes("/") || !isReplaceCollection(collection) || row4.mayDelete !== true) {
@@ -39815,11 +40235,11 @@ var ProjectPlannerCanonical = (() => {
     const bookingId = text63(input?.booking?.bookingId);
     if (!organizationId || organizationId.includes("/") || !bookingId || bookingId.includes("/")) return null;
     if (!isReplaceCollection(bookingCollection)) return null;
-    const rows4 = input?.replaced || [];
-    if (rows4.length === 0) return null;
+    const rows5 = input?.replaced || [];
+    if (rows5.length === 0) return null;
     const deletes = [];
     const seen = /* @__PURE__ */ new Set();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const collection = text63(row4?.collection);
       const id2 = text63(row4?.bookingId);
       if (!isReplaceCollection(collection) || !id2) return null;
@@ -39838,7 +40258,7 @@ var ProjectPlannerCanonical = (() => {
 
   // lib/canonical/ownTimesheetManagerBookings.ts
   var COLLECTION = "managerSiteBookings";
-  var rows3 = (value) => Array.isArray(value) ? value.filter((row4) => Boolean(row4) && typeof row4 === "object") : [];
+  var rows4 = (value) => Array.isArray(value) ? value.filter((row4) => Boolean(row4) && typeof row4 === "object") : [];
   function isSigned(sheet) {
     if (!sheet) return false;
     const stored = parseTimesheetStatusFields(sheet);
@@ -39849,11 +40269,11 @@ var ProjectPlannerCanonical = (() => {
   var keyOf2 = (bookingId) => signedTimesheetLineBookingKey({ bookingId, bookingCollection: COLLECTION });
   function heldKeys(sheet, held = /* @__PURE__ */ new Set()) {
     if (!sheet || !isSigned(sheet)) return held;
-    for (const row4 of rows3(sheet.operativeSignedBookings)) held.add(signedTimesheetLineBookingKey({ bookingId: row4.bookingId, bookingCollection: row4.collection }));
+    for (const row4 of rows4(sheet.operativeSignedBookings)) held.add(signedTimesheetLineBookingKey({ bookingId: row4.bookingId, bookingCollection: row4.collection }));
     const copy = sheet.weeklyReportOverride;
-    for (const line of rows3(copy?.lines)) held.add(signedTimesheetLineBookingKey(line));
+    for (const line of rows4(copy?.lines)) held.add(signedTimesheetLineBookingKey(line));
     const edits = sheet.reviewerBookingEdits;
-    for (const edit of edits && typeof edits === "object" ? rows3(Object.values(edits)) : [])
+    for (const edit of edits && typeof edits === "object" ? rows4(Object.values(edits)) : [])
       if (edit.collection === COLLECTION && edit.restoredFrom && held.has(keyOf2(edit.restoredFrom))) held.add(keyOf2(edit.bookingId));
     held.delete("");
     return held;
@@ -39887,9 +40307,9 @@ var ProjectPlannerCanonical = (() => {
     const threeDecimals = WEEKLY_REPORT_DAYS_DISPLAY === "threeDecimals" && kind !== "weekdayStandard" && kind !== "priceWork" && kind !== "expenses";
     return threeDecimals ? value.toFixed(3) : value.toFixed(2);
   }
-  function weeklyReportPaySummaryNote(rows4) {
+  function weeklyReportPaySummaryNote(rows5) {
     if (WEEKLY_REPORT_DAYS_DISPLAY !== "note") return "";
-    return rows4.some((row4) => row4 && row4.source !== "claim") ? WEEKLY_REPORT_DAYS_ROUNDED_NOTE : "";
+    return rows5.some((row4) => row4 && row4.source !== "claim") ? WEEKLY_REPORT_DAYS_ROUNDED_NOTE : "";
   }
   var MONTHS4 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var WEEKDAYS3 = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -40048,7 +40468,7 @@ var ProjectPlannerCanonical = (() => {
       }
       return found;
     };
-    const rows4 = /* @__PURE__ */ new Map();
+    const rows5 = /* @__PURE__ */ new Map();
     const labourByDay = /* @__PURE__ */ new Map();
     const claimsByDay = /* @__PURE__ */ new Map();
     const addByDay = (target, personId2, dayKey, amount) => {
@@ -40065,10 +40485,10 @@ var ProjectPlannerCanonical = (() => {
       signedDays.set(personId2, set);
     };
     const addRow = (person, key11, seed, slice, hours3, daysValue, dayKey) => {
-      let list5 = rows4.get(person.id);
+      let list5 = rows5.get(person.id);
       if (!list5) {
         list5 = /* @__PURE__ */ new Map();
-        rows4.set(person.id, list5);
+        rows5.set(person.id, list5);
       }
       const row4 = list5.get(key11) ?? seed();
       const clock7 = Number(slice.breakHours) > 0 ? Number(slice.clockHours) || 0 : slice.paidHours;
@@ -40225,10 +40645,10 @@ var ProjectPlannerCanonical = (() => {
         const person = week ? weekOwner(week) : null;
         if (!person) continue;
         const dayKey = lineDayKey(line.date, zone3);
-        let list5 = rows4.get(person.id);
+        let list5 = rows5.get(person.id);
         if (!list5) {
           list5 = /* @__PURE__ */ new Map();
-          rows4.set(person.id, list5);
+          rows5.set(person.id, list5);
         }
         const row4 = list5.get(kind) ?? {
           kind,
@@ -40264,7 +40684,7 @@ var ProjectPlannerCanonical = (() => {
     const kindOrder = { weekdayStandard: 0, weekdayOvertime: 1, weekendWindow: 2, weekendOutside: 3, weekendEveryHour: 4, priceWork: 8, expenses: 9 };
     const built = [];
     for (const person of people) {
-      const list5 = rows4.get(person.id);
+      const list5 = rows5.get(person.id);
       if (!list5 || list5.size === 0) continue;
       const ordered = [...list5.values()].filter((row4) => row4.pay > 1e-4 || row4.hours > 1e-4).sort(
         (a, b) => (a.source === "claim" ? 1 : 0) - (b.source === "claim" ? 1 : 0) || a.startDayKey.localeCompare(b.startDayKey) || (a.weekendDayKey ?? "").localeCompare(b.weekendDayKey ?? "") || kindOrder[a.kind] - kindOrder[b.kind] || (a.multiplier ?? 0) - (b.multiplier ?? 0)
@@ -40457,7 +40877,7 @@ var ProjectPlannerCanonical = (() => {
   function weeklyReportLeaveRows(input) {
     const zone3 = zoneOrLondon(input.timeZone);
     const personFor = leavePersonMatcher(input.people);
-    const rows4 = /* @__PURE__ */ new Map();
+    const rows5 = /* @__PURE__ */ new Map();
     const unmatched = [];
     for (const record26 of input.records || []) {
       if (!record26 || String(record26.status ?? "approved").toLowerCase() !== "approved") continue;
@@ -40481,16 +40901,16 @@ var ProjectPlannerCanonical = (() => {
         const stored = String(record26.userName ?? "").trim();
         const name = former ? formerPersonLabel(former.displayName) : stored || `${WEEKLY_REPORT_PERSON_NOT_FOUND} (id ${missingId})`;
         const key11 = former ? `former:${idKey9(former.id)}` : `missing:${idKey9(missingId)}`;
-        const row5 = rows4.get(key11) ?? { personId: null, person: name, role: "\u2014", days: 0, type: "Approved", found: false };
+        const row5 = rows5.get(key11) ?? { personId: null, person: name, role: "\u2014", days: 0, type: "Approved", found: false };
         row5.days = round27(row5.days + days);
-        rows4.set(key11, row5);
+        rows5.set(key11, row5);
         continue;
       }
-      const row4 = rows4.get(person.id) ?? { personId: person.id, person: person.name, role: person.role, days: 0, type: "Approved", found: true };
+      const row4 = rows5.get(person.id) ?? { personId: person.id, person: person.name, role: person.role, days: 0, type: "Approved", found: true };
       row4.days = round27(row4.days + days);
-      rows4.set(person.id, row4);
+      rows5.set(person.id, row4);
     }
-    const list5 = [...rows4.values()].sort((a, b) => Number(b.found) - Number(a.found) || a.person.localeCompare(b.person));
+    const list5 = [...rows5.values()].sort((a, b) => Number(b.found) - Number(a.found) || a.person.localeCompare(b.person));
     return { rows: list5, total: round27(list5.reduce((sum, row4) => sum + row4.days, 0)), unmatched };
   }
   function leavePersonMatcher(people) {
@@ -40581,21 +41001,21 @@ var ProjectPlannerCanonical = (() => {
     entries.forEach((entry, index) => {
       if (entry.effectiveFrom <= today) todayIndex = index;
     });
-    const rows4 = entries.map((entry, index) => {
+    const rows5 = entries.map((entry, index) => {
       const next = entries[index + 1]?.effectiveFrom ?? scheduled?.effectiveFrom ?? null;
       const seed = entry.effectiveFrom === PAYROLL_POLICY_HISTORY_START;
       const dates = seed ? next ? `Before ${dayText2(next)}` : "Since records began" : `From ${dayText2(entry.effectiveFrom)}`;
       return rowFor(entry.policy, entry.effectiveFrom, dates, { inEffectToday: !scheduledInEffect && index === todayIndex, scheduled: false });
     });
     if (scheduled) {
-      rows4.push(
+      rows5.push(
         rowFor(scheduled.policy, scheduled.effectiveFrom, `${scheduledInEffect ? "From" : "Scheduled from"} ${dayText2(scheduled.effectiveFrom)}`, {
           inEffectToday: scheduledInEffect,
           scheduled: !scheduledInEffect
         })
       );
     }
-    return rows4.reverse();
+    return rows5.reverse();
   }
 
   // lib/canonical/timesheetBookingNotice.ts
@@ -40872,14 +41292,14 @@ var ProjectPlannerCanonical = (() => {
     return typeof value === "string" ? value.trim() : "";
   }
   function timesheetsHalfSigned(sheets) {
-    const rows4 = [];
+    const rows5 = [];
     for (const sheet of sheets) {
       if (!sheet || !text65(sheet.id).startsWith("timesheet_")) continue;
       const data = sheet.data && typeof sheet.data === "object" ? sheet.data : {};
       const status = parseTimesheetStatusFields(data);
       if (status.exportedAtMs != null) continue;
       if (status.operativeSignedAtMs != null || status.managerSignedAtMs == null) continue;
-      rows4.push({
+      rows5.push({
         sheetId: sheet.id,
         userId: text65(data.userId) || timesheetDocumentSubjectId(sheet.id),
         startDayKey: text65(data.weekStartKey),
@@ -40888,7 +41308,7 @@ var ProjectPlannerCanonical = (() => {
         managerSignedByName: status.managerSignedByName
       });
     }
-    return rows4.sort((a, b) => (a.startDayKey || a.sheetId).localeCompare(b.startDayKey || b.sheetId));
+    return rows5.sort((a, b) => (a.startDayKey || a.sheetId).localeCompare(b.startDayKey || b.sheetId));
   }
 
   // lib/canonical/leaveReadAudit.ts
@@ -41137,6 +41557,9 @@ var ProjectPlannerCanonical = (() => {
     return counts;
   }
   function instantMs7(raw) {
+    return calendarInstantMs(readInstantMs4(raw)) ?? 0;
+  }
+  function readInstantMs4(raw) {
     if (raw == null) return 0;
     if (raw instanceof Date) return raw.getTime() || 0;
     if (typeof raw === "number") return raw > 1e10 ? raw : raw * 1e3;
@@ -41153,15 +41576,15 @@ var ProjectPlannerCanonical = (() => {
     return 0;
   }
   function sortTasksForTab(tasks, tab, nowMs2, timeZone) {
-    const rows4 = [...tasks || []].filter(Boolean);
+    const rows5 = [...tasks || []].filter(Boolean);
     const title = (row4) => String(row4.title ?? "").toLowerCase();
     if (tab === "completed") {
-      return rows4.sort((a, b) => {
+      return rows5.sort((a, b) => {
         const diff = (instantMs7(b.completedAt) || instantMs7(b.updatedAt)) - (instantMs7(a.completedAt) || instantMs7(a.updatedAt));
         return diff !== 0 ? diff : title(a).localeCompare(title(b));
       });
     }
-    const keyed = rows4.map((row4) => ({
+    const keyed = rows5.map((row4) => ({
       row: row4,
       due: dueDayKey(row4.dueDate, timeZone),
       overdue: isTaskOverdue({ status: row4.status, dueDate: row4.dueDate }, nowMs2, timeZone),
@@ -41471,7 +41894,8 @@ var ProjectPlannerCanonical = (() => {
       uploadStalled: "{name} stopped uploading. Check your connection and retry.",
       saveFailed: "The task wasn\u2019t saved. Check your connection and try again.",
       noAccess: "You don\u2019t have access to this task.",
-      deleteRefused: "Only an admin can delete a task."
+      deleteRefused: "Only an admin can delete a task.",
+      checklistChanged: "The checklist changed while you had this task open. Tick what is left, then complete it."
     }
   };
   function taskCopyText(template, values) {
@@ -41660,7 +42084,7 @@ var ProjectPlannerCanonical = (() => {
       target.members.push(member);
       for (const key11 of keys) target.keys.add(key11);
     }
-    const rows4 = [];
+    const rows5 = [];
     people.forEach((person, personOrder) => {
       const own = sheets.map((sheet, index) => ({ sheet, index })).filter(({ sheet }) => {
         const owner = sheetOwnerKey(sheet);
@@ -41695,7 +42119,7 @@ var ProjectPlannerCanonical = (() => {
           { selfSigned }
         );
         const bucket = timesheetListBucket(status, !selfSigned, change);
-        rows4.push({
+        rows5.push({
           key: `${member.id}|${run.startDayKey}|${run.endDayKey}`,
           personId: member.id,
           sheetUserId: text66(sheet.userId) || timesheetDocumentSubjectId(sheet.documentId ?? ""),
@@ -41708,14 +42132,14 @@ var ProjectPlannerCanonical = (() => {
         });
       }
     });
-    rows4.sort((a, b) => a.startDayKey === b.startDayKey ? a.order - b.order : a.startDayKey < b.startDayKey ? 1 : -1);
-    return rows4.map(({ order: _order, ...row4 }) => row4);
+    rows5.sort((a, b) => a.startDayKey === b.startDayKey ? a.order - b.order : a.startDayKey < b.startDayKey ? 1 : -1);
+    return rows5.map(({ order: _order, ...row4 }) => row4);
   }
   function userTimesheetQueueCounts(input) {
-    const rows4 = userTimesheetQueue(input);
+    const rows5 = userTimesheetQueue(input);
     return {
-      awaiting: rows4.filter((row4) => row4.bucket === "awaiting").length,
-      signed: rows4.filter((row4) => row4.bucket === "signed").length
+      awaiting: rows5.filter((row4) => row4.bucket === "awaiting").length,
+      signed: rows5.filter((row4) => row4.bucket === "signed").length
     };
   }
 
@@ -41788,7 +42212,7 @@ var ProjectPlannerCanonical = (() => {
     for (const doc of input.liveBookings ?? []) if (doc && text67(doc.bookingId)) docs.set(normalizeDocumentId(doc.bookingId), doc);
     const signedMs = timesheetReviewerSession(sheet).forSignedAtMs;
     const signed = signedMs > 0 ? signedRows(sheet, signedMs) : /* @__PURE__ */ new Map();
-    const rows4 = [];
+    const rows5 = [];
     if (signedMs > 0) {
       for (const raw of Object.values(record21(sheet.reviewerBookingEdits))) {
         const value = record21(raw);
@@ -41839,7 +42263,7 @@ var ProjectPlannerCanonical = (() => {
         } else afterText = after ? sideText(after, null) || null : null;
         const where = [longDayLabel(dayKey), title].filter(Boolean).join(", ");
         const accessibilityLabel = unknownRemoval ? `${[longDayLabel(dayKey), `A booking was removed by ${byName3} (details not recorded)`].filter(Boolean).join(": ")}` : deleted ? `${where}: removed by ${byName3}${beforeText ? `, was ${beforeText}` : ""}` : `${where}: ${changedParts.length ? `${changedParts.map((part) => PART_WORDS[part]).join(" and ")} changed` : "booking changed"} by ${byName3}${beforeText && afterText ? ` from ${beforeText} to ${afterText}` : afterText ? `, now ${afterText}` : ""}`;
-        rows4.push({
+        rows5.push({
           key: `reviewer:${collection}:${normalizeDocumentId(bookingId)}`,
           type: "booking",
           kind: deleted ? "removed" : "changed",
@@ -41860,17 +42284,17 @@ var ProjectPlannerCanonical = (() => {
         });
       }
     }
-    rows4.sort((a, b) => a.dayKey < b.dayKey ? -1 : a.dayKey > b.dayKey ? 1 : a.key.localeCompare(b.key));
-    const names = Array.from(new Set(rows4.map((row4) => row4.byName)));
-    const count2 = rows4.length;
-    const removedCount = rows4.filter((row4) => row4.kind === "removed").length;
+    rows5.sort((a, b) => a.dayKey < b.dayKey ? -1 : a.dayKey > b.dayKey ? 1 : a.key.localeCompare(b.key));
+    const names = Array.from(new Set(rows5.map((row4) => row4.byName)));
+    const count2 = rows5.length;
+    const removedCount = rows5.filter((row4) => row4.kind === "removed").length;
     const verb = removedCount === 0 ? "changed" : removedCount === count2 ? "removed" : "changed or removed";
     return {
-      rows: rows4,
+      rows: rows5,
       bookingRows: count2,
       entryRows: 0,
       payRows: 0,
-      firstDayLabel: rows4.find((row4) => row4.dayLabel)?.dayLabel ?? "",
+      firstDayLabel: rows5.find((row4) => row4.dayLabel)?.dayLabel ?? "",
       heading: TIMESHEET_REVIEWER_CHANGES_HEADING,
       summary: count2 ? `${count2} ${count2 === 1 ? "booking" : "bookings"} ${verb} by ${names.length === 1 ? names[0] : TIMESHEET_REVIEWER_CHANGES_DEFAULT_NAME}` : "",
       collapsedCount: Math.min(count2, TIMESHEET_CHANGE_DETAILS_COLLAPSED_ROWS),
@@ -42066,12 +42490,12 @@ var ProjectPlannerCanonical = (() => {
     }
     return ids;
   }
-  function runSheets(rows4, start, end, timeZone, input, roster) {
+  function runSheets(rows5, start, end, timeZone, input, roster) {
     const sheets = [];
     const readBookings = input?.bookingsLoaded === true && Array.isArray(input?.bookings) && Boolean(roster?.length);
     const bookings = readBookings ? input.bookings : [];
     const tombstones = input?.tombstonedBookingIds ?? [];
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       const documentId3 = text68(row4?.documentId);
       const data = row4?.data && typeof row4.data === "object" ? row4.data : null;
       if (!documentId3.startsWith("timesheet_") || !data) continue;
@@ -42144,10 +42568,10 @@ var ProjectPlannerCanonical = (() => {
       if (!account || !reviewerIds.has(idKey(account)) || done.has(idKey(account))) continue;
       done.add(idKey(account));
       const reviewer = byKey.get(idKey(account)) ?? member;
-      const rows4 = userTimesheetQueue({ viewer: viewerOf(reviewer, roster), members: roster, sheets, timeZone }).filter((row4) => row4.bucket === "awaiting" && row4.startDayKey === start && row4.endDayKey === end);
+      const rows5 = userTimesheetQueue({ viewer: viewerOf(reviewer, roster), members: roster, sheets, timeZone }).filter((row4) => row4.bucket === "awaiting" && row4.startDayKey === start && row4.endDayKey === end);
       const names = [];
       const personIds2 = [];
-      for (const row4 of rows4) {
+      for (const row4 of rows5) {
         const person = byKey.get(idKey(row4.personId));
         if (!person) continue;
         if (!reviewersOf.get(idKey(person.id))?.has(idKey(account))) continue;
@@ -42175,12 +42599,12 @@ var ProjectPlannerCanonical = (() => {
       if (!account || done.has(idKey(account))) continue;
       done.add(idKey(account));
       const admin = byKey.get(idKey(account)) ?? member;
-      const rows4 = userTimesheetQueue({ viewer: viewerOf(admin, roster), members: roster, sheets, timeZone }).filter(
+      const rows5 = userTimesheetQueue({ viewer: viewerOf(admin, roster), members: roster, sheets, timeZone }).filter(
         (row4) => row4.bucket === "awaiting" && row4.startDayKey === start && row4.endDayKey === end
       );
       const names = [];
       const personIds2 = [];
-      for (const row4 of rows4) {
+      for (const row4 of rows5) {
         const person = byKey.get(idKey(row4.personId));
         if (!person) continue;
         personIds2.push(person.id);
@@ -42313,7 +42737,7 @@ var ProjectPlannerCanonical = (() => {
   function organizationSwitcherRows(input) {
     const uid = text69(input?.userId);
     const open = text69(input?.openOrganizationId).toLowerCase();
-    const rows4 = [];
+    const rows5 = [];
     for (const org of input?.organizations || []) {
       const organizationId = text69(org?.organizationId);
       if (!organizationId) continue;
@@ -42326,7 +42750,7 @@ var ProjectPlannerCanonical = (() => {
       const billing = data.billing && typeof data.billing === "object" ? data.billing : null;
       const subscriptionHasAccess = hasAccess(billing, input?.nowMs ?? Date.now());
       const canEnter = !trialAccessBlocked2 && subscriptionHasAccess;
-      rows4.push({
+      rows5.push({
         organizationId,
         name: displayOrganizationName(parseOrganizationName(data)),
         role: organizationRoleDisplayName(role),
@@ -42338,7 +42762,7 @@ var ProjectPlannerCanonical = (() => {
         note: subscriptionHasAccess ? null : ORGANIZATION_SWITCHER_TEXT.subscriptionInactive
       });
     }
-    return rows4.sort((a, b) => {
+    return rows5.sort((a, b) => {
       if (a.current !== b.current) return a.current ? -1 : 1;
       return a.name.localeCompare(b.name, void 0, { sensitivity: "base" });
     });
@@ -43438,19 +43862,19 @@ var ProjectPlannerCanonical = (() => {
   function isGone(row4) {
     return row4.tombstoned === true || row4.live === null;
   }
-  function editWentThrough(edit, rows4) {
+  function editWentThrough(edit, rows5) {
     const savedBy = text72(edit.savedBy);
     const savedAt = text72(edit.savedAt);
     if (edit.sentBefore !== true || !savedBy) return false;
-    if (!rows4.every((row4) => row4.tombstoned === true && text72(row4.deletedBy) === savedBy)) return false;
-    return edit.changesNothing === true || savedAt !== "" && rows4.every((row4) => text72(row4.deletedAt) === savedAt);
+    if (!rows5.every((row4) => row4.tombstoned === true && text72(row4.deletedBy) === savedBy)) return false;
+    return edit.changesNothing === true || savedAt !== "" && rows5.every((row4) => text72(row4.deletedAt) === savedAt);
   }
   function onlineReplaceDecision(input) {
     const answer = (decision, message = MESSAGES[decision]) => ({ decision, deletes: [], message });
     const booking = input?.booking;
     const bookingId = usableId(booking?.bookingId);
     if (!booking || !bookingId || !isReplaceCollection2(booking.collection)) return answer("refuseUnusable");
-    const rows4 = [];
+    const rows5 = [];
     const seen = /* @__PURE__ */ new Set();
     for (const row4 of input.replaced || []) {
       const id2 = usableId(row4?.bookingId);
@@ -43459,27 +43883,27 @@ var ProjectPlannerCanonical = (() => {
       const key11 = `${collection}/${id2.toLowerCase()}`;
       if (seen.has(key11)) continue;
       seen.add(key11);
-      rows4.push({ ...row4, collection, bookingId: id2 });
+      rows5.push({ ...row4, collection, bookingId: id2 });
     }
-    if (rows4.length === 0) return answer("refuseUnusable");
+    if (rows5.length === 0) return answer("refuseUnusable");
     if (booking.edit) {
       if (booking.exists !== true || booking.tombstoned === true) return answer("refuseBookingGone");
-      if (editWentThrough(booking.edit, rows4)) return answer("alreadySaved");
+      if (editWentThrough(booking.edit, rows5)) return answer("alreadySaved");
     } else if (booking.exists === true || booking.tombstoned === true) {
-      return answer(rows4.every(isGone) ? "alreadySaved" : "refuseUnusable");
+      return answer(rows5.every(isGone) ? "alreadySaved" : "refuseUnusable");
     } else if (booking.exists !== false) {
       return answer("refuseUnusable");
     }
-    if (rows4.some((row4) => !text72(row4.fingerprint))) return answer("refuseNotShown");
-    for (const row4 of rows4) {
+    if (rows5.some((row4) => !text72(row4.fingerprint))) return answer("refuseNotShown");
+    for (const row4 of rows5) {
       if (isGone(row4)) return answer("refuseAlreadyGone");
       if (!row4.live || bookingDeleteFingerprint({ ...row4.live, collection: row4.collection }, input.timeZone) !== text72(row4.fingerprint)) {
         return answer("refuseChanged");
       }
     }
     if (input.mayCreate === false) return answer("refusePermission", text72(input.createRefusedMessage) || BOOKING_REPLACE_REFUSED_MESSAGE);
-    if (rows4.some((row4) => row4.mayDelete === false)) return answer("refusePermission");
-    return { decision: "apply", deletes: rows4.map(({ collection, bookingId: id2 }) => ({ collection, bookingId: id2 })), message: null };
+    if (rows5.some((row4) => row4.mayDelete === false)) return answer("refusePermission");
+    return { decision: "apply", deletes: rows5.map(({ collection, bookingId: id2 }) => ({ collection, bookingId: id2 })), message: null };
   }
 
   // lib/canonical/offlinePendingBookings.ts
@@ -43615,6 +44039,46 @@ var ProjectPlannerCanonical = (() => {
     return offlineDeleteRefusalDecision(code);
   }
 
+  // lib/canonical/keptChanges.ts
+  var KEPT_ON_DEVICE_DAYS = 30;
+  var WAITING_CHANGE_MOMENTS = ["signedOutByApp", "signedOutByPerson", "signedIn"];
+  function waitingChangesPlan(input) {
+    const plan = { send: [], keep: [], remove: [], notSent: [] };
+    const me = idKey(input?.userId);
+    const open = idKey(input?.organizationId);
+    const mine = input?.memberOrganizationIds ? new Set(input.memberOrganizationIds.map(idKey)) : null;
+    for (const item of input?.items ?? []) {
+      const owner = idKey(item.userId);
+      const own = !!me && (!owner || owner === me);
+      const company = idKey(item.organizationId);
+      const since = Number(item.keptSinceMs) || 0;
+      const tooOld = since > 0 && input.nowMs - since > KEPT_ON_DEVICE_DAYS * 24 * 60 * 60 * 1e3;
+      if (own && input.moment === "signedOutByPerson") plan.remove.push(item.id);
+      else if (!own || input.moment !== "signedIn") plan.keep.push(item.id);
+      else if (mine != null && !mine.has(company)) plan.notSent.push({ id: item.id, reason: "leftCompany" });
+      else if (tooOld) plan.notSent.push({ id: item.id, reason: "waitedTooLong" });
+      else if (!!open && company === open) plan.send.push(item.id);
+      else plan.keep.push(item.id);
+    }
+    return plan;
+  }
+  function waitingChangesKeptText(count2) {
+    const n = Math.max(0, Math.floor(Number(count2) || 0));
+    if (n === 0) return null;
+    return n === 1 ? `1 change you made without a signal is still on this phone. Sign in here again within ${KEPT_ON_DEVICE_DAYS} days to send it.` : `${n} changes you made without a signal are still on this phone. Sign in here again within ${KEPT_ON_DEVICE_DAYS} days to send them.`;
+  }
+  function keptChangeDecision(input) {
+    const { before, live } = input;
+    if (input.tombstoned === true) return "gone";
+    if (before === null) return live ? "alreadySaved" : "send";
+    if (!live) return "gone";
+    const holds = (fields) => Object.entries(fields).every(([field, value]) => sameFirestoreValue(live[field] ?? null, value ?? null));
+    if (holds(input.after ?? {})) return "alreadySaved";
+    if (!before) return "refuseChanged";
+    const seen = Object.fromEntries(Object.keys(input.after ?? {}).map((field) => [field, before[field] ?? null]));
+    return holds(seen) ? "send" : "refuseChanged";
+  }
+
   // lib/canonical/offlineSyncResults.ts
   var OFFLINE_SYNC_RESULT_TITLE = "Not synced";
   var OFFLINE_SYNC_RESULT_OPEN_DAY_LABEL = "Open day";
@@ -43625,8 +44089,10 @@ var ProjectPlannerCanonical = (() => {
   var OFFLINE_SYNC_RESULT_DETAIL_DELETED = "deleted on another device";
   var OFFLINE_SYNC_RESULT_DETAIL_PERMISSION = "you no longer have permission";
   var OFFLINE_SYNC_RESULT_DETAIL_CHANGED = "changed on another device";
+  var OFFLINE_SYNC_RESULT_DETAIL_WAITED_TOO_LONG = `it waited on this phone for more than ${KEPT_ON_DEVICE_DAYS} days`;
+  var OFFLINE_SYNC_RESULT_DETAIL_LEFT_COMPANY = "you are no longer in that company";
   var OFFLINE_SYNC_RESULT_KINDS = ["replace", "delete", "edit"];
-  var OFFLINE_SYNC_RESULT_REASONS = ["changed", "permission", "missing"];
+  var OFFLINE_SYNC_RESULT_REASONS = ["changed", "permission", "missing", "waitedTooLong", "leftCompany"];
   var MONTHS7 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var WEEKDAYS5 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   function text74(value) {
@@ -43675,7 +44141,7 @@ var ProjectPlannerCanonical = (() => {
     return out.length ? out.join(", ") : OFFLINE_SYNC_RESULT_DETAIL_CHANGED;
   }
   function offlineSyncResultRows(results, timeZone) {
-    const rows4 = [];
+    const rows5 = [];
     for (const result2 of results || []) {
       const id2 = text74(result2?.id);
       if (!result2 || !id2) continue;
@@ -43686,11 +44152,13 @@ var ProjectPlannerCanonical = (() => {
       const reason = text74(result2.reason);
       let detail;
       if (reason === "permission") detail = OFFLINE_SYNC_RESULT_DETAIL_PERMISSION;
+      else if (reason === "waitedTooLong") detail = OFFLINE_SYNC_RESULT_DETAIL_WAITED_TOO_LONG;
+      else if (reason === "leftCompany") detail = OFFLINE_SYNC_RESULT_DETAIL_LEFT_COMPANY;
       else if (reason === "missing" || result2.live === null) detail = OFFLINE_SYNC_RESULT_DETAIL_DELETED;
       else if (result2.live) detail = changedText(result2.before ?? (kind === "replace" ? replaced[0] : attempted), result2.live);
       else detail = OFFLINE_SYNC_RESULT_DETAIL_CHANGED;
       const day2 = text74(result2.live?.dayKey) || text74(attempted?.dayKey) || text74(replaced[0]?.dayKey);
-      rows4.push({
+      rows5.push({
         id: id2,
         title,
         detail: detail.charAt(0).toUpperCase() + detail.slice(1),
@@ -43701,7 +44169,7 @@ var ProjectPlannerCanonical = (() => {
         at: typeof result2.atMs === "number" && Number.isFinite(result2.atMs) ? result2.atMs : 0
       });
     }
-    return rows4.sort((a, b) => b.at - a.at).map(({ at: _at, ...row4 }) => row4);
+    return rows5.sort((a, b) => b.at - a.at).map(({ at: _at, ...row4 }) => row4);
   }
   function offlineSyncResultNotificationText(count2) {
     const n = Math.max(1, Math.floor(Number(count2) || 1));
@@ -43768,15 +44236,15 @@ var ProjectPlannerCanonical = (() => {
   };
   function clientErrorMessageKey(message) {
     if (typeof message !== "string") return CLIENT_ERROR_OTHER_MESSAGE_KEY;
-    const text105 = message.trim();
-    for (const [key11, known2] of Object.entries(CLIENT_ERROR_KNOWN_MESSAGES)) if (known2 === text105) return key11;
+    const text106 = message.trim();
+    for (const [key11, known2] of Object.entries(CLIENT_ERROR_KNOWN_MESSAGES)) if (known2 === text106) return key11;
     return CLIENT_ERROR_OTHER_MESSAGE_KEY;
   }
-  function redactClientErrorTokens(text105) {
-    return text105.replace(/[A-Za-z0-9]{16,}/g, "*");
+  function redactClientErrorTokens(text106) {
+    return text106.replace(/[A-Za-z0-9]{16,}/g, "*");
   }
-  function cap(text105, max) {
-    return text105.length <= max ? text105 : text105.slice(0, max);
+  function cap(text106, max) {
+    return text106.length <= max ? text106 : text106.slice(0, max);
   }
   function clientErrorKind(name, code) {
     const t = typeof name === "string" ? name.trim() : "";
@@ -43883,6 +44351,9 @@ var ProjectPlannerCanonical = (() => {
     };
   }
   function instantMs8(value) {
+    return calendarInstantMs(readInstantMs5(value));
+  }
+  function readInstantMs5(value) {
     if (value == null) return null;
     if (typeof value === "number" && Number.isFinite(value)) return value;
     if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
@@ -43900,18 +44371,18 @@ var ProjectPlannerCanonical = (() => {
   }
   function parseClientErrorDocument(id2, data) {
     const d = data || {};
-    const text105 = (key11) => typeof d[key11] === "string" ? d[key11] : "";
+    const text106 = (key11) => typeof d[key11] === "string" ? d[key11] : "";
     return {
       id: id2,
-      platform: text105("platform"),
-      source: text105("source"),
-      kind: text105("kind"),
-      where: text105("where"),
-      route: text105("route"),
-      build: text105("build"),
-      messageKey: text105("messageKey") || CLIENT_ERROR_OTHER_MESSAGE_KEY,
-      messageHash: text105("messageHash"),
-      organizationId: text105("organizationId"),
+      platform: text106("platform"),
+      source: text106("source"),
+      kind: text106("kind"),
+      where: text106("where"),
+      route: text106("route"),
+      build: text106("build"),
+      messageKey: text106("messageKey") || CLIENT_ERROR_OTHER_MESSAGE_KEY,
+      messageHash: text106("messageHash"),
+      organizationId: text106("organizationId"),
       createdAtMs: instantMs8(d.createdAt)
     };
   }
@@ -44179,11 +44650,11 @@ var ProjectPlannerCanonical = (() => {
   }
   function onboardingTeamCount(input) {
     if (!Array.isArray(input?.roster)) return null;
-    const rows4 = input.roster.filter((row4) => !!row4 && !!text76(row4.id));
+    const rows5 = input.roster.filter((row4) => !!row4 && !!text76(row4.id));
     const creator = text76(input.creatorUserId);
-    if (!creator) return rows4.length;
+    if (!creator) return rows5.length;
     const key11 = (id2) => text76(id2).toLowerCase();
-    const people = rows4.map((row4) => ({
+    const people = rows5.map((row4) => ({
       id: text76(row4.id),
       email: row4.email ?? null,
       formerUserIds: (row4.formerUserIds ?? []).filter((id2) => !!text76(id2)),
@@ -44362,11 +44833,11 @@ var ProjectPlannerCanonical = (() => {
     return { id: job.id, kind, code: job.jobNumber || "", name: job.siteName || job.jobNumber || "Untitled" };
   }
   function newTaskJobs(input) {
-    const rows4 = [
+    const rows5 = [
       ...(input?.projects ?? []).map((job) => ({ job, kind: "project" })),
       ...(input?.smallWorks ?? []).map((job) => ({ job, kind: "smallWorks" }))
     ];
-    return rows4.filter(({ job }) => job.isLive !== false).map(({ job, kind }) => {
+    return rows5.filter(({ job }) => job.isLive !== false).map(({ job, kind }) => {
       const place = taskJobLocation(job, kind);
       return { ...place, label: `${kind === "smallWorks" ? "Small works" : "Project"} \xB7 ${[place.code, place.name].filter(Boolean).join(" ")}` };
     });
@@ -44489,9 +44960,9 @@ var ProjectPlannerCanonical = (() => {
       return true;
     });
   }
-  function taskSearch(rows4, query) {
+  function taskSearch(rows5, query) {
     const q = lower2(query);
-    const kept = (rows4 || []).filter(Boolean);
+    const kept = (rows5 || []).filter(Boolean);
     if (!q) return kept;
     return kept.filter(
       (row4) => [row4.title, row4.details, row4.siteName, row4.jobNumber, ...row4.assigneeNames ?? []].some((value) => String(value ?? "").toLowerCase().includes(q))
@@ -44500,9 +44971,9 @@ var ProjectPlannerCanonical = (() => {
   function sortTasks(tasks, sort, tab, nowMs2, timeZone) {
     const key11 = parseTaskSort(sort);
     if (key11 === "overdue_first") return sortTasksForTab(tasks || [], tab, nowMs2, timeZone);
-    const rows4 = (tasks || []).filter(Boolean).map((task) => ({ task, due: dueDayKey(task.dueDate, timeZone) || "" }));
+    const rows5 = (tasks || []).filter(Boolean).map((task) => ({ task, due: dueDayKey(task.dueDate, timeZone) || "" }));
     const sign = key11 === "due_earliest" ? 1 : -1;
-    rows4.sort((a, b) => {
+    rows5.sort((a, b) => {
       if (a.due !== b.due) {
         if (!a.due) return 1;
         if (!b.due) return -1;
@@ -44514,7 +44985,7 @@ var ProjectPlannerCanonical = (() => {
       if (title) return title;
       return text77(a.task.id).localeCompare(text77(b.task.id));
     });
-    return rows4.map((row4) => row4.task);
+    return rows5.map((row4) => row4.task);
   }
   function taskAssigneeCandidates(input) {
     const managers = (input?.managers || []).filter((row4) => row4 && text77(row4.id));
@@ -44537,10 +45008,10 @@ var ProjectPlannerCanonical = (() => {
       if (!person) return false;
       return person.accounts.some((account) => current(account) && (kind === "operative" || permissionLevelOf(account) !== "operative"));
     };
-    const pick = (kind, rows4) => {
+    const pick = (kind, rows5) => {
       const best = /* @__PURE__ */ new Map();
       const order = [];
-      for (const row4 of rows4) {
+      for (const row4 of rows5) {
         if (!offered(kind, row4)) continue;
         const key11 = personKeyOf(keys, row4.id);
         const existing = best.get(key11);
@@ -44556,8 +45027,8 @@ var ProjectPlannerCanonical = (() => {
     };
     const goneIds = [];
     const leftovers = [];
-    const scan = (kind, rows4) => {
-      for (const row4 of rows4) {
+    const scan = (kind, rows5) => {
+      for (const row4 of rows5) {
         if (isPlaceholderOperativeRow(row4)) continue;
         const anonymised = isAnonymisedDeletedProfile(row4);
         const person = people.get(personKeyOf(keys, row4.id));
@@ -44741,16 +45212,16 @@ var ProjectPlannerCanonical = (() => {
   }
   var DEADLINE_REOPEN_LABEL = "Reopen";
   function deadlineReopenFields(history) {
-    const rows4 = Array.isArray(history) ? history : [];
+    const rows5 = Array.isArray(history) ? history : [];
     let lastCompleted = -1;
-    rows4.forEach((row4, index) => {
+    rows5.forEach((row4, index) => {
       if (row4?.type === "completed") lastCompleted = index;
     });
     let percent2 = 0;
-    const end = lastCompleted >= 0 ? lastCompleted : rows4.length;
+    const end = lastCompleted >= 0 ? lastCompleted : rows5.length;
     for (let i = end - 1; i >= 0; i -= 1) {
-      const value = Number(rows4[i]?.progress);
-      if (rows4[i]?.type === "progress" && Number.isFinite(value) && value < 100) {
+      const value = Number(rows5[i]?.progress);
+      if (rows5[i]?.type === "progress" && Number.isFinite(value) && value < 100) {
         percent2 = Math.max(0, Math.round(value));
         break;
       }
@@ -45028,10 +45499,10 @@ var ProjectPlannerCanonical = (() => {
     const baseRows = input.base ? rowsById2(input.base.map((item) => deadlineItemWriteFields(item).item), projectId) : storedRows2;
     const loadedRows = input.loaded ? rowsById2(input.loaded, projectId) : baseRows;
     const addOnly = input.addOnly === true;
-    let rows4 = stored.map((_, index) => ({ source: "stored", index }));
+    let rows5 = stored.map((_, index) => ({ source: "stored", index }));
     const notApplied = [];
     let anyChange = false;
-    const at4 = (id2) => rows4.findIndex((row4) => {
+    const at4 = (id2) => rows5.findIndex((row4) => {
       if (row4.source === "next") return rowId(row4.id) === id2;
       const raw = stored[row4.index];
       return rowId(text78(raw?.id)) === id2;
@@ -45050,10 +45521,10 @@ var ProjectPlannerCanonical = (() => {
           refuse(want);
           continue;
         }
-        rows4[at4(id2)] = { ...row4, id: storedRow.item.id, item: { ...write.item, id: storedRow.item.id } };
+        rows5[at4(id2)] = { ...row4, id: storedRow.item.id, item: { ...write.item, id: storedRow.item.id } };
         anyChange = true;
       } else if (!storedRow) {
-        rows4.push(row4);
+        rows5.push(row4);
         anyChange = true;
       } else if (storedRow.text !== want.text) refuse(want);
     }
@@ -45065,18 +45536,18 @@ var ProjectPlannerCanonical = (() => {
           continue;
         }
         const index = at4(id2);
-        rows4 = rows4.filter((_, position) => position !== index);
+        rows5 = rows5.filter((_, position) => position !== index);
         anyChange = true;
       }
     }
-    const assigneeUserIds = rows4.flatMap((row4) => {
+    const assigneeUserIds = rows5.flatMap((row4) => {
       const read = readRow(row4.source === "stored" ? stored[row4.index] : row4.item, projectId);
       return read ? read.item.assigneeUserIds : [];
     });
     const assignments2 = deadlineAssignmentWriteFields({ projectId, assigneeUserIds });
     return {
       changed: anyChange,
-      rows: rows4,
+      rows: rows5,
       notApplied,
       message: deadlineNotAppliedMessage(notApplied),
       set: { projectId: deadlineProjectKey(projectId) },
@@ -45205,16 +45676,16 @@ var ProjectPlannerCanonical = (() => {
       if (!account || idKey(account.email) === "" || isAnonymisedDeletedProfile(account)) return false;
       return idKey(account.email) !== email || fullName(account) !== "" && account.isActive !== false && !personSignUpPending(account);
     };
-    const preferred = (rows5) => rows5.filter((row5) => !isPlaceholderOperativeRow(row5)).sort(compareOperativeRows)[0];
+    const preferred = (rows6) => rows6.filter((row5) => !isPlaceholderOperativeRow(row5)).sort(compareOperativeRows)[0];
     const others = operatives.filter(colleagues);
-    const rows4 = others.length > 0 ? operatives.filter((row5) => !others.includes(row5)) : operatives;
+    const rows5 = others.length > 0 ? operatives.filter((row5) => !others.includes(row5)) : operatives;
     const oldEmails = new Set(
       users.filter((account) => logins.has(idKey(account.id)) && idKey(account.email) !== email).map((account) => idKey(account.email))
     );
     for (const account of users) if (!logins.has(idKey(account.id))) oldEmails.delete(idKey(account.email));
     oldEmails.delete("");
     const ownNames = /* @__PURE__ */ new Set(["", name, ...users.filter((account) => logins.has(idKey(account.id))).map(fullName)]);
-    const row4 = timesheetLinkedOperative(person, rows4) ?? rows4.find((entry) => idKey(entry.id) === idKey(person.id)) ?? preferred(rows4.filter((entry) => logins.has(idKey(entry.id)) || logins.has(named(entry)))) ?? preferred(rows4.filter((entry) => oldEmails.has(idKey(entry.email)) && ownNames.has(fullName(entry)))) ?? null;
+    const row4 = timesheetLinkedOperative(person, rows5) ?? rows5.find((entry) => idKey(entry.id) === idKey(person.id)) ?? preferred(rows5.filter((entry) => logins.has(idKey(entry.id)) || logins.has(named(entry)))) ?? preferred(rows5.filter((entry) => oldEmails.has(idKey(entry.email)) && ownNames.has(fullName(entry)))) ?? null;
     return { row: row4, colleaguesRow: row4 || !email ? null : others.find((entry) => idKey(entry.email) === email) ?? null };
   }
 
@@ -45232,8 +45703,8 @@ var ProjectPlannerCanonical = (() => {
     if (!email) return "";
     const matches = input.users.filter((row4) => emailOf(row4.data) === email && usableAccount(row4, input.organizationId));
     if (matches.length === 1) return matches[0].id;
-    const signedUp = matches.filter((row4) => row4.data.passwordSet === true);
-    return signedUp.length === 1 ? signedUp[0].id : "";
+    const signedUp2 = matches.filter((row4) => row4.data.passwordSet === true);
+    return signedUp2.length === 1 ? signedUp2[0].id : "";
   }
   function claimFor(email, input) {
     if (!email) return "";
@@ -45328,15 +45799,15 @@ var ProjectPlannerCanonical = (() => {
     }
     const nameOf2 = (data) => [text82(data.firstName), text82(data.surname) || text82(data.lastName)].filter(Boolean).join(" ") || text82(data.name) || text82(data.email);
     const out = [];
-    for (const [personKey2, rows4] of groups) {
-      if (rows4.length < 2) continue;
+    for (const [personKey2, rows5] of groups) {
+      if (rows5.length < 2) continue;
       const userId = personKey2.startsWith("account:") ? input.users.find((row4) => normalizeDocumentId(row4.id) === personKey2.slice(8))?.id ?? personKey2.slice(8) : null;
       const account = userId ? input.users.find((row4) => row4.id === userId) : void 0;
       out.push({
         personKey: personKey2,
         userId,
-        name: account && nameOf2(account.data) || nameOf2(rows4[0].data) || rows4[0].id,
-        rowIds: rows4.map((row4) => row4.id).sort()
+        name: account && nameOf2(account.data) || nameOf2(rows5[0].data) || rows5[0].id,
+        rowIds: rows5.map((row4) => row4.id).sort()
       });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name) || a.personKey.localeCompare(b.personKey));
@@ -45409,11 +45880,11 @@ var ProjectPlannerCanonical = (() => {
     last: normalizePersonNamePart(row4.lastName)
   });
   var shownName = (row4) => `${row4.firstName} ${row4.lastName}`.replace(/\s+/g, " ").trim();
-  function namesDiffer(rows4) {
-    const full = rows4.find((row4) => nameParts(row4).first && nameParts(row4).last);
+  function namesDiffer(rows5) {
+    const full = rows5.find((row4) => nameParts(row4).first && nameParts(row4).last);
     if (!full) return OPERATIVE_ROWS_TIDY_REFUSAL_MESSAGES.differentName;
     const name = nameParts(full);
-    const other = rows4.find((row4) => {
+    const other = rows5.find((row4) => {
       const parts3 = nameParts(row4);
       return parts3.first !== "" && parts3.first !== name.first || parts3.last !== "" && parts3.last !== name.last;
     });
@@ -45428,10 +45899,10 @@ var ProjectPlannerCanonical = (() => {
       const parsed = parseOperativeDocument(row4.id, row4.data, input.timeZone);
       if (parsed && !parsed.isPlaceholder && operativeRowIsActive(row4.data)) read.set(row4.id, parsed);
     }
-    const rows4 = input.rows.filter((row4) => read.has(row4.id)).map((row4) => ({ ...row4.data, id: row4.id })).sort(compareOperativeRows);
-    if (rows4.length < 2) return refuse("notDuplicate");
-    if (!text84(rows4[0].email) || rows4.some((row4) => idKey12(row4.email) !== idKey12(rows4[0].email))) return refuse("differentEmail");
-    const differ = namesDiffer([...rows4].sort(byId).map((row4) => read.get(row4.id)));
+    const rows5 = input.rows.filter((row4) => read.has(row4.id)).map((row4) => ({ ...row4.data, id: row4.id })).sort(compareOperativeRows);
+    if (rows5.length < 2) return refuse("notDuplicate");
+    if (!text84(rows5[0].email) || rows5.some((row4) => idKey12(row4.email) !== idKey12(rows5[0].email))) return refuse("differentEmail");
+    const differ = namesDiffer([...rows5].sort(byId).map((row4) => read.get(row4.id)));
     if (differ) return refuse("differentName", differ);
     const context = {
       organizationId: input.organizationId,
@@ -45440,13 +45911,13 @@ var ProjectPlannerCanonical = (() => {
       emailClaims: input.emailClaims ?? null,
       matchUsersByEmail: true
     };
-    const accounts = rows4.map((row4) => operativeRowAccount({ id: row4.id, data: row4 }, context, { requireEmailJoin: true }));
+    const accounts = rows5.map((row4) => operativeRowAccount({ id: row4.id, data: row4 }, context, { requireEmailJoin: true }));
     const first = accounts[0];
     if (!first.ok || accounts.some((account2) => !account2.ok || normalizeDocumentId(account2.userId) !== normalizeDocumentId(first.userId))) {
       return refuse("noAccount");
     }
     const account = input.users.find((user) => user.id === first.userId)?.data ?? {};
-    const [kept, ...retired] = rows4;
+    const [kept, ...retired] = rows5;
     const pay = (row4) => livePayRate(read.get(row4.id));
     const ownRate = hasRate(livePayRate(account));
     if (!ownRate && retired.some((row4) => !samePay2(pay(row4), pay(kept)))) return refuse("noRate");
@@ -45460,7 +45931,7 @@ var ProjectPlannerCanonical = (() => {
     const dayText5 = (value) => englishDayKeyText(dayOf2(value), "dayShortMonthYear");
     const qualifications = [...Array.isArray(kept.qualifications) ? kept.qualifications : []];
     const held = new Map([...assignments(kept)].sort((a, b) => Number(text84(a.name) !== "") - Number(text84(b.name) !== "")).map((entry) => [idKey12(entry.id), entry]));
-    const named = new Map([...rows4].reverse().flatMap((row4) => assignments(row4).flatMap((entry) => text84(entry.name) ? [[idKey12(entry.id), entry]] : [])));
+    const named = new Map([...rows5].reverse().flatMap((row4) => assignments(row4).flatMap((entry) => text84(entry.name) ? [[idKey12(entry.id), entry]] : [])));
     const keptExpiries = mapOf(kept.qualificationExpiryDates);
     const keptCertificates = mapOf(kept.qualificationCertificateURLs);
     const expiries = { ...mapOf(kept.qualificationExpiryDates) };
@@ -45626,7 +46097,7 @@ var ProjectPlannerCanonical = (() => {
     if (!link(kept) && retired.some((row4) => link(row4))) {
       notCopied.push("The stored link to the app login (the row that is kept is matched to the login by its email address)");
     }
-    const rowName3 = shownName(rows4.map((row4) => read.get(row4.id)).find((row4) => nameParts(row4).first && nameParts(row4).last));
+    const rowName3 = shownName(rows5.map((row4) => read.get(row4.id)).find((row4) => nameParts(row4).first && nameParts(row4).last));
     const login = { firstName: text84(account.firstName), lastName: text84(account.surname) || text84(account.lastName) };
     const loginName = shownName(login);
     return {
@@ -45701,7 +46172,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     };
     const linkOf2 = (data) => text85(data.linkedUserId) || text85(data.userId) || text85(data.uid);
     const read = (row4) => ({ ...record25(row4.data), id: row4.id });
-    const pick = (rows4) => [...rows4].sort((a, b) => compareOperativeRows(read(a), read(b)))[0] ?? null;
+    const pick = (rows5) => [...rows5].sort((a, b) => compareOperativeRows(read(a), read(b)))[0] ?? null;
     const matches = input.rows.filter((row4) => {
       const data = record25(row4.data);
       if (input.actor === "self" && (!ownEmail || text85(data.email).toLowerCase() !== ownEmail)) return false;
@@ -45862,10 +46333,10 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     if (s === "PM" || s.includes("AFTERNOON")) return 2;
     return 3;
   }
-  function uniqueById(rows4) {
+  function uniqueById(rows5) {
     const seen = /* @__PURE__ */ new Set();
     const out = [];
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       if (seen.has(row4.id)) continue;
       seen.add(row4.id);
       out.push(row4);
@@ -45924,8 +46395,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       const multiplied = payrollMultipliedHours(priced);
       if (multiplied && multiplied.clockHours > 0.05) {
         const standard = Math.max(0, priced.totalPaidHours - multiplied.paidHours);
-        const text105 = standard > 5e-3 ? `${formatOverviewHours(standard)}h + ${multiplied.text}` : multiplied.text;
-        return `${range} \xB7 ${text105}`;
+        const text106 = standard > 5e-3 ? `${formatOverviewHours(standard)}h + ${multiplied.text}` : multiplied.text;
+        return `${range} \xB7 ${text106}`;
       }
       return booking.isBreakRemoved === true && unpaidBreakAppliesOnDay(policy, dayKey, timeZone) ? `${range} \xB7 break removed` : range;
     }
@@ -46088,9 +46559,9 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       timeZone: zone3
     });
     const subtitleOf = (b, priced) => dailyOverviewRowSubtitle({ booking: b, priced, policy: payroll, dayKey, timeZone: zone3 });
-    const mergePersonRows = (rows4) => {
+    const mergePersonRows = (rows5) => {
       const byPerson = /* @__PURE__ */ new Map();
-      for (const row4 of rows4) {
+      for (const row4 of rows5) {
         const existing = byPerson.get(row4.personKey);
         if (!existing) {
           byPerson.set(row4.personKey, { ...row4, bookedOperativeNames: [...row4.bookedOperativeNames], bookingParts: [...row4.bookingParts] });
@@ -46125,7 +46596,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       return [...byPerson.values()];
     };
     const personRowsForProject = (projectKey) => {
-      const rows4 = [];
+      const rows5 = [];
       const opBookings = (bookingsByProject.get(projectKey) || []).slice().sort((a, b) => {
         const slot = slotSortKey(a.timeSlot) - slotSortKey(b.timeSlot);
         if (slot !== 0) return slot;
@@ -46151,7 +46622,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
         const ot = payrollMultipliedHours(priced);
         const hours3 = shown.hours;
         const linkedUserId = bookingRowUser(b.operativeId);
-        rows4.push({
+        rows5.push({
           id: `op-${b.id}`,
           personKey: operativeIdentity(b.operativeId),
           name,
@@ -46185,7 +46656,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
         const shown = bookingHoursLabel(priced);
         const ot = payrollMultipliedHours(priced);
         const hours3 = shown.hours;
-        rows4.push({
+        rows5.push({
           id: `mgr-${b.id}`,
           personKey: managerIdentity(b.userId),
           name,
@@ -46217,7 +46688,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
         const shown = bookingHoursLabel(priced);
         const ot = payrollMultipliedHours(priced);
         const hours3 = shown.hours;
-        rows4.push({
+        rows5.push({
           id: `sub-${b.id}`,
           personKey: `sub:${normalizeWorkId(b.subcontractorId)}`,
           name,
@@ -46232,7 +46703,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
           kind: "subcontractor"
         });
       }
-      return mergePersonRows(rows4);
+      return mergePersonRows(rows5);
     };
     const jobCards = [...projectIds].map((id2) => {
       const found = findWorkById(jobs, id2);
@@ -46590,47 +47061,76 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     if (!organizationId || !clean2(user.organizationId)) return true;
     return user.organizationId === organizationId;
   }
-  function jobManagerAssignmentsOnRoster(job, roster) {
+  function matchKeys(id2) {
+    const whole = normalizeRecordId(id2);
+    const bare = normalizeRecordId(bareId(id2));
+    return [...whole ? [`whole ${whole}`] : [], ...bare ? [`bare ${bare}`] : []];
+  }
+  function readRoster(roster) {
     const managers = (roster?.managers || []).filter((row4) => row4 && clean2(row4.id));
     const users = (roster?.users || []).filter((row4) => row4 && clean2(row4.id));
     const organizationId = clean2(roster?.organizationId);
-    const original = /* @__PURE__ */ new Map();
     const known2 = [...managers.map((row4) => row4.id), ...users.map((row4) => row4.id)];
-    const normalise = (id2) => {
-      const bare = clean2(id2);
-      const match = known2.find((rowId2) => managerIdsMatch(rowId2, bare) || managerIdsMatch(stableManagerId(rowId2), bare));
-      const next = match || bare;
-      if (!original.has(next)) original.set(next, id2);
-      return next;
+    let placeByKey = null;
+    const rowOf2 = (id2) => {
+      if (!placeByKey) {
+        placeByKey = /* @__PURE__ */ new Map();
+        for (const [place, rowId2] of known2.entries()) {
+          for (const key11 of [...matchKeys(clean2(rowId2)), ...matchKeys(stableManagerId(rowId2))]) if (!placeByKey.has(key11)) placeByKey.set(key11, place);
+        }
+      }
+      const places = matchKeys(id2).flatMap((key11) => placeByKey.get(key11) ?? []);
+      return places.length > 0 ? known2[Math.min(...places)] : void 0;
     };
-    const ids = [...job?.managerIds || []].map(normalise);
-    const primary = job?.managerId ? normalise(job.managerId) : null;
-    const people = users.filter((user) => sameOrganisation(user, organizationId)).map((user) => ({
-      id: user.id,
-      email: user.email ?? "",
-      firstName: user.firstName ?? "",
-      surname: user.surname ?? "",
-      isActive: user.isActive ?? void 0,
-      passwordSet: user.passwordSet ?? void 0,
-      status: user.status ?? null,
-      role: user.role ?? null,
-      isSuperAdmin: user.isSuperAdmin ?? null,
-      permissions: user.permissions ?? null
-    }));
-    const catalogue = managers.map((row4) => ({
-      id: row4.id,
-      email: row4.email ?? "",
-      firstName: row4.firstName ?? "",
-      lastName: row4.lastName ?? "",
-      isActive: row4.isActive ?? void 0
-    }));
-    return jobManagerAssignments({ managerIds: ids, managerId: primary }, people, catalogue).map((row4) => ({
-      ...row4,
-      storedId: original.get(row4.storedId) ?? row4.storedId
-    }));
+    let assignmentsOf = null;
+    const assignments2 = (job) => {
+      const original = /* @__PURE__ */ new Map();
+      const normalise = (id2) => {
+        const bare = clean2(id2);
+        const next = rowOf2(bare) || bare;
+        if (!original.has(next)) original.set(next, id2);
+        return next;
+      };
+      const ids = [...job?.managerIds || []].map(normalise);
+      const primary = job?.managerId ? normalise(job.managerId) : null;
+      assignmentsOf ?? (assignmentsOf = jobManagerAssignmentsFor(
+        users.filter((user) => sameOrganisation(user, organizationId)).map((user) => ({
+          id: user.id,
+          email: user.email ?? "",
+          firstName: user.firstName ?? "",
+          surname: user.surname ?? "",
+          isActive: user.isActive ?? void 0,
+          passwordSet: user.passwordSet ?? void 0,
+          status: user.status ?? null,
+          role: user.role ?? null,
+          isSuperAdmin: user.isSuperAdmin ?? null,
+          permissions: user.permissions ?? null
+        })),
+        managers.map((row4) => ({
+          id: row4.id,
+          email: row4.email ?? "",
+          firstName: row4.firstName ?? "",
+          lastName: row4.lastName ?? "",
+          isActive: row4.isActive ?? void 0
+        }))
+      ));
+      return assignmentsOf({ managerIds: ids, managerId: primary }).map((row4) => ({
+        ...row4,
+        storedId: original.get(row4.storedId) ?? row4.storedId
+      }));
+    };
+    const managersById = /* @__PURE__ */ new Map();
+    for (const row4 of managers) if (!managersById.has(row4.id)) managersById.set(row4.id, row4);
+    return { rowOf: rowOf2, managers: managersById, usersLoaded: (roster?.users || []).length > 0, assignments: assignments2 };
+  }
+  function jobManagerAssignmentsOnRoster(job, roster) {
+    return readRoster(roster).assignments(job);
   }
   var PLACEHOLDER_MANAGER_NAMES = /* @__PURE__ */ new Set(["custom", "project manager", "n/a", "na", "none", "other"]);
   function jobManagerDisplayNames(job, roster) {
+    return managerNamesOn(job, readRoster(roster));
+  }
+  function managerNamesOn(job, roster) {
     const ids = [];
     for (const id2 of job?.managerIds || []) {
       const value = clean2(id2);
@@ -46647,16 +47147,14 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       seen.add(key11);
       names.push(value);
     };
-    const managers = (roster?.managers || []).filter((row4) => row4 && clean2(row4.id));
-    const users = roster?.users || [];
     let hidFormer = false;
-    if (users.length === 0) {
+    if (!roster.usersLoaded) {
       for (const id2 of ids) {
-        const row4 = managers.find((entry) => managerIdsMatch(entry.id, id2) || managerIdsMatch(stableManagerId(entry.id), id2));
+        const row4 = roster.managers.get(roster.rowOf(id2) ?? "");
         if (row4) push(`${clean2(row4.firstName)} ${clean2(row4.lastName)}`.trim() || clean2(row4.email));
       }
     } else {
-      for (const assignment of jobManagerAssignmentsOnRoster({ managerIds: ids }, roster)) {
+      for (const assignment of roster.assignments({ managerIds: ids })) {
         if (assignment.state === "former" && assignment.reason === "no_account") {
           push(assignment.name);
           continue;
@@ -46673,6 +47171,21 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
   }
   function jobManagerDisplayName(job, roster) {
     return jobManagerDisplayNames(job, roster).join(", ");
+  }
+  function worksCards(input) {
+    const { timeZone } = input;
+    const roster = readRoster(input.roster);
+    const today = worksTodayKey(input.now, timeZone);
+    return (input.jobs || []).map((job) => {
+      const days = { isLive: job?.isLive ?? null, ...jobDayKeys(job, timeZone) };
+      return {
+        status: jobWorkStatus(days, today, timeZone),
+        progress: worksCardProgress(days, today, timeZone),
+        deadline: worksCardDeadline(days, today, timeZone),
+        type: jobTypeDisplay(job),
+        managerName: managerNamesOn(job, roster).join(", ")
+      };
+    });
   }
   function lower3(value) {
     return typeof value === "string" ? value.toLowerCase() : "";
@@ -46818,11 +47331,11 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
   function notificationCreateDocument(input, stored) {
     const errors = [];
     const id2 = typeof input?.id === "string" ? input.id.trim() : "";
-    const blank = (value) => typeof value !== "string" || !value.trim();
+    const blank2 = (value) => typeof value !== "string" || !value.trim();
     if (!id2) errors.push("missing_id");
-    if (blank(input?.type)) errors.push("missing_type");
-    if (blank(input?.userId)) errors.push("missing_user");
-    if (blank(input?.organizationId)) errors.push("missing_organization");
+    if (blank2(input?.type)) errors.push("missing_type");
+    if (blank2(input?.userId)) errors.push("missing_user");
+    if (blank2(input?.organizationId)) errors.push("missing_organization");
     if (stored === "exists") errors.push("already_stored");
     if (errors.length) return { ok: false, errors };
     const due = typeof input.dueAtMs === "number" && Number.isFinite(input.dueAtMs) ? input.dueAtMs : null;
@@ -46846,6 +47359,12 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
   function text86(value) {
     return typeof value === "string" ? value.trim() : "";
   }
+  function bookingGroupIdForSave(input) {
+    const editing = text86(input?.editingGroupId);
+    if (editing && (Number(input?.keptGroupCount) || 0) > 0) return editing;
+    const people = new Set((input?.personIds ?? []).map(idKey).filter(Boolean));
+    return people.size > 1 ? text86(input?.newGroupId) || null : null;
+  }
   function bookingBookedByText(booker) {
     const name = [text86(booker?.firstName), text86(booker?.surname) || text86(booker?.lastName)].filter(Boolean).join(" ");
     if (name) return name;
@@ -46865,7 +47384,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       (row4) => row4 && text86(row4.id) && (!text86(row4.status) || bookingOccupiesDay(row4.status))
     );
     const decisions = input?.decisions || {};
-    const rows4 = [];
+    const rows5 = [];
     const create = [];
     const skipSame = [];
     const droppedDays = [];
@@ -46927,7 +47446,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       }
       const raw = decisions[request.requestId];
       const decision = raw === "confirm" || raw === "drop" || raw === "replace" && offer.offered ? raw : null;
-      rows4.push({
+      rows5.push({
         requestId: request.requestId,
         personId: request.personId,
         dayKey: request.dayKey,
@@ -46956,16 +47475,14 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       dayKeys: [...new Set(requests.map((request) => request.dayKey))],
       bookings: existing.map((row4) => ({ personId: row4.personId, dayKey: row4.dayKey, status: row4.status, id: row4.id }))
     });
-    const unresolvedRequestIds = rows4.filter((row4) => !row4.resolved).map((row4) => row4.requestId);
+    const unresolvedRequestIds = rows5.filter((row4) => !row4.resolved).map((row4) => row4.requestId);
     const bookedPeople = new Set(
       [...create.map((request) => request.personId), ...replace.map((entry) => requests.find((r) => r.requestId === entry.requestId)?.personId)].map(idKey).filter(Boolean)
     );
-    const editingGroupId = text86(input?.editingGroupId);
-    const kept = Number(input?.keptGroupCount) || 0;
-    const bookingGroupId = kept > 0 && editingGroupId ? editingGroupId : bookedPeople.size > 1 ? text86(input?.newGroupId) || null : null;
+    const bookingGroupId = bookingGroupIdForSave({ ...input, personIds: [...bookedPeople] });
     return {
       canBook: unresolvedRequestIds.length === 0 && blocks.length === 0 && create.length + replace.length > 0,
-      rows: rows4,
+      rows: rows5,
       unresolvedRequestIds,
       blocks,
       create,
@@ -47168,12 +47685,12 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     if (input?.membershipsComplete === false || !organizationIsTrial(input?.orgData)) return null;
     const trials = (input?.memberships ?? []).filter((row4) => row4?.isTrial === true);
     if (trials.length <= 1) return null;
-    const rows4 = trials.map((row4) => ({
+    const rows5 = trials.map((row4) => ({
       id: String(row4.organizationId ?? ""),
       at: documentInstantMs(row4.createdAt) ?? Number.POSITIVE_INFINITY
     }));
-    rows4.sort((a, b) => a.at !== b.at ? a.at < b.at ? -1 : 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-    return rows4[0].id === input.organizationId ? null : TRIAL_BLOCKED_LOGIN_MESSAGE;
+    rows5.sort((a, b) => a.at !== b.at ? a.at < b.at ? -1 : 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    return rows5[0].id === input.organizationId ? null : TRIAL_BLOCKED_LOGIN_MESSAGE;
   }
 
   // lib/canonical/accountDeletionOutcome.ts
@@ -47240,8 +47757,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     return placement.kind === "postcodeNotFound" || placement.kind === "lookupFailed" || placement.kind === "noPostcode" || placement.kind === "noAddress";
   }
   var COORDINATE_TEXT = /^\s*\(?\s*(-?\d{1,2}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*\)?\s*$/;
-  function coordinatesFromAddressText(text105) {
-    const match = COORDINATE_TEXT.exec(String(text105 ?? ""));
+  function coordinatesFromAddressText(text106) {
+    const match = COORDINATE_TEXT.exec(String(text106 ?? ""));
     if (!match) return null;
     const latitude = Number(match[1]);
     const longitude = Number(match[2]);
@@ -47280,8 +47797,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     });
     if (stored) return { kind: "stored", coordinates: stored };
     const input = siteAddressInput(site);
-    for (const text105 of [site.siteAddress, site.addressLine1, formatSiteAddress(input)]) {
-      const fromText = coordinatesFromAddressText(text105);
+    for (const text106 of [site.siteAddress, site.addressLine1, formatSiteAddress(input)]) {
+      const fromText = coordinatesFromAddressText(text106);
       if (fromText) return { kind: "addressCoordinates", coordinates: fromText };
     }
     const postcode = siteMapPostcode(site);
@@ -47328,9 +47845,9 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
   var POSTCODES_IO_BULK_LIMIT = 100;
   function parsePostcodesIoBulk(data) {
     const out = {};
-    const rows4 = data?.result;
-    if (!Array.isArray(rows4)) return out;
-    for (const row4 of rows4) {
+    const rows5 = data?.result;
+    if (!Array.isArray(rows5)) return out;
+    for (const row4 of rows5) {
       if (!row4 || typeof row4.query !== "string") continue;
       const key11 = formatUkPostcode(row4.query);
       const lat = row4.result?.latitude;
@@ -47407,10 +47924,10 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     return publishAt != null && publishAt > nowMs2;
   }
   function toolboxRowsStillToSign(signatures2, roster) {
-    const rows4 = signatures2 || [];
+    const rows5 = signatures2 || [];
     const isSigned2 = (row4) => normalizeHSSignatureStatus(row4.status) === "signed";
     const signedByIssue = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       if (!isSigned2(row4)) continue;
       const issue = normalizeDocumentId(row4.issueId);
       const people = signedByIssue.get(issue) ?? /* @__PURE__ */ new Set();
@@ -47425,7 +47942,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       idsByUser.set(user, ids);
       return ids;
     };
-    return rows4.filter((row4) => {
+    return rows5.filter((row4) => {
       if (isSigned2(row4)) return false;
       const people = signedByIssue.get(normalizeDocumentId(row4.issueId));
       return !people || !idsOf2(row4.userId).some((id2) => people.has(id2));
@@ -47444,8 +47961,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     const issued = new Set(
       (input.issues || []).filter((issue) => !toolboxIssueIsScheduled(issue, input.nowMs)).map((issue) => normalizeDocumentId(issue.id))
     );
-    const rows4 = (input.signatures || []).filter((row4) => issued.has(normalizeDocumentId(row4.issueId)));
-    return { signed: rows4.filter((row4) => normalizeHSSignatureStatus(row4.status) === "signed").length, total: rows4.length };
+    const rows5 = (input.signatures || []).filter((row4) => issued.has(normalizeDocumentId(row4.issueId)));
+    return { signed: rows5.filter((row4) => normalizeHSSignatureStatus(row4.status) === "signed").length, total: rows5.length };
   }
   var PLACEHOLDER_TITLES = /* @__PURE__ */ new Set([
     "tbt",
@@ -47498,10 +48015,10 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     }
     return TOOLBOX_TALK_DEFAULT_TITLE;
   }
-  function rowById(rows4, id2) {
+  function rowById(rows5, id2) {
     const key11 = normalizeDocumentId(id2);
     if (!key11) return null;
-    return (rows4 || []).find((row4) => normalizeDocumentId(row4.id) === key11) ?? null;
+    return (rows5 || []).find((row4) => normalizeDocumentId(row4.id) === key11) ?? null;
   }
   function toolboxTalkTradeText(talk) {
     if (talk?.isGeneral) return "General";
@@ -47597,7 +48114,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
   var TOOLBOX_SCHEDULED_COPY = { title: "Scheduled Toolbox Talks", emptyText: "No scheduled toolbox talks." };
   function toolboxScheduledTalks(input) {
     const zone3 = zoneOrLondon(input.timeZone);
-    const rows4 = (input.issues || []).map((issue, index) => ({ issue, index, at: instant3(issue.publishAtMs) ?? 0 })).filter((entry) => toolboxIssueIsScheduled(entry.issue, input.nowMs)).sort((a, b) => a.at - b.at || a.index - b.index).map(({ issue, at: at4 }) => {
+    const rows5 = (input.issues || []).map((issue, index) => ({ issue, index, at: instant3(issue.publishAtMs) ?? 0 })).filter((entry) => toolboxIssueIsScheduled(entry.issue, input.nowMs)).sort((a, b) => a.at - b.at || a.index - b.index).map(({ issue, at: at4 }) => {
       const recipients = [...issue.recipientUserIds || []];
       return {
         issueId: issue.id,
@@ -47607,7 +48124,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
         recipientUserIds: recipients
       };
     });
-    return { ...TOOLBOX_SCHEDULED_COPY, rows: rows4 };
+    return { ...TOOLBOX_SCHEDULED_COPY, rows: rows5 };
   }
   var TOOLBOX_REMINDER_COPY = {
     phone: { title: "Toolbox Talk Reminder", message: "{title} is still awaiting your signature." },
@@ -47739,12 +48256,12 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     const roster = people;
     const operatives = input.operatives || [];
     const forPerson = (person, audience2, personRows) => {
-      const rows4 = personRows.filter((row4) => row4.isActive !== false);
-      if (rows4.length === 0) return null;
-      const rowsKey = rows4.map((row4) => String(row4.id).trim().toLowerCase()).sort().join("+");
+      const rows5 = personRows.filter((row4) => row4.isActive !== false);
+      if (rows5.length === 0) return null;
+      const rowsKey = rows5.map((row4) => String(row4.id).trim().toLowerCase()).sort().join("+");
       const personName = noticePersonName(person);
       const reminders = [];
-      for (const qualification of personQualifications({ rows: rows4 })) {
+      for (const qualification of personQualifications({ rows: rows5 })) {
         if (!qualification.expiry) continue;
         const expiryDayKey = dayKeyInZone(qualification.expiry, zone3);
         const name = qualification.name || "Qualification";
@@ -48023,10 +48540,10 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     for (const row4 of operatives) groupOf(row4.id).rows.push(row4);
     for (const user of users) groupOf(user.id).accounts.push(user);
     const people = [];
-    for (const { rows: rows4, accounts } of groups.values()) {
+    for (const { rows: rows5, accounts } of groups.values()) {
       const account = speakingAccount(accounts.filter((user2) => isBookablePerson(user2)));
       const emails = new Set(accounts.filter((user2) => !personSignUpPending(user2)).map((user2) => idKey(user2.email)).filter(Boolean));
-      const activeRows = rows4.filter((row5) => row5.isActive !== false).sort(compareOperativeRows);
+      const activeRows = rows5.filter((row5) => row5.isActive !== false).sort(compareOperativeRows);
       const listed = activeRows.filter((row5) => accounts.length === 0 || emails.has(idKey(row5.email)));
       const kind = account ? schedulablePersonKind(account) : null;
       const rowName3 = (row5) => rosterDisplayName({ firstName: text88(row5.firstName), surname: text88(row5.lastName), email: text88(row5.email) });
@@ -48049,7 +48566,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
         addId(other.id);
         for (const alias of [other.formerUserIds, other.sameEmailUserIds]) if (Array.isArray(alias)) alias.forEach(addId);
       }
-      rows4.forEach((other) => addId(other.id));
+      rows5.forEach((other) => addId(other.id));
       people.push({
         id: id2,
         userId: user ? text88(user.id) : null,
@@ -48492,7 +49009,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
         accountId: person.userId
       };
     }
-    const documents = (rows4) => list2(rows4).map((row4) => ({ id: text89(row4.id), data: row4 }));
+    const documents = (rows5) => list2(rows5).map((row4) => ({ id: text89(row4.id), data: row4 }));
     return {
       collection: "bookings",
       personId: text89(input.organizationId) ? bookingPersonIdForWrite({
@@ -48561,9 +49078,9 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
   var MATERIAL_CATALOGUE_IMPORT_EMPTY_MESSAGE = "That CSV has no materials. The current catalogue was left unchanged.";
   function materialCatalogueImportPlan(input) {
     const none = (error) => ({ error, write: [], remove: [], added: 0, updated: 0, unchanged: 0 });
-    const rows4 = Array.isArray(input?.rows) ? input.rows : [];
+    const rows5 = Array.isArray(input?.rows) ? input.rows : [];
     if (input?.loaded !== true || !Array.isArray(input.stored)) return none(MATERIAL_CATALOGUE_IMPORT_NOT_LOADED_MESSAGE);
-    if (rows4.length === 0) return none(MATERIAL_CATALOGUE_IMPORT_EMPTY_MESSAGE);
+    if (rows5.length === 0) return none(MATERIAL_CATALOGUE_IMPORT_EMPTY_MESSAGE);
     const exact = /* @__PURE__ */ new Map();
     const byId2 = /* @__PURE__ */ new Map();
     for (const item of input.stored) {
@@ -48577,8 +49094,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       taken.add(item.id);
       return item;
     };
-    const matches = rows4.map((row4) => row4.id ? claim(exact.get(row4.id)) : void 0);
-    rows4.forEach((row4, index) => {
+    const matches = rows5.map((row4) => row4.id ? claim(exact.get(row4.id)) : void 0);
+    rows5.forEach((row4, index) => {
       if (row4.id) matches[index] ?? (matches[index] = claim(byId2.get(normalizeDocumentId(row4.id))));
     });
     const byIdentity = /* @__PURE__ */ new Map();
@@ -48587,11 +49104,11 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       const key11 = materialIdentityKey(item.data?.name, item.data?.productCode);
       byIdentity.set(key11, [...byIdentity.get(key11) ?? [], item]);
     }
-    rows4.forEach((row4, index) => {
+    rows5.forEach((row4, index) => {
       matches[index] ?? (matches[index] = claim(byIdentity.get(materialIdentityKey(row4.name, row4.productCode))?.shift()));
     });
-    const seen = new Set(rows4.filter((row4) => row4.id).map((row4) => materialIdentityKey(row4.name, row4.productCode)));
-    const repeats = rows4.map((row4, index) => {
+    const seen = new Set(rows5.filter((row4) => row4.id).map((row4) => materialIdentityKey(row4.name, row4.productCode)));
+    const repeats = rows5.map((row4, index) => {
       if (row4.id) return false;
       const key11 = materialIdentityKey(row4.name, row4.productCode);
       const repeat2 = !matches[index] && seen.has(key11);
@@ -48599,7 +49116,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
       return repeat2;
     });
     const spare = [...input.newIds ?? []].filter((id2) => id2 && !byId2.has(normalizeDocumentId(id2)));
-    const next = rows4.flatMap((row4, index) => {
+    const next = rows5.flatMap((row4, index) => {
       if (repeats[index]) return [];
       const match = matches[index];
       return [{
@@ -48618,7 +49135,7 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     if (next.some((item) => !item.id)) throw new Error("materialCatalogueImportPlan needs one new id per row");
     const writes = materialCatalogueWrites({ stored: input.stored, next, loaded: true });
     const write = writes.write;
-    const named = new Set(rows4.filter((row4) => !row4.id).map((row4) => materialIdentityKey(row4.name, row4.productCode)));
+    const named = new Set(rows5.filter((row4) => !row4.id).map((row4) => materialIdentityKey(row4.name, row4.productCode)));
     const remove = Number(input.unreadRows) > 0 ? [] : writes.remove.filter((id2) => {
       const data = exact.get(id2)?.data;
       return !named.has(materialIdentityKey(data?.name, data?.productCode));
@@ -48843,10 +49360,10 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
   }
 
   // lib/canonical/warningSeverity.ts
-  function warningSeverityCounts(rows4) {
+  function warningSeverityCounts(rows5) {
     const counts = { high: 0, medium: 0, low: 0, total: 0 };
     const seen = /* @__PURE__ */ new Set();
-    for (const row4 of Array.isArray(rows4) ? rows4 : []) {
+    for (const row4 of Array.isArray(rows5) ? rows5 : []) {
       if (!row4) continue;
       const severity = typeof row4.severity === "string" ? row4.severity.trim().toLowerCase() : "";
       if (severity !== "high" && severity !== "medium" && severity !== "low") continue;
@@ -48989,8 +49506,8 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
     }
     return out;
   }
-  var plainText = (text105) => ({ text: text105, strong: false });
-  var strongText = (text105) => ({ text: text105, strong: true });
+  var plainText = (text106) => ({ text: text106, strong: false });
+  var strongText = (text106) => ({ text: text106, strong: true });
   function card(kind, title, severity, sentence2, rest = {}) {
     return {
       kind,
@@ -49231,9 +49748,9 @@ ${input.request.detail}`,
       dedupeKey: keys.length > 0 ? `warningRemoved|${keys.map((key11) => normalizeDocumentId(key11)).sort().join(",")}` : null
     };
   }
-  function unbookedWarningDays(rows4) {
+  function unbookedWarningDays(rows5) {
     const byDay = /* @__PURE__ */ new Map();
-    for (const row4 of Array.isArray(rows4) ? rows4 : []) {
+    for (const row4 of Array.isArray(rows5) ? rows5 : []) {
       const people = byDay.get(row4.dayKey);
       if (people) people.push(row4);
       else byDay.set(row4.dayKey, [row4]);
@@ -49587,7 +50104,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       const policy = standardDayOn(hours3, dayKey) ?? DEFAULT_PAYROLL_POLICY;
       const standardDay = bookingStandardDayOn(hours3 ?? DEFAULT_PAYROLL_POLICY, dayKey);
       let overtimeHours = 0;
-      const byStart3 = (rows5) => rows5.filter((row4) => dayOf2(row4) === dayKey).map((row4) => ({ row: row4, start: slotInterval(row4, standardDay)?.start ?? 0, id: row4.id.toUpperCase() })).sort((a, b) => a.start - b.start || compare(a.id, b.id)).map((entry) => entry.row);
+      const byStart3 = (rows6) => rows6.filter((row4) => dayOf2(row4) === dayKey).map((row4) => ({ row: row4, start: slotInterval(row4, standardDay)?.start ?? 0, id: row4.id.toUpperCase() })).sort((a, b) => a.start - b.start || compare(a.id, b.id)).map((entry) => entry.row);
       const priced = (booking, kind, personId2) => {
         const result2 = bookingPayrollHours({
           timeSlot: booking.timeSlot ?? void 0,
@@ -49647,7 +50164,7 @@ Add: ${secondBookingTimeLabel(request)}?`
           startsGroup: false
         })
       );
-      const rows4 = [...managerRows, ...labourRows, ...firmRows];
+      const rows5 = [...managerRows, ...labourRows, ...firmRows];
       const [weekday2, day2, month] = englishDayKeyText(dayKey, "shortWeekdayDayShortMonth").split(" ");
       const isToday = dayKey === today;
       const shownOvertime = overtimeHours > OVERTIME_SHOWN_HOURS ? Math.round(overtimeHours * 2) / 2 : 0;
@@ -49657,11 +50174,11 @@ Add: ${secondBookingTimeLabel(request)}?`
         title: `${weekday2} \xB7 ${day2} ${month}${isToday ? " \xB7 Today" : ""}`,
         shortTitle: `${weekday2} ${day2}`,
         isToday,
-        bookedCount: rows4.length,
-        countText: rows4.length ? `${rows4.length} booked` : JOB_SCHEDULE_NO_BOOKINGS_TEXT,
+        bookedCount: rows5.length,
+        countText: rows5.length ? `${rows5.length} booked` : JOB_SCHEDULE_NO_BOOKINGS_TEXT,
         overtimeHours: round28(overtimeHours),
         overtimeText: shownOvertime > 0 ? `+${shownOvertime}h OT (x${rate})` : null,
-        rows: rows4
+        rows: rows5
       };
     });
   }
@@ -49671,8 +50188,8 @@ Add: ${secondBookingTimeLabel(request)}?`
 
   // lib/canonical/mainMenuRows.ts
   var MAIN_MENU_DETAIL_ROW_IDS = ["clients", "projects", "small_works", "operatives", "managers", "qualifications"];
-  function notPlaceholder(rows4, isPlaceholder) {
-    return (Array.isArray(rows4) ? rows4 : []).filter((row4) => Boolean(row4) && !isPlaceholder(row4));
+  function notPlaceholder(rows5, isPlaceholder) {
+    return (Array.isArray(rows5) ? rows5 : []).filter((row4) => Boolean(row4) && !isPlaceholder(row4));
   }
   function mainMenuRowDetails(input) {
     const timeZone = zoneOrLondon(input?.timeZone);
@@ -49754,10 +50271,10 @@ Add: ${secondBookingTimeLabel(request)}?`
     return `${dayKeyInZone(at4, zone3)}T${formatClockMinutes(parts3.h * 60 + parts3.min)}`;
   }
   function scheduleCalendarLeftOutMessage(leftOut) {
-    const rows4 = Array.isArray(leftOut) ? leftOut : [];
-    if (rows4.length === 0) return "";
-    const names = rows4.map((row4) => [englishDayKeyText(text93(row4?.dayKey), "shortWeekdayDayShortMonth"), text93(row4?.place)].filter(Boolean).join(", ")).filter(Boolean);
-    const lead = rows4.length === 1 ? "1 booking was left out because its day or times cannot be used" : `${rows4.length} bookings were left out because their days or times cannot be used`;
+    const rows5 = Array.isArray(leftOut) ? leftOut : [];
+    if (rows5.length === 0) return "";
+    const names = rows5.map((row4) => [englishDayKeyText(text93(row4?.dayKey), "shortWeekdayDayShortMonth"), text93(row4?.place)].filter(Boolean).join(", ")).filter(Boolean);
+    const lead = rows5.length === 1 ? "1 booking was left out because its day or times cannot be used" : `${rows5.length} bookings were left out because their days or times cannot be used`;
     return names.length > 0 ? `${lead}: ${names.join("; ")}.` : `${lead}.`;
   }
   function scheduleCalendarEvents(input) {
@@ -49956,16 +50473,16 @@ Add: ${secondBookingTimeLabel(request)}?`
     return (input?.roster || []).filter((member) => member && idText(member.id));
   }
   function catalogueOf(input) {
-    const rows4 = [];
+    const rows5 = [];
     for (const row4 of input.operatives || []) {
-      if (row4 && idText(row4.id)) rows4.push({ id: row4.id, email: row4.email ?? null, linkedUserId: row4.linkedUserId ?? null });
+      if (row4 && idText(row4.id)) rows5.push({ id: row4.id, email: row4.email ?? null, linkedUserId: row4.linkedUserId ?? null });
     }
     for (const row4 of input.managers || []) {
       if (!row4 || !idText(row4.id)) continue;
-      rows4.push({ id: row4.id, email: row4.email ?? null });
-      rows4.push({ id: stableManagerId(row4.id), email: row4.email ?? null });
+      rows5.push({ id: row4.id, email: row4.email ?? null });
+      rows5.push({ id: stableManagerId(row4.id), email: row4.email ?? null });
     }
-    return rows4;
+    return rows5;
   }
   function exactAccount(id2, members) {
     const key11 = idKey(id2);
@@ -50077,12 +50594,11 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
 
   // lib/canonical/timesheetAmountEdit.ts
-  var TIMESHEET_ENTRY_AMOUNT_TOLERANCE = 0.01;
   var TIMESHEET_ENTRY_AMOUNT_MAX = 1e7;
+  var TIMESHEET_ENTRY_AMOUNT_MAX_MESSAGE = "Enter an amount of 10,000,000 or less.";
   function timesheetEntryAmountEdit(input) {
     const revised = roundPennies(input.revisedAmount);
-    const unchanged = input.priorDecision === "declined" ? revised === roundPennies(input.originalAmount) : Math.abs(input.revisedAmount - input.originalAmount) < TIMESHEET_ENTRY_AMOUNT_TOLERANCE;
-    return unchanged ? { managerDecision: "approved", managerRevisedAmount: null } : { managerDecision: "edited", managerRevisedAmount: revised };
+    return revised === roundPennies(input.originalAmount) ? { managerDecision: "approved", managerRevisedAmount: null } : { managerDecision: "edited", managerRevisedAmount: revised };
   }
   var TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES = {
     notReviewer: "Only this person's line manager or an admin can change this amount.",
@@ -50091,6 +50607,11 @@ Add: ${secondBookingTimeLabel(request)}?`
     notReviewable: "This entry can't be reviewed.",
     badAmount: "Enter an amount of 0 or more."
   };
+  function timesheetReviewAmountTyped(typed) {
+    const { amount, error } = typedMoney(typed);
+    if (amount == null) return { amount: null, error: error ?? TIMESHEET_AMOUNT_EDIT_REFUSAL_MESSAGES.badAmount };
+    return amount > TIMESHEET_ENTRY_AMOUNT_MAX ? { amount: null, error: TIMESHEET_ENTRY_AMOUNT_MAX_MESSAGE } : { amount, error: null };
+  }
   function timesheetReviewAmountEdit(input) {
     const { sheet, list: list5 } = input;
     const reviews = sheet.extraEntryReviews ?? null;
@@ -50109,8 +50630,8 @@ Add: ${secondBookingTimeLabel(request)}?`
     if (!timesheetLineReviewActionsAllowed({ exportedAt: sheet.exportedAt ?? sheet.exportedAtMs ?? null }) || late && storedExported2) return refused2("exported");
     const amount = input.newAmount;
     if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0 || amount > TIMESHEET_ENTRY_AMOUNT_MAX) return refused2("badAmount");
-    const rows4 = Array.isArray(sheet[list5]) ? sheet[list5] : [];
-    const found = rows4.find((row4) => row4.id === input.entryId);
+    const rows5 = Array.isArray(sheet[list5]) ? sheet[list5] : [];
+    const found = rows5.find((row4) => row4.id === input.entryId);
     if (!found) return refused2("notFound");
     if (late) {
       const state = found.lateState ?? found.lateDecision?.state ?? "pending";
@@ -50121,7 +50642,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       originalAmount: Number(row4.amount),
       revisedAmount: amount
     });
-    const next = { ...sheet, [list5]: rows4.map((row4) => row4.id === input.entryId ? { ...row4, ...edit(row4) } : row4) };
+    const next = { ...sheet, [list5]: rows5.map((row4) => row4.id === input.entryId ? { ...row4, ...edit(row4) } : row4) };
     const reviewWrite = timesheetEntryReviewWriteFields({
       stored: reviews,
       entries: timesheetSheetReviewEntries(next),
@@ -50218,11 +50739,11 @@ Add: ${secondBookingTimeLabel(request)}?`
   var TIMESHEET_EXPENSES_LIST_TITLE = "Expenses";
   var TIMESHEET_EXPENSES_REVIEWED_LIST_TITLE = "Expenses (after review)";
   var HALF_A_PENNY = 5e-3;
-  function timesheetDecisionsApply(sheet) {
+  function timesheetDecisionsApply(sheet, viewer) {
     const { managerSignedAtMs, exportedAtMs } = parseTimesheetStatusFields(sheet);
     const copy = sheet?.weeklyReportOverride;
     const onLines = managerSignedAtMs != null || exportedAtMs == null || Boolean(copy) && typeof copy === "object";
-    return { onLines, inTotals: onLines || timesheetSheetIsRevision(sheet) };
+    return { onLines, inTotals: onLines || timesheetSheetIsRevision(sheet) || viewer?.viewerIsReviewer === true };
   }
   function timesheetEntryListTitles(managerHasSigned) {
     return managerHasSigned ? { priceWork: TIMESHEET_PRICE_WORK_REVIEWED_LIST_TITLE, expenses: TIMESHEET_EXPENSES_REVIEWED_LIST_TITLE } : { priceWork: TIMESHEET_PRICE_WORK_LIST_TITLE, expenses: TIMESHEET_EXPENSES_LIST_TITLE };
@@ -50237,7 +50758,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   function movedBy(input) {
     const sheet = input.sheet && typeof input.sheet === "object" ? input.sheet : {};
     const copy = sheet.weeklyReportOverride;
-    const byId2 = (rows4) => new Map(rows4.map((row4) => [normalizeDocumentId(row4.id), num2(row4.amount)]));
+    const byId2 = (rows5) => new Map(rows5.map((row4) => [normalizeDocumentId(row4.id), num2(row4.amount)]));
     const lines = input.payrollLines ?? [];
     const lists = [
       ["priceWork", "priceWorkEntries", "priceWork"],
@@ -50249,8 +50770,8 @@ Add: ${secondBookingTimeLabel(request)}?`
         [rowsOf8(copy.lines).filter((row4) => row4.isPayeDay !== true && row4.isLeave !== true), byId2(lines)],
         ...lists.map(([key11, entries]) => [rowsOf8(copy[key11]).filter((row4) => row4.lateExtra !== true), byId2(rowsOf8(sheet[entries]))])
       ];
-      for (const [rows4, own2] of parts3) {
-        for (const row4 of rows4) {
+      for (const [rows5, own2] of parts3) {
+        for (const row4 of rows5) {
           if (row4.decision !== "edited" && row4.decision !== "declined") continue;
           const original = row4.reviewPartOf ? 0 : own2.get(normalizeDocumentId(row4.id));
           if (original == null) return null;
@@ -50282,12 +50803,25 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   function timesheetEntryAdjustmentRows(input) {
     const money2 = (amount) => formatMoney(amount, input.currency);
-    const rows4 = (kind, entries) => (entries || []).flatMap(({ title, amount, managerDecision, managerRevisedAmount }) => {
+    const rows5 = (kind, entries) => (entries || []).flatMap(({ title, amount, managerDecision, managerRevisedAmount }) => {
       if (managerDecision !== "declined" && managerDecision !== "edited") return [];
       const detail = managerDecision === "edited" ? `${money2(amount)} \u2192 ${money2(managerRevisedAmount ?? amount)}` : null;
       return [{ title: `${kind}: ${title}`, decision: managerDecision, detail }];
     });
-    return [...rows4("Expense", input.expenseEntries), ...rows4("Price work", input.priceWorkEntries)];
+    return [...rows5("Expense", input.expenseEntries), ...rows5("Price work", input.priceWorkEntries)];
+  }
+  function timesheetDayAdjustmentRows(input) {
+    const money2 = (amount) => formatMoney(amount, input.currency);
+    return (input.lines ?? []).flatMap((line) => {
+      const review = payrollLineReview(input.sheet, line.id, line);
+      if (review?.decision !== "declined" && review?.decision !== "edited") return [];
+      const at4 = documentInstantMs(line.date);
+      const day2 = at4 == null ? "" : englishInstantDayText(new Date(at4), zoneOrLondon(input.timeZone), "shortWeekdayDayShortMonth");
+      const words2 = [review.decision === "declined" ? "Day removed" : "Day adjusted", day2, timesheetLineDisplay(line).title];
+      const paid = timesheetEntryEffectiveAmount(review.decision, review.revisedAmount, num2(line.amount));
+      const detail = review.decision === "edited" ? `${money2(num2(line.amount))} \u2192 ${money2(paid)}` : null;
+      return [{ title: words2.filter(Boolean).join(" \xB7 "), decision: review.decision, detail }];
+    });
   }
 
   // lib/canonical/timesheetExport.ts
@@ -50303,12 +50837,12 @@ Add: ${secondBookingTimeLabel(request)}?`
     return late.waitingForLineManager ? "late-extras-waiting" : "stamped";
   }
   function timesheetPaymentRunStamp(startDayKey, endDayKey) {
-    const text105 = (dayKey) => {
+    const text106 = (dayKey) => {
       const day2 = calendarDayOfDayKey(dayKey);
       if (!day2) return "";
       return `${String(day2.d).padStart(2, "0")}.${String(day2.m).padStart(2, "0")}.${String(day2.y).slice(-2)}`;
     };
-    const [start, end] = [text105(startDayKey), text105(endDayKey)];
+    const [start, end] = [text106(startDayKey), text106(endDayKey)];
     return start && end ? `${start} ${end}` : "";
   }
   var TIMESHEET_EXPORT_FILE_NAME_MAX = 200;
@@ -50329,13 +50863,16 @@ Add: ${secondBookingTimeLabel(request)}?`
   var TIMESHEET_EXPORT_MAX_ATTACHMENTS = 80;
   var TIMESHEET_EXPORT_MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
   var TIMESHEET_EXPORT_MAX_ATTACHMENT_BASE64_CHARS = 2e6;
-  var TIMESHEET_EXPORT_TOO_LARGE_REASON = "the timesheet PDFs are larger than the 10 MB email limit; download them from the backup links instead";
+  var TIMESHEET_EXPORT_TOO_LARGE_REASON = "the PDFs are too large to attach";
   function timesheetExportEmailData(input) {
     const built = (input?.files ?? []).flatMap((file2, index) => file2 ? [{ file: file2, index }] : []);
     if (built.length === 0) return null;
     const downloadLinks = built.flatMap(({ file: file2 }) => file2.downloadUrl ? [{ fileName: file2.fileName, url: file2.downloadUrl }] : []);
-    const bytes = built.reduce((sum, { file: file2 }) => sum + (Number(file2.byteLength) > 0 ? Number(file2.byteLength) : 0), 0);
-    const fits = built.length <= TIMESHEET_EXPORT_MAX_ATTACHMENTS && bytes <= TIMESHEET_EXPORT_MAX_ATTACHMENT_BYTES;
+    const sizes = built.map(({ file: file2 }) => Number(file2.byteLength) > 0 ? Number(file2.byteLength) : 0);
+    const bytes = sizes.reduce((sum, size) => sum + size, 0);
+    const most = Math.min(TIMESHEET_EXPORT_MAX_ATTACHMENT_BYTES, input.limits?.totalBytes ?? Infinity);
+    const mostEach = input.limits?.fileBytes ?? Infinity;
+    const fits = built.length <= TIMESHEET_EXPORT_MAX_ATTACHMENTS && bytes <= most && sizes.every((size) => size <= mostEach);
     return {
       weekTitle: input.run.periodText,
       paymentRunStamp: input.run.paymentRunStamp,
@@ -50345,6 +50882,25 @@ Add: ${secondBookingTimeLabel(request)}?`
       fileIndexes: built.map(({ index }) => index),
       delivery: fits ? "attach" : downloadLinks.length === built.length ? "linksOnly" : "tooLarge"
     };
+  }
+  var TIMESHEET_EXPORT_EMAIL_RETRY_MAX_WAIT_MS = 12e4;
+  var TIMESHEET_EXPORT_EMAIL_RETRY_DEFAULT_WAIT_MS = 5e3;
+  function retryAfterMs(header2, nowMs2) {
+    const text106 = (header2 ?? "").trim();
+    if (!text106) return null;
+    if (/^\d+(\.\d+)?$/.test(text106)) return Math.max(0, Math.round(Number(text106) * 1e3));
+    const at4 = Date.parse(text106);
+    if (Number.isNaN(at4)) return null;
+    return Math.max(0, at4 - nowMs2);
+  }
+  function timesheetExportEmailRetry(input) {
+    const stop = { askAgain: false, waitMs: 0 };
+    if (!(input.sends < 2)) return stop;
+    if (input.status === 429) {
+      const waitMs = retryAfterMs(input.retryAfter, input.nowMs) ?? TIMESHEET_EXPORT_EMAIL_RETRY_DEFAULT_WAIT_MS;
+      return waitMs > TIMESHEET_EXPORT_EMAIL_RETRY_MAX_WAIT_MS ? stop : { askAgain: true, waitMs };
+    }
+    return input.status == null || input.status >= 500 ? { askAgain: true, waitMs: 0 } : stop;
   }
   var TIMESHEET_EXPORT_TYPED_RECIPIENTS_MAX = 0;
   var TIMESHEET_EXPORT_RECIPIENT_REFUSED_MESSAGE = "Timesheet exports are emailed to your own sign-in email address only.";
@@ -50373,7 +50929,9 @@ Add: ${secondBookingTimeLabel(request)}?`
     payChanged: notExported(SIGNED_TIMESHEET_PAY_CHANGED_REVIEWER_MESSAGE),
     payCounterSign: notExported(SIGNED_TIMESHEET_PAY_CHANGED_COUNTERSIGN_MESSAGE),
     lateExtras: TIMESHEET_LATE_EXTRAS_EXPORT_SKIPPED_MESSAGE,
-    signedEntriesChanged: notExported(TIMESHEET_SIGNED_ENTRIES_CHANGED_REVIEWER_MESSAGE)
+    signedEntriesChanged: notExported(TIMESHEET_SIGNED_ENTRIES_CHANGED_REVIEWER_MESSAGE),
+    notSigned: "Not exported: no longer signed.",
+    missing: "Not exported: the timesheet is no longer there."
   });
   function timesheetExportSkipReason(change, sheet) {
     if (!change) return "bookingsChanged";
@@ -50392,7 +50950,10 @@ Add: ${secondBookingTimeLabel(request)}?`
     const order = Object.keys(TIMESHEET_EXPORT_SKIP_MESSAGES);
     return order.map((reason) => {
       const names = skipped.filter((row4) => row4.reason === reason).map((row4) => row4.name);
-      return names.length > 0 ? `${TIMESHEET_EXPORT_SKIP_MESSAGES[reason]} (${names.join(", ")})` : "";
+      if (names.length === 0) return "";
+      const message = TIMESHEET_EXPORT_SKIP_MESSAGES[reason];
+      const who = `(${names.join(", ")})`;
+      return reason === "notSigned" || reason === "missing" ? `${message.slice(0, -1)} ${who}.` : `${message} ${who}`;
     }).filter(Boolean);
   }
   var TIMESHEET_EXPORT_PAY_UNKNOWN_MESSAGE = "Not exported \u2014 their pay details couldn't be loaded; press Retry, then export again.";
@@ -50402,6 +50963,9 @@ Add: ${secondBookingTimeLabel(request)}?`
     return `Couldn't load ${name}'s pay details, so their PDF can't be built yet. Press Retry, then download again.`;
   }
   var TIMESHEET_EXPORT_RECOVER_HINT = "Open Exported to download any timesheet again.";
+  function timesheetExportTaxNumbersUnreadText(names) {
+    return names && names.length > 0 ? `Tax numbers could not be read, so the PDF is without them: ${names.join(", ")}.` : "";
+  }
   function timesheetExportSummaryMessage(input) {
     const parts3 = [];
     const n = input.stamped.length;
@@ -50428,6 +50992,8 @@ Add: ${secondBookingTimeLabel(request)}?`
       if (couldNot.length > 0) parts3.push(`Couldn't send: ${couldNot.join(", ")}.`);
       if (input.stampError) parts3.push(`Export stopped before the rest (${input.stampError}); try again for them.`);
       if (input.backupSkipped.length > 0) parts3.push(`Storage backup skipped: ${input.backupSkipped.join(", ")}.`);
+      const taxNumbers = timesheetExportTaxNumbersUnreadText(input.taxNumbersUnread);
+      if (taxNumbers) parts3.push(taxNumbers);
     }
     if (input.skipped.length > 0) parts3.push(`Already exported, left as it was: ${input.skipped.join(", ")}.`);
     if (n > 0 && (input.notSent.length > 0 || input.emailProblem || failedRuns.length > 0 || input.stampError)) parts3.push(TIMESHEET_EXPORT_RECOVER_HINT);
@@ -51205,8 +51771,8 @@ Add: ${secondBookingTimeLabel(request)}?`
     });
     const clashStillOpen = (clash) => {
       if (!decisions) return true;
-      const rows4 = clash.pairs && clash.pairs.length > 0 ? clash.pairs : [clash];
-      return rows4.some(
+      const rows5 = clash.pairs && clash.pairs.length > 0 ? clash.pairs : [clash];
+      return rows5.some(
         (row4) => isWarningActive(
           { resolutionKey: clashResolutionKey(row4), bookingAId: row4.bookingAId, bookingBId: row4.bookingBId },
           decisions
@@ -51622,7 +52188,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   var WEEKLY_REPORT_GENERATED_LABEL = "Generated";
   function weeklyReportSheetRows(input) {
     const plain2 = (cells) => ({ cells, bold: false });
-    const rows4 = [
+    const rows5 = [
       plain2([WEEKLY_REPORT_BRAND]),
       plain2([input.organizationName]),
       plain2([WEEKLY_REPORT_TITLE]),
@@ -51632,13 +52198,13 @@ Add: ${secondBookingTimeLabel(request)}?`
       plain2([""])
     ];
     for (const section of input.sections) {
-      rows4.push(plain2([section.title]), plain2([...section.columns]));
-      if (section.rows.length === 0) rows4.push(plain2([section.empty, ...section.columns.slice(1).map(() => "")]));
-      else section.rows.forEach((cells, index) => rows4.push({ cells, bold: section.totalRows.includes(index) }));
-      if (section.note) rows4.push(plain2([section.note]));
-      rows4.push(plain2([""]));
+      rows5.push(plain2([section.title]), plain2([...section.columns]));
+      if (section.rows.length === 0) rows5.push(plain2([section.empty, ...section.columns.slice(1).map(() => "")]));
+      else section.rows.forEach((cells, index) => rows5.push({ cells, bold: section.totalRows.includes(index) }));
+      if (section.note) rows5.push(plain2([section.note]));
+      rows5.push(plain2([""]));
     }
-    return rows4;
+    return rows5;
   }
   var WEEKLY_REPORT_BUILD_FAILED_MESSAGE = "The report could not be worked out for this period. Nothing has been changed. Try another period, or reload the page.";
   var WEEKLY_REPORT_GENERATE_FAILED_MESSAGE = "The report could not be generated. Nothing has been changed. Check your connection and try again.";
@@ -51725,16 +52291,16 @@ Add: ${secondBookingTimeLabel(request)}?`
     for (const person of input.unread) {
       if (!idKey13(person.id) || known2.has(idKey13(person.id)) || formerPersonForId(person.id, input.formerPeople)) continue;
       const operatives = input.operatives ?? [];
-      const rows4 = operatives.filter((entry) => [entry.linkedUserId, entry.userId, entry.uid, entry.id].some((id2) => idKey13(id2) === idKey13(person.id)));
-      const ids = new Set([person.id, ...rows4.map((row4) => row4.id)].map(idKey13).filter(Boolean));
+      const rows5 = operatives.filter((entry) => [entry.linkedUserId, entry.userId, entry.uid, entry.id].some((id2) => idKey13(id2) === idKey13(person.id)));
+      const ids = new Set([person.id, ...rows5.map((row4) => row4.id)].map(idKey13).filter(Boolean));
       const hours3 = booked.some((id2) => ids.has(id2));
       const counts = person.timesheets == null || person.timesheets.some((sheet) => sheet.id.startsWith("timesheet_") && overlaps2(dayOf2(sheet.data.weekStart), dayOf2(sheet.data.weekEnd))) || hours3 || input.leave.some(
         (record26) => [record26.userId, record26.operativeId].some((id2) => ids.has(idKey13(id2))) && String(record26.status ?? "approved").toLowerCase() === "approved" && overlaps2(record26.startDayKey, record26.endDayKey)
       );
       if (!counts) continue;
       const rowName3 = (row4, fallback) => weeklyReportPersonName(null, row4, fallback);
-      const name = memberNameFor({ id: person.id }, input.memberNames)?.displayName || rowName3(rows4[0], `${UNKNOWN_BOOKING_PERSON_LABEL} \xB7 ${bookingPersonIdHint(person.id)}`);
-      const priced = new Set(operatives.filter((row4) => rows4.includes(row4) || rowName3(row4, "") === name).map((row4) => idKey13(row4.id)));
+      const name = memberNameFor({ id: person.id }, input.memberNames)?.displayName || rowName3(rows5[0], `${UNKNOWN_BOOKING_PERSON_LABEL} \xB7 ${bookingPersonIdHint(person.id)}`);
+      const priced = new Set(operatives.filter((row4) => rows5.includes(row4) || rowName3(row4, "") === name).map((row4) => idKey13(row4.id)));
       people.push({
         name,
         refused: person.refused === true && (person.timesheets != null || person.timesheetsRefused === true),
@@ -51788,7 +52354,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   var LEAVE_SLOT_WORDS = { "FULL DAY": "Full day", AM: "AM", PM: "PM" };
   function leavePersonRow(record26, timeZone, nonWorking) {
-    const { status, text: text105, tone } = leaveRowStatus(record26);
+    const { status, text: text106, tone } = leaveRowStatus(record26);
     const spanText = leaveSpanText(record26);
     const end = leaveLastDayKey(record26);
     const days = leaveDaysInRange(record26, { startDayKey: record26.startDayKey, endDayKey: end }, timeZone, nonWorking);
@@ -51799,7 +52365,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       days,
       slotText: LEAVE_SLOT_WORDS[normalizeHolidayTimeSlot(record26.timeSlot)],
       status,
-      statusText: text105,
+      statusText: text106,
       tone
     };
   }
@@ -51903,10 +52469,10 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   function annualLeaveTeamFilter(input) {
     const query = String(input.search ?? "").trim().toLowerCase();
-    const rows4 = input.people.filter(
+    const rows5 = input.people.filter(
       (person) => (!input.trade || person.tradeLabel === input.trade) && (!query || [person.displayName, person.subtitle, person.tradeLabel].some((value) => value.toLowerCase().includes(query)))
     );
-    return annualLeaveTeamSorted(rows4, input.sort);
+    return annualLeaveTeamSorted(rows5, input.sort);
   }
 
   // lib/canonical/jobActiveUsers.ts
@@ -51975,16 +52541,16 @@ Add: ${secondBookingTimeLabel(request)}?`
       if (isLabour) group.labour += 1;
       groups.set(key11, group);
     };
-    const summary = (who, rows4) => {
-      const newest2 = [...rows4].sort((a, b) => b.dateMs - a.dateMs);
+    const summary = (who, rows5) => {
+      const newest2 = [...rows5].sort((a, b) => b.dateMs - a.dateMs);
       const last = newest2[0];
       const first = newest2[newest2.length - 1];
-      const hours3 = rows4.reduce((sum, row4) => sum + row4.hours, 0);
+      const hours3 = rows5.reduce((sum, row4) => sum + row4.hours, 0);
       return {
         ...who,
         initials: nameInitials(who.name),
-        bookingCount: rows4.length,
-        days: new Set(rows4.map((row4) => row4.dayKey)).size,
+        bookingCount: rows5.length,
+        days: new Set(rows5.map((row4) => row4.dayKey)).size,
         hours: hours3,
         hoursText: jobActiveUserHoursText(hours3),
         firstDayKey: first.dayKey,
@@ -52012,7 +52578,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       if (!storedId || !idsMatch(booking.locationId, jobId) || !isSiteLocationType(booking.locationType)) continue;
       add(booked, fold(storedId), storedId, booking);
     }
-    for (const { storedIds, labour, rows: rows4 } of booked.values()) {
+    for (const { storedIds, labour, rows: rows5 } of booked.values()) {
       const found = storedIds.map((id2) => ({ id: id2, person: resolve(id2) }));
       const accountOf = found.find((row5) => row5.person.accountId);
       const operativeOf = found.find((row5) => row5.person.operativeId);
@@ -52024,7 +52590,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       const unresolved = !user && !operative && !manager;
       const isLabour = labour > 0;
       const isManager = userPermissionFlag(user, "manager") === true || !user && !operative && Boolean(manager);
-      const kind = !isLabour || labour < rows4.length && isManager ? "staff" : "operative";
+      const kind = !isLabour || labour < rows5.length && isManager ? "staff" : "operative";
       const operativeName = `${operative?.firstName ?? ""} ${operative?.lastName ?? ""}`.trim();
       const name = isLabour ? operativeName || accountName2(user) : accountName2(user) || operativeName;
       const row4 = scheduleRowPerson(best.id, roster);
@@ -52045,7 +52611,7 @@ Add: ${secondBookingTimeLabel(request)}?`
             name: name || trimmed9(manager?.name) || (unresolved ? row4.label ?? UNKNOWN_BOOKING_PERSON_LABEL : isLabour ? "Operative" : "Staff member"),
             subtitle: unresolved ? row4.former ? FORMER_PERSON_CHIP : UNRESOLVED_BOOKING_PERSON_CHIP : kind === "operative" ? "Operative" : isManager ? "Manager / staff" : "Staff"
           },
-          rows4
+          rows5
         )
       );
     }
@@ -52055,7 +52621,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       const firmId = trimmed9(booking.subcontractorId);
       if (firmId) add(firms, firmId.toLowerCase(), firmId, booking);
     }
-    for (const [firmKey, { storedIds, rows: rows4 }] of firms) {
+    for (const [firmKey, { storedIds, rows: rows5 }] of firms) {
       const firm = (input.roster.subcontractors ?? []).find((row4) => idsMatch(row4.id, storedIds[0]));
       const personId2 = firm?.id ?? storedIds[0];
       people.push(
@@ -52070,7 +52636,7 @@ Add: ${secondBookingTimeLabel(request)}?`
             name: trimmed9(firm?.name) || "Subcontractor",
             subtitle: trimmed9(firm?.subcontractorType) || "Subcontractor"
           },
-          rows4
+          rows5
         )
       );
     }
@@ -52230,10 +52796,10 @@ Add: ${secondBookingTimeLabel(request)}?`
       people: resolveSubcontractorBookingPeople(booking, firm)
     };
   }
-  function subcontractorDayPeopleText(rows4) {
+  function subcontractorDayPeopleText(rows5) {
     const named = /* @__PURE__ */ new Map();
-    for (const row4 of rows4) for (const person of row4.people ?? []) if (!named.has(nameKey2(person))) named.set(nameKey2(person), person);
-    return [...named.values()].join(", ") || rows4[0]?.name || "";
+    for (const row4 of rows5) for (const person of row4.people ?? []) if (!named.has(nameKey2(person))) named.set(nameKey2(person), person);
+    return [...named.values()].join(", ") || rows5[0]?.name || "";
   }
 
   // lib/canonical/deadlineScope.ts
@@ -52467,15 +53033,15 @@ Add: ${secondBookingTimeLabel(request)}?`
       responsible: (a, b) => lastIfBlank(words2(a.assignees?.[0]), words2(b.assignees?.[0]))
     };
     const by = sort ? compare2[sort] : void 0;
-    const rows4 = rowsOf9(items);
+    const rows5 = rowsOf9(items);
     const byDue = dueOrder(timeZone);
-    return by ? rows4.sort((a, b) => by(a, b) || byDue(a, b)) : rows4;
+    return by ? rows5.sort((a, b) => by(a, b) || byDue(a, b)) : rows5;
   }
   var URGENCY_ORDER = ["overdue", "today", "tomorrow", "soon", "thisWeek", "blocked", "later", "complete"];
   var DATE_SECTION_TONES = { overdue: "red", thisWeek: "amber", completed: "green" };
   function groupDeadlines(items, grouping, sort, nowMs2, timeZone) {
-    const rows4 = rowsOf9(items);
-    const sections = grouping === "date" ? dateSections(rows4, nowMs2, timeZone) : keyedSections(rows4, grouping, nowMs2, timeZone);
+    const rows5 = rowsOf9(items);
+    const sections = grouping === "date" ? dateSections(rows5, nowMs2, timeZone) : keyedSections(rows5, grouping, nowMs2, timeZone);
     return sections.map((section) => ({ ...section, items: sortDeadlines(section.items, sort, timeZone) }));
   }
   function dateSections(items, nowMs2, timeZone) {
@@ -52501,11 +53067,11 @@ Add: ${secondBookingTimeLabel(request)}?`
     const sections = /* @__PURE__ */ new Map();
     for (const item of items) {
       const name = nameOf2(item);
-      const rows4 = sections.get(name) ?? [];
-      rows4.push({ item, rank: rank(item) });
-      sections.set(name, rows4);
+      const rows5 = sections.get(name) ?? [];
+      rows5.push({ item, rank: rank(item) });
+      sections.set(name, rows5);
     }
-    return [...sections.entries()].map(([title, rows4]) => ({ title, rows: rows4.sort((a, b) => a.rank - b.rank || byDue(a.item, b.item)) })).sort((a, b) => a.rows[0].rank - b.rows[0].rank || a.title.localeCompare(b.title)).map(({ title, rows: rows4 }) => ({ id: title, title, tone: null, items: rows4.map((row4) => row4.item) }));
+    return [...sections.entries()].map(([title, rows5]) => ({ title, rows: rows5.sort((a, b) => a.rank - b.rank || byDue(a.item, b.item)) })).sort((a, b) => a.rows[0].rank - b.rows[0].rank || a.title.localeCompare(b.title)).map(({ title, rows: rows5 }) => ({ id: title, title, tone: null, items: rows5.map((row4) => row4.item) }));
   }
   function deadlineEmptyText(input) {
     if (input.filtersActive && !input.noDeadlines) {
@@ -52542,7 +53108,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     const startDayKey = dayKeyOf3(startMs, timeZone);
     const offset = (ms) => calendarDaysBetween(startDayKey, dayKeyOf3(ms, timeZone));
     const byDue = dueOrder(timeZone);
-    const rows4 = rowsOf9(items).map((item) => ({ item, dueMs: at2(item.dueMs)?.getTime(), fromMs: at2(item.startMs)?.getTime() ?? at2(item.dueMs)?.getTime() })).filter((row4) => row4.dueMs != null).map((row4) => ({ ...row4, fromDay: offset(row4.fromMs) })).sort((a, b) => a.fromDay - b.fromDay || byDue(a.item, b.item)).map(({ item, dueMs, fromDay }) => {
+    const rows5 = rowsOf9(items).map((item) => ({ item, dueMs: at2(item.dueMs)?.getTime(), fromMs: at2(item.startMs)?.getTime() ?? at2(item.dueMs)?.getTime() })).filter((row4) => row4.dueMs != null).map((row4) => ({ ...row4, fromDay: offset(row4.fromMs) })).sort((a, b) => a.fromDay - b.fromDay || byDue(a.item, b.item)).map(({ item, dueMs, fromDay }) => {
       const view = deadlineItemDisplay(item, nowMs2, timeZone);
       const from = Math.max(fromDay, 0);
       const to = Math.min(offset(dueMs) + 1, days);
@@ -52564,8 +53130,8 @@ Add: ${secondBookingTimeLabel(request)}?`
       startDayKey,
       todayAt: calendarDaysBetween(startDayKey, today) + 0.5,
       weeks: Array.from({ length: days / 7 }, (_, week) => `w/c ${deadlineShortDayText(dayKeyOf3(startMs + week * 7 * DAY_MS2, timeZone))}`),
-      rows: rows4,
-      empty: rows4.length > 0 ? null : { title: DEADLINE_LIST_COPY.timelineEmptyTitle, message: DEADLINE_LIST_COPY.timelineEmptyMessage }
+      rows: rows5,
+      empty: rows5.length > 0 ? null : { title: DEADLINE_LIST_COPY.timelineEmptyTitle, message: DEADLINE_LIST_COPY.timelineEmptyMessage }
     };
   }
   function deadlineList(input) {
@@ -52657,15 +53223,15 @@ Add: ${secondBookingTimeLabel(request)}?`
   var DEADLINE_DEPENDANTS_NOTE = "They are not moved automatically. Review them after saving.";
   function deadlineDependants(items, id2, timeZone) {
     const key11 = (value) => String(value ?? "").trim().toLowerCase();
-    const rows4 = (items ?? []).filter((item) => item && key11(id2) && (item.dependsOn ?? []).some((other) => key11(other) === key11(id2))).map((item) => ({
+    const rows5 = (items ?? []).filter((item) => item && key11(id2) && (item.dependsOn ?? []).some((other) => key11(other) === key11(id2))).map((item) => ({
       id: item.id,
       text: `\xB7 ${item.title} \u2014 ${item.dueMs != null ? `currently due ${day(item.dueMs, timeZone)}` : "no due date"}`
     }));
-    const one = rows4.length === 1;
+    const one = rows5.length === 1;
     return {
-      heading: rows4.length > 0 ? `${rows4.length} deadline${one ? "" : "s"} depend${one ? "s" : ""} on this` : "",
-      rows: rows4,
-      note: rows4.length > 0 ? DEADLINE_DEPENDANTS_NOTE : ""
+      heading: rows5.length > 0 ? `${rows5.length} deadline${one ? "" : "s"} depend${one ? "s" : ""} on this` : "",
+      rows: rows5,
+      note: rows5.length > 0 ? DEADLINE_DEPENDANTS_NOTE : ""
     };
   }
 
@@ -52702,8 +53268,8 @@ Add: ${secondBookingTimeLabel(request)}?`
     };
   }
   function sameValue(field, a, b) {
-    const text105 = (value) => JSON.stringify(field === "people" && Array.isArray(value) ? [...value].sort() : value ?? null);
-    return text105(a) === text105(b);
+    const text106 = (value) => JSON.stringify(field === "people" && Array.isArray(value) ? [...value].sort() : value ?? null);
+    return text106(a) === text106(b);
   }
   var DEADLINE_FORM_DELETED_MESSAGE = "This deadline was deleted on another device, so your changes cannot be saved. Copy anything you need, then close this.";
   function changedMessage(both) {
@@ -52927,19 +53493,19 @@ Add: ${secondBookingTimeLabel(request)}?`
   function text96(value) {
     return typeof value === "string" ? value.trim() : value == null ? "" : String(value).trim();
   }
-  function isRow4(value) {
+  function isRow5(value) {
     return Boolean(value) && typeof value === "object" && !Array.isArray(value);
   }
   function storedLineHas(data, kind, variationId, lineId, field) {
     const list5 = Array.isArray(data[kind]) ? data[kind] : [];
     return list5.some((entry, index) => {
-      if (!isRow4(entry)) return false;
+      if (!isRow5(entry)) return false;
       const id2 = typeof entry.id === "string" && entry.id.trim() || variationLineId(variationId, kind, index, entry);
       return id2 === lineId && entry[field] != null;
     });
   }
   function variationSaveRow(docId, data, options) {
-    const row4 = isRow4(data) ? data : {};
+    const row4 = isRow5(data) ? data : {};
     const parsed = parseVariationDocument(text96(docId), row4);
     if (!parsed) return null;
     const now = options.nowMs;
@@ -53030,7 +53596,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   function withoutUndefined(value) {
     if (Array.isArray(value)) return value.map((entry) => entry === void 0 ? null : withoutUndefined(entry));
-    if (!isRow4(value)) return value;
+    if (!isRow5(value)) return value;
     return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== void 0).map(([key11, entry]) => [key11, withoutUndefined(entry)]));
   }
   function variationItemCopyFields(row4, organizationId) {
@@ -53065,8 +53631,8 @@ Add: ${secondBookingTimeLabel(request)}?`
   function newVariationNumberChoice(typed, existing) {
     const voNumber = text96(typed);
     if (!voNumber) return { voNumber, error: VARIATION_NUMBER_REQUIRED_MESSAGE };
-    const rows4 = existing.map((row4) => ({ id: row4.id ?? null, voNumber: row4.voNumber ?? "", numberHistory: row4.numberHistory ?? null }));
-    return { voNumber, error: variationNumberTaken(rows4, voNumber, null) ? variationNumberTakenMessage(voNumber) : null };
+    const rows5 = existing.map((row4) => ({ id: row4.id ?? null, voNumber: row4.voNumber ?? "", numberHistory: row4.numberHistory ?? null }));
+    return { voNumber, error: variationNumberTaken(rows5, voNumber, null) ? variationNumberTakenMessage(voNumber) : null };
   }
   function variationParentName(job) {
     return [text96(job?.jobNumber), text96(job?.siteName)].filter(Boolean).join(" \xB7 ") || "Job";
@@ -53190,26 +53756,114 @@ Add: ${secondBookingTimeLabel(request)}?`
     }));
   }
 
+  // lib/canonical/settingsChanges.ts
+  var isPlain = (value) => value != null && typeof value === "object" && !Array.isArray(value);
+  function laidOver(opened, stored, draft, sets, key11) {
+    if (sameFirestoreValue(opened, draft)) return stored;
+    if (isPlain(opened) && isPlain(stored) && isPlain(draft)) {
+      const out = {};
+      for (const field of /* @__PURE__ */ new Set([...Object.keys(stored), ...Object.keys(draft)])) {
+        const value = laidOver(opened[field], stored[field], draft[field], sets, field);
+        if (value !== void 0) out[field] = value;
+      }
+      return out;
+    }
+    if (Array.isArray(opened) && Array.isArray(stored) && Array.isArray(draft)) {
+      if (sets.has(key11)) {
+        const kept = stored.filter((item) => draft.includes(item) || !opened.includes(item));
+        return [...kept, ...draft.filter((item) => !opened.includes(item) && !kept.includes(item))];
+      }
+      if (opened.length === draft.length && stored.length === draft.length) {
+        return draft.map((item, index) => laidOver(opened[index], stored[index], item, sets, ""));
+      }
+    }
+    return draft;
+  }
+  function settingsWithMyChanges(input) {
+    if (input.opened == null) return input.draft;
+    return laidOver(input.opened, input.stored, input.draft, new Set(input.sets ?? []), "");
+  }
+
+  // lib/canonical/resendInvitation.ts
+  var RESEND_INVITATION_REFUSALS = {
+    joined: "This person has already signed up, so they do not need another invitation.",
+    gone: "This person is no longer in your company, so no email was sent. Add them again to invite them.",
+    mayBeOpen: "You can only see the invitations you sent. Somebody else may have sent one that still works, so ask an admin to send it again.",
+    unread: RESEND_NO_OPEN_INVITATION_MESSAGE,
+    noLevel: "Choose a user level (admin, manager or operative) for this person before you invite them.",
+    invalid: "This person could not be invited. Check their details and try again."
+  };
+  function text97(value) {
+    return typeof value === "string" ? value.trim() : "";
+  }
+  function signedUp(data) {
+    return !isAnonymisedDeletedProfile(data) && !isGhostUser(data) && !personSignUpPending(data);
+  }
+  function invitedPermissions(person) {
+    const map = person.permissions && typeof person.permissions === "object" ? person.permissions : {};
+    const out = {};
+    for (const key11 of /* @__PURE__ */ new Set([...ORG_MEMBERSHIP_PERMISSION_KEYS, ...Object.keys(map)])) {
+      if (key11 === "isSuperAdmin") continue;
+      const value = map[key11] ?? person[key11];
+      if (typeof value === "boolean") out[key11] = value;
+    }
+    return out;
+  }
+  function resendInvitationPlan(input) {
+    const refuse = (reason) => ({ action: "refuse", reason, message: RESEND_INVITATION_REFUSALS[reason] });
+    const open = pickOpenInvitation(input?.invitations ?? []);
+    if (open) return { action: "resend", invitation: open };
+    const person = input?.person;
+    const others = (input?.accounts ?? []).filter((row4) => row4.id !== person?.id);
+    if (person && signedUp(person.data) || others.some((row4) => signedUp(row4.data))) return refuse("joined");
+    if (!person || isAnonymisedDeletedProfile(person.data)) return refuse("gone");
+    if (isGhostUser(person.data)) return refuse("invalid");
+    const madeAt = documentInstantMs(person.data.createdAt);
+    const usedAt = input.invitations.filter((row4) => row4.data.isUsed === true).map((row4) => documentInstantMs(row4.data.usedAt));
+    if (madeAt != null && usedAt.some((at4) => at4 != null && at4 >= madeAt)) return refuse("joined");
+    if (usedAt.length > 0 && (madeAt == null || usedAt.includes(null))) return refuse("unread");
+    if (input.seesAll !== true) return refuse("mayBeOpen");
+    if (input.everythingRead !== true) return refuse("unread");
+    if (userMissingLevel({ ...person.data, id: person.id })) return refuse("noLevel");
+    const { data } = person;
+    const surname = text97(data.surname) || text97(data.lastName);
+    const fields = invitationCreateFields({
+      ...data,
+      email: data.email,
+      organizationId: input.organizationId,
+      invitedBy: input.invitedBy,
+      firstName: data.firstName,
+      surname,
+      permissions: invitedPermissions(data),
+      createdAt: input.createdAt
+    });
+    return fields ? { action: "create", fields } : refuse("invalid");
+  }
+  function newInvitationMessage(outcome) {
+    if (outcome === "saved" || outcome === "otherSaved") return null;
+    return outcome === "notSaved" ? "The new invitation could not be made, so no email was sent. Try again." : "It is not known yet whether the new invitation was made. Check your connection, then send it again: the same person never gets two.";
+  }
+
   // lib/canonical/materialSend.ts
-  var text97 = (value) => typeof value === "string" ? value.trim() : "";
+  var text98 = (value) => typeof value === "string" ? value.trim() : "";
   var MATERIAL_ONE_OFF_NEEDS_NAME_MESSAGE = "Add a name to include this email.";
   function materialOneOffRecipient(name, email) {
-    const recipient = { name: text97(name), email: text97(email) };
+    const recipient = { name: text98(name), email: text98(email) };
     return recipient.name && recipient.email.includes("@") ? recipient : null;
   }
   function materialOneOffNeedsName(name, email) {
-    return text97(email).includes("@") && !text97(name);
+    return text98(email).includes("@") && !text98(name);
   }
-  function materialRecipientAdded(rows4, email) {
+  function materialRecipientAdded(rows5, email) {
     const key11 = materialRecipientEmailKey(email);
-    return key11 !== "" && (rows4 || []).some((row4) => materialRecipientEmailKey(row4?.email) === key11);
+    return key11 !== "" && (rows5 || []).some((row4) => materialRecipientEmailKey(row4?.email) === key11);
   }
-  function materialOneOffRecipientsWith(rows4, recipient, known2) {
-    if (!recipient) return { rows: [...rows4], message: null };
+  function materialOneOffRecipientsWith(rows5, recipient, known2) {
+    if (!recipient) return { rows: [...rows5], message: null };
     const free = new Set([...known2?.savedContactEmails ?? [], known2?.senderEmail].map(materialRecipientEmailKey).filter(Boolean));
     const takesPlace = (row4) => !free.has(materialRecipientEmailKey(row4.email));
-    const others = rows4.filter((row4) => !materialRecipientAdded([row4], recipient.email));
-    if (takesPlace(recipient) && others.filter(takesPlace).length >= MATERIAL_ORDER_TYPED_RECIPIENTS_MAX) return { rows: [...rows4], message: MATERIAL_ORDER_TYPED_RECIPIENTS_MESSAGE };
+    const others = rows5.filter((row4) => !materialRecipientAdded([row4], recipient.email));
+    if (takesPlace(recipient) && others.filter(takesPlace).length >= MATERIAL_ORDER_TYPED_RECIPIENTS_MAX) return { rows: [...rows5], message: MATERIAL_ORDER_TYPED_RECIPIENTS_MESSAGE };
     return { rows: [...others, recipient], message: null };
   }
   function materialSendLineQuantityFields(line) {
@@ -53228,7 +53882,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   function materialSendRecordCreateDocument(input) {
     const sentAt = documentInstantMs(input?.sentAt);
-    if (!text97(input?.id) || !text97(input?.projectId) || sentAt == null) return null;
+    if (!text98(input?.id) || !text98(input?.projectId) || sentAt == null) return null;
     const set = materialSendRecordCreateFields({
       ...input,
       sentAt,
@@ -53334,14 +53988,14 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   function leavePersonPageLists(input) {
     const zone3 = zoneOrLondon(input.timeZone);
-    const rows4 = (records) => records.map((record26) => phoneRow(record26, zone3, input.nonWorkingDayKeys, null));
+    const rows5 = (records) => records.map((record26) => phoneRow(record26, zone3, input.nonWorkingDayKeys, null));
     const withStatus = (status) => input.records.filter((record26) => normalizeHolidayStatus(record26.status) === status);
     return {
-      booked: { ...LEAVE_PHONE_LIST_COPY.booked, rows: rows4(withStatus("approved").sort(newestFirst)) },
-      pending: { ...LEAVE_PHONE_LIST_COPY.pending, rows: rows4(withStatus("pending").sort(newestFirst)) },
+      booked: { ...LEAVE_PHONE_LIST_COPY.booked, rows: rows5(withStatus("approved").sort(newestFirst)) },
+      pending: { ...LEAVE_PHONE_LIST_COPY.pending, rows: rows5(withStatus("pending").sort(newestFirst)) },
       upcomingBooked: {
         ...LEAVE_PHONE_LIST_COPY.upcomingBooked,
-        rows: rows4(
+        rows: rows5(
           withStatus("approved").filter((record26) => !holidayCancellationRequested(record26) && leaveLastDayKey(record26) >= input.todayDayKey).sort(byStart2)
         )
       }
@@ -53578,10 +54232,10 @@ Add: ${secondBookingTimeLabel(request)}?`
     const map = data;
     return readTalks(map.talks ?? map.toolboxTalks ?? map.items);
   }
-  function readTalks(rows4) {
-    if (!Array.isArray(rows4)) return [];
+  function readTalks(rows5) {
+    if (!Array.isArray(rows5)) return [];
     const talks = [];
-    for (const row4 of rows4) {
+    for (const row4 of rows5) {
       if (!row4 || typeof row4 !== "object") continue;
       const talk = parseHealthSafetyTalk(row4);
       if (talk) talks.push({ ...talk, updatedAtMs: talk.updatedAtMs ?? documentInstantMs(row4.updatedAtMs) });
@@ -53609,6 +54263,21 @@ Add: ${secondBookingTimeLabel(request)}?`
     const platform = extras.length > 0 ? overlayToolboxLibraries(library, extras) : library;
     return mergeToolboxTalks(library, platform, readTalks(input.storedTalks));
   }
+  function toolboxTalkPickerRow(talk) {
+    const approved = (talk.status ?? "").trim().toLowerCase() !== "draft";
+    return {
+      id: talk.id,
+      reference: toolboxTalkReference(talk),
+      title: talk.title,
+      detailText: toolboxTalkDetailText(talk),
+      hasFile: Boolean((talk.fileURL ?? "").trim()),
+      purpose: talk.purpose ?? "",
+      tradeText: toolboxTalkTradeText(talk),
+      statusText: approved ? TOOLBOX_TALK_STATUS_TEXT.approved : TOOLBOX_TALK_STATUS_TEXT.draft,
+      approved,
+      uploaded: talk.source === "uploaded"
+    };
+  }
   function toolboxTalkPicker(input) {
     const talks = toolboxTalksForJob(input);
     const visible = filterToolboxTalks(talks, input.search ?? "", input.trade ?? "");
@@ -53619,21 +54288,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       trades: talkTradeFilters(talks),
       groups: groupTalksByCategory(visible).map((group) => ({
         category: group.category,
-        talks: group.talks.map((talk) => {
-          const approved = (talk.status ?? "").trim().toLowerCase() !== "draft";
-          return {
-            id: talk.id,
-            reference: toolboxTalkReference(talk),
-            title: talk.title,
-            detailText: toolboxTalkDetailText(talk),
-            hasFile: Boolean((talk.fileURL ?? "").trim()),
-            purpose: talk.purpose ?? "",
-            tradeText: toolboxTalkTradeText(talk),
-            statusText: approved ? TOOLBOX_TALK_STATUS_TEXT.approved : TOOLBOX_TALK_STATUS_TEXT.draft,
-            approved,
-            uploaded: talk.source === "uploaded"
-          };
-        })
+        talks: group.talks.map(toolboxTalkPickerRow)
       })),
       searchPlaceholder: TOOLBOX_TALK_PICKER_COPY.searchPlaceholder,
       emptyText: TOOLBOX_TALK_PICKER_COPY.emptyText
@@ -65818,7 +66473,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   var TOOLBOX_LIVE_CHIP = "Live";
   var TOOLBOX_GENERAL_TRADE = "General";
   var TOOLBOX_ALL_CHIP = "All";
-  var text98 = (value) => value == null ? "" : String(value).trim();
+  var text99 = (value) => value == null ? "" : String(value).trim();
   var idKey14 = (value) => normalizeDocumentId(value);
   function toolboxRecipientTrade(user) {
     const trade = staffTradeLabel(user?.tradeTypePreset, user?.tradeTypeCustom);
@@ -65844,13 +66499,13 @@ Add: ${secondBookingTimeLabel(request)}?`
       people.push({
         userId: chosen.id,
         name: personSignatureName(chosen),
-        email: text98(chosen.email),
+        email: text99(chosen.email),
         trade: toolboxRecipientTrade(chosen),
         live: [...group.keys].some((key11) => liveKeys.has(key11))
       });
     }
-    const query = text98(input.search).toLowerCase();
-    const chip = text98(input.trade);
+    const query = text99(input.search).toLowerCase();
+    const chip = text99(input.trade);
     const visible = people.filter((person) => {
       if (chip === TOOLBOX_LIVE_CHIP) {
         if (!person.live) return false;
@@ -65886,12 +66541,12 @@ Add: ${secondBookingTimeLabel(request)}?`
     };
     for (const row4 of rowsOf10(input.bookings)) {
       if (idKey14(row4.projectId) !== job) continue;
-      if (text98(row4.status) && !bookingOccupiesDay(row4.status)) continue;
+      if (text99(row4.status) && !bookingOccupiesDay(row4.status)) continue;
       add(idKey14(row4.personId) ? row4.personId : row4.operativeId);
     }
     for (const row4 of rowsOf10(input.managerSiteBookings)) {
       if (idKey14(row4.locationId) !== job || !isSiteLocationType(row4.locationType)) continue;
-      if (!text98(row4.status) || bookingOccupiesDay(row4.status)) add(row4.userId);
+      if (!text99(row4.status) || bookingOccupiesDay(row4.status)) add(row4.userId);
     }
     return live;
   }
@@ -65903,7 +66558,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   function recipientGroups(people) {
     const byTrade = /* @__PURE__ */ new Map();
     for (const person of people) byTrade.set(person.trade, [...byTrade.get(person.trade) ?? [], person]);
-    return [...byTrade.entries()].map(([trade, rows4]) => ({ trade, people: rows4.sort((a, b) => a.name.localeCompare(b.name)) })).sort((a, b) => {
+    return [...byTrade.entries()].map(([trade, rows5]) => ({ trade, people: rows5.sort((a, b) => a.name.localeCompare(b.name)) })).sort((a, b) => {
       if (a.trade === TOOLBOX_GENERAL_TRADE) return 1;
       if (b.trade === TOOLBOX_GENERAL_TRADE) return -1;
       return a.trade.localeCompare(b.trade);
@@ -65914,10 +66569,10 @@ Add: ${secondBookingTimeLabel(request)}?`
     return { dayKey: dayKeyInZone(addDaysInZone(new Date(nowMs2), 1, zone3), zone3), time: "08:00" };
   }
   function toolboxScheduleTime(input) {
-    const dayKey = text98(input.dayKey);
+    const dayKey = text99(input.dayKey);
     const zone3 = zoneOrLondon(input.timeZone);
     const day2 = englishDayKeyText(dayKey, "dayShortMonthYear") !== "" && dayKeyInZone(dateFromDayKeyInZone(dayKey, zone3), zone3) === dayKey;
-    const clock7 = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text98(input.time));
+    const clock7 = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text99(input.time));
     if (!day2 || !clock7) return { publishAtMs: null, isPast: false, buttonText: TOOLBOX_ISSUE_COPY.scheduleTalk, goesLiveText: "" };
     const publishAt = wallTimeInZone(dayKey, Number(clock7[1]), Number(clock7[2]), zone3);
     const isPast = publishAt.getTime() <= input.nowMs;
@@ -65946,10 +66601,10 @@ Add: ${secondBookingTimeLabel(request)}?`
       notices: []
     });
     const talk = input.talk;
-    if (!talk || !text98(talk.id)) return refused2("noTalk");
+    if (!talk || !text99(talk.id)) return refused2("noTalk");
     const publishAtMs = documentInstantMs(input.publishAt);
     if (input.scheduled && publishAtMs == null) return refused2("noPublishTime");
-    const issuerId = text98(input.issuer?.id);
+    const issuerId = text99(input.issuer?.id);
     const asked = [...input.recipientUserIds || [], ...input.includeIssuer ? [issuerId] : []];
     const recipientUserIds = onePerPerson(asked, [], input.roster);
     if (recipientUserIds.length === 0) return refused2("noRecipients");
@@ -65970,7 +66625,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       message: null,
       issue,
       signatures: pendingSignatures(input.issueId, recipientUserIds),
-      talkToCopy: (input.storedTalks || []).some((row4) => talkMatchesId({ id: text98(row4?.id) }, talk.id)) ? null : talk,
+      talkToCopy: (input.storedTalks || []).some((row4) => talkMatchesId({ id: text99(row4?.id) }, talk.id)) ? null : talk,
       notices: issuedNotices(
         input,
         input.issuer,
@@ -65982,17 +66637,17 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   function toolboxTalkIssueWrite(input) {
     const stored = input.stored ?? null;
-    const rows4 = toolboxTalkIssueRows({ ...input, storedTalks: storedRows(stored, "talks") });
-    if (rows4.refusal || !rows4.issue) return refusedWrite(rows4.refusal ?? "noTalk");
-    const issue = rows4.issue;
+    const rows5 = toolboxTalkIssueRows({ ...input, storedTalks: storedRows(stored, "talks") });
+    if (rows5.refusal || !rows5.issue) return refusedWrite(rows5.refusal ?? "noTalk");
+    const issue = rows5.issue;
     const already = storedRows(stored, "issues").find((row4) => idKey14(row4.id) === idKey14(issue.id));
     if (already) {
       const sentTo = recipientIdsOf(already);
-      const talk = !input.talk || talkMatchesId(input.talk, text98(already.talkId)) ? input.talk : { ...input.talk, title: toolboxIssueTitle({ issue: already, talks: storedRows(stored, "talks") }) };
+      const talk = !input.talk || talkMatchesId(input.talk, text99(already.talkId)) ? input.talk : { ...input.talk, title: toolboxIssueTitle({ issue: already, talks: storedRows(stored, "talks") }) };
       return {
         ...emptyWrite("none"),
         notices: toolboxTalkIssueRows({ ...input, talk, recipientUserIds: sentTo, includeIssuer: false }).notices,
-        sameTalk: talkMatchesId(input.talk, text98(already.talkId)),
+        sameTalk: talkMatchesId(input.talk, text99(already.talkId)),
         notOnIssueUserIds: onePerPerson(issue.recipientUserIds, sentTo, input.roster)
       };
     }
@@ -66000,16 +66655,16 @@ Add: ${secondBookingTimeLabel(request)}?`
       stored,
       {
         issues: [issue, ...storedRows(stored, "issues")],
-        signatures: [...rows4.signatures, ...storedRows(stored, "signatures")],
-        ...rows4.talkToCopy ? { talks: [talkRow(rows4.talkToCopy, input.nowMs), ...storedRows(stored, "talks")] } : {}
+        signatures: [...rows5.signatures, ...storedRows(stored, "signatures")],
+        ...rows5.talkToCopy ? { talks: [talkRow(rows5.talkToCopy, input.nowMs), ...storedRows(stored, "talks")] } : {}
       },
       [
         "issues.0.weekCommencing",
         "issues.0.issuedAt",
         ...issue.publishAt != null ? ["issues.0.publishAt"] : [],
-        ...rows4.talkToCopy ? ["talks.0.updatedAt"] : []
+        ...rows5.talkToCopy ? ["talks.0.updatedAt"] : []
       ],
-      rows4.notices
+      rows5.notices
     );
   }
   function toolboxTalkAddRecipientsRows(input) {
@@ -66023,14 +66678,14 @@ Add: ${secondBookingTimeLabel(request)}?`
       notices
     });
     const issue = input.issue;
-    if (!issue || !text98(issue.id)) return none("missingIssue", []);
+    if (!issue || !text99(issue.id)) return none("missingIssue", []);
     const current = [...issue.recipientUserIds || []];
-    if (!(input.addedUserIds || []).some(text98)) return none("noRecipients", current);
+    if (!(input.addedUserIds || []).some(text99)) return none("noRecipients", current);
     const added = onePerPerson(input.addedUserIds, current, input.roster);
     const roster = [...input.roster || []];
     const pressedAtMs = input.earlierTry?.nowMs ?? input.nowMs;
     const noticesOf = idKey14(issue.ramsDocumentId) ? ramsNotices : issuedNotices;
-    const told = (userIds) => noticesOf(input, input.sender, text98(input.talkTitle), userIds, (userId) => `toolboxIssued|${issue.id.toUpperCase()}|${userId}|${pressedAtMs}`);
+    const told = (userIds) => noticesOf(input, input.sender, text99(input.talkTitle), userIds, (userId) => `toolboxIssued|${issue.id.toUpperCase()}|${userId}|${pressedAtMs}`);
     const tried = onePerPerson(input.earlierTry?.addedUserIds ?? [], [], input.roster);
     const notOnTalk = onePerPerson(tried, current, input.roster);
     const landed = told(
@@ -66059,31 +66714,31 @@ Add: ${secondBookingTimeLabel(request)}?`
     const issues = storedRows(stored, "issues");
     const index = issues.findIndex((row4) => idKey14(row4.id) === idKey14(input.issueId));
     const issue = index >= 0 ? issues[index] : null;
-    const rows4 = toolboxTalkAddRecipientsRows({
+    const rows5 = toolboxTalkAddRecipientsRows({
       ...input,
       talkTitle: ramsTitle(stored, issue?.ramsDocumentId) || input.talkTitle,
       issue: issue && {
-        id: text98(issue.id),
+        id: text99(issue.id),
         recipientUserIds: recipientIdsOf(issue),
         status: issue.status,
         ramsDocumentId: issue.ramsDocumentId
       },
       signatures: storedSignatures(stored)
     });
-    if (rows4.refusal) return refusedWrite(rows4.refusal);
-    if (rows4.addedUserIds.length === 0) return { ...emptyWrite("none"), notices: rows4.notices, addedUserIds: [] };
+    if (rows5.refusal) return refusedWrite(rows5.refusal);
+    if (rows5.addedUserIds.length === 0) return { ...emptyWrite("none"), notices: rows5.notices, addedUserIds: [] };
     const write = healthSafetyWrite(
       stored,
       {
         issues: issues.map(
-          (row4, at4) => at4 === index ? { ...row4, recipientUserIds: rows4.recipientUserIds, ...rows4.status ? { status: rows4.status } : {} } : row4
+          (row4, at4) => at4 === index ? { ...row4, recipientUserIds: rows5.recipientUserIds, ...rows5.status ? { status: rows5.status } : {} } : row4
         ),
-        ...rows4.signatures.length > 0 ? { signatures: [...rows4.signatures, ...storedRows(stored, "signatures")] } : {}
+        ...rows5.signatures.length > 0 ? { signatures: [...rows5.signatures, ...storedRows(stored, "signatures")] } : {}
       },
       [],
-      rows4.notices
+      rows5.notices
     );
-    return { ...write, addedUserIds: rows4.addedUserIds };
+    return { ...write, addedUserIds: rows5.addedUserIds };
   }
   var RAMS_SIGNATURE_COPY = {
     button: "Send for signatures",
@@ -66097,7 +66752,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     const { liveUserIds: booked } = toolboxTalkRecipientChoices({ ...input, alreadySentUserIds: null, search: null, trade: null });
     const [all, ...trades] = choices.trades;
     const bookedText = booked.length === 0 ? RAMS_SIGNATURE_COPY.nobodyBooked : null;
-    const live = text98(input.trade) === TOOLBOX_LIVE_CHIP && choices.liveUserIds.length === 0;
+    const live = text99(input.trade) === TOOLBOX_LIVE_CHIP && choices.liveUserIds.length === 0;
     return {
       ...choices,
       trades: [all, TOOLBOX_LIVE_CHIP, ...trades],
@@ -66120,7 +66775,7 @@ Add: ${secondBookingTimeLabel(request)}?`
         projectId: input.jobId,
         talkId: "",
         weekCommencing: input.nowMs,
-        issuedByUserId: text98(input.sender?.id),
+        issuedByUserId: text99(input.sender?.id),
         issuedAt: input.nowMs,
         recipientUserIds: asked,
         status: "awaiting",
@@ -66146,7 +66801,7 @@ Add: ${secondBookingTimeLabel(request)}?`
         ...input,
         talkTitle: press.ramsDocument.title,
         earlierTry: own ? null : input.earlierTry,
-        issueId: text98(request.id),
+        issueId: text99(request.id),
         addedUserIds: input.recipientUserIds
       });
       if (!own) return added;
@@ -66156,13 +66811,13 @@ Add: ${secondBookingTimeLabel(request)}?`
     }
     const ramsKey = idKey14(input.ramsDocument.id);
     if (!storedRows(stored, "ramsDocuments").some((row4) => idKey14(row4.id) === ramsKey)) return refusedWrite("missingIssue");
-    const rows4 = ramsSignatureRows(press);
-    if (!rows4.issue) return refusedWrite(rows4.refusal ?? "noRecipients");
+    const rows5 = ramsSignatureRows(press);
+    if (!rows5.issue) return refusedWrite(rows5.refusal ?? "noRecipients");
     return healthSafetyWrite(
       stored,
-      { issues: [rows4.issue, ...storedRows(stored, "issues")], signatures: [...rows4.signatures, ...storedRows(stored, "signatures")] },
+      { issues: [rows5.issue, ...storedRows(stored, "issues")], signatures: [...rows5.signatures, ...storedRows(stored, "signatures")] },
       ["issues.0.weekCommencing", "issues.0.issuedAt"],
-      rows4.notices
+      rows5.notices
     );
   }
   function onePerPerson(ids, current, roster) {
@@ -66171,10 +66826,10 @@ Add: ${secondBookingTimeLabel(request)}?`
       const row4 = people.find((person) => idKey14(person?.id) === idKey14(id2)) ?? { id: id2 };
       return [idKey14(id2), ...personIdSet(row4, people).map(idKey14)];
     };
-    const taken = new Set(current.map(text98).filter(Boolean).flatMap(idsOf2));
+    const taken = new Set(current.map(text99).filter(Boolean).flatMap(idsOf2));
     const out = [];
     for (const raw of ids || []) {
-      const id2 = text98(raw);
+      const id2 = text99(raw);
       if (!id2) continue;
       const keys = idsOf2(id2);
       if (keys.some((key11) => taken.has(key11))) continue;
@@ -66201,8 +66856,8 @@ Add: ${secondBookingTimeLabel(request)}?`
     return names.find((name) => name !== NOTICE_PERSON_UNKNOWN_NAME) ?? "Your manager";
   }
   function issuedNotices(job, sender, talkTitle, userIds, dedupeKey) {
-    const detail = displayTalkTitle(text98(talkTitle)) || "a toolbox talk";
-    const place = text98(job.siteName) || "a job";
+    const detail = displayTalkTitle(text99(talkTitle)) || "a toolbox talk";
+    const place = text99(job.siteName) || "a job";
     const by = senderName(sender, job.roster);
     return userIds.map((userId) => ({
       id: notificationDocumentId(dedupeKey(userId)),
@@ -66216,19 +66871,19 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   var ramsNotices = (job, sender, title, userIds, dedupeKey) => {
     const by = senderName(sender, job.roster);
-    const place = text98(job.siteName) || "a job";
+    const place = text99(job.siteName) || "a job";
     return issuedNotices(job, sender, null, userIds, dedupeKey).map((notice) => ({
       ...notice,
       title: "RAMS to sign",
-      message: `${by} asked you to sign ${text98(title) || "a RAMS"} on ${place}.`
+      message: `${by} asked you to sign ${text99(title) || "a RAMS"} on ${place}.`
     }));
   };
   function ramsTitle(stored, ramsDocumentId) {
     const key11 = idKey14(ramsDocumentId);
-    return key11 ? text98(storedRows(stored, "ramsDocuments").find((row4) => idKey14(row4.id) === key11)?.title) : "";
+    return key11 ? text99(storedRows(stored, "ramsDocuments").find((row4) => idKey14(row4.id) === key11)?.title) : "";
   }
   function recipientIdsOf(issue) {
-    return Array.isArray(issue.recipientUserIds) ? issue.recipientUserIds.map(text98).filter(Boolean) : [];
+    return Array.isArray(issue.recipientUserIds) ? issue.recipientUserIds.map(text99).filter(Boolean) : [];
   }
   function weekStartMs(instantMs10, timeZone) {
     const zone3 = zoneOrLondon(timeZone);
@@ -66281,15 +66936,15 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
 
   // lib/canonical/subcontractorForms.ts
-  var text99 = (value) => value == null ? "" : String(value).trim();
+  var text100 = (value) => value == null ? "" : String(value).trim();
   var lower4 = (value) => (typeof value === "string" ? value : "").toLowerCase();
   var SUBCONTRACTOR_CONTACT_POSITIONS = ["Finance", "Contract Manager", "Project Manager", "Site Manager", "Supervisor", "Installer"];
   var SUBCONTRACTOR_DEFAULT_POSITION = "Installer";
   function subcontractorFirmReady(firm) {
-    return Boolean(text99(firm?.name) && text99(firm?.subcontractorType));
+    return Boolean(text100(firm?.name) && text100(firm?.subcontractorType));
   }
   function subcontractorContactReady(contact) {
-    return Boolean(text99(contact?.firstName) && text99(contact?.lastName));
+    return Boolean(text100(contact?.firstName) && text100(contact?.lastName));
   }
   function subcontractorContactNameParts(name) {
     const [firstName2 = "", ...rest] = (typeof name === "string" ? name : "").split(" ");
@@ -66299,11 +66954,11 @@ Add: ${secondBookingTimeLabel(request)}?`
     if (!subcontractorContactReady(input)) return null;
     return {
       id: input.id,
-      name: `${text99(input.firstName)} ${text99(input.lastName)}`,
-      email: text99(input.email),
-      contactNumber: text99(input.contactNumber),
-      position: text99(input.position) || SUBCONTRACTOR_DEFAULT_POSITION,
-      tradeType: text99(input.tradeType) || null,
+      name: `${text100(input.firstName)} ${text100(input.lastName)}`,
+      email: text100(input.email),
+      contactNumber: text100(input.contactNumber),
+      position: text100(input.position) || SUBCONTRACTOR_DEFAULT_POSITION,
+      tradeType: text100(input.tradeType) || null,
       createdAtMs: input.createdAtMs ?? context.nowMs
     };
   }
@@ -66312,11 +66967,11 @@ Add: ${secondBookingTimeLabel(request)}?`
     return list5.some((row4) => row4.id === contact.id) ? list5.map((row4) => row4.id === contact.id ? contact : row4) : [...list5, contact];
   }
   var contactFields = (contact) => ({
-    name: text99(contact.name),
-    email: text99(contact.email),
-    contactNumber: text99(contact.contactNumber),
+    name: text100(contact.name),
+    email: text100(contact.email),
+    contactNumber: text100(contact.contactNumber),
     position: contact.position ?? SUBCONTRACTOR_DEFAULT_POSITION,
-    tradeType: text99(contact.tradeType) || null
+    tradeType: text100(contact.tradeType) || null
   });
   function contactsOverStored(firm, opened, context) {
     const touched = (contact, was) => was ? changedSinceOpened(contactFields(was), contactFields(contact)) : contactFields(contact);
@@ -66331,12 +66986,12 @@ Add: ${secondBookingTimeLabel(request)}?`
       },
       changed: changed2,
       write: (contact, was, stored) => {
-        if (stored && !changed2(contact, was)) return { ...stored, id: text99(stored.id) || contact.id };
+        if (stored && !changed2(contact, was)) return { ...stored, id: text100(stored.id) || contact.id };
         return {
           ...stored,
-          id: text99(stored?.id) || contact.id,
+          id: text100(stored?.id) || contact.id,
           // A box somebody else changed meanwhile, and this person did not, stays theirs.
-          ...contactFields(stored ? { ...stored, position: text99(stored.position) || null } : contact),
+          ...contactFields(stored ? { ...stored, position: text100(stored.position) || null } : contact),
           ...touched(contact, was),
           createdAt: stored && documentInstantMs(stored.createdAt) !== null ? stored.createdAt : contact.createdAtMs ?? context.nowMs
         };
@@ -66347,10 +67002,10 @@ Add: ${secondBookingTimeLabel(request)}?`
     if (!subcontractorFirmReady(firm)) return null;
     const { nowMs: nowMs2, opened } = context;
     const boxes = (row4) => ({
-      name: text99(row4.name),
-      subcontractorType: text99(row4.subcontractorType),
-      website: text99(row4.website) || null,
-      address: text99(row4.address) || null
+      name: text100(row4.name),
+      subcontractorType: text100(row4.subcontractorType),
+      website: text100(row4.website) || null,
+      address: text100(row4.address) || null
     });
     return {
       fields: {
@@ -66369,7 +67024,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     return [...new Set((firms ?? []).map((row4) => row4.subcontractorType ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b));
   }
   function subcontractorFirmMatches(firm, query) {
-    const needle = text99(query).toLowerCase();
+    const needle = text100(query).toLowerCase();
     return !needle || lower4(firm.name).includes(needle) || lower4(firm.subcontractorType).includes(needle);
   }
   function subcontractorFirmInTrade(firm, trade) {
@@ -66393,8 +67048,8 @@ Add: ${secondBookingTimeLabel(request)}?`
     const has2 = (value) => lower5(value).includes(needle);
     return has2(row4.name) || has2(row4.trade) || has2(wholesalerCity(row4.address)) || (row4.contacts ?? []).some((contact) => has2(contact.name) || has2(contact.email) || has2(contact.phone));
   }
-  function wholesalerList(rows4, query) {
-    return [...rows4 ?? []].sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base" })).filter((row4) => wholesalerMatches(row4, query));
+  function wholesalerList(rows5, query) {
+    return [...rows5 ?? []].sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base" })).filter((row4) => wholesalerMatches(row4, query));
   }
   var WHOLESALER_RECENT_SENDS = 5;
   function wholesalerActivity(wholesaler, records) {
@@ -66439,53 +67094,53 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
 
   // lib/canonical/materialLines.ts
-  var text100 = (value) => value == null ? "" : String(value).trim();
-  var key10 = (value) => text100(value).toLowerCase();
+  var text101 = (value) => value == null ? "" : String(value).trim();
+  var key10 = (value) => text101(value).toLowerCase();
   var MATERIAL_CATEGORY_CHIPS_MAX = 6;
   function materialCategoryChips(used, typed) {
     const needle = key10(typed);
-    return [...new Set((used ?? []).map(text100).filter(Boolean))].sort((a, b) => key10(a).localeCompare(key10(b)) || (a < b ? -1 : 1)).filter((category) => !needle || key10(category).includes(needle) && key10(category) !== needle).slice(0, MATERIAL_CATEGORY_CHIPS_MAX);
+    return [...new Set((used ?? []).map(text101).filter(Boolean))].sort((a, b) => key10(a).localeCompare(key10(b)) || (a < b ? -1 : 1)).filter((category) => !needle || key10(category).includes(needle) && key10(category) !== needle).slice(0, MATERIAL_CATEGORY_CHIPS_MAX);
   }
   function materialsNearestDayWithLines(input) {
-    const selected = text100(input?.selectedDayKey);
+    const selected = text101(input?.selectedDayKey);
     const isDayKey5 = (day2) => /^\d{4}-\d{2}-\d{2}$/.test(day2);
     if (!isDayKey5(selected)) return null;
     const distance = (day2) => Math.abs(calendarDaysBetween(selected, day2));
-    return [...new Set((input.dayKeys ?? []).map(text100).filter(isDayKey5))].sort((a, b) => distance(a) - distance(b) || (a < b ? -1 : 1))[0] ?? null;
+    return [...new Set((input.dayKeys ?? []).map(text101).filter(isDayKey5))].sort((a, b) => distance(a) - distance(b) || (a < b ? -1 : 1))[0] ?? null;
   }
   var MATERIAL_NO_DATE_TEXT = "No date";
   function materialDraftSend(input) {
     const drafts = (input?.lines ?? []).filter((line) => normalizeMaterialWorkflowStatus(line.status) === "draft");
     const dayKeys = drafts.map((line) => line.dayKey);
-    const selected = text100(input?.selectedDayKey);
+    const selected = text101(input?.selectedDayKey);
     const nearest = materialsNearestDayWithLines({ dayKeys, selectedDayKey: selected }) ?? // No day chosen: the first day with a draft is the one nearest to a day before them all.
     materialsNearestDayWithLines({ dayKeys, selectedDayKey: "0001-01-01" });
     return {
       show: drafts.length > 0,
       dayKey: nearest ?? selected,
-      lineIds: drafts.filter((line) => nearest !== null && text100(line.dayKey) === nearest).map((line) => line.id)
+      lineIds: drafts.filter((line) => nearest !== null && text101(line.dayKey) === nearest).map((line) => line.id)
     };
   }
   function materialCatalogueCounts(items, options) {
-    const rows4 = items ?? [];
+    const rows5 = items ?? [];
     const dayOf2 = (ms) => dayKeyInOrganizationZone(new Date(ms).toISOString(), options.timeZone);
     const today = dayOf2(options.nowMs);
     return {
-      brands: new Set(rows4.map((item) => key10(materialBrandStored(item.brand))).filter(Boolean)).size,
-      categories: new Set(rows4.map((item) => text100(item.category) || "Other")).size,
-      addedToday: rows4.filter((item) => typeof item.createdAtMs === "number" && Number.isFinite(item.createdAtMs) && dayOf2(item.createdAtMs) === today).length
+      brands: new Set(rows5.map((item) => key10(materialBrandStored(item.brand))).filter(Boolean)).size,
+      categories: new Set(rows5.map((item) => text101(item.category) || "Other")).size,
+      addedToday: rows5.filter((item) => typeof item.createdAtMs === "number" && Number.isFinite(item.createdAtMs) && dayOf2(item.createdAtMs) === today).length
     };
   }
   function canManageMaterialLine(viewer, line) {
-    const userId = text100(viewer?.userId);
+    const userId = text101(viewer?.userId);
     const person = viewer?.person;
     if (!userId || !person || !line) return false;
     if (permissionLevelOf(person) !== "operative") return true;
-    const owner = text100(line.addedByUserId);
+    const owner = text101(line.addedByUserId);
     if (owner) return owner === userId;
     const addedBy = key10(line.addedBy);
     if (!addedBy) return false;
-    const name = [text100(person.firstName), text100(person.surname) || text100(person.lastName)].filter(Boolean).join(" ");
+    const name = [text101(person.firstName), text101(person.surname) || text101(person.lastName)].filter(Boolean).join(" ");
     return [name, person.email, viewer?.accountName, viewer?.accountEmail].some((value) => key10(value) === addedBy);
   }
   function materialAddedNotices(input) {
@@ -66494,35 +67149,35 @@ Add: ${secondBookingTimeLabel(request)}?`
     );
     const sameEmail = (person) => {
       const email = materialRecipientEmailKey(person.email);
-      return email ? roster.filter((row4) => row4.id !== person.id && materialRecipientEmailKey(row4.email) === email).map((row4) => text100(row4.id)) : [];
+      return email ? roster.filter((row4) => row4.id !== person.id && materialRecipientEmailKey(row4.email) === email).map((row4) => text101(row4.id)) : [];
     };
     const adder = typeof input.adder === "string" ? roster.find((row4) => key10(row4.id) === key10(input.adder)) ?? { id: input.adder } : input.adder ?? {};
     const recipients = materialOrderRecipients({
       jobManagerIds: input.job.managerIds ?? [],
       managers: input.managers ?? [],
       accounts: roster.map((person) => ({
-        id: text100(person.id),
+        id: text101(person.id),
         email: person.email,
         isActive: person.isActive !== false,
         formerIds: person.formerUserIds ?? [],
         aliasIds: sameEmail(person),
         role: person.role
       })),
-      adderIds: [text100(adder.id), ...adder.formerUserIds ?? [], ...sameEmail(adder)]
+      adderIds: [text101(adder.id), ...adder.formerUserIds ?? [], ...sameEmail(adder)]
     }).map((row4) => row4.userId);
     return excludeActor(recipients, adder, roster).map((userId) => ({
       organizationId: input.organizationId,
       type: "material_order_placed",
       title: "Material added",
-      message: `${input.addedByName} added ${text100(input.materialName) || "a material"} on ${input.job.siteName ?? ""}.`,
+      message: `${input.addedByName} added ${text101(input.materialName) || "a material"} on ${input.job.siteName ?? ""}.`,
       userId,
       relatedId: input.job.id,
       catalogue: input.job.collection ?? null,
-      actorUserId: text100(adder.id) || null
+      actorUserId: text101(adder.id) || null
     }));
   }
   function materialCatalogueDuplicate(item, catalogue) {
-    if (!text100(item?.name) || !Array.isArray(catalogue)) return null;
+    if (!text101(item?.name) || !Array.isArray(catalogue)) return null;
     const identity = materialIdentityKey(item.name, item.productCode);
     return catalogue.find((row4) => row4.id !== item.id && materialIdentityKey(row4.name, row4.productCode) === identity) ?? null;
   }
@@ -66531,8 +67186,8 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
   function materialCatalogueItemFromLine(input) {
     const { line } = input;
-    const name = text100(line?.material);
-    if (!name || text100(line.catalogueItemId) || !text100(input.newId) || !canManageMaterialCatalogue(input.viewer)) return null;
+    const name = text101(line?.material);
+    if (!name || text101(line.catalogueItemId) || !text101(input.newId) || !canManageMaterialCatalogue(input.viewer)) return null;
     if (!Array.isArray(input.catalogue)) return null;
     const nameKey4 = materialIdentityKey(name);
     const codeKey = materialIdentityKey("", line.productCode);
@@ -66564,7 +67219,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
 
   // lib/canonical/clients.ts
-  var text101 = (value) => typeof value === "string" ? value.trim() : "";
+  var text102 = (value) => typeof value === "string" ? value.trim() : "";
   function clientsListOrder(clients) {
     return (clients || []).filter(Boolean).sort(compareNameThenId);
   }
@@ -66575,9 +67230,9 @@ Add: ${secondBookingTimeLabel(request)}?`
     return visibleJobs([...worksListMembership(own, "projects"), ...worksListMembership(own, "smallWorks")], viewer, context);
   }
   function clientCreateDocument(form, context) {
-    const id2 = text101(context?.id);
-    const organizationId = text101(context?.organizationId);
-    const name = text101(form?.name);
+    const id2 = text102(context?.id);
+    const organizationId = text102(context?.organizationId);
+    const name = text102(form?.name);
     const errors = [];
     if (!id2) errors.push("missing_id");
     else if (!isNewDocumentIdForm(id2)) errors.push("invalid_id");
@@ -66591,10 +67246,10 @@ Add: ${secondBookingTimeLabel(request)}?`
       set: {
         id: id2,
         name,
-        contactPerson: text101(form?.contactPerson),
-        email: text101(form?.email),
-        phone: text101(form?.phone),
-        address: text101(form?.address),
+        contactPerson: text102(form?.contactPerson),
+        email: text102(form?.email),
+        phone: text102(form?.phone),
+        address: text102(form?.address),
         organizationId,
         createdAt: context.createdAtMs
       },
@@ -66608,20 +67263,20 @@ Add: ${secondBookingTimeLabel(request)}?`
     const next = {};
     const boxes = { name: form?.name, email: form?.email, phone: form?.phone, address: form?.address };
     for (const [key11, value] of Object.entries(boxes)) {
-      if (value == null || text101(before[key11]) === text101(value) || key11 === "name" && !text101(value)) continue;
-      next[key11] = text101(value);
+      if (value == null || text102(before[key11]) === text102(value) || key11 === "name" && !text102(value)) continue;
+      next[key11] = text102(value);
     }
     const write = clientWriteFields(before, next);
     const changed2 = Object.keys(write.set).length > 0 || write.remove.length > 0;
     return { ...write, serverTimeFields: changed2 ? ["updatedAt"] : [], changed: changed2 };
   }
   function clientCreatedNotices(client, context) {
-    const id2 = text101(client?.id);
+    const id2 = text102(client?.id);
     if (!id2) return [];
     return companyActivityNoticeRows({
       type: "client_created",
       title: "New Client Created",
-      message: `${noticePersonName(context?.actor)} added a new client: ${text101(client.name)}`,
+      message: `${noticePersonName(context?.actor)} added a new client: ${text102(client.name)}`,
       key: `clientCreated|${id2}`,
       relatedId: id2,
       organizationId: context?.organizationId,
@@ -66632,25 +67287,25 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
 
   // lib/canonical/qualificationLibrary.ts
-  var text102 = (value) => typeof value === "string" ? value.trim() : "";
-  var nameKey3 = (value) => text102(value).toLowerCase();
+  var text103 = (value) => typeof value === "string" ? value.trim() : "";
+  var nameKey3 = (value) => text103(value).toLowerCase();
   var isMoment = (value) => typeof value === "number" && Number.isFinite(value);
   var QUALIFICATION_NAME_TAKEN_MESSAGE = "A qualification with this name already exists.";
   function qualificationNameCheck(input) {
-    const name = text102(input?.name);
+    const name = text103(input?.name);
     const library = input?.library ?? [];
     const renaming = input?.renamingId ? library.find((row4) => row4.id === input.renamingId) : void 0;
     const taken = name !== "" && library.some((row4) => row4.id !== input?.renamingId && nameKey3(row4.name) === nameKey3(name));
     return {
-      canSave: name !== "" && (!renaming || name !== text102(renaming.name)),
+      canSave: name !== "" && (!renaming || name !== text103(renaming.name)),
       message: taken ? QUALIFICATION_NAME_TAKEN_MESSAGE : null
     };
   }
   var LIBRARY_TEXT_FIELDS = ["code", "section", "subsection", "awardingBody", "renewalType", "status", "notes"];
   var LIBRARY_NUMBER_FIELDS = ["level", "renewYears"];
   function qualificationLibraryWrite(input) {
-    const documentId3 = text102(input?.documentId);
-    const name = text102(input?.name);
+    const documentId3 = text103(input?.documentId);
+    const name = text103(input?.name);
     const errors = [];
     if (!documentId3) errors.push("missing_id");
     if (!name) errors.push("missing_name");
@@ -66668,17 +67323,17 @@ Add: ${secondBookingTimeLabel(request)}?`
       set.endDate = stored.endDateMs;
       timestampFields.push("endDate");
     }
-    for (const field of LIBRARY_TEXT_FIELDS) if (text102(stored[field])) set[field] = text102(stored[field]);
+    for (const field of LIBRARY_TEXT_FIELDS) if (text103(stored[field])) set[field] = text103(stored[field]);
     for (const field of LIBRARY_NUMBER_FIELDS) if (isMoment(stored[field])) set[field] = stored[field];
     return { ok: true, documentId: documentId3, set, timestampFields, serverTimeFields: [], withWriteMetadata: false };
   }
   function parseRemovedQualification(docId, data) {
-    const id2 = text102(docId);
-    if (!id2 || data?.removed !== true || text102(data.name)) return null;
-    return { id: id2, name: text102(data.removedName) || null };
+    const id2 = text103(docId);
+    if (!id2 || data?.removed !== true || text103(data.name)) return null;
+    return { id: id2, name: text103(data.removedName) || null };
   }
   function qualificationWasRemoved(assigned, removed) {
-    const id2 = text102(assigned?.id);
+    const id2 = text103(assigned?.id);
     const name = nameKey3(assigned?.name);
     return (removed ?? []).some((row4) => id2 !== "" && row4.id === id2 || name !== "" && nameKey3(row4.name) === name);
   }
@@ -66689,10 +67344,10 @@ Add: ${secondBookingTimeLabel(request)}?`
   function qualificationRowPlan(input) {
     const viewerMayCreate = input?.viewerLevel === "admin" || input?.viewerLevel === "manager";
     const none = (message) => ({ decision: "none", rowId: null, viewerMayCreate, message });
-    const id2 = text102(input?.person?.id);
+    const id2 = text103(input?.person?.id);
     const own = input?.person ? operativeRowOfPerson({ person: input.person, operatives: input.operatives ?? [], users: input.users }) : null;
     if (own?.row) return { decision: "existing", rowId: own.row.id, viewerMayCreate, message: null };
-    if (!id2 || !text102(input?.person?.email)) return none(QUALIFICATION_ROW_NOT_LINKED_MESSAGE);
+    if (!id2 || !text103(input?.person?.email)) return none(QUALIFICATION_ROW_NOT_LINKED_MESSAGE);
     if (!input.listLoaded) return { decision: "wait", rowId: null, viewerMayCreate, message: OPERATIVE_ROWS_NOT_LOADED_MESSAGE };
     if (own?.colleaguesRow) return none(QUALIFICATION_ROW_OF_COLLEAGUE_MESSAGE);
     return { decision: "create", rowId: id2, viewerMayCreate, message: input.viewerLevel === "operative" ? QUALIFICATION_ROW_ASK_ADMIN_MESSAGE : null };
@@ -66707,18 +67362,18 @@ Add: ${secondBookingTimeLabel(request)}?`
     return ownCompanyIsAnother(company) ? { ...person, payBasis: void 0, dayRate: void 0, hourlyRate: void 0, isActive: void 0 } : person;
   }
   function qualificationRowCreateDocument(input) {
-    const organizationId = text102(input?.organizationId);
+    const organizationId = text103(input?.organizationId);
     const person = input?.person && accountForNewEntry(input.person, { organizationId, homeOrganizationId: input.person.homeOrganizationId });
-    const id2 = text102(person?.id);
-    const email = text102(person?.email);
+    const id2 = text103(person?.id);
+    const email = text103(person?.email);
     const errors = [];
     if (!id2) errors.push("missing_id");
     if (!email) errors.push("missing_email");
     if (!organizationId) errors.push("missing_organization");
     if (!isMoment(input?.nowMs)) errors.push("missing_now");
     if (errors.length > 0) return { ok: false, errors };
-    const firstName2 = text102(person.firstName);
-    const lastName = text102(person.surname);
+    const firstName2 = text103(person.firstName);
+    const lastName = text103(person.surname);
     const joinedMs = isMoment(person.createdAtMs) ? person.createdAtMs : input.nowMs;
     return {
       ok: true,
@@ -66730,7 +67385,7 @@ Add: ${secondBookingTimeLabel(request)}?`
           lastName,
           name: `${firstName2} ${lastName}`.trim(),
           email,
-          phone: text102(person.mobileNumber),
+          phone: text103(person.mobileNumber),
           startDate: joinedMs,
           skills: [],
           qualifications: [],
@@ -66738,8 +67393,8 @@ Add: ${secondBookingTimeLabel(request)}?`
           currencySymbol: currencySymbol(input.currencyCode || DEFAULT_CURRENCY_CODE),
           notes: "",
           ...operativeRowRateFields(person),
-          tradeTypePreset: text102(person.tradeTypePreset),
-          tradeTypeCustom: text102(person.tradeTypeCustom),
+          tradeTypePreset: text103(person.tradeTypePreset),
+          tradeTypeCustom: text103(person.tradeTypeCustom),
           organizationId,
           createdAt: joinedMs,
           updatedAt: input.nowMs,
@@ -67060,7 +67715,7 @@ Add: ${secondBookingTimeLabel(request)}?`
   };
   function superAdminSuccessors(roster, currentUserId, options) {
     const seen = /* @__PURE__ */ new Set();
-    const rows4 = [];
+    const rows5 = [];
     for (const row4 of roster ?? []) {
       if (!row4?.id || row4.id === currentUserId) continue;
       const key11 = (row4.email ?? "").trim().toLowerCase() || `id:${row4.id}`;
@@ -67071,9 +67726,9 @@ Add: ${secondBookingTimeLabel(request)}?`
       if (ownCompanyIsAnother({ organizationId: options?.organizationId, homeOrganizationId: row4.homeOrganizationId || row4.organizationId })) continue;
       seen.add(key11);
       seen.add(row4.id);
-      rows4.push(row4);
+      rows5.push(row4);
     }
-    return rows4.sort((a, b) => compareNameThenId({ name: shownName2(a), id: a.id }, { name: shownName2(b), id: b.id }));
+    return rows5.sort((a, b) => compareNameThenId({ name: shownName2(a), id: a.id }, { name: shownName2(b), id: b.id }));
   }
   function superAdminChangeQuestion(person, options) {
     const name = shownName2(person);
@@ -67128,7 +67783,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     const before = previous ? reminderAccountIds(previous, input) : [];
     const mayBeForAnotherDay = (userId) => moved || Boolean(previous) && !before.includes(userId) && day2 !== firstDueDay(deadline, previous, timeZone);
     const at4 = (id2) => ({ id: id2, path: `organizations/${organizationId}/notifications/${id2}` });
-    const rows4 = [];
+    const rows5 = [];
     for (const userId of reminderAccountIds(deadline, input)) {
       for (const notice of deadlineReminderNotices(input)) {
         const noticeDay = dueDayKey(notice.fireAtMs, timeZone);
@@ -67149,7 +67804,7 @@ Add: ${secondBookingTimeLabel(request)}?`
           createdAt: notice.fireAtMs
         });
         if (!fields) continue;
-        rows4.push({
+        rows5.push({
           ...at4(taken ? datedId : id2),
           set: fields.set,
           timestampFields: ["createdAt"],
@@ -67158,7 +67813,7 @@ Add: ${secondBookingTimeLabel(request)}?`
         });
       }
     }
-    return rows4;
+    return rows5;
   }
   function deadlineReminderRowsToDelete(input) {
     const deadlineId = stableManagerId(input?.deadline?.id);
@@ -67168,12 +67823,12 @@ Add: ${secondBookingTimeLabel(request)}?`
     const shown = (row4) => !(typeof row4.createdAtMs === "number" && row4.createdAtMs > nowMs2);
     return reminderAccountIds(input.deadline, input).flatMap(
       (userId) => REMINDER_TYPES.flatMap((type) => {
-        const rows4 = storedFor(input.stored ?? [], type, userId);
+        const rows5 = storedFor(input.stored ?? [], type, userId);
         const id2 = reminderRowId(type, deadlineId, userId);
-        const held = rows4.some((row4) => row4.id === id2 && shown(row4));
+        const held = rows5.some((row4) => row4.id === id2 && shown(row4));
         const notice = notices.find((entry) => entry.type === type);
         const isRight = (row4) => notice != null && dueDayKey(row4.createdAtMs, timeZone) === dueDayKey(notice.fireAtMs, timeZone);
-        return rows4.filter((row4) => !shown(row4) && !(isRight(row4) && (row4.id === id2 || held))).map((row4) => row4.id);
+        return rows5.filter((row4) => !shown(row4) && !(isRight(row4) && (row4.id === id2 || held))).map((row4) => row4.id);
       })
     );
   }
@@ -67199,8 +67854,8 @@ Add: ${secondBookingTimeLabel(request)}?`
   // lib/canonical/healthSafetyUploads.ts
   var HS_UPLOAD_WORDS = { ramsStatus: "Active", tradeDocumentCategory: "Trade" };
   function nextRamsVersion(existing, title) {
-    const key11 = text103(title).toLowerCase();
-    const same = existing.filter((row4) => text103(row4.title).toLowerCase() === key11);
+    const key11 = text104(title).toLowerCase();
+    const same = existing.filter((row4) => text104(row4.title).toLowerCase() === key11);
     if (same.length === 0) return 1;
     return Math.max(...same.map((row4) => documentNumber(row4.version) ?? 1)) + 1;
   }
@@ -67209,7 +67864,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     return newRow(
       {
         id: input.id,
-        title: text103(input.title),
+        title: text104(input.title),
         trade: input.trade,
         version: nextRamsVersion(input.stored, input.title),
         status: HS_UPLOAD_WORDS.ramsStatus,
@@ -67221,12 +67876,16 @@ Add: ${secondBookingTimeLabel(request)}?`
       ["uploadedAt", "reviewDate"]
     );
   }
+  var HEALTH_SAFETY_ISSUABLE_TEXT = "Issuable to client";
+  function healthSafetyCategoryText(category) {
+    return text104(category).split(/[_\s]+/).map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(" ");
+  }
   function newOtherHealthSafetyDocument(input) {
     if (isStored(input.stored, input.id)) return null;
     return newRow(
       {
         id: input.id,
-        title: text103(input.title),
+        title: text104(input.title),
         trade: input.trade,
         category: input.siteWide ? "site_wide" : HS_UPLOAD_WORDS.tradeDocumentCategory,
         uploadedAt: input.nowMs,
@@ -67242,14 +67901,14 @@ Add: ${secondBookingTimeLabel(request)}?`
     return newRow(
       {
         id: input.id,
-        title: text103(input.title),
+        title: text104(input.title),
         category: canonicalTalkCategory(input.category ?? ""),
         isGeneral: trades.length === 0,
         trades,
-        purpose: text103(input.purpose),
-        keyPoints: (input.keyPoints ?? []).map(text103).filter(Boolean),
+        purpose: text104(input.purpose),
+        keyPoints: (input.keyPoints ?? []).map(text104).filter(Boolean),
         source: "uploaded",
-        ownerOrganizationId: text103(input.ownerOrganizationId),
+        ownerOrganizationId: text104(input.ownerOrganizationId),
         status: "approved",
         version: 1,
         updatedAt: input.nowMs,
@@ -67259,13 +67918,13 @@ Add: ${secondBookingTimeLabel(request)}?`
     );
   }
   function ramsDocumentStatus(status) {
-    const active = ["active", "live"].includes(text103(status).toLowerCase());
-    const word = active ? HS_UPLOAD_WORDS.ramsStatus : text103(status);
+    const active = ["active", "live"].includes(text104(status).toLowerCase());
+    const word = active ? HS_UPLOAD_WORDS.ramsStatus : text104(status);
     return { text: word.charAt(0).toUpperCase() + word.slice(1), active };
   }
-  var text103 = (value) => typeof value === "string" ? value.trim() : "";
-  var given2 = (value) => text103(value) ? value : null;
-  var isStored = (rows4, id2) => rows4.some((row4) => normalizeDocumentId(row4.id) === normalizeDocumentId(id2));
+  var text104 = (value) => typeof value === "string" ? value.trim() : "";
+  var given2 = (value) => text104(value) ? value : null;
+  var isStored = (rows5, id2) => rows5.some((row4) => normalizeDocumentId(row4.id) === normalizeDocumentId(id2));
   var file = (input) => ({ fileURL: given2(input.fileURL), fileName: given2(input.fileName) });
   function newRow(fields, instants) {
     const row4 = Object.fromEntries(Object.entries(fields).filter(([, value]) => value != null));
@@ -67328,14 +67987,14 @@ Add: ${secondBookingTimeLabel(request)}?`
     const pages = [];
     let ops = [];
     let top = 0;
-    const text105 = (value, x, baseline, size, bold, color) => {
+    const text106 = (value, x, baseline, size, bold, color) => {
       if (value) ops.push({ kind: "text", x, baseline, size, bold, color, text: value });
     };
     const box = (x, y, w, h4, fill, stroke) => ops.push({ kind: "rect", x, y, w, h: h4, fill, ...stroke ? { stroke } : {} });
     const line = (x1, y1, x2, y2) => ops.push({ kind: "line", x1, y1, x2, y2, color: COLORS.line, width: 0.6 });
     const wordmark = (baseline, size) => {
-      text105("PROJECT", MARGIN2, baseline, size, true, COLORS.white);
-      text105("PLANNER", MARGIN2 + siteAuditReportTextWidth("PROJECT ", size, true), baseline, size, true, COLORS.cyan);
+      text106("PROJECT", MARGIN2, baseline, size, true, COLORS.white);
+      text106("PLANNER", MARGIN2 + siteAuditReportTextWidth("PROJECT ", size, true), baseline, size, true, COLORS.cyan);
     };
     const newPage = () => {
       ops = [];
@@ -67343,7 +68002,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     };
     const footer = () => {
       box(MARGIN2, TOOLBOX_TALK_PDF_PAGE.height - 33, WIDTH, 1, COLORS.line);
-      text105(
+      text106(
         siteAuditReportFitLine(`Generated by Project Planner \xB7 ${reference} \xB7 v${version}`, 9.5, WIDTH),
         MARGIN2,
         TOOLBOX_TALK_PDF_PAGE.height - 16,
@@ -67364,7 +68023,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     };
     const sectionTitle = (title2) => {
       ensure(28);
-      text105(title2, MARGIN2, top + 11, 11, true, COLORS.cyan);
+      text106(title2, MARGIN2, top + 11, 11, true, COLORS.cyan);
       top += 16;
       box(MARGIN2, top, WIDTH, 2, COLORS.line);
       top += 10;
@@ -67373,13 +68032,13 @@ Add: ${secondBookingTimeLabel(request)}?`
     box(0, 0, TOOLBOX_TALK_PDF_PAGE.width, 92, COLORS.navy);
     box(0, 92, TOOLBOX_TALK_PDF_PAGE.width, 4, COLORS.amber);
     wordmark(44, 13);
-    text105("TOOLBOX TALK", MARGIN2, 64, 11, false, COLORS.headerMuted);
+    text106("TOOLBOX TALK", MARGIN2, 64, 11, false, COLORS.headerMuted);
     const refX = TOOLBOX_TALK_PDF_PAGE.width - 160;
-    text105("REF", refX, 38, 10, true, COLORS.refMuted);
-    text105(siteAuditReportFitLine(reference, 16, 134, true), refX, 58, 16, true, COLORS.white);
+    text106("REF", refX, 38, 10, true, COLORS.refMuted);
+    text106(siteAuditReportFitLine(reference, 16, 134, true), refX, 58, 16, true, COLORS.white);
     top = 114;
     for (const row4 of wrapSiteAuditReportText(talk.title, 22, WIDTH, true).slice(0, 3)) {
-      text105(row4, MARGIN2, top + 22, 22, true, COLORS.ink);
+      text106(row4, MARGIN2, top + 22, 22, true, COLORS.ink);
       top += 26;
     }
     top += 8;
@@ -67397,7 +68056,7 @@ Add: ${secondBookingTimeLabel(request)}?`
       const width = siteAuditReportTextWidth(shown, 10.5, true) + 20;
       if (pillX + width > MARGIN2 + WIDTH) break;
       box(pillX, top, width, 18, fill);
-      text105(shown, pillX + 10, top + 13, 10.5, true, color);
+      text106(shown, pillX + 10, top + 13, 10.5, true, color);
       pillX += width + 8;
     }
     top += 34;
@@ -67411,25 +68070,25 @@ Add: ${secondBookingTimeLabel(request)}?`
     cards.forEach(([label, value], index) => {
       const x = MARGIN2 + index * (cardW + 12);
       box(x, top, cardW, 58, COLORS.card, COLORS.line);
-      text105(label, x + 10, top + 24, 9, true, COLORS.label);
-      text105(siteAuditReportFitLine(value, 12, cardW - 20, true), x + 10, top + 44, 12, true, COLORS.ink);
+      text106(label, x + 10, top + 24, 9, true, COLORS.label);
+      text106(siteAuditReportFitLine(value, 12, cardW - 20, true), x + 10, top + 44, 12, true, COLORS.ink);
     });
     top += 74;
     sectionTitle("PURPOSE");
     for (const row4 of wrapSiteAuditReportText((talk.purpose ?? "").trim() || "-", 12.5, WIDTH)) {
       ensure(16);
-      text105(row4, MARGIN2, top + 12, 12.5, false, COLORS.body);
+      text106(row4, MARGIN2, top + 12, 12.5, false, COLORS.body);
       top += 16;
     }
     top += 8;
     sectionTitle("KEY CONTROL POINTS");
     const points = (talk.keyPoints ?? []).filter((point) => String(point ?? "").trim());
     for (const point of points.length ? points : ["-"]) {
-      const rows4 = wrapSiteAuditReportText(point, 12, WIDTH - 20);
-      rows4.forEach((row4, index) => {
-        ensure(index === 0 && rows4.length * 15 + 4 <= BOTTOM - 52 ? rows4.length * 15 + 4 : 19);
+      const rows5 = wrapSiteAuditReportText(point, 12, WIDTH - 20);
+      rows5.forEach((row4, index) => {
+        ensure(index === 0 && rows5.length * 15 + 4 <= BOTTOM - 52 ? rows5.length * 15 + 4 : 19);
         if (index === 0) ops.push({ kind: "circle", cx: MARGIN2 + 4, cy: top + 8, r: 3.5, fill: COLORS.cyan });
-        text105(row4, MARGIN2 + 16, top + 12, 12, false, COLORS.body);
+        text106(row4, MARGIN2 + 16, top + 12, 12, false, COLORS.body);
         top += 15;
       });
       top += 6;
@@ -67439,17 +68098,17 @@ Add: ${secondBookingTimeLabel(request)}?`
     ensure(40);
     box(MARGIN2, top, WIDTH, 34, COLORS.card);
     box(MARGIN2, top, 3, 34, COLORS.amber);
-    text105("Master RAMS  \xB7  Relevant legislation  \xB7  Permit to Work (where applicable)", MARGIN2 + 12, top + 22, 11, false, COLORS.slate);
+    text106("Master RAMS  \xB7  Relevant legislation  \xB7  Permit to Work (where applicable)", MARGIN2 + 12, top + 22, 11, false, COLORS.slate);
     top += 48;
     ensure(20 + ROW * 2);
-    text105("ATTENDEE SIGN-OFF", MARGIN2, top + 12, 11, true, COLORS.ink);
+    text106("ATTENDEE SIGN-OFF", MARGIN2, top + 12, 11, true, COLORS.ink);
     top += 20;
     const columns = [0.26, 0.2, 0.34, 0.2].map((share) => WIDTH * share);
     const [nameX, tradeX, signatureX, dateX] = [0, 1, 2, 3].map((index) => MARGIN2 + columns.slice(0, index).reduce((sum, width) => sum + width, 0));
     const tableHeader = () => {
       box(MARGIN2, top, WIDTH, ROW, COLORS.navy);
       const headings = [["NAME", nameX], ["TRADE", tradeX], ["SIGNATURE", signatureX], ["DATE & TIME", dateX]];
-      for (const [heading, x] of headings) text105(heading, x + 8, top + 21, 8.5, true, COLORS.white);
+      for (const [heading, x] of headings) text106(heading, x + 8, top + 21, 8.5, true, COLORS.white);
       top += ROW;
     };
     tableHeader();
@@ -67469,8 +68128,8 @@ Add: ${secondBookingTimeLabel(request)}?`
         const trade = user ? staffTradeLabel(user.tradeTypePreset, user.tradeTypeCustom) : "\u2014";
         const signed = signature.status === "signed";
         const when = signature.signedAtMs ? englishInstantStampText(new Date(signature.signedAtMs), zone3) : "Awaiting";
-        text105(siteAuditReportFitLine(user ? personSignatureName(user) : signature.userId, 10, columns[0] - 14, true), nameX + 8, top + 21, 10, true, COLORS.ink);
-        text105(trade === "\u2014" ? "" : siteAuditReportFitLine(trade, 10, columns[1] - 14), tradeX + 8, top + 21, 10, false, COLORS.slate);
+        text106(siteAuditReportFitLine(user ? personSignatureName(user) : signature.userId, 10, columns[0] - 14, true), nameX + 8, top + 21, 10, true, COLORS.ink);
+        text106(trade === "\u2014" ? "" : siteAuditReportFitLine(trade, 10, columns[1] - 14), tradeX + 8, top + 21, 10, false, COLORS.slate);
         const picture = signed && signature.image && signature.image.width > 0 && signature.image.height > 0 ? signature.image : null;
         if (picture) {
           const scale = Math.min((columns[2] - 16) / picture.width, (ROW - 8) / picture.height, 1);
@@ -67479,13 +68138,13 @@ Add: ${secondBookingTimeLabel(request)}?`
         } else {
           box(signatureX + 8, top + ROW / 2, columns[2] - 16, 0.8, COLORS.rule);
         }
-        text105(siteAuditReportFitLine(when, 9, columns[3] - 12), dateX + 6, top + 20, 9, false, signed ? COLORS.slate : COLORS.waiting);
+        text106(siteAuditReportFitLine(when, 9, columns[3] - 12), dateX + 6, top + 20, 9, false, signed ? COLORS.slate : COLORS.waiting);
       }
       top += ROW;
     }
     const signedCount = signatures2.filter((signature) => signature.status === "signed").length;
     ensure(20);
-    text105(`${signedCount} of ${Math.max(signatures2.length, 1)} operatives signed.`, MARGIN2, top + 14, 10.5, true, COLORS.slate);
+    text106(`${signedCount} of ${Math.max(signatures2.length, 1)} operatives signed.`, MARGIN2, top + 14, 10.5, true, COLORS.slate);
     footer();
     const title = siteAuditReportText(talk.title).replace(/\n/g, " ");
     return { page: { ...TOOLBOX_TALK_PDF_PAGE }, info: { title, author: "Project Planner", subject: `Toolbox talk ${reference}` }, pages };
@@ -67576,13 +68235,13 @@ Add: ${secondBookingTimeLabel(request)}?`
   }
 
   // lib/canonical/taskEdit.ts
-  var text104 = (value) => typeof value === "string" ? value.trim() : "";
-  var list4 = (value) => Array.isArray(value) ? value.map(text104).filter(Boolean) : [];
+  var text105 = (value) => typeof value === "string" ? value.trim() : "";
+  var list4 = (value) => Array.isArray(value) ? value.map(text105).filter(Boolean) : [];
   var orNull = (value) => value.length > 0 ? value : null;
   var linkOf = (entry) => {
-    if (!entry || typeof entry !== "object") return text104(entry);
+    if (!entry || typeof entry !== "object") return text105(entry);
     const row4 = entry;
-    return text104(row4.url) || text104(row4.downloadURL) || text104(row4.fileURL);
+    return text105(row4.url) || text105(row4.downloadURL) || text105(row4.fileURL);
   };
   var LINK_LISTS = ["attachedImageURLs", "completionImages", "completionFiles"];
   var ASSIGNEES = [
@@ -67617,7 +68276,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     let message = null;
     for (const pair of [PDF, SITE_AUDIT]) {
       if (!pair.some((key11) => key11 in changed2)) continue;
-      const [was, held, mine] = [opened, stored, next].map((row4) => text104(row4[pair[0]]));
+      const [was, held, mine] = [opened, stored, next].map((row4) => text105(row4[pair[0]]));
       const changedElsewhere = held !== was;
       if (!mine && changedElsewhere) continue;
       for (const key11 of pair) fields[key11] = next[key11] ?? null;
@@ -67626,7 +68285,7 @@ Add: ${secondBookingTimeLabel(request)}?`
     if ("status" in changed2) {
       const status = normalizeProjectTaskStatus(next.status);
       if (status === "Completed") {
-        Object.assign(fields, { status }, taskCompletionFields(stored, status, { completedBy: text104(next.completedBy), now: next.completedAt }));
+        Object.assign(fields, { status }, taskCompletionFields(stored, status, { completedBy: text105(next.completedBy), now: next.completedAt }));
       } else if (normalizeProjectTaskStatus(stored.status) !== "Completed" || normalizeProjectTaskStatus(opened.status) === "Completed") {
         Object.assign(fields, { status, completedBy: null, completedAt: null });
       }
@@ -67642,21 +68301,24 @@ Add: ${secondBookingTimeLabel(request)}?`
       fields.items = orNull(items);
       fields.completedItemIds = orNull("items" in changed2 ? taskChecklistAfterEdit({ items, completedItemIds: ticks }) : ticks);
     }
+    const completes = fields.status === "Completed" && normalizeProjectTaskStatus(stored.status) !== "Completed";
+    const checklist = { items: fields.items ?? stored.items, completedItemIds: list4("completedItemIds" in fields ? fields.completedItemIds : stored.completedItemIds) };
+    if (completes && !taskCompleteStep(checklist).completeEnabled) return { fields, message, refusal: TASK_COPY.errors.checklistChanged };
     return { fields, message };
   }
   function checklistOverStored(stored, opened, next) {
     const itemsOf = (row4) => Array.isArray(row4.items) ? row4.items : [];
-    const boxes = (item) => ({ title: text104(item.title), description: text104(item.description) });
+    const boxes = (item) => ({ title: text105(item.title), description: text105(item.description) });
     const taskIds = documentIdSpellings(next.id);
     const merged = rowsOverStored({
       stored: stored.items,
       opened: itemsOf(opened),
       saved: itemsOf(next),
-      idsOf: (item, index) => text104(item.id) ? [text104(item.id)] : taskIds.map((id2) => derivedRowId(id2, "items", index, [text104(item.title)])),
+      idsOf: (item, index) => text105(item.id) ? [text105(item.id)] : taskIds.map((id2) => derivedRowId(id2, "items", index, [text105(item.title)])),
       changed: (item, was) => !was || Object.keys(changedSinceOpened(boxes(was), boxes(item))).length > 0,
       write: (item, was, held) => ({
         ...held,
-        id: text104(held?.id) || item.id,
+        id: text105(held?.id) || item.id,
         ...held && was ? changedSinceOpened(boxes(was), boxes(item)) : boxes(item)
       })
     });
