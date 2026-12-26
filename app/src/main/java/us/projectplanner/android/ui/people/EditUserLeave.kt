@@ -136,7 +136,7 @@ internal fun leaveDaysField(days: Double): String {
 }
 
 /** iOS `AnnualLeaveEntitlementDraft.editedFields`: "25" and "25.0" are the same figure; anything else typed is a change. */
-private fun sameFigure(typed: String, shown: String): Boolean {
+internal fun sameFigure(typed: String, shown: String): Boolean {
     if (typed.trim() == shown.trim()) return true
     fun number(text: String) = text.replace(',', '.').trim().toDoubleOrNull()
     val a = number(typed) ?: return false

@@ -667,12 +667,18 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         )
     }
     if (picking) {
+        // As the list opened: Done with the same people picks nobody, though a colleague chose others while it was open.
+        val openedIds = rememberSaveable { ArrayList(ui.selectedLineManagers) }
+        val openedNone = rememberSaveable { ui.noLineManager }
         LineManagersSheet(
             candidates = loaded.candidates,
             selected = ui.selectedLineManagers,
             none = ui.noLineManager,
             options = loaded.lineManagerOptions,
-            onDone = { ids, none -> picking = false; actions.setLineManagers(ids, none) },
+            onDone = { ids, none ->
+                picking = false
+                if (none != openedNone || ids.toSet() != openedIds.toSet()) actions.setLineManagers(ids, none)
+            },
         )
     }
 }
