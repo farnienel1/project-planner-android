@@ -578,7 +578,7 @@ private fun JobAuditsHeader(job: SiteJob, page: SiteAuditsPage, unread: NotRead?
     Row(Modifier.padding(top = 14.dp).testTag("siteAudits.lastSubmitted"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Schedule, contentDescription = null, tint = PPColor.OnNavySecondary, modifier = Modifier.size(15.dp))
         Text(
-            stringResource(R.string.site_audits_last_submitted, time, page.audits.firstOrNull()?.authorName.orEmpty()),
+            stringResource(R.string.site_audits_last_submitted, time, page.stats?.last?.authorName.orEmpty()),
             style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
     }

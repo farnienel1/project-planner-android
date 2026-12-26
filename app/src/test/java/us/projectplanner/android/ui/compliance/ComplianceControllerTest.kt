@@ -137,6 +137,9 @@ class ComplianceControllerTest {
     private val zipped = mutableListOf<String>()
     private var downloadsTakeMs = 0L
 
+    /** What Edit details and Replace file asked the rulebook to save. */
+    private val changes = mutableListOf<JsonObject>()
+
     /** False: the offline table has no answer. */
     private var tableAnswers = true
 
@@ -167,9 +170,10 @@ class ComplianceControllerTest {
             obj("set" to obj("section" to a[1].jsonObject["section"], "value" to listOf(a[1].jsonObject["file"])), "outcome" to "added", "error" to null)
         },
         "orgComplianceReplaceWriteFields" to { a ->
+            changes += a[1].jsonObject
             obj("set" to obj("section" to a[1].jsonObject["section"], "value" to listOf(a[1].jsonObject["file"])), "outcome" to "replaced", "error" to null, "replacedPath" to null)
         },
-        "orgComplianceUpdateWriteFields" to { _ -> obj("set" to null, "outcome" to "unchanged", "error" to null) },
+        "orgComplianceUpdateWriteFields" to { a -> changes += a[1].jsonObject; obj("set" to null, "outcome" to "unchanged", "error" to null) },
         "orgComplianceRemoveWriteFields" to { _ -> obj("set" to null, "removedPath" to null) },
         "orgComplianceMergePayload" to { a -> obj("documents" to obj(a[0].jsonObject["section"]!!.jsonPrimitive.content to a[0].jsonObject["value"])) },
         "orgCompliancePathLinked" to { _ -> JsonPrimitive(true) },
@@ -329,6 +333,25 @@ class ComplianceControllerTest {
         assertEquals("2027-03-31", form.expiresOn)
         assertEquals("2027-03-31", form.details().expiresOn)
         assertFalse(form.mode.needsFile)
+    }
+
+    /** Known issue #1593: a save says how the form opened the document, so what another admin changed meanwhile is not put back. */
+    @Test
+    fun editAndReplaceSaySaveOnlyWhatWasChangedOnTheForm() = runTest {
+        val r = rig()
+        r.controller.openEdit(insurance, pl, "2026-12-11")
+        r.controller.edit { it.copy(title = "PL 2027") }
+        r.controller.save()
+        advanceUntilIdle()
+        r.controller.openReplace(insurance, pl, "2026-12-11")
+        r.controller.edit { it.copy(title = "PL 2028") }
+        r.controller.pick(pick(), r.controller.pickStarted()!!)
+        advanceUntilIdle()
+        r.controller.save()
+        advanceUntilIdle()
+        val asOpened = obj("docType" to "public_liability", "title" to "PL 2026", "issuer" to "Aviva", "reference" to "P-1", "coverAmount" to "10000000", "expiresOn" to "2027-03-31")
+        assertEquals(listOf<JsonElement?>(asOpened, asOpened), changes.map { it["opened"] })
+        assertEquals(listOf("PL 2027", "PL 2028"), changes.map { it["details"]!!.jsonObject["title"]!!.jsonPrimitive.content })
     }
 
     @Test

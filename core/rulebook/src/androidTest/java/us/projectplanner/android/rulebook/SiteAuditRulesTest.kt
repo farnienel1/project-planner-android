@@ -5,7 +5,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -38,8 +40,32 @@ class SiteAuditRulesTest {
 
     @Test fun theFiguresAboveTheList() = runTest {
         val stats = engine.siteAuditListStats(audits)
-        assertEquals(SiteAuditListStats(3, 2, 1, listOf("Pre-Start" to 0, "General" to 2, "Variations" to 0, "Snags" to 1)), stats)
+        assertEquals(SiteAuditListStats(3, 2, 1, listOf("Pre-Start" to 0, "General" to 2, "Variations" to 0, "Snags" to 1), SiteAuditLast("", null)), stats)
         assertEquals(0, engine.siteAuditListStats(emptyList())!!.auditCount)
+    }
+
+    /** 1.198.0: every list and picker of a job's audits stands by the audit's day in the company's zone, with web's own samples. */
+    @Test fun aJobsAuditsStandByTheirDate() = runTest {
+        val cases = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.text("function") == "siteAuditListOrder" && it.getValue("args").jsonArray[0] is JsonArray }
+        assertEquals(2, cases.size)
+        for (case in cases) {
+            val (rows, zone) = case.getValue("args").jsonArray
+            val answer = engine.siteAuditListOrder(rows.jsonArray.map { it.jsonObject }, zone.jsonPrimitive.content)
+            assertEquals(case.text("name"), case.getValue("expected").jsonArray.map { it.jsonObject.text("id") }, answer!!.map { it.text("id") })
+        }
+        assertEquals(emptyList<JsonObject>(), engine.siteAuditListOrder(emptyList(), "Europe/London"))
+    }
+
+    /** "Last submitted" is the audit made last, also when it is for an older day and so not the first of the list. */
+    @Test fun lastSubmittedIsTheAuditMadeLast() = runTest {
+        val rows = listOf(
+            obj("""{"id":"new","dateMs":1796904000000,"createdAtMs":1796904000000,"authorName":"Sam Lee"}"""),
+            obj("""{"id":"backdated","dateMs":1793577600000,"createdAtMs":1797757200000,"authorName":"Bo Boss"}"""),
+        )
+        assertEquals(listOf("new", "backdated"), engine.siteAuditListOrder(rows, "Europe/London")!!.map { it.text("id") })
+        assertEquals(SiteAuditLast("Bo Boss", 1_797_757_200_000), engine.siteAuditListStats(rows)!!.last)
+        assertNull(engine.siteAuditListStats(emptyList())!!.last)
     }
 
     /** An operative sees what is marked visible and what they wrote, under a former id too; a manager sees everything. */

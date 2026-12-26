@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -156,8 +157,26 @@ class VariationSaveRulesTest {
     }
 
     @Test fun anEditIsOnlyWhatChanged() = runTest {
-        val c = contract("variationEditFields", 1).single()
-        assertSame(c.name, c.expected, engine.variationEditFields(c.args[0].jsonObject, c.args[1].jsonObject)?.json())
+        for (c in contract("variationEditFields", 2)) {
+            assertSame(c.name, c.expected, engine.variationEditFields(c.args[0].jsonObject, c.args[1].jsonObject, c.args.getOrNull(2) as? JsonObject)?.json())
+        }
+        val entry = contract("variationLogEntryFields", 1).single()
+        assertSame(entry.name, entry.expected, engine.variationLogEntryFields(entry.args[0] as? JsonObject, entry.args[1].jsonObject, entry.args.getOrNull(2) as? JsonObject)?.json())
+    }
+
+    /** 1.198.0: two people each add a line to the same variation. The one stored meanwhile stays, on the variation and in its log. */
+    @Test fun twoPeoplesLinesAreBothKept() = runTest {
+        fun line(id: String) = """{"id":"$id","trade":"Electrician","hours":8,"operatives":2,"hoursEach":4}"""
+        fun row(vararg ids: String) = Json.parseToJsonElement("""{"id":"v1","parentId":"j1","voNumber":"VO-001","heading":"Wall","labour":[${ids.joinToString(transform = ::line)}]}""").jsonObject
+        val opened = engine.variationSaveRow("v1", row("L0"), 1)!!
+        val mine = engine.variationRowWithCounters(engine.variationSaveRow("v1", row("L0", "L1"), 1)!!)!!
+        val write = engine.variationEditFields(opened, mine, stored = row("L0", "L9"))!!
+        fun ids(fields: JsonObject) = fields.getValue("labour").jsonArray.map { it.jsonObject.text("id") }
+        assertEquals(listOf("L0", "L9", "L1"), ids(write.set))
+        assertEquals(24.0, write.set.getValue("totalLabourHours").jsonPrimitive.doubleOrNull)
+        assertEquals(ids(write.set), ids(engine.variationLogEntryFields(opened, mine, stored = row("L0", "L9"))!!.fields))
+        // A line that was on the form as it opened, and is not on it now, was taken off: it goes, theirs stays.
+        assertEquals(listOf("L9"), ids(engine.variationEditFields(opened, engine.variationSaveRow("v1", row(), 1)!!, stored = row("L0", "L9"))!!.set))
     }
 
     @Test fun theJobsLogKeepsItsOtherEntries() = runTest {

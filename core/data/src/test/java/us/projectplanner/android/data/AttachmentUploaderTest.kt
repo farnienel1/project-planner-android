@@ -225,6 +225,7 @@ class AttachmentUploaderTest {
         val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
             "parseSiteAuditDocument" to { a -> a[1] },
             "siteAuditsVisibleToViewer" to { a -> asked += a; JsonArray(listOf((a[0] as JsonArray)[1])) },
+            "siteAuditListOrder" to { a -> a[0] },
             "jobIdQueryValues" to spellings,
             "deadlineSiteAuditTitle" to { a -> a[0].jsonObject.getValue("id") },
             "taskDateText" to { _ -> JsonPrimitive("11 Dec 2026") },
@@ -247,7 +248,7 @@ class AttachmentUploaderTest {
         val listener = object : PlannedListener by Rows(listOf(PlannedRows(emptyList(), fromCache = false, failedSources = 0))) {
             override val retryAsks: Flow<Unit> = retries.asked
         }
-        val rules: Map<String, (JsonArray) -> JsonElement> = mapOf("jobIdQueryValues" to spellings, "siteAuditsVisibleToViewer" to { a -> if (answering) a[0] else JsonNull })
+        val rules: Map<String, (JsonArray) -> JsonElement> = mapOf("jobIdQueryValues" to spellings, "siteAuditsVisibleToViewer" to { a -> if (answering) a[0] else JsonNull }, "siteAuditListOrder" to { a -> a[0] })
         var last: AttachableAudits? = null
         backgroundScope.launch { attachableAudits(CannedEngine(rules), listener, session, mia, "job-1").collect { last = it } }
         runCurrent()
@@ -258,7 +259,8 @@ class AttachmentUploaderTest {
         assertEquals(AttachableAudits.Ready(emptyList()), last)
     }
 
-    @Test fun theJobsAuditsAreOfferedNewestFirstUnderTheRulebooksTitles() = runTest {
+    /** In `siteAuditListOrder`'s order (1.198.0), as the job's Site audits page: here A-1, made first but for a later day. */
+    @Test fun theJobsAuditsAreOfferedInTheRulebooksOrderUnderItsTitles() = runTest {
         fun audit(id: String, at: Long, title: String) = JsonObject(mapOf(
             "id" to JsonPrimitive(id), "createdAtMs" to JsonPrimitive(at), "customTitle" to JsonPrimitive(title), "type" to JsonPrimitive("Snagging"), "dayKey" to JsonPrimitive("2026-12-11"),
             "projectJobNumber" to JsonPrimitive("P104"), "projectName" to JsonPrimitive("High Street"), "authorName" to JsonPrimitive("Mia Manager"), "items" to JsonArray(listOf(JsonObject(emptyMap()), JsonObject(emptyMap()))),
@@ -269,11 +271,12 @@ class AttachmentUploaderTest {
             "jobIdQueryValues" to spellings,
             "parseSiteAuditDocument" to { a -> a[1] },
             "siteAuditsVisibleToViewer" to { a -> a[0] },
+            "siteAuditListOrder" to { a -> if (a[1] == JsonPrimitive(session.timeZone)) a[0] else JsonNull },
             "deadlineSiteAuditTitle" to { a -> JsonPrimitive("title of " + a[0].jsonObject.getValue("id").jsonPrimitive.content) },
             "taskDateText" to { _ -> JsonPrimitive("11 Dec 2026") },
         ))
         assertEquals(
-            listOf(AttachableAudits.Loading, AttachableAudits.Ready(listOf("A-2", "A-1").map { AttachableAudit(it, "title of $it", "Snagging", "P104 High Street", "Mia Manager", 2, "11 Dec 2026") })),
+            listOf(AttachableAudits.Loading, AttachableAudits.Ready(listOf("A-1", "A-2").map { AttachableAudit(it, "title of $it", "Snagging", "P104 High Street", "Mia Manager", 2, "11 Dec 2026") })),
             attachableAudits(engine, listener, session, mia, "job-1").toList(),
         )
         assertEquals("every spelling of the job's id, as its own page asks", listOf<PlannedQuery>(PlannedQuery.Where("siteAudits", "projectId", "in", listOf("job-1", "JOB-1"))), listener.asked.single())
@@ -292,7 +295,7 @@ class AttachmentUploaderTest {
             override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = server
         }
         val seen = mutableListOf<AttachableAudits>()
-        val rules: Map<String, (JsonArray) -> JsonElement> = mapOf("jobIdQueryValues" to spellings, "siteAuditsVisibleToViewer" to { a -> a[0] })
+        val rules: Map<String, (JsonArray) -> JsonElement> = mapOf("jobIdQueryValues" to spellings, "siteAuditsVisibleToViewer" to { a -> a[0] }, "siteAuditListOrder" to { a -> a[0] })
         backgroundScope.launch { attachableAudits(CannedEngine(rules), listener, session, mia, "job-1", offlineWaitMs = 1_000).collect { seen += it } }
         advanceTimeBy(999)
         assertEquals(listOf<AttachableAudits>(AttachableAudits.Loading), seen)

@@ -1120,6 +1120,24 @@ class VariationEditorControllerTest {
         assertEquals("NEW-1" to listOf("up/roof.jpg"), files.linked.last())
     }
 
+    /** While its file did not go up somebody else gave the variation a line and a heading: Save again takes neither off, and keeps what this form saved as its own. */
+    @Test fun whatSomebodyElseSavedWhileTheFileWaitedIsNotTakenOff() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.pickEvidence(photo("roof.jpg"))
+        saving.answer = VariationSave.Saved("NEW-1")
+        saving.opens = VariationOpened.Ready(json("""{"id":"NEW-1","voNumber":"VO-002","heading":"Theirs","labour":[{"id":"L9","trade":"Painter"}]}"""))
+        files.goesUp = { AttachmentOutcome.Failed() }
+        c.save()
+        files.goesUp = { AttachmentOutcome.Stored(StoredUpload("up/$it", "u")) }
+        c.save()
+        val (base, form) = saving.edited.single()
+        assertEquals("as this form saved it", "Extra lighting" to JsonArray(emptyList()), base.text("heading") to base["labour"])
+        assertEquals("the same: nothing to save", form.heading to form.labour, base.text("heading") to emptyList<JsonObject>())
+        assertEquals("VO-002", base.text("voNumber"))
+    }
+
     @Test fun whyAFileIsNotOnTheSavedVariation() = test {
         val c = controller()
         saving.answer = VariationSave.Saved("NEW-1")

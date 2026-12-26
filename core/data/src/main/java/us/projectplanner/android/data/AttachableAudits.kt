@@ -45,7 +45,8 @@ sealed interface AttachableAudits {
 }
 
 /**
- * The site audits of job [jobId] the signed-in person ([viewer]) may see, live, newest first: iOS `loadSiteAudits(projectId:)`
+ * The site audits of job [jobId] the signed-in person ([viewer]) may see, live, in the order of its Site audits page
+ * (`siteAuditListOrder`): iOS `loadSiteAudits(projectId:)`
  * → `WorkAccess.siteAuditRef`. Which those are is `siteAuditsVisibleToViewer`'s answer (RULEBOOK §29).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -79,7 +80,7 @@ private suspend fun RulebookEngine.attachable(documents: List<StoredDocument>, t
     val operativeMode = (viewer["role"] as? JsonObject)?.flag("isOperativeMode") ?: return null
     val ids = (viewer["ids"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: return null
     val parsed = parseSiteAudits(documents, timeZone) ?: return null
-    val audits = (siteAuditsVisibleToViewer(parsed, operativeMode, ids) ?: return null).sortedByDescending { it.siteLong("createdAtMs") ?: Long.MIN_VALUE }
+    val audits = siteAuditListOrder(siteAuditsVisibleToViewer(parsed, operativeMode, ids) ?: return null, timeZone) ?: return null
     val titles = deadlineSiteAuditTitles(audits) ?: return null
     val days = dayKeyTextEach(audits.map { it.text("dayKey").orEmpty() }) ?: return null
     return audits.mapIndexed { at, audit ->

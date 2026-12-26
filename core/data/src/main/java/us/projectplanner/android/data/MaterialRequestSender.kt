@@ -223,6 +223,9 @@ class MaterialRequestSender(
         val quantities = engine.materialSendLineQuantityFields(input.lines) ?: return unavailable
         val lines = input.lines.zip(quantities) { line, quantity -> JsonObject(line + quantity) }
         val sentBy = engine.personSignatureName(session.user) ?: return unavailable
+        // Each address's own name, as the call names the address; the first of two recipients with one address, as on web.
+        val keys = engine.materialRecipientEmailKeys(input.recipients.map { it.email }) ?: return unavailable
+        val names = keys.zip(input.recipients) { key, recipient -> key to recipient.name }.asReversed().toMap()
 
         val freshId = newId()
         val draft = MaterialEmailRequest(
@@ -240,6 +243,7 @@ class MaterialRequestSender(
             // Of somebody whose own company is another one this company's number (1.195.0), which [Session.user] holds.
             senderPhone = session.user.text("mobileNumber"),
             requestId = freshId,
+            names = check.to.mapNotNull { address -> names[address]?.let { address to it } }.toMap(),
         )
         val signature = input.lines.map { it.text("id") }.toString() + MaterialRequestEmailPayload.contentSignature(draft)
         val press = Any()

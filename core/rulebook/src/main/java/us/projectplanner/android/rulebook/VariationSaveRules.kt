@@ -81,13 +81,20 @@ suspend fun RulebookEngine.variationCopyDocumentIds(variationId: String, parentI
     return VariationCopyIds(answer?.text("item") ?: return null, answer.text("log") ?: return null)
 }
 
-/** `variationEditFields(opened, next)`: only what differs between the copy the editor opened and the edited one. */
-suspend fun RulebookEngine.variationEditFields(opened: JsonObject, next: JsonObject): VariationWrite? =
-    write(call("variationEditFields", args(opened, next)).valueOrNull())
+/**
+ * `variationEditFields(opened, next, stored)`: only what differs between the copy the editor opened and the edited one.
+ * [stored] (1.198.0): the document as it is stored now, read in the transaction that writes the answer; a changed list of
+ * lines is then laid over the stored one, so a line somebody else added stays. Null: the lines as they are in [next].
+ */
+suspend fun RulebookEngine.variationEditFields(opened: JsonObject, next: JsonObject, stored: JsonObject? = null): VariationWrite? =
+    write(call("variationEditFields", JsonArray(listOfNotNull(opened, next, stored))).valueOrNull())
 
-/** `variationLogEntryFields(base, next)`: the settings log's entry — whole with [base] null, else the id and what changed. */
-suspend fun RulebookEngine.variationLogEntryFields(base: JsonObject?, next: JsonObject): VariationSaveFields? =
-    saveFields(call("variationLogEntryFields", args(base ?: JsonNull, next)).valueOrNull())
+/**
+ * `variationLogEntryFields(base, next, stored)`: the settings log's entry — whole with [base] null, else the id and what
+ * changed, with [stored] as in [variationEditFields].
+ */
+suspend fun RulebookEngine.variationLogEntryFields(base: JsonObject?, next: JsonObject, stored: JsonObject? = null): VariationSaveFields? =
+    saveFields(call("variationLogEntryFields", JsonArray(listOfNotNull(base ?: JsonNull, next, stored))).valueOrNull())
 
 /**
  * `variationLogSave(stored, entry, { parentId, parentType, organizationId })`: the job's settings log

@@ -223,10 +223,10 @@ class OrgComplianceRulesEmulatorTest {
         val firstPath = added["path"] as String
         assertTrue("stored under the organisation's compliance folder: $firstPath", firstPath.startsWith("organizations/$org/compliance/${admin.uid}_"))
 
-        assertEquals(ComplianceOutcome.Saved, step("the admin editing the document") { editor.update(me, "insurance", id, details("PL 2030 renewed")) })
+        assertEquals(ComplianceOutcome.Saved, step("the admin editing the document") { editor.update(me, "insurance", id, details("PL 2030 renewed"), opened = details("PL 2030")) })
         assertEquals("PL 2030 renewed", stored(rig, org).single()["title"])
 
-        assertEquals(ComplianceOutcome.Saved, step("the admin replacing the file") { editor.replace(me, "insurance", id, details("PL 2030 renewed"), source("new.pdf")) })
+        assertEquals(ComplianceOutcome.Saved, step("the admin replacing the file") { editor.replace(me, "insurance", id, details("PL 2030 renewed"), opened = details("PL 2030 renewed"), source = source("new.pdf")) })
         val replaced = stored(rig, org).single()
         assertEquals(id, replaced["id"])
         assertTrue("the file changed", replaced["path"] != firstPath)

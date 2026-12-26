@@ -71,6 +71,8 @@ sealed interface ComplianceOutcome {
  *   merge-set exactly `orgComplianceMergePayload(set)` plus `writeMetadataFields(uid, 'android')` and the server
  *   `updatedAt` (web `firestore.rules` `orgCompliance/{docId}`: only `documents`, `updatedAt`, `updatedBy`,
  *   `updatedFrom`). So an entry another admin added meanwhile is kept: Firestore reruns the body on a conflict;
+ * - Edit details and Replace file pass the document as the form opened it (`opened`, 1.198.0): only what this person changed
+ *   is saved, so what another admin changed on the same document meanwhile stays;
  * - a new file whose write did not go through is deleted only when `orgCompliancePathLinked` says no entry names it on
  *   a fresh server read (iOS `deleteUnlinkedComplianceObject`); the old file of a replace or remove is deleted the same
  *   way (iOS deletes it at once; see known issue #75). A failed or refused delete keeps the file.
@@ -109,15 +111,23 @@ class ComplianceEditor(
     suspend fun add(session: Session, section: String, details: OrgComplianceDetails, source: UploadSource, pickedName: String = source.fileName): ComplianceOutcome =
         withNewFile(session, section, details, source, pickedName, replacing = null)
 
+    /** The document a new file takes the place of: its id, and its details as the form [opened] them. */
+    private class Replaced(val entryId: String, val opened: OrgComplianceDetails)
+
     /**
      * Replace file: [source] to a new object, then `orgComplianceReplaceWriteFields` (same entry, new file and details).
-     * The old file (`replacedPath`) is deleted when no entry names it any more. iOS `replaceOrgComplianceFile`.
+     * The old file (`replacedPath`) is deleted when no entry names it any more. [opened]: the details as the form opened
+     * them. iOS `replaceOrgComplianceFile`.
      */
-    suspend fun replace(session: Session, section: String, entryId: String, details: OrgComplianceDetails, source: UploadSource, pickedName: String = source.fileName): ComplianceOutcome =
-        withNewFile(session, section, details, source, pickedName, replacing = entryId)
+    suspend fun replace(
+        session: Session, section: String, entryId: String, details: OrgComplianceDetails, opened: OrgComplianceDetails, source: UploadSource, pickedName: String = source.fileName,
+    ): ComplianceOutcome = withNewFile(session, section, details, source, pickedName, replacing = Replaced(entryId, opened))
 
-    /** Edit details (no file change): `orgComplianceUpdateWriteFields` in one transaction. iOS `updateOrgComplianceDocument`. */
-    suspend fun update(session: Session, section: String, entryId: String, details: OrgComplianceDetails): ComplianceOutcome {
+    /**
+     * Edit details (no file change): `orgComplianceUpdateWriteFields` in one transaction. [opened]: the details as the form
+     * opened them. iOS `updateOrgComplianceDocument`.
+     */
+    suspend fun update(session: Session, section: String, entryId: String, details: OrgComplianceDetails, opened: OrgComplianceDetails): ComplianceOutcome {
         gateOutcome()?.let { return it }
         val today = todayKey(session) ?: return ComplianceOutcome.RulesUnavailable
         checkDetails(section, details, today)?.let { return it }
@@ -125,7 +135,7 @@ class ComplianceEditor(
         val updatedAt = nowMs()
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val plan = engine.orgComplianceUpdateWriteFields(
-                read(docPath), section, session.organizationId, entryId, today, details, updatedAt, session.uid,
+                read(docPath), section, session.organizationId, entryId, today, details, opened, updatedAt, session.uid,
             ) ?: noAnswer()
             plan.payload?.let { setMerge(docPath, it, withMetadata = true) }
             plan
@@ -173,7 +183,7 @@ class ComplianceEditor(
         details: OrgComplianceDetails,
         source: UploadSource,
         pickedName: String,
-        replacing: String?,
+        replacing: Replaced?,
     ): ComplianceOutcome {
         gateOutcome()?.let { return it }
         val today = todayKey(session) ?: return ComplianceOutcome.RulesUnavailable
@@ -216,14 +226,14 @@ class ComplianceEditor(
         today: String,
         details: OrgComplianceDetails,
         file: OrgComplianceFile,
-        replacing: String?,
+        replacing: Replaced?,
     ): ComplianceOutcome {
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(docPath)
             val plan = if (replacing == null) {
                 engine.orgComplianceAddWriteFields(stored, section, session.organizationId, today, details, file)
             } else {
-                engine.orgComplianceReplaceWriteFields(stored, section, session.organizationId, replacing, today, details, file)
+                engine.orgComplianceReplaceWriteFields(stored, section, session.organizationId, replacing.entryId, today, details, replacing.opened, file)
             } ?: noAnswer()
             plan.payload?.let { setMerge(docPath, it, withMetadata = true) }
             plan

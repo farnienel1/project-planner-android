@@ -24,7 +24,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * job, the ticked lines (rows of the rulebook's line reader, `parseMaterialLineDocument`), the recipients' addresses as
  * `materialOrderRecipientCheck` gave them ([to]), and the send's options. [requestType] is `quote` / `order`;
  * [deliveryRequiredAt] an ISO-8601 UTC instant, sent only when the rulebook's `materialOrderIncludesDeliveryRequired`
- * says so (the caller asks it).
+ * says so (the caller asks it). [names]: each of [to] with the name its email greets.
  */
 data class MaterialEmailRequest(
     val organizationId: String,
@@ -42,6 +42,7 @@ data class MaterialEmailRequest(
     val senderPhone: String?,
     /** The `sendEmail` idempotency key (8–128 letters, digits, `-`, `_`): the same id is never emailed twice. */
     val requestId: String,
+    val names: Map<String, String> = emptyMap(),
 )
 
 /** What the `sendEmail` function answered (iOS `MaterialRequestEmailResult` / `MaterialRequestEmailError`). */
@@ -94,7 +95,10 @@ object MaterialRequestEmailPayload {
      */
     fun line(row: JsonObject): JsonObject = JsonObject(LINE_KEYS.mapNotNull { key -> row[key]?.takeUnless { it is JsonNull }?.let { key to it } }.toMap())
 
-    /** `data` of the call (iOS `MaterialRequestEmailPayload.data`). */
+    /**
+     * `data` of the call (iOS `MaterialRequestEmailPayload.data`). `recipientNames`, `{ "<address as in to>": "<name>" }`, is
+     * optional for the function: each address is greeted by its own name, without it all but the saved contacts by the first one's.
+     */
     fun data(request: MaterialEmailRequest): JsonObject {
         val out = linkedMapOf<String, JsonElement>(
             "requestType" to JsonPrimitive(request.requestType),
@@ -109,6 +113,7 @@ object MaterialRequestEmailPayload {
         )
         request.deliveryRequiredAt?.let { out["deliveryRequiredAt"] = JsonPrimitive(it) }
         request.senderPhone?.trim()?.takeIf { it.isNotEmpty() }?.let { out["senderPhone"] = JsonPrimitive(it) }
+        if (request.names.isNotEmpty()) out["recipientNames"] = JsonObject(request.names.mapValues { JsonPrimitive(it.value) })
         return JsonObject(out)
     }
 
@@ -126,9 +131,10 @@ object MaterialRequestEmailPayload {
     /**
      * What the email says (its recipients and data, never the request id): two presses with the same signature, for
      * the same lines, are the same email, so the second reuses the first's request id (iOS `MaterialRequestEmailPayload.contentSignature`).
+     * The names do not count, as for the function: a typed name put right after a send that was not confirmed is the same order.
      */
     fun contentSignature(request: MaterialEmailRequest): String =
-        JsonObject(mapOf("to" to JsonArray(request.to.map(::JsonPrimitive)), "data" to data(request))).toString()
+        JsonObject(mapOf("to" to JsonArray(request.to.map(::JsonPrimitive)), "data" to data(request.copy(names = emptyMap())))).toString()
 
     /**
      * The function's answer (iOS `MaterialRequestEmailPayload.parseResponse`): 200 with at least one message is a send;

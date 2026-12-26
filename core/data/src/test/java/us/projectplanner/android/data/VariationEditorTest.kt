@@ -561,6 +561,62 @@ class VariationEditorTest {
         assertEquals(11L, update["totalLabourHours"])
     }
 
+    private fun labourOf(document: Any?) = ((document as Map<*, *>)["labour"] as List<*>).map { (it as Map<*, *>)["id"] }
+
+    /** Known issue #1590: Al saved a painter's line after this form opened. Failed before: the second save dropped the first one's line. */
+    @Test fun twoPeopleEachAddingALineKeepBoth() = runTest {
+        val engine = Canned()
+        val sink = storedSink()
+        val editor = editor(engine, sink)
+        val opened = editor.opened()
+        sink.beforeTransaction = {
+            for (path in listOf("variations/v1", "settings/variationItem_v1")) sink.docs["$base/$path"] = ref("theirs").jsonObject
+            sink.docs["$base/settings/variations_j1"] = ref("theirLog").jsonObject
+        }
+        assertEquals(VariationSave.Saved("v1"), editor.edit(session, opened, opened.form().copy(labour = opened.list("labour") + rows("labour"))))
+        assertEquals(emptyList<String>(), engine.missed)
+        assertEquals("one transaction for all three", 1, sink.transactionRuns)
+        val updates = sink.committedUpdates.toMap()
+        val entry = (updates["$base/settings/variations_j1"]!!["items"] as List<*>).single() as Map<*, *>
+        for ((where, document) in mapOf("the variation" to updates["$base/variations/v1"], "its copy" to updates["$base/settings/variationItem_v1"], "the job's log" to entry)) {
+            assertEquals(where, listOf("L0", "L9", "L1"), labourOf(document))
+            assertEquals("$where: the hours of all three", 16L, (document as Map<*, *>)["totalLabourHours"])
+        }
+    }
+
+    /** The first save went in and its reply was lost. The line it added is taken off before Save is pressed again: it goes, Al's stays. */
+    @Test fun aLineTakenOffAfterALostReplyGoes() = runTest {
+        val engine = Canned()
+        val sink = storedSink().apply { lostReplies += Refusal("deadline-exceeded") }
+        val editor = editor(engine, sink)
+        val opened = editor.opened()
+        assertTrue(editor.edit(session, opened, opened.form().copy(labour = opened.list("labour") + rows("labour"))) is VariationSave.Failed)
+        for (path in listOf("variations/v1", "settings/variationItem_v1")) sink.docs["$base/$path"] = ref("both").jsonObject
+        sink.docs["$base/settings/variations_j1"] = ref("bothLog").jsonObject
+        assertEquals(VariationSave.Saved("v1"), editor.edit(session, opened, opened.form().copy(heading = "Extra double socket")))
+        assertEquals(emptyList<String>(), engine.missed)
+        val change = sink.committedUpdates.last { it.first == "$base/variations/v1" }.second
+        assertEquals("Extra double socket" to listOf("L0", "L9"), change["heading"] to labourOf(change))
+    }
+
+    /** The same after a new variation's: Al's line on it, which this form never had, is not taken for one it took off. */
+    @Test fun aLineSomebodyAddedToOurNewVariationStays() = runTest {
+        val engine = Canned()
+        val sink = FakeSink().apply {
+            docs["$base/settings/variations_j1"] = ref("log").jsonObject
+            lostReplies += Refusal("deadline-exceeded")
+        }
+        val editor = editor(engine, sink)
+        assertTrue(editor.addTo() is VariationSave.Failed)
+        sink.docs["$base/settings/variations_j1"] = ref("log").jsonObject
+        for (path in listOf("variations/NEW-1", "settings/variationItem_NEW-1")) sink.docs["$base/$path"] = ref("newTheirs").jsonObject
+        sink.committedUpdates.clear()
+        assertEquals(VariationSave.Saved("NEW-1"), editor.addTo(f = form.copy(heading = "Extra lighting, hall"), others = shownToo))
+        assertEquals(emptyList<String>(), engine.missed)
+        assertEquals(mapOf("heading" to "Extra lighting, hall") + stamped, sink.committedUpdates.toMap()["$base/variations/NEW-1"])
+        assertEquals("told once", 1, told.size)
+    }
+
     @Test fun anUntouchedEditWritesNothing() = runTest {
         val sink = storedSink()
         val editor = editor(Canned(), sink)

@@ -409,6 +409,15 @@ class SiteDataTest {
         assertEquals(listOf("https://files.test/crack.jpg", "http://elsewhere.test/x.jpg"), audit.items.map { it.photoRef })
     }
 
+    /** Rulebook 1.198.0: by the audit's day; "Last submitted" is the one made last, here for an older day. */
+    @Test fun aBackdatedAuditStandsUnderItsDayAndIsTheLastSubmitted() = runTest(timeout = 120.seconds) {
+        val late = doc("a-late", "projectId" to "p-now", "type" to "General", "authorName" to "Kim Reed", "date" to at("2026-11-20T09:00:00Z"), "createdAt" to at("2026-12-09T09:00:00Z"), "items" to emptyList<Any>())
+        val w = world(mapOf("siteAudits" to audits.getValue("siteAudits") + late))
+        val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(listOf("a-new", "a-late", "a-old", "a-hidden", "a-own"), page.audits.map { it.id })
+        assertEquals("Kim Reed" to "2026-12-09", page.stats!!.last!!.authorName to page.lastSubmitted!!.dayKey)
+    }
+
     /** An older iPhone build stored the job's id in capitals: `jobIdQueryValues` asks for both, so those audits are listed too. */
     @Test fun anAuditStoredWithTheJobsIdInCapitalsIsListed() = runTest(timeout = 120.seconds) {
         val old = doc("a-capitals", "projectId" to "P-NOW", "type" to "Snags", "createdByUserId" to "op-uid", "createdAt" to at("2026-08-01T09:00:00Z"))
