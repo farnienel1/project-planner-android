@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -120,7 +121,8 @@ internal fun ProfilePhotoCropDialog(file: File, onCancel: () -> Unit, onUnreadab
         if (drawn == null) onUnreadable() else image = drawn.asImageBitmap()
     }
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        ProfilePhotoCropContent(image, onCancel, onChoose)
+        // Another photo starts in the middle, whatever its size.
+        key(file.path) { ProfilePhotoCropContent(image, onCancel, onChoose) }
     }
 }
 
