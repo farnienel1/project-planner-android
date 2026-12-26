@@ -62,6 +62,7 @@ class OperativeJobReadsTest {
         "personIdSet" to { sam },
         "bookingIdsForAccount" to { sam },
         "ownReadIdsForAccount" to { sam },
+        "formerLoginReadIds" to { JsonArray(emptyList()) },
         "bookingLoadStart" to { JsonObject(mapOf("startDayKey" to JsonNull, "reload" to JsonPrimitive(false))) },
         "bookingQueryPlan" to { json("""{"queries":[{"kind":"own","collection":"bookings","field":"operativeId","op":"in","values":["sam"]}]}""") },
         "parseOperativeDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },

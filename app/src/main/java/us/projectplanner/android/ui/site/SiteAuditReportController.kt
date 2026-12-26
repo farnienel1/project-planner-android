@@ -262,6 +262,8 @@ class SiteAuditReportController(
                     "photos" to JsonObject(photos.mapValues { (_, p) -> size(p) }),
                     "logo" to (logoPicture?.let(::size) ?: JsonNull),
                     "audit" to audit,
+                    // Android finds a font for every letter, so none is replaced (rulebook 1.193.0).
+                    "drawsAllLetters" to JsonPrimitive(true),
                 ),
             )
             val input = engine.siteAuditReportInput(request) ?: return Built.RulesUnavailable

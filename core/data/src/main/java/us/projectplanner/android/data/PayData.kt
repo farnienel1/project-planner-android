@@ -794,7 +794,7 @@ class PayData(
             "role" to role,
         ))
         val operativeRows = idsAndEmails(operatives.items)
-        val bookingPlan = viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads, it.ownManagerBookingIds) }
+        val bookingPlan = viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads, it.ownManagerBookingIds, it.formerLoginIds) }
         val offline = orgTimedOut || listOf(users, operatives, orgDoc).any { it.failedSources > 0 }
         return PayLoad.Ready(
             Base(nowIso, today, organization, organizationLoaded, currency, invoicing, run, role, timesheetViewer, users.items, members, operativeRows, bookingPlan, offline, rosterLoaded = !users.fromCache && users.failedSources == 0, rosterUnread = users.notRead(), settingsFailed = orgDoc.readFailed, operativesFailed = operatives.readFailed),
@@ -843,13 +843,15 @@ class PayData(
     /**
      * The labour bookings of [personId], who goes by [ids] (`operativeId ==` each). Where the signed-in person's
      * `bookingQueryPlan` reads their own bookings only, their own page asks for the ids that plan lists, as every other
-     * page of theirs does: the rules refuse an id that is not proved theirs, and that would fail the page. Null: no
-     * rulebook answer.
+     * page of theirs does: the rules refuse an id that is not proved theirs, and that would fail the page. A login from
+     * before in another company stays the plan's own read, on its own, where refused means none (1.194.0, point 93). Null:
+     * no rulebook answer.
      */
     internal fun labourBookings(b: Base, personId: String, ids: List<String>): Flow<PlannedRows>? {
         val plan = b.bookingPlan ?: return null
-        val own = if (personId != session.uid) emptyList() else plan.filterIsInstance<PlannedQuery.Where>().filter { it.collection == LABOUR_BOOKINGS }.flatMap { it.values }
-        return listener.listen(orgId, live(LABOUR_BOOKINGS, "operativeId", own.ifEmpty { ids }))
+        val (before, now) = (if (personId != session.uid) emptyList() else plan.filterIsInstance<PlannedQuery.Where>().filter { it.collection == LABOUR_BOOKINGS })
+            .partition { it.skipRefused }
+        return listener.listen(orgId, live(LABOUR_BOOKINGS, "operativeId", now.flatMap { it.values }.ifEmpty { ids }) + before)
     }
 
     /**

@@ -135,6 +135,8 @@ internal suspend fun RulebookEngine.toolboxTalkPlan(talk: HsTalkPdf, sizes: List
         mapOf(
             "talk" to talk.talk, "issue" to (talk.issue ?: JsonNull), "signatures" to JsonArray(signatures), "users" to JsonArray(talk.users),
             "projectLabel" to JsonPrimitive(talk.projectLabel), "timeZone" to JsonPrimitive(timeZone),
+            // Android finds a font for every letter, so none is replaced (rulebook 1.193.0).
+            "drawsAllLetters" to JsonPrimitive(true),
         ),
     )
     val layout = toolboxTalkPdfLayout(input) ?: return null

@@ -141407,6 +141407,119 @@
       }
     },
     {
+      "function": "formerLoginReadIds",
+      "name": "her home company, switch on",
+      "input": null,
+      "args": [
+        {
+          "id": "U-JO",
+          "email": "jo@x.test",
+          "formerIds": [
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "aliasIds": [
+            "U-JO-2"
+          ],
+          "homeOrganizationId": "ORG-A"
+        },
+        [
+          {
+            "id": "ROW-JO",
+            "email": "Jo@x.test"
+          },
+          {
+            "id": "g-jo",
+            "email": "jo@x.test"
+          },
+          {
+            "id": "ROW-AL",
+            "email": "al@x.test"
+          }
+        ],
+        {
+          "organizationId": "org-a",
+          "ownReadsOnly": true
+        }
+      ],
+      "expected": []
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "her home company, switch on, logins from before too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "formerLoginIds": [],
+          "enforced": true
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "function": "leaveQueryPlan",
       "name": "her home company, switch on",
       "input": null,
@@ -141645,6 +141758,119 @@
       }
     },
     {
+      "function": "formerLoginReadIds",
+      "name": "her home company, switch off",
+      "input": null,
+      "args": [
+        {
+          "id": "U-JO",
+          "email": "jo@x.test",
+          "formerIds": [
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "aliasIds": [
+            "U-JO-2"
+          ],
+          "homeOrganizationId": "ORG-A"
+        },
+        [
+          {
+            "id": "ROW-JO",
+            "email": "Jo@x.test"
+          },
+          {
+            "id": "g-jo",
+            "email": "jo@x.test"
+          },
+          {
+            "id": "ROW-AL",
+            "email": "al@x.test"
+          }
+        ],
+        {
+          "organizationId": "org-a",
+          "ownReadsOnly": false
+        }
+      ],
+      "expected": []
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "her home company, switch off, logins from before too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "formerLoginIds": [],
+          "enforced": false
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "function": "leaveQueryPlan",
       "name": "her home company, switch off",
       "input": null,
@@ -141812,6 +142038,115 @@
               "ROW-JO",
               "g-jo"
             ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "formerLoginReadIds",
+      "name": "another company, switch on",
+      "input": null,
+      "args": [
+        {
+          "id": "U-JO",
+          "email": "jo@x.test",
+          "formerIds": [
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "aliasIds": [
+            "U-JO-2"
+          ],
+          "homeOrganizationId": "ORG-A"
+        },
+        [
+          {
+            "id": "ROW-JO",
+            "email": "Jo@x.test"
+          },
+          {
+            "id": "g-jo",
+            "email": "jo@x.test"
+          },
+          {
+            "id": "ROW-AL",
+            "email": "al@x.test"
+          }
+        ],
+        {
+          "organizationId": "ORG-B",
+          "ownReadsOnly": true
+        }
+      ],
+      "expected": [
+        "U-JO-OLD"
+      ]
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "another company, switch on, logins from before too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "ROW-JO",
+            "g-jo"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO"
+          ],
+          "formerLoginIds": [
+            "U-JO-OLD"
+          ],
+          "enforced": true
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "ROW-JO",
+              "g-jo"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO-OLD"
+            ],
+            "mayBeRefused": true
           },
           {
             "collection": "managerSiteBookings",
@@ -142058,6 +142393,119 @@
       }
     },
     {
+      "function": "formerLoginReadIds",
+      "name": "another company, switch off",
+      "input": null,
+      "args": [
+        {
+          "id": "U-JO",
+          "email": "jo@x.test",
+          "formerIds": [
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "aliasIds": [
+            "U-JO-2"
+          ],
+          "homeOrganizationId": "ORG-A"
+        },
+        [
+          {
+            "id": "ROW-JO",
+            "email": "Jo@x.test"
+          },
+          {
+            "id": "g-jo",
+            "email": "jo@x.test"
+          },
+          {
+            "id": "ROW-AL",
+            "email": "al@x.test"
+          }
+        ],
+        {
+          "organizationId": "ORG-B",
+          "ownReadsOnly": false
+        }
+      ],
+      "expected": []
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "another company, switch off, logins from before too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "formerLoginIds": [],
+          "enforced": false
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "function": "leaveQueryPlan",
       "name": "another company, switch off",
       "input": null,
@@ -142228,6 +142676,119 @@
             "G-JO",
             "U-JO-2"
           ],
+          "enforced": true
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "formerLoginReadIds",
+      "name": "a home company stored as a path, switch on",
+      "input": null,
+      "args": [
+        {
+          "id": "U-JO",
+          "email": "jo@x.test",
+          "formerIds": [
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "aliasIds": [
+            "U-JO-2"
+          ],
+          "homeOrganizationId": "/organizations/ORG-B"
+        },
+        [
+          {
+            "id": "ROW-JO",
+            "email": "Jo@x.test"
+          },
+          {
+            "id": "g-jo",
+            "email": "jo@x.test"
+          },
+          {
+            "id": "ROW-AL",
+            "email": "al@x.test"
+          }
+        ],
+        {
+          "organizationId": "ORG-B",
+          "ownReadsOnly": true
+        }
+      ],
+      "expected": []
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "a home company stored as a path, switch on, logins from before too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "formerLoginIds": [],
           "enforced": true
         }
       ],
@@ -142509,6 +143070,119 @@
       }
     },
     {
+      "function": "formerLoginReadIds",
+      "name": "a home company stored as a path, switch off",
+      "input": null,
+      "args": [
+        {
+          "id": "U-JO",
+          "email": "jo@x.test",
+          "formerIds": [
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "aliasIds": [
+            "U-JO-2"
+          ],
+          "homeOrganizationId": "/organizations/ORG-B"
+        },
+        [
+          {
+            "id": "ROW-JO",
+            "email": "Jo@x.test"
+          },
+          {
+            "id": "g-jo",
+            "email": "jo@x.test"
+          },
+          {
+            "id": "ROW-AL",
+            "email": "al@x.test"
+          }
+        ],
+        {
+          "organizationId": "ORG-B",
+          "ownReadsOnly": false
+        }
+      ],
+      "expected": []
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "a home company stored as a path, switch off, logins from before too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "formerLoginIds": [],
+          "enforced": false
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "function": "leaveQueryPlan",
       "name": "a home company stored as a path, switch off",
       "input": null,
@@ -142676,6 +143350,115 @@
               "ROW-JO",
               "g-jo"
             ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "formerLoginReadIds",
+      "name": "no home company stored, switch on",
+      "input": null,
+      "args": [
+        {
+          "id": "U-JO",
+          "email": "jo@x.test",
+          "formerIds": [
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "aliasIds": [
+            "U-JO-2"
+          ],
+          "homeOrganizationId": null
+        },
+        [
+          {
+            "id": "ROW-JO",
+            "email": "Jo@x.test"
+          },
+          {
+            "id": "g-jo",
+            "email": "jo@x.test"
+          },
+          {
+            "id": "ROW-AL",
+            "email": "al@x.test"
+          }
+        ],
+        {
+          "organizationId": "ORG-B",
+          "ownReadsOnly": true
+        }
+      ],
+      "expected": [
+        "U-JO-OLD"
+      ]
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "no home company stored, switch on, logins from before too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "ROW-JO",
+            "g-jo"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO"
+          ],
+          "formerLoginIds": [
+            "U-JO-OLD"
+          ],
+          "enforced": true
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "ROW-JO",
+              "g-jo"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO-OLD"
+            ],
+            "mayBeRefused": true
           },
           {
             "collection": "managerSiteBookings",
@@ -142879,6 +143662,119 @@
             "G-JO",
             "U-JO-2"
           ],
+          "enforced": false
+        }
+      ],
+      "expected": {
+        "readsEveryBooking": false,
+        "queries": [
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          },
+          {
+            "collection": "bookings",
+            "kind": "own",
+            "field": "operativeId",
+            "op": "in",
+            "values": [
+              "ROW-JO"
+            ]
+          },
+          {
+            "collection": "managerSiteBookings",
+            "kind": "own",
+            "field": "userId",
+            "op": "in",
+            "values": [
+              "U-JO",
+              "U-JO-OLD",
+              "G-JO",
+              "U-JO-2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "formerLoginReadIds",
+      "name": "no home company stored, switch off",
+      "input": null,
+      "args": [
+        {
+          "id": "U-JO",
+          "email": "jo@x.test",
+          "formerIds": [
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "aliasIds": [
+            "U-JO-2"
+          ],
+          "homeOrganizationId": null
+        },
+        [
+          {
+            "id": "ROW-JO",
+            "email": "Jo@x.test"
+          },
+          {
+            "id": "g-jo",
+            "email": "jo@x.test"
+          },
+          {
+            "id": "ROW-AL",
+            "email": "al@x.test"
+          }
+        ],
+        {
+          "organizationId": "ORG-B",
+          "ownReadsOnly": false
+        }
+      ],
+      "expected": []
+    },
+    {
+      "function": "bookingQueryPlan",
+      "name": "no home company stored, switch off, logins from before too",
+      "input": null,
+      "args": [
+        {
+          "role": {
+            "isOperativeMode": true
+          },
+          "uid": "U-JO",
+          "ids": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO"
+          ],
+          "email": "jo@x.test"
+        },
+        [],
+        {
+          "ownBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2",
+            "ROW-JO"
+          ],
+          "ownManagerBookingIds": [
+            "U-JO",
+            "U-JO-OLD",
+            "G-JO",
+            "U-JO-2"
+          ],
+          "formerLoginIds": [],
           "enforced": false
         }
       ],
@@ -193424,6 +194320,5085 @@
           }
         ]
       }
+    },
+    {
+      "function": "toolboxTalkPdfLayout",
+      "name": "names of every kind, an app that draws every letter",
+      "input": {
+        "talk": {
+          "id": "T1",
+          "referenceCode": "TBT-1",
+          "title": "Lifting ≤ 25 kg ✓",
+          "isGeneral": false,
+          "trades": [
+            "Electrical"
+          ],
+          "purpose": "Falls are the biggest cause of injury.\nRead this first.",
+          "keyPoints": [
+            "Check it – every day.",
+            "Three points of contact."
+          ],
+          "status": "approved",
+          "version": 2
+        },
+        "issue": {
+          "weekCommencingMs": 1782687600000
+        },
+        "signatures": [
+          {
+            "id": "s0",
+            "userId": "u-0",
+            "status": "pending"
+          },
+          {
+            "id": "s1",
+            "userId": "u-1",
+            "status": "pending"
+          },
+          {
+            "id": "s2",
+            "userId": "u-2",
+            "status": "pending"
+          },
+          {
+            "id": "s3",
+            "userId": "u-3",
+            "status": "pending"
+          },
+          {
+            "id": "s4",
+            "userId": "u-4",
+            "status": "pending"
+          },
+          {
+            "id": "s5",
+            "userId": "u-5",
+            "status": "pending"
+          },
+          {
+            "id": "s6",
+            "userId": "u-6",
+            "status": "pending"
+          },
+          {
+            "id": "s7",
+            "userId": "u-7",
+            "status": "pending"
+          },
+          {
+            "id": "s8",
+            "userId": "u-8",
+            "status": "pending"
+          },
+          {
+            "id": "s9",
+            "userId": "u-9",
+            "status": "pending"
+          }
+        ],
+        "users": [
+          {
+            "id": "u-0",
+            "firstName": "Muhammad Abdul",
+            "surname": "Rahman Khan",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-1",
+            "firstName": "Wolfeschlegelsteinhausenbergerdorffwelche",
+            "surname": "",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-2",
+            "firstName": "Иван",
+            "surname": "Петров",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-3",
+            "firstName": "Γιώργος",
+            "surname": "Παπαδόπουλος",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-4",
+            "firstName": "Łukasz",
+            "surname": "Wiśniewski",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-5",
+            "firstName": "Ștefan",
+            "surname": "Ionuț",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-6",
+            "firstName": "Nguyễn",
+            "surname": "Thị Ánh Tuyết",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-7",
+            "firstName": "Sam 👷🏽‍♂️",
+            "surname": "Hill",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-8",
+            "firstName": "محمد",
+            "surname": "عبد الرحمن",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-9",
+            "firstName": "משה",
+            "surname": "כהן",
+            "tradeTypePreset": "Electrician"
+          }
+        ],
+        "projectLabel": "C123 Station Road Extension",
+        "timeZone": "Europe/London",
+        "drawsAllLetters": true
+      },
+      "expected": {
+        "page": {
+          "width": 595,
+          "height": 842
+        },
+        "info": {
+          "title": "Lifting ≤ 25 kg ✓",
+          "author": "Project Planner",
+          "subject": "Toolbox talk TBT-1"
+        },
+        "pages": [
+          {
+            "number": 1,
+            "ops": [
+              {
+                "kind": "rect",
+                "x": 0,
+                "y": 0,
+                "w": 595,
+                "h": 92,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "rect",
+                "x": 0,
+                "y": 92,
+                "w": 595,
+                "h": 4,
+                "fill": "#E69F29"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 44,
+                "size": 13,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "PROJECT"
+              },
+              {
+                "kind": "text",
+                "x": 91.013,
+                "baseline": 44,
+                "size": 13,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "PLANNER"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 64,
+                "size": 11,
+                "bold": false,
+                "color": "#9EB3CF",
+                "text": "TOOLBOX TALK"
+              },
+              {
+                "kind": "text",
+                "x": 435,
+                "baseline": 38,
+                "size": 10,
+                "bold": true,
+                "color": "#8099B8",
+                "text": "REF"
+              },
+              {
+                "kind": "text",
+                "x": 435,
+                "baseline": 58,
+                "size": 16,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "TBT-1"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 136,
+                "size": 22,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Lifting ≤ 25 kg ✓"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 148,
+                "w": 49.7465,
+                "h": 18,
+                "fill": "#E8F0FF"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#2563EB",
+                "text": "TBT-1"
+              },
+              {
+                "kind": "rect",
+                "x": 83.7465,
+                "y": 148,
+                "w": 66.6935,
+                "h": 18,
+                "fill": "#EEF3F9"
+              },
+              {
+                "kind": "text",
+                "x": 93.7465,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#5B6B80",
+                "text": "Electrical"
+              },
+              {
+                "kind": "rect",
+                "x": 158.44,
+                "y": 148,
+                "w": 31.676000000000002,
+                "h": 18,
+                "fill": "#EEF3F9"
+              },
+              {
+                "kind": "text",
+                "x": 168.44,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#5B6B80",
+                "text": "v2"
+              },
+              {
+                "kind": "rect",
+                "x": 198.11599999999999,
+                "y": 148,
+                "w": 69.0035,
+                "h": 18,
+                "fill": "#E4F7EE"
+              },
+              {
+                "kind": "text",
+                "x": 208.11599999999999,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#1AA564",
+                "text": "Approved"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 182,
+                "w": 173,
+                "h": 73,
+                "fill": "#F6F9FC",
+                "stroke": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 206,
+                "size": 9,
+                "bold": true,
+                "color": "#9AA6B4",
+                "text": "PROJECT"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 226,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "C123 Station Road"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 241,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Extension"
+              },
+              {
+                "kind": "rect",
+                "x": 211,
+                "y": 182,
+                "w": 173,
+                "h": 73,
+                "fill": "#F6F9FC",
+                "stroke": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 221,
+                "baseline": 206,
+                "size": 9,
+                "bold": true,
+                "color": "#9AA6B4",
+                "text": "WEEK COMMENCING"
+              },
+              {
+                "kind": "text",
+                "x": 221,
+                "baseline": 226,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "W/C 29 Jun 2026"
+              },
+              {
+                "kind": "rect",
+                "x": 396,
+                "y": 182,
+                "w": 173,
+                "h": 73,
+                "fill": "#F6F9FC",
+                "stroke": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 406,
+                "baseline": 206,
+                "size": 9,
+                "bold": true,
+                "color": "#9AA6B4",
+                "text": "PRESENTED BY"
+              },
+              {
+                "kind": "text",
+                "x": 406,
+                "baseline": 226,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Project Planner"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 282,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "PURPOSE"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 287,
+                "w": 543,
+                "h": 2,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 309,
+                "size": 12.5,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Falls are the biggest cause of injury."
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 325,
+                "size": 12.5,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Read this first."
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 348,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "KEY CONTROL POINTS"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 353,
+                "w": 543,
+                "h": 2,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "circle",
+                "cx": 30,
+                "cy": 371,
+                "r": 3.5,
+                "fill": "#2BBBEF"
+              },
+              {
+                "kind": "text",
+                "x": 42,
+                "baseline": 375,
+                "size": 12,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Check it – every day."
+              },
+              {
+                "kind": "circle",
+                "cx": 30,
+                "cy": 392,
+                "r": 3.5,
+                "fill": "#2BBBEF"
+              },
+              {
+                "kind": "text",
+                "x": 42,
+                "baseline": 396,
+                "size": 12,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Three points of contact."
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 422,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "REFERENCES"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 427,
+                "w": 543,
+                "h": 2,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 437,
+                "w": 543,
+                "h": 34,
+                "fill": "#F6F9FC"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 437,
+                "w": 3,
+                "h": 34,
+                "fill": "#E69F29"
+              },
+              {
+                "kind": "text",
+                "x": 38,
+                "baseline": 459,
+                "size": 11,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Master RAMS  ·  Relevant legislation  ·  Permit to Work (where applicable)"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 497,
+                "size": 11,
+                "bold": true,
+                "color": "#16202E",
+                "text": "ATTENDEE SIGN-OFF"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 505,
+                "w": 543,
+                "h": 32,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "NAME"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "TRADE"
+              },
+              {
+                "kind": "text",
+                "x": 283.78000000000003,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "SIGNATURE"
+              },
+              {
+                "kind": "text",
+                "x": 468.40000000000003,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "DATE & TIME"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 581,
+                "x2": 569,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 537,
+                "x2": 26,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 537,
+                "x2": 167.18,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 537,
+                "x2": 275.78000000000003,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 537,
+                "x2": 460.40000000000003,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 537,
+                "x2": 569,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 558,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Muhammad Abdul"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 570,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Rahman Khan"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 564,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 559,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 563,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 581,
+                "w": 543,
+                "h": 44,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 625,
+                "x2": 569,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 581,
+                "x2": 26,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 581,
+                "x2": 167.18,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 581,
+                "x2": 275.78000000000003,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 581,
+                "x2": 460.40000000000003,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 581,
+                "x2": 569,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 602,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Wolfeschlegelsteinhausen"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 614,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "bergerdorffwelche"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 608,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 603,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 607,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 657,
+                "x2": 569,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 625,
+                "x2": 26,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 625,
+                "x2": 167.18,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 625,
+                "x2": 275.78000000000003,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 625,
+                "x2": 460.40000000000003,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 625,
+                "x2": 569,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 646,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Иван Петров"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 646,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 641,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 645,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 657,
+                "w": 543,
+                "h": 32,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 689,
+                "x2": 569,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 657,
+                "x2": 26,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 657,
+                "x2": 167.18,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 657,
+                "x2": 275.78000000000003,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 657,
+                "x2": 460.40000000000003,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 657,
+                "x2": 569,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 678,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Γιώργος Παπαδόπουλος"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 678,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 673,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 677,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 721,
+                "x2": 569,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 689,
+                "x2": 26,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 689,
+                "x2": 167.18,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 689,
+                "x2": 275.78000000000003,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 689,
+                "x2": 460.40000000000003,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 689,
+                "x2": 569,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 710,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Łukasz Wiśniewski"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 710,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 705,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 709,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 721,
+                "w": 543,
+                "h": 32,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 753,
+                "x2": 569,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 721,
+                "x2": 26,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 721,
+                "x2": 167.18,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 721,
+                "x2": 275.78000000000003,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 721,
+                "x2": 460.40000000000003,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 721,
+                "x2": 569,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 742,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Ștefan Ionuț"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 742,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 737,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 741,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 785,
+                "x2": 569,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 753,
+                "x2": 26,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 753,
+                "x2": 167.18,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 753,
+                "x2": 275.78000000000003,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 753,
+                "x2": 460.40000000000003,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 753,
+                "x2": 569,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 774,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Nguyễn Thị Ánh Tuyết"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 774,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 769,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 773,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 809,
+                "w": 543,
+                "h": 1,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 826,
+                "size": 9.5,
+                "bold": false,
+                "color": "#9AA6B4",
+                "text": "Generated by Project Planner · TBT-1 · v2"
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "ops": [
+              {
+                "kind": "rect",
+                "x": 0,
+                "y": 0,
+                "w": 595,
+                "h": 36,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 24,
+                "size": 11,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "PROJECT"
+              },
+              {
+                "kind": "text",
+                "x": 81.011,
+                "baseline": 24,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "PLANNER"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 52,
+                "w": 543,
+                "h": 32,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "NAME"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "TRADE"
+              },
+              {
+                "kind": "text",
+                "x": 283.78000000000003,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "SIGNATURE"
+              },
+              {
+                "kind": "text",
+                "x": 468.40000000000003,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "DATE & TIME"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 84,
+                "w": 543,
+                "h": 32,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 116,
+                "x2": 569,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 84,
+                "x2": 26,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 84,
+                "x2": 167.18,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 84,
+                "x2": 275.78000000000003,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 84,
+                "x2": 460.40000000000003,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 84,
+                "x2": 569,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 105,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Sam 👷🏽‍♂️ Hill"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 105,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 100,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 104,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 148,
+                "x2": 569,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 116,
+                "x2": 26,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 116,
+                "x2": 167.18,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 116,
+                "x2": 275.78000000000003,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 116,
+                "x2": 460.40000000000003,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 116,
+                "x2": 569,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 137,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "محمد عبد الرحمن"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 137,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 132,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 136,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 148,
+                "w": 543,
+                "h": 32,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 180,
+                "x2": 569,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 148,
+                "x2": 26,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 148,
+                "x2": 167.18,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 148,
+                "x2": 275.78000000000003,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 148,
+                "x2": 460.40000000000003,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 148,
+                "x2": 569,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 169,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "משה כהן"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 169,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 164,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 168,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 194,
+                "size": 10.5,
+                "bold": true,
+                "color": "#5B6B80",
+                "text": "0 of 10 operatives signed."
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 809,
+                "w": 543,
+                "h": 1,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 826,
+                "size": 9.5,
+                "bold": false,
+                "color": "#9AA6B4",
+                "text": "Generated by Project Planner · TBT-1 · v2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "toolboxTalkPdfLayout",
+      "name": "names of every kind, an app that does not say so",
+      "input": {
+        "talk": {
+          "id": "T1",
+          "referenceCode": "TBT-1",
+          "title": "Lifting ≤ 25 kg ✓",
+          "isGeneral": false,
+          "trades": [
+            "Electrical"
+          ],
+          "purpose": "Falls are the biggest cause of injury.\nRead this first.",
+          "keyPoints": [
+            "Check it – every day.",
+            "Three points of contact."
+          ],
+          "status": "approved",
+          "version": 2
+        },
+        "issue": {
+          "weekCommencingMs": 1782687600000
+        },
+        "signatures": [
+          {
+            "id": "s0",
+            "userId": "u-0",
+            "status": "pending"
+          },
+          {
+            "id": "s1",
+            "userId": "u-1",
+            "status": "pending"
+          },
+          {
+            "id": "s2",
+            "userId": "u-2",
+            "status": "pending"
+          },
+          {
+            "id": "s3",
+            "userId": "u-3",
+            "status": "pending"
+          },
+          {
+            "id": "s4",
+            "userId": "u-4",
+            "status": "pending"
+          },
+          {
+            "id": "s5",
+            "userId": "u-5",
+            "status": "pending"
+          },
+          {
+            "id": "s6",
+            "userId": "u-6",
+            "status": "pending"
+          },
+          {
+            "id": "s7",
+            "userId": "u-7",
+            "status": "pending"
+          },
+          {
+            "id": "s8",
+            "userId": "u-8",
+            "status": "pending"
+          },
+          {
+            "id": "s9",
+            "userId": "u-9",
+            "status": "pending"
+          }
+        ],
+        "users": [
+          {
+            "id": "u-0",
+            "firstName": "Muhammad Abdul",
+            "surname": "Rahman Khan",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-1",
+            "firstName": "Wolfeschlegelsteinhausenbergerdorffwelche",
+            "surname": "",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-2",
+            "firstName": "Иван",
+            "surname": "Петров",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-3",
+            "firstName": "Γιώργος",
+            "surname": "Παπαδόπουλος",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-4",
+            "firstName": "Łukasz",
+            "surname": "Wiśniewski",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-5",
+            "firstName": "Ștefan",
+            "surname": "Ionuț",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-6",
+            "firstName": "Nguyễn",
+            "surname": "Thị Ánh Tuyết",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-7",
+            "firstName": "Sam 👷🏽‍♂️",
+            "surname": "Hill",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-8",
+            "firstName": "محمد",
+            "surname": "عبد الرحمن",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-9",
+            "firstName": "משה",
+            "surname": "כהן",
+            "tradeTypePreset": "Electrician"
+          }
+        ],
+        "projectLabel": "C123 Station Road Extension",
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "page": {
+          "width": 595,
+          "height": 842
+        },
+        "info": {
+          "title": "Lifting ? 25 kg ?",
+          "author": "Project Planner",
+          "subject": "Toolbox talk TBT-1"
+        },
+        "pages": [
+          {
+            "number": 1,
+            "ops": [
+              {
+                "kind": "rect",
+                "x": 0,
+                "y": 0,
+                "w": 595,
+                "h": 92,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "rect",
+                "x": 0,
+                "y": 92,
+                "w": 595,
+                "h": 4,
+                "fill": "#E69F29"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 44,
+                "size": 13,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "PROJECT"
+              },
+              {
+                "kind": "text",
+                "x": 91.013,
+                "baseline": 44,
+                "size": 13,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "PLANNER"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 64,
+                "size": 11,
+                "bold": false,
+                "color": "#9EB3CF",
+                "text": "TOOLBOX TALK"
+              },
+              {
+                "kind": "text",
+                "x": 435,
+                "baseline": 38,
+                "size": 10,
+                "bold": true,
+                "color": "#8099B8",
+                "text": "REF"
+              },
+              {
+                "kind": "text",
+                "x": 435,
+                "baseline": 58,
+                "size": 16,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "TBT-1"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 136,
+                "size": 22,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Lifting ? 25 kg ?"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 148,
+                "w": 49.7465,
+                "h": 18,
+                "fill": "#E8F0FF"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#2563EB",
+                "text": "TBT-1"
+              },
+              {
+                "kind": "rect",
+                "x": 83.7465,
+                "y": 148,
+                "w": 66.6935,
+                "h": 18,
+                "fill": "#EEF3F9"
+              },
+              {
+                "kind": "text",
+                "x": 93.7465,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#5B6B80",
+                "text": "Electrical"
+              },
+              {
+                "kind": "rect",
+                "x": 158.44,
+                "y": 148,
+                "w": 31.676000000000002,
+                "h": 18,
+                "fill": "#EEF3F9"
+              },
+              {
+                "kind": "text",
+                "x": 168.44,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#5B6B80",
+                "text": "v2"
+              },
+              {
+                "kind": "rect",
+                "x": 198.11599999999999,
+                "y": 148,
+                "w": 69.0035,
+                "h": 18,
+                "fill": "#E4F7EE"
+              },
+              {
+                "kind": "text",
+                "x": 208.11599999999999,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#1AA564",
+                "text": "Approved"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 182,
+                "w": 173,
+                "h": 73,
+                "fill": "#F6F9FC",
+                "stroke": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 206,
+                "size": 9,
+                "bold": true,
+                "color": "#9AA6B4",
+                "text": "PROJECT"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 226,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "C123 Station Road"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 241,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Extension"
+              },
+              {
+                "kind": "rect",
+                "x": 211,
+                "y": 182,
+                "w": 173,
+                "h": 73,
+                "fill": "#F6F9FC",
+                "stroke": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 221,
+                "baseline": 206,
+                "size": 9,
+                "bold": true,
+                "color": "#9AA6B4",
+                "text": "WEEK COMMENCING"
+              },
+              {
+                "kind": "text",
+                "x": 221,
+                "baseline": 226,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "W/C 29 Jun 2026"
+              },
+              {
+                "kind": "rect",
+                "x": 396,
+                "y": 182,
+                "w": 173,
+                "h": 73,
+                "fill": "#F6F9FC",
+                "stroke": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 406,
+                "baseline": 206,
+                "size": 9,
+                "bold": true,
+                "color": "#9AA6B4",
+                "text": "PRESENTED BY"
+              },
+              {
+                "kind": "text",
+                "x": 406,
+                "baseline": 226,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Project Planner"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 282,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "PURPOSE"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 287,
+                "w": 543,
+                "h": 2,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 309,
+                "size": 12.5,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Falls are the biggest cause of injury."
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 325,
+                "size": 12.5,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Read this first."
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 348,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "KEY CONTROL POINTS"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 353,
+                "w": 543,
+                "h": 2,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "circle",
+                "cx": 30,
+                "cy": 371,
+                "r": 3.5,
+                "fill": "#2BBBEF"
+              },
+              {
+                "kind": "text",
+                "x": 42,
+                "baseline": 375,
+                "size": 12,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Check it – every day."
+              },
+              {
+                "kind": "circle",
+                "cx": 30,
+                "cy": 392,
+                "r": 3.5,
+                "fill": "#2BBBEF"
+              },
+              {
+                "kind": "text",
+                "x": 42,
+                "baseline": 396,
+                "size": 12,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Three points of contact."
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 422,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "REFERENCES"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 427,
+                "w": 543,
+                "h": 2,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 437,
+                "w": 543,
+                "h": 34,
+                "fill": "#F6F9FC"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 437,
+                "w": 3,
+                "h": 34,
+                "fill": "#E69F29"
+              },
+              {
+                "kind": "text",
+                "x": 38,
+                "baseline": 459,
+                "size": 11,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Master RAMS  ·  Relevant legislation  ·  Permit to Work (where applicable)"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 497,
+                "size": 11,
+                "bold": true,
+                "color": "#16202E",
+                "text": "ATTENDEE SIGN-OFF"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 505,
+                "w": 543,
+                "h": 32,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "NAME"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "TRADE"
+              },
+              {
+                "kind": "text",
+                "x": 283.78000000000003,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "SIGNATURE"
+              },
+              {
+                "kind": "text",
+                "x": 468.40000000000003,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "DATE & TIME"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 581,
+                "x2": 569,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 537,
+                "x2": 26,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 537,
+                "x2": 167.18,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 537,
+                "x2": 275.78000000000003,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 537,
+                "x2": 460.40000000000003,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 537,
+                "x2": 569,
+                "y2": 581,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 558,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Muhammad Abdul"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 570,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Rahman Khan"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 564,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 559,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 563,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 581,
+                "w": 543,
+                "h": 44,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 625,
+                "x2": 569,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 581,
+                "x2": 26,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 581,
+                "x2": 167.18,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 581,
+                "x2": 275.78000000000003,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 581,
+                "x2": 460.40000000000003,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 581,
+                "x2": 569,
+                "y2": 625,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 602,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Wolfeschlegelsteinhausen"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 614,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "bergerdorffwelche"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 608,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 603,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 607,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 657,
+                "x2": 569,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 625,
+                "x2": 26,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 625,
+                "x2": 167.18,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 625,
+                "x2": 275.78000000000003,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 625,
+                "x2": 460.40000000000003,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 625,
+                "x2": 569,
+                "y2": 657,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 646,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "???? ??????"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 646,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 641,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 645,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 657,
+                "w": 543,
+                "h": 32,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 689,
+                "x2": 569,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 657,
+                "x2": 26,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 657,
+                "x2": 167.18,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 657,
+                "x2": 275.78000000000003,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 657,
+                "x2": 460.40000000000003,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 657,
+                "x2": 569,
+                "y2": 689,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 678,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "??????? ????????????"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 678,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 673,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 677,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 721,
+                "x2": 569,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 689,
+                "x2": 26,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 689,
+                "x2": 167.18,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 689,
+                "x2": 275.78000000000003,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 689,
+                "x2": 460.40000000000003,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 689,
+                "x2": 569,
+                "y2": 721,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 710,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Lukasz Wisniewski"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 710,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 705,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 709,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 721,
+                "w": 543,
+                "h": 32,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 753,
+                "x2": 569,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 721,
+                "x2": 26,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 721,
+                "x2": 167.18,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 721,
+                "x2": 275.78000000000003,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 721,
+                "x2": 460.40000000000003,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 721,
+                "x2": 569,
+                "y2": 753,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 742,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Stefan Ionut"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 742,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 737,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 741,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 785,
+                "x2": 569,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 753,
+                "x2": 26,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 753,
+                "x2": 167.18,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 753,
+                "x2": 275.78000000000003,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 753,
+                "x2": 460.40000000000003,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 753,
+                "x2": 569,
+                "y2": 785,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 774,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Nguyen Thi Ánh Tuyet"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 774,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 769,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 773,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 809,
+                "w": 543,
+                "h": 1,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 826,
+                "size": 9.5,
+                "bold": false,
+                "color": "#9AA6B4",
+                "text": "Generated by Project Planner · TBT-1 · v2"
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "ops": [
+              {
+                "kind": "rect",
+                "x": 0,
+                "y": 0,
+                "w": 595,
+                "h": 36,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 24,
+                "size": 11,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "PROJECT"
+              },
+              {
+                "kind": "text",
+                "x": 81.011,
+                "baseline": 24,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "PLANNER"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 52,
+                "w": 543,
+                "h": 32,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "NAME"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "TRADE"
+              },
+              {
+                "kind": "text",
+                "x": 283.78000000000003,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "SIGNATURE"
+              },
+              {
+                "kind": "text",
+                "x": 468.40000000000003,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "DATE & TIME"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 84,
+                "w": 543,
+                "h": 32,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 116,
+                "x2": 569,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 84,
+                "x2": 26,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 84,
+                "x2": 167.18,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 84,
+                "x2": 275.78000000000003,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 84,
+                "x2": 460.40000000000003,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 84,
+                "x2": 569,
+                "y2": 116,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 105,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Sam ? Hill"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 105,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 100,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 104,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 148,
+                "x2": 569,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 116,
+                "x2": 26,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 116,
+                "x2": 167.18,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 116,
+                "x2": 275.78000000000003,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 116,
+                "x2": 460.40000000000003,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 116,
+                "x2": 569,
+                "y2": 148,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 137,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "???? ??? ??????"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 137,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 132,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 136,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 148,
+                "w": 543,
+                "h": 32,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 180,
+                "x2": 569,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 148,
+                "x2": 26,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 148,
+                "x2": 167.18,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 148,
+                "x2": 275.78000000000003,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 148,
+                "x2": 460.40000000000003,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 148,
+                "x2": 569,
+                "y2": 180,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 169,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "??? ???"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 169,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 164,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 168,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 194,
+                "size": 10.5,
+                "bold": true,
+                "color": "#5B6B80",
+                "text": "0 of 10 operatives signed."
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 809,
+                "w": 543,
+                "h": 1,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 826,
+                "size": 9.5,
+                "bold": false,
+                "color": "#9AA6B4",
+                "text": "Generated by Project Planner · TBT-1 · v2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "toolboxTalkPdfLayout",
+      "name": "a grown row starts the next page",
+      "input": {
+        "talk": {
+          "id": "T1",
+          "referenceCode": "TBT-1",
+          "title": "Lifting ≤ 25 kg ✓",
+          "isGeneral": false,
+          "trades": [
+            "Electrical"
+          ],
+          "purpose": "Falls are the biggest cause of injury.\nRead this first.",
+          "keyPoints": [
+            "Check it – every day.",
+            "Three points of contact."
+          ],
+          "status": "approved",
+          "version": 2
+        },
+        "issue": {
+          "weekCommencingMs": 1782687600000
+        },
+        "signatures": [
+          {
+            "id": "s0",
+            "userId": "u-0",
+            "status": "pending"
+          },
+          {
+            "id": "s1",
+            "userId": "u-1",
+            "status": "pending"
+          },
+          {
+            "id": "s2",
+            "userId": "u-2",
+            "status": "pending"
+          },
+          {
+            "id": "s3",
+            "userId": "u-3",
+            "status": "pending"
+          },
+          {
+            "id": "s4",
+            "userId": "u-4",
+            "status": "pending"
+          },
+          {
+            "id": "s5",
+            "userId": "u-5",
+            "status": "pending"
+          },
+          {
+            "id": "s6",
+            "userId": "u-6",
+            "status": "pending"
+          },
+          {
+            "id": "s7",
+            "userId": "u-7",
+            "status": "pending"
+          }
+        ],
+        "users": [
+          {
+            "id": "u-0",
+            "firstName": "Maximiliana Alexandrina",
+            "surname": "Featherstonehaugh Montgomery",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-1",
+            "firstName": "Maximiliana Alexandrina",
+            "surname": "Featherstonehaugh Montgomery",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-2",
+            "firstName": "Maximiliana Alexandrina",
+            "surname": "Featherstonehaugh Montgomery",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-3",
+            "firstName": "Maximiliana Alexandrina",
+            "surname": "Featherstonehaugh Montgomery",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-4",
+            "firstName": "Maximiliana Alexandrina",
+            "surname": "Featherstonehaugh Montgomery",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-5",
+            "firstName": "Maximiliana Alexandrina",
+            "surname": "Featherstonehaugh Montgomery",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-6",
+            "firstName": "Maximiliana Alexandrina",
+            "surname": "Featherstonehaugh Montgomery",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-7",
+            "firstName": "Maximiliana Alexandrina",
+            "surname": "Featherstonehaugh Montgomery",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-8",
+            "firstName": "Maximiliana Alexandrina",
+            "surname": "Featherstonehaugh Montgomery",
+            "tradeTypePreset": "Electrician"
+          },
+          {
+            "id": "u-9",
+            "firstName": "Maximiliana Alexandrina",
+            "surname": "Featherstonehaugh Montgomery",
+            "tradeTypePreset": "Electrician"
+          }
+        ],
+        "projectLabel": "C123 Station Road Extension",
+        "timeZone": "Europe/London"
+      },
+      "expected": {
+        "page": {
+          "width": 595,
+          "height": 842
+        },
+        "info": {
+          "title": "Lifting ? 25 kg ?",
+          "author": "Project Planner",
+          "subject": "Toolbox talk TBT-1"
+        },
+        "pages": [
+          {
+            "number": 1,
+            "ops": [
+              {
+                "kind": "rect",
+                "x": 0,
+                "y": 0,
+                "w": 595,
+                "h": 92,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "rect",
+                "x": 0,
+                "y": 92,
+                "w": 595,
+                "h": 4,
+                "fill": "#E69F29"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 44,
+                "size": 13,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "PROJECT"
+              },
+              {
+                "kind": "text",
+                "x": 91.013,
+                "baseline": 44,
+                "size": 13,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "PLANNER"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 64,
+                "size": 11,
+                "bold": false,
+                "color": "#9EB3CF",
+                "text": "TOOLBOX TALK"
+              },
+              {
+                "kind": "text",
+                "x": 435,
+                "baseline": 38,
+                "size": 10,
+                "bold": true,
+                "color": "#8099B8",
+                "text": "REF"
+              },
+              {
+                "kind": "text",
+                "x": 435,
+                "baseline": 58,
+                "size": 16,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "TBT-1"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 136,
+                "size": 22,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Lifting ? 25 kg ?"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 148,
+                "w": 49.7465,
+                "h": 18,
+                "fill": "#E8F0FF"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#2563EB",
+                "text": "TBT-1"
+              },
+              {
+                "kind": "rect",
+                "x": 83.7465,
+                "y": 148,
+                "w": 66.6935,
+                "h": 18,
+                "fill": "#EEF3F9"
+              },
+              {
+                "kind": "text",
+                "x": 93.7465,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#5B6B80",
+                "text": "Electrical"
+              },
+              {
+                "kind": "rect",
+                "x": 158.44,
+                "y": 148,
+                "w": 31.676000000000002,
+                "h": 18,
+                "fill": "#EEF3F9"
+              },
+              {
+                "kind": "text",
+                "x": 168.44,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#5B6B80",
+                "text": "v2"
+              },
+              {
+                "kind": "rect",
+                "x": 198.11599999999999,
+                "y": 148,
+                "w": 69.0035,
+                "h": 18,
+                "fill": "#E4F7EE"
+              },
+              {
+                "kind": "text",
+                "x": 208.11599999999999,
+                "baseline": 161,
+                "size": 10.5,
+                "bold": true,
+                "color": "#1AA564",
+                "text": "Approved"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 182,
+                "w": 173,
+                "h": 73,
+                "fill": "#F6F9FC",
+                "stroke": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 206,
+                "size": 9,
+                "bold": true,
+                "color": "#9AA6B4",
+                "text": "PROJECT"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 226,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "C123 Station Road"
+              },
+              {
+                "kind": "text",
+                "x": 36,
+                "baseline": 241,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Extension"
+              },
+              {
+                "kind": "rect",
+                "x": 211,
+                "y": 182,
+                "w": 173,
+                "h": 73,
+                "fill": "#F6F9FC",
+                "stroke": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 221,
+                "baseline": 206,
+                "size": 9,
+                "bold": true,
+                "color": "#9AA6B4",
+                "text": "WEEK COMMENCING"
+              },
+              {
+                "kind": "text",
+                "x": 221,
+                "baseline": 226,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "W/C 29 Jun 2026"
+              },
+              {
+                "kind": "rect",
+                "x": 396,
+                "y": 182,
+                "w": 173,
+                "h": 73,
+                "fill": "#F6F9FC",
+                "stroke": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 406,
+                "baseline": 206,
+                "size": 9,
+                "bold": true,
+                "color": "#9AA6B4",
+                "text": "PRESENTED BY"
+              },
+              {
+                "kind": "text",
+                "x": 406,
+                "baseline": 226,
+                "size": 12,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Project Planner"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 282,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "PURPOSE"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 287,
+                "w": 543,
+                "h": 2,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 309,
+                "size": 12.5,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Falls are the biggest cause of injury."
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 325,
+                "size": 12.5,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Read this first."
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 348,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "KEY CONTROL POINTS"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 353,
+                "w": 543,
+                "h": 2,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "circle",
+                "cx": 30,
+                "cy": 371,
+                "r": 3.5,
+                "fill": "#2BBBEF"
+              },
+              {
+                "kind": "text",
+                "x": 42,
+                "baseline": 375,
+                "size": 12,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Check it – every day."
+              },
+              {
+                "kind": "circle",
+                "cx": 30,
+                "cy": 392,
+                "r": 3.5,
+                "fill": "#2BBBEF"
+              },
+              {
+                "kind": "text",
+                "x": 42,
+                "baseline": 396,
+                "size": 12,
+                "bold": false,
+                "color": "#2F3E50",
+                "text": "Three points of contact."
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 422,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "REFERENCES"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 427,
+                "w": 543,
+                "h": 2,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 437,
+                "w": 543,
+                "h": 34,
+                "fill": "#F6F9FC"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 437,
+                "w": 3,
+                "h": 34,
+                "fill": "#E69F29"
+              },
+              {
+                "kind": "text",
+                "x": 38,
+                "baseline": 459,
+                "size": 11,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Master RAMS  ·  Relevant legislation  ·  Permit to Work (where applicable)"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 497,
+                "size": 11,
+                "bold": true,
+                "color": "#16202E",
+                "text": "ATTENDEE SIGN-OFF"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 505,
+                "w": 543,
+                "h": 32,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "NAME"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "TRADE"
+              },
+              {
+                "kind": "text",
+                "x": 283.78000000000003,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "SIGNATURE"
+              },
+              {
+                "kind": "text",
+                "x": 468.40000000000003,
+                "baseline": 526,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "DATE & TIME"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 593,
+                "x2": 569,
+                "y2": 593,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 537,
+                "x2": 26,
+                "y2": 593,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 537,
+                "x2": 167.18,
+                "y2": 593,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 537,
+                "x2": 275.78000000000003,
+                "y2": 593,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 537,
+                "x2": 460.40000000000003,
+                "y2": 593,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 537,
+                "x2": 569,
+                "y2": 593,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 558,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Maximiliana Alexandrina"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 570,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Featherstonehaugh"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 582,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Montgomery"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 570,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 565,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 569,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 593,
+                "w": 543,
+                "h": 56,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 649,
+                "x2": 569,
+                "y2": 649,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 593,
+                "x2": 26,
+                "y2": 649,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 593,
+                "x2": 167.18,
+                "y2": 649,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 593,
+                "x2": 275.78000000000003,
+                "y2": 649,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 593,
+                "x2": 460.40000000000003,
+                "y2": 649,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 593,
+                "x2": 569,
+                "y2": 649,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 614,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Maximiliana Alexandrina"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 626,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Featherstonehaugh"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 638,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Montgomery"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 626,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 621,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 625,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 705,
+                "x2": 569,
+                "y2": 705,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 649,
+                "x2": 26,
+                "y2": 705,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 649,
+                "x2": 167.18,
+                "y2": 705,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 649,
+                "x2": 275.78000000000003,
+                "y2": 705,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 649,
+                "x2": 460.40000000000003,
+                "y2": 705,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 649,
+                "x2": 569,
+                "y2": 705,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 670,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Maximiliana Alexandrina"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 682,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Featherstonehaugh"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 694,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Montgomery"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 682,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 677,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 681,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 705,
+                "w": 543,
+                "h": 56,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 761,
+                "x2": 569,
+                "y2": 761,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 705,
+                "x2": 26,
+                "y2": 761,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 705,
+                "x2": 167.18,
+                "y2": 761,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 705,
+                "x2": 275.78000000000003,
+                "y2": 761,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 705,
+                "x2": 460.40000000000003,
+                "y2": 761,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 705,
+                "x2": 569,
+                "y2": 761,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 726,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Maximiliana Alexandrina"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 738,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Featherstonehaugh"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 750,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Montgomery"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 738,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 733,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 737,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 809,
+                "w": 543,
+                "h": 1,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 826,
+                "size": 9.5,
+                "bold": false,
+                "color": "#9AA6B4",
+                "text": "Generated by Project Planner · TBT-1 · v2"
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "ops": [
+              {
+                "kind": "rect",
+                "x": 0,
+                "y": 0,
+                "w": 595,
+                "h": 36,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 24,
+                "size": 11,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "PROJECT"
+              },
+              {
+                "kind": "text",
+                "x": 81.011,
+                "baseline": 24,
+                "size": 11,
+                "bold": true,
+                "color": "#2BBBEF",
+                "text": "PLANNER"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 52,
+                "w": 543,
+                "h": 32,
+                "fill": "#0E1F33"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "NAME"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "TRADE"
+              },
+              {
+                "kind": "text",
+                "x": 283.78000000000003,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "SIGNATURE"
+              },
+              {
+                "kind": "text",
+                "x": 468.40000000000003,
+                "baseline": 73,
+                "size": 8.5,
+                "bold": true,
+                "color": "#FFFFFF",
+                "text": "DATE & TIME"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 140,
+                "x2": 569,
+                "y2": 140,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 84,
+                "x2": 26,
+                "y2": 140,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 84,
+                "x2": 167.18,
+                "y2": 140,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 84,
+                "x2": 275.78000000000003,
+                "y2": 140,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 84,
+                "x2": 460.40000000000003,
+                "y2": 140,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 84,
+                "x2": 569,
+                "y2": 140,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 105,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Maximiliana Alexandrina"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 117,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Featherstonehaugh"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 129,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Montgomery"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 117,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 112,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 116,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 140,
+                "w": 543,
+                "h": 56,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 196,
+                "x2": 569,
+                "y2": 196,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 140,
+                "x2": 26,
+                "y2": 196,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 140,
+                "x2": 167.18,
+                "y2": 196,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 140,
+                "x2": 275.78000000000003,
+                "y2": 196,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 140,
+                "x2": 460.40000000000003,
+                "y2": 196,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 140,
+                "x2": 569,
+                "y2": 196,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 161,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Maximiliana Alexandrina"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 173,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Featherstonehaugh"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 185,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Montgomery"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 173,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 168,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 172,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 252,
+                "x2": 569,
+                "y2": 252,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 196,
+                "x2": 26,
+                "y2": 252,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 196,
+                "x2": 167.18,
+                "y2": 252,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 196,
+                "x2": 275.78000000000003,
+                "y2": 252,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 196,
+                "x2": 460.40000000000003,
+                "y2": 252,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 196,
+                "x2": 569,
+                "y2": 252,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 217,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Maximiliana Alexandrina"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 229,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Featherstonehaugh"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 241,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Montgomery"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 229,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 224,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 228,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 252,
+                "w": 543,
+                "h": 56,
+                "fill": "#FAFCFE"
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 308,
+                "x2": 569,
+                "y2": 308,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 26,
+                "y1": 252,
+                "x2": 26,
+                "y2": 308,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 167.18,
+                "y1": 252,
+                "x2": 167.18,
+                "y2": 308,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 275.78000000000003,
+                "y1": 252,
+                "x2": 275.78000000000003,
+                "y2": 308,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 460.40000000000003,
+                "y1": 252,
+                "x2": 460.40000000000003,
+                "y2": 308,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "line",
+                "x1": 569,
+                "y1": 252,
+                "x2": 569,
+                "y2": 308,
+                "color": "#E6EEF5",
+                "width": 0.6
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 273,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Maximiliana Alexandrina"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 285,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Featherstonehaugh"
+              },
+              {
+                "kind": "text",
+                "x": 34,
+                "baseline": 297,
+                "size": 10,
+                "bold": true,
+                "color": "#16202E",
+                "text": "Montgomery"
+              },
+              {
+                "kind": "text",
+                "x": 175.18,
+                "baseline": 285,
+                "size": 10,
+                "bold": false,
+                "color": "#5B6B80",
+                "text": "Electrician"
+              },
+              {
+                "kind": "rect",
+                "x": 283.78000000000003,
+                "y": 280,
+                "w": 168.62,
+                "h": 0.8,
+                "fill": "#C9D6E3"
+              },
+              {
+                "kind": "text",
+                "x": 466.40000000000003,
+                "baseline": 284,
+                "size": 9,
+                "bold": false,
+                "color": "#C9A24A",
+                "text": "Awaiting"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 322,
+                "size": 10.5,
+                "bold": true,
+                "color": "#5B6B80",
+                "text": "0 of 8 operatives signed."
+              },
+              {
+                "kind": "rect",
+                "x": 26,
+                "y": 809,
+                "w": 543,
+                "h": 1,
+                "fill": "#E6EEF5"
+              },
+              {
+                "kind": "text",
+                "x": 26,
+                "baseline": 826,
+                "size": 9.5,
+                "bold": false,
+                "color": "#9AA6B4",
+                "text": "Generated by Project Planner · TBT-1 · v2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "function": "siteAuditReportText",
+      "name": "Muhammad Abdul Rahman Khan, every letter drawn",
+      "input": null,
+      "args": [
+        "Muhammad Abdul Rahman Khan",
+        true
+      ],
+      "expected": "Muhammad Abdul Rahman Khan"
+    },
+    {
+      "function": "wrapSiteAuditReportText",
+      "name": "Muhammad Abdul Rahman Khan, every letter drawn",
+      "input": null,
+      "args": [
+        "Muhammad Abdul Rahman Khan",
+        10,
+        127,
+        true,
+        true
+      ],
+      "expected": [
+        "Muhammad Abdul",
+        "Rahman Khan"
+      ]
+    },
+    {
+      "function": "siteAuditReportText",
+      "name": "Wolfeschlegelsteinhausenbergerdorffwelche, every letter drawn",
+      "input": null,
+      "args": [
+        "Wolfeschlegelsteinhausenbergerdorffwelche",
+        true
+      ],
+      "expected": "Wolfeschlegelsteinhausenbergerdorffwelche"
+    },
+    {
+      "function": "wrapSiteAuditReportText",
+      "name": "Wolfeschlegelsteinhausenbergerdorffwelche, every letter drawn",
+      "input": null,
+      "args": [
+        "Wolfeschlegelsteinhausenbergerdorffwelche",
+        10,
+        127,
+        true,
+        true
+      ],
+      "expected": [
+        "Wolfeschlegelsteinhausen",
+        "bergerdorffwelche"
+      ]
+    },
+    {
+      "function": "siteAuditReportText",
+      "name": "Иван Петров, every letter drawn",
+      "input": null,
+      "args": [
+        "Иван Петров",
+        true
+      ],
+      "expected": "Иван Петров"
+    },
+    {
+      "function": "wrapSiteAuditReportText",
+      "name": "Иван Петров, every letter drawn",
+      "input": null,
+      "args": [
+        "Иван Петров",
+        10,
+        127,
+        true,
+        true
+      ],
+      "expected": [
+        "Иван Петров"
+      ]
+    },
+    {
+      "function": "siteAuditReportText",
+      "name": "Γιώργος Παπαδόπουλος, every letter drawn",
+      "input": null,
+      "args": [
+        "Γιώργος Παπαδόπουλος",
+        true
+      ],
+      "expected": "Γιώργος Παπαδόπουλος"
+    },
+    {
+      "function": "wrapSiteAuditReportText",
+      "name": "Γιώργος Παπαδόπουλος, every letter drawn",
+      "input": null,
+      "args": [
+        "Γιώργος Παπαδόπουλος",
+        10,
+        127,
+        true,
+        true
+      ],
+      "expected": [
+        "Γιώργος Παπαδόπουλος"
+      ]
+    },
+    {
+      "function": "siteAuditReportText",
+      "name": "Łukasz Wiśniewski, every letter drawn",
+      "input": null,
+      "args": [
+        "Łukasz Wiśniewski",
+        true
+      ],
+      "expected": "Łukasz Wiśniewski"
+    },
+    {
+      "function": "wrapSiteAuditReportText",
+      "name": "Łukasz Wiśniewski, every letter drawn",
+      "input": null,
+      "args": [
+        "Łukasz Wiśniewski",
+        10,
+        127,
+        true,
+        true
+      ],
+      "expected": [
+        "Łukasz Wiśniewski"
+      ]
+    },
+    {
+      "function": "siteAuditReportText",
+      "name": "Ștefan Ionuț, every letter drawn",
+      "input": null,
+      "args": [
+        "Ștefan Ionuț",
+        true
+      ],
+      "expected": "Ștefan Ionuț"
+    },
+    {
+      "function": "wrapSiteAuditReportText",
+      "name": "Ștefan Ionuț, every letter drawn",
+      "input": null,
+      "args": [
+        "Ștefan Ionuț",
+        10,
+        127,
+        true,
+        true
+      ],
+      "expected": [
+        "Ștefan Ionuț"
+      ]
+    },
+    {
+      "function": "siteAuditReportText",
+      "name": "Nguyễn Thị Ánh Tuyết, every letter drawn",
+      "input": null,
+      "args": [
+        "Nguyễn Thị Ánh Tuyết",
+        true
+      ],
+      "expected": "Nguyễn Thị Ánh Tuyết"
+    },
+    {
+      "function": "wrapSiteAuditReportText",
+      "name": "Nguyễn Thị Ánh Tuyết, every letter drawn",
+      "input": null,
+      "args": [
+        "Nguyễn Thị Ánh Tuyết",
+        10,
+        127,
+        true,
+        true
+      ],
+      "expected": [
+        "Nguyễn Thị Ánh Tuyết"
+      ]
+    },
+    {
+      "function": "siteAuditReportText",
+      "name": "Sam 👷🏽‍♂️ Hill, every letter drawn",
+      "input": null,
+      "args": [
+        "Sam 👷🏽‍♂️ Hill",
+        true
+      ],
+      "expected": "Sam 👷🏽‍♂️ Hill"
+    },
+    {
+      "function": "wrapSiteAuditReportText",
+      "name": "Sam 👷🏽‍♂️ Hill, every letter drawn",
+      "input": null,
+      "args": [
+        "Sam 👷🏽‍♂️ Hill",
+        10,
+        127,
+        true,
+        true
+      ],
+      "expected": [
+        "Sam 👷🏽‍♂️ Hill"
+      ]
+    },
+    {
+      "function": "siteAuditReportText",
+      "name": "محمد عبد الرحمن, every letter drawn",
+      "input": null,
+      "args": [
+        "محمد عبد الرحمن",
+        true
+      ],
+      "expected": "محمد عبد الرحمن"
+    },
+    {
+      "function": "wrapSiteAuditReportText",
+      "name": "محمد عبد الرحمن, every letter drawn",
+      "input": null,
+      "args": [
+        "محمد عبد الرحمن",
+        10,
+        127,
+        true,
+        true
+      ],
+      "expected": [
+        "محمد عبد الرحمن"
+      ]
+    },
+    {
+      "function": "siteAuditReportText",
+      "name": "משה כהן, every letter drawn",
+      "input": null,
+      "args": [
+        "משה כהן",
+        true
+      ],
+      "expected": "משה כהן"
+    },
+    {
+      "function": "wrapSiteAuditReportText",
+      "name": "משה כהן, every letter drawn",
+      "input": null,
+      "args": [
+        "משה כהן",
+        10,
+        127,
+        true,
+        true
+      ],
+      "expected": [
+        "משה כהן"
+      ]
     },
     {
       "function": "newRecordSaveOutcome",

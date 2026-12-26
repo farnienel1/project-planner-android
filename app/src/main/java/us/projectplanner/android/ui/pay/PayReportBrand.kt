@@ -16,6 +16,7 @@ import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.DocumentBrandRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.documentBrandRow
+import us.projectplanner.android.ui.pdf.asWritten
 import us.projectplanner.android.ui.site.PictureLoad
 import us.projectplanner.android.ui.site.ReportPictureLoader
 import us.projectplanner.android.ui.site.SiteAuditPdfFiles
@@ -45,7 +46,7 @@ class PayReportBrand(val logo: Bitmap?, val row: DocumentBrandRow) {
         val widest = row.lines.maxOfOrNull { paint.measureText(it.text) } ?: 0f
         if (widest > right - row.nameX) paint.textSize = row.nameSize * (right - row.nameX) / widest
         return row.lines.map { line ->
-            canvas.drawText(line.text, row.nameX, top + line.baseline, paint)
+            canvas.drawText(asWritten(line.text), row.nameX, top + line.baseline, paint)
             line.text to RectF(row.nameX, top + line.baseline - paint.textSize, row.nameX + paint.measureText(line.text), top + line.baseline)
         }
     }

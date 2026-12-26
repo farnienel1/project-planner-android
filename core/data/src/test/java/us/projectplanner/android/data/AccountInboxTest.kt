@@ -55,6 +55,7 @@ class AccountInboxTest {
         "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject.getValue("id"))) },
         "bookingIdsForAccount" to { JsonArray(emptyList()) },
         "ownReadIdsForAccount" to { JsonArray(emptyList()) },
+        "formerLoginReadIds" to { JsonArray(emptyList()) },
         "notificationInboxQueryPlan" to { a ->
             json("""{"queries":[{"collection":"notifications","kind":"own","field":"userId","op":"==","values":[${a[0]}],"orderBy":"createdAt","direction":"desc","limit":150}]}""")
         },

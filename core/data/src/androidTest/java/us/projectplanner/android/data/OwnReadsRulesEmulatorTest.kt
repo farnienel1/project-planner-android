@@ -21,6 +21,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.bookingQueryPlan
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 
@@ -172,7 +174,9 @@ class OwnReadsRulesEmulatorTest {
 
     /**
      * The same person through the app (known issue #730, P727): it asks for what is theirs in the second company, so their
-     * bookings and leave there load. What is filed under the old login stays out: the rules give it at home only.
+     * bookings and leave there load. What is filed under the old login is asked for on its own (1.194.0, point 93) and refused
+     * here, whichever version of the rules this runs with: this company invited neither login. Refused is none, and the
+     * data check counts the same reads, so it still compares the rest.
      */
     @Test fun inASecondCompanyTheirBookingsAndLeaveCanBeRead() = runBlocking {
         val r = rig()
@@ -198,10 +202,16 @@ class OwnReadsRulesEmulatorTest {
                 nowMs = { Instant.parse(NOON).toEpochMilli() },
             )
             withTimeout(60_000) {
-                org.viewer.first { it is ViewerState.Ready && it.viewer.allOwnBookingIds.containsAll(listOf(who.uid, old, row)) }
+                val viewer = (org.viewer.first { it is ViewerState.Ready && it.viewer.allOwnBookingIds.containsAll(listOf(who.uid, old, row)) } as ViewerState.Ready).viewer
                 val bookings = org.bookings.first { it is Live.Rows && it.serverAnswered } as Live.Rows
                 assertEquals("bookings refused", 0, bookings.failedSources)
                 assertEquals(setOf("b-gil-own-${r.run}", "b-gil-row-${r.run}"), bookings.items.mapNotNull { it.text("id") }.toSet())
+                assertEquals(listOf(old), viewer.formerLoginIds)
+                val plan = TestEngine.engine.bookingQueryPlan(viewer.viewer, viewer.ownBookingIds, viewer.enforcedReads, viewer.ownManagerBookingIds, viewer.formerLoginIds)!!
+                    .filterIsInstance<PlannedQuery.Where>().filter { it.collection == "bookings" }
+                assertEquals("the old login is a read of its own", listOf(listOf(old)), plan.filter { it.skipRefused }.map { it.values })
+                val counts = FirestoreDataParityServer(who.db).counts(ParityQuery.Plan(r.org, plan, null))
+                assertEquals("the data check: a refused old login is none, never a count that could not be read ($counts)", 2L, counts.sumOf { it ?: -100L })
                 val leave = org.leave.first { it is Live.Rows && it.serverAnswered } as Live.Rows
                 assertEquals("leave refused", 0, leave.failedSources)
                 assertEquals(setOf("l-gil-own-${r.run}", "l-gil-row-${r.run}"), leave.items.mapNotNull { it.text("id") }.toSet())

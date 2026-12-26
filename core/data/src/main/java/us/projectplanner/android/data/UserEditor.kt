@@ -479,13 +479,17 @@ class UserEditor(
     private suspend fun superAdminStays(session: Session, loaded: EditUserState.Ready, edit: UserEdit): UserEditSave? {
         val org = session.organizationId
         if (!(engine.ownCompanyIsAnother(org, homeOrganizationOf(loaded.stored)) ?: return UserEditSave.RulesUnavailable)) return null
-        val company = companyList(session, loaded) ?: return UserEditSave.Failed(COMPANY_UNREAD, rowNotUpdated = edit.retryRow)
+        val company = companyList(session, loaded) ?: return companyUnread(edit.retryRow)
         return when (engine.isSuperAdminHere(org, company.creatorUserId, namingOwnCompany(loaded.stored))) {
             null -> UserEditSave.RulesUnavailable
-            true -> UserEditSave.Refused(SUPER_ADMIN_STAYS)
+            true -> engine.textConstant("SUPER_ADMIN_NOT_DEACTIVATED_MESSAGE")?.let { UserEditSave.Refused(it) } ?: UserEditSave.RulesUnavailable
             false -> null
         }
     }
+
+    /** Nobody knows who made the company, or its admins: nothing was changed, in the rulebook's words (1.194.0). */
+    private suspend fun companyUnread(rowNotUpdated: Boolean = false): UserEditSave =
+        engine.textConstant("COMPANY_DETAILS_UNREAD_MESSAGE")?.let { UserEditSave.Failed(it, rowNotUpdated = rowNotUpdated) } ?: UserEditSave.RulesUnavailable
 
     /** The VAT or UTR number that was typed ([TaxIdsSave.change], `sensitiveProfileChangeFields`), then the old copies off. Null: saved. */
     private suspend fun sensitiveStep(session: Session, loaded: EditUserState.Ready, vat: String?, utr: String?, partly: Boolean): UserEditSave? {
@@ -539,7 +543,7 @@ class UserEditor(
         val own = namingOwnCompany(loaded.stored)
         val athome = engine.isHomeOrganization(own, org) ?: return stopped(UserEditSave.RulesUnavailable)
         val elsewhere = !athome && (engine.ownCompanyIsAnother(org, homeOrganizationOf(loaded.stored)) ?: return stopped(UserEditSave.RulesUnavailable))
-        val company = if (athome) CompanyList(loaded.members, loaded.creatorUserId) else companyList(session, loaded) ?: return stopped(UserEditSave.Failed(COMPANY_UNREAD))
+        val company = if (athome) CompanyList(loaded.members, loaded.creatorUserId) else companyList(session, loaded) ?: return stopped(companyUnread())
         val members = company.members
         val storedId = loaded.stored.text("id").orEmpty()
         val planId = membersKeyId(storedId, sameEmailIds(loaded.person), members)
@@ -783,9 +787,6 @@ class UserEditor(
         internal const val RULES_UNAVAILABLE = "Couldn't load the rules — try again"
         private const val NOT_ALLOWED = "This change can't be saved."
         const val NOT_CONFIRMED = "The server did not confirm the save. Check your connection and try again."
-        /** As the website says it (`COMPANY_UNREAD_MESSAGE`), and the iPhone's words for a Super Admin (`UserStore`). */
-        internal const val COMPANY_UNREAD = "This company's details could not be read, so nothing was changed. Try again."
-        internal const val SUPER_ADMIN_STAYS = "The Super Admin cannot be deactivated."
         private val STAFF_LISTS = setOf(STAFF_OPERATIVES, STAFF_MANAGERS)
         internal const val PAY_COPY_UNREAD = "Their pay could not be read, so nothing was saved. Check your connection and save again."
         internal const val ADDRESS_UNREAD = "The other records with this email could not be read, so nothing was saved. Check your connection and save again."

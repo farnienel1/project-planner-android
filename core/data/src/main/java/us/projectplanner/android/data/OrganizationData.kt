@@ -45,6 +45,7 @@ import us.projectplanner.android.rulebook.memberLineManagersCollection
 import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
+import us.projectplanner.android.rulebook.formerLoginReadIds
 import us.projectplanner.android.rulebook.ownReadIdsForAccount
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseClients
@@ -182,6 +183,11 @@ data class ReadViewer(
      * `readPlan.ts`). What `bookingQueryPlan` is given; null (tests only): it is not asked for them.
      */
     val ownManagerBookingIds: List<String>? = null,
+    /**
+     * `formerLoginReadIds` by the [enforcedReads] switch (rulebook 1.194.0, point 93): the logins from before that
+     * [ownBookingIds] leaves out in another company. `bookingQueryPlan` reads each on its own, and a refused one is no bookings.
+     */
+    val formerLoginIds: List<String> = emptyList(),
 )
 
 /**
@@ -656,6 +662,7 @@ class OrganizationData(
         // left out, as web leaves it out (`ownReadIdsFor`): the rules refuse it (known issue #722, P721). Which of them
         // count in the open company is the rulebook's, by the switch that governs each read (known issue #730, P727).
         val own = engine.ownReadIdsForAccount(account(storedIds), rows, org, ownReadsOnly = enforcedReads) ?: return null
+        val former = engine.formerLoginReadIds(account(storedIds), rows, org, ownReadsOnly = enforcedReads) ?: return null
         val ownLeave = engine.ownReadIdsForAccount(account(storedIds), rows, org, ownReadsOnly = operativeOwnLeave) ?: return null
         // A manager site booking is stored under an account, never under an Operatives row or an email (rulebook 1.183.0).
         val ownManager = engine.ownReadIdsForAccount(
@@ -682,6 +689,7 @@ class OrganizationData(
             allOwnBookingIds = all,
             ownLeaveIds = ownLeave,
             ownManagerBookingIds = ownManager,
+            formerLoginIds = former,
         )
     }
 
@@ -776,7 +784,7 @@ class OrganizationData(
         when {
             viewer is ViewerState.RulesUnavailable || start is DownloadStart.RulesUnavailable -> Planned.RulesUnavailable
             viewer !is ViewerState.Ready || start !is DownloadStart.From -> Planned.Loading
-            else -> viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads, it.ownManagerBookingIds) }
+            else -> viewer.viewer.let { engine.bookingQueryPlan(it.viewer, it.ownBookingIds, it.enforcedReads, it.ownManagerBookingIds, it.formerLoginIds) }
                 ?.let { Planned.Ready(it, start.fromMs) } ?: Planned.RulesUnavailable
         }
     }.distinctUntilChanged()

@@ -203,6 +203,7 @@ class TeamTimesheetFactsTest {
         "personIdSet" to { strings("mia") },
         "bookingIdsForAccount" to { strings("mia") },
         "ownReadIdsForAccount" to { strings("mia") },
+        "formerLoginReadIds" to { JsonArray(emptyList()) },
         "bookingLoadStart" to { json("""{"startDayKey":null,"reload":false}""") },
         "bookingQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"bookings"}]}""") },
         "jobQueryPlan" to { json("""{"queries":[{"kind":"all","collection":"projects"},{"kind":"all","collection":"smallWorks"}]}""") },
