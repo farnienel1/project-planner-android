@@ -3,6 +3,8 @@ package us.projectplanner.android.data
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +46,11 @@ import us.projectplanner.android.rulebook.text
 @RunWith(AndroidJUnit4::class)
 class DeadlineRulesEmulatorTest {
     companion object {
+        /** Two weeks from the day the test runs, and a week later: a line is only written for a moment still to come. */
+        private val LONDON = ZoneId.of("Europe/London")
+        private val DUE = LocalDate.now(LONDON).plusDays(14).toString()
+        private val MOVED = LocalDate.now(LONDON).plusDays(21).toString()
+
         private var rig: WriterRulesRig? = null
         private lateinit var admin: WriterRulesRig.Person
         private lateinit var manager: WriterRulesRig.Person
@@ -144,7 +151,7 @@ class DeadlineRulesEmulatorTest {
 
     private fun newId() = UUID.randomUUID().toString().uppercase()
     private fun draft(title: String = "First fix") = DeadlineDraft(
-        title = title, floors = listOf("Ground Floor"), trade = "General", dueDayKey = "2027-01-08", reminder = true,
+        title = title, floors = listOf("Ground Floor"), trade = "General", dueDayKey = DUE, reminder = true,
         people = listOf(DeadlinePerson(operative.uid, "Ollie Operative")),
     )
 
@@ -153,11 +160,11 @@ class DeadlineRulesEmulatorTest {
         val id = newId()
         assertEquals(by, DeadlineSave.Saved(id), site.editor.create(site.session, site.job, id, draft()))
         val made = site.read().single()
-        assertEquals(by, "First fix" to "2027-01-08", made.item.text("title") to made.item.text("dueDayKey"))
+        assertEquals(by, "First fix" to DUE, made.item.text("title") to made.item.text("dueDayKey"))
         assertEquals(by, listOf(operative.uid), site.peopleOnTheJob())
 
-        assertEquals(by, DeadlineSave.Saved(id), site.editor.reschedule(site.session, site.job, made, "2027-01-15", "Weather", ""))
-        assertEquals(by, "2027-01-15", site.read().single().item.text("dueDayKey"))
+        assertEquals(by, DeadlineSave.Saved(id), site.editor.reschedule(site.session, site.job, made, MOVED, "Weather", ""))
+        assertEquals(by, MOVED, site.read().single().item.text("dueDayKey"))
         assertEquals(by, DeadlineSave.Saved(id), site.editor.progress(site.session, site.job, site.read().single(), 75))
         // Pressed on the copy from before the progress was saved: made on the one just saved, so both are kept.
         assertEquals(by, DeadlineSave.Saved(id), site.editor.complete(site.session, site.job, made))
@@ -234,9 +241,9 @@ class DeadlineRulesEmulatorTest {
         assertEquals("Still undated", edited.item.text("title"))
         assertEquals(JsonNull, edited.item["dueMs"])
         assertEquals(DeadlineSave.Refused("Choose a due date."), site.editor.create(site.session, site.job, newId(), undatedForm))
-        assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.reschedule(site.session, site.job, edited, "2027-01-15", "Weather", ""))
+        assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.reschedule(site.session, site.job, edited, MOVED, "Weather", ""))
         val moved = site.read().single()
-        assertEquals("2027-01-15", moved.item.text("dueDayKey"))
+        assertEquals(MOVED, moved.item.text("dueDayKey"))
         val stored = moved.raw as JsonObject
         assertEquals(JsonNull, stored["originalDue"])
         val line = (stored["history"] as JsonArray).map { it as JsonObject }.first { it.text("type") == "rescheduled" }
@@ -286,7 +293,7 @@ class DeadlineRulesEmulatorTest {
             assertEquals("nobody caused it", null, line["actorUserId"])
             assertEquals("it opens the deadline", id, line.text("relatedId"))
         }
-        assertEquals("the due morning, 08:00 in London", 1799395200L, admin.db.document("organizations/${rig().org}/notifications/${lines.last().first}").get().await().getTimestamp("createdAt")?.seconds)
+        assertEquals("the due morning, 08:00 in London", LocalDate.parse(DUE).atTime(8, 0).atZone(LONDON).toEpochSecond(), admin.db.document("organizations/${rig().org}/notifications/${lines.last().first}").get().await().getTimestamp("createdAt")?.seconds)
 
         val due = "organizations/${rig().org}/notifications/${lines.last().first}"
         operative.db.document(due).update(mapOf("isRead" to true, "readAt" to FieldValue.serverTimestamp())).await()
@@ -330,7 +337,7 @@ class DeadlineRulesEmulatorTest {
         assertEquals(by, DeadlineSave.Saved(id), site.withReminders { it.create(site.session, site.job, id, draft()) })
         val before = due().single()
         assertEquals(by, operative.uid, before.second)
-        assertEquals(by, DeadlineSave.Saved(id), site.withReminders { it.reschedule(site.session, site.job, site.read().single(), "2027-01-15", "Weather", "") })
+        assertEquals(by, DeadlineSave.Saved(id), site.withReminders { it.reschedule(site.session, site.job, site.read().single(), MOVED, "Weather", "") })
         val after = due()
         assertEquals("$by: the old line", site.who == manager, before in after)
         assertEquals("$by: one for the new day", listOf(operative.uid), (after - before).map { it.second })
@@ -358,7 +365,7 @@ class DeadlineRulesEmulatorTest {
         val answers = listOf(
             theirs.withNotices { it.create(theirs.session, mine.job, newId(), draft()) },
             theirs.withNotices { it.edit(theirs.session, mine.job, stored, draft("Mine now")) },
-            theirs.withNotices { it.reschedule(theirs.session, mine.job, stored, "2027-01-15", "Weather", "") },
+            theirs.withNotices { it.reschedule(theirs.session, mine.job, stored, MOVED, "Weather", "") },
             theirs.withNotices { it.progress(theirs.session, mine.job, stored, 75) },
             theirs.withNotices { it.complete(theirs.session, mine.job, stored) },
             theirs.withNotices { it.reopen(theirs.session, mine.job, stored) },
