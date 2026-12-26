@@ -211,8 +211,13 @@ class WorkCatalogueData(
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 
-    /** The jobs as they are now, for the job type names still on them (`jobTypeDeleteRefusal`); null when none has answered within [waitMs]. */
-    suspend fun jobsNow(): Live? = withTimeoutOrNull(waitMs) { org.jobs.filterNotNull().first() }
+    /**
+     * The jobs as the server has them now, for the job type names still on them (`jobTypeDeleteRefusal`); null when it has
+     * not answered within [waitMs].
+     */
+    suspend fun jobsNow(): Live? = withTimeoutOrNull(waitMs) {
+        org.jobs.filterNotNull().first { it !is Live.Rows || it.serverAnswered || it.failedSources > 0 }
+    }
 
     /** The firms, in the reader's order, and whether this person manages them. */
     val subcontractors: Flow<CatalogueState<SubcontractorsPage>> = org.subcontractors

@@ -90,8 +90,8 @@ class JobTypesEditor(
     override suspend fun remove(session: Session, name: String, jobs: Live?): JobTypeSave {
         blocked()?.let { return it }
         if (jobs is Live.RulesUnavailable) return JobTypeSave.RulesUnavailable
-        // Some of the jobs, or none this phone knows of, is not "no job has it".
-        val read = (jobs as Live.Rows?)?.takeIf { it.failedSources == 0 && it.notRead() == null }
+        // Some of the jobs, or the ones this phone kept from before, is not "no job has it": the server has to have answered.
+        val read = (jobs as Live.Rows?)?.takeIf { it.failedSources == 0 && it.serverAnswered }
             ?: return engine.textConstant(OFFLINE_MESSAGE)?.let(JobTypeSave::OnlineOnly) ?: JobTypeSave.RulesUnavailable
         val onJobs = engine.jobTypesRecoveredFromJobs(read.stored) ?: return JobTypeSave.RulesUnavailable
         val refusal = engine.jobTypeDeleteRefusal(name, onJobs) ?: return JobTypeSave.RulesUnavailable

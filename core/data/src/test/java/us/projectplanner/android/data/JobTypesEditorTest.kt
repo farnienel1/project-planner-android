@@ -125,6 +125,7 @@ class JobTypesEditorTest {
             "no answer yet" to null,
             "some of the lists failed" to Live.Rows(listOf(obj("{}")), fromCache = false, failedSources = 1, stored = job),
             "none kept, the server silent" to Live.Rows(emptyList(), fromCache = true, failedSources = 0),
+            "the ones kept from before, the server silent" to Live.Rows(listOf(obj("{}")), fromCache = true, failedSources = 0, stored = job),
         )
         for ((why, jobs) in unread) assertEquals(why, JobTypeSave.OnlineOnly(OFFLINE), editor(sink).remove(session, "CAT A", jobs))
         assertEquals(JobTypeSave.RulesUnavailable, editor(sink).remove(session, "CAT A", Live.RulesUnavailable))
