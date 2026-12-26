@@ -25,6 +25,8 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.bookingHoursChangedNotice
 import us.projectplanner.android.rulebook.bookingHoursChangedRecipients
 import us.projectplanner.android.rulebook.bookingTombstonePath
+import us.projectplanner.android.rulebook.claimReportNotSavedMessage
+import us.projectplanner.android.rulebook.claimReportUnknownMessage
 import us.projectplanner.android.rulebook.jobManagerIds
 import us.projectplanner.android.rulebook.notificationCreateFields
 import us.projectplanner.android.rulebook.notificationRelatedId
