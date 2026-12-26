@@ -12,20 +12,25 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,7 +62,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.HolidayTimeSlot
+import us.projectplanner.android.rulebook.LeaveRowStatus
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.booking.PendingSyncBadge
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -71,6 +78,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.spokenAsChosen
+import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
@@ -196,8 +204,8 @@ internal fun PersonLeaveContent(
                         page.adjust?.let { form -> item { AdjustForm(form, adjustReason, adjust) } }
                     }
                     // iOS `bookedLeaveCard`, then `pendingLeaveCard`, above the calendar.
-                    leaveList(page.booked, "personLeave.booked", remove = page.remove { removing = it })
-                    leaveList(page.pending, "personLeave.request", emptyTag = "personLeave.requests.empty")
+                    leaveLines(page.booked, "personLeave.booked", dot = { LeavePalette.Approved }, remove = page.remove { removing = it })
+                    leaveLines(page.pending, "personLeave.request", emptyTag = "personLeave.requests.empty", dot = { LeavePalette.Amber })
                     item { SectionTitle(stringResource(R.string.person_leave_calendar_title), rounded = false) }
                     item { Legend() }
                     item { MonthNavigation(page.monthTitle, onMonth, tag = "personLeave.month") }
@@ -251,8 +259,8 @@ internal fun PersonLeaveContent(
                         }
                     }
                     // iOS `futureApprovedList`, under the calendar.
-                    leaveList(page.upcoming, "personLeave.upcoming", remove = page.remove { removing = it })
-                    leaveList(LeaveListUi(recordsTitle, recordsEmpty, page.records), "personLeave.record", emptyTag = "personLeave.records.empty")
+                    leaveLines(page.upcoming, "personLeave.upcoming", dot = null, remove = page.remove { removing = it })
+                    leaveCards(LeaveListUi(recordsTitle, recordsEmpty, page.records), "personLeave.record", emptyTag = "personLeave.records.empty")
                     if (page.canOpenReport) {
                         item {
                             PPCard(Modifier.padding(top = 12.dp)) {
@@ -308,21 +316,74 @@ private class RowRemove(val ids: Set<String>, val enabled: Boolean, val onlineOn
 private fun PersonLeavePage.Shown.remove(onRemove: (String) -> Unit): RowRemove? =
     bookPanel?.takeIf { it.removeCopy != null }?.let { RowRemove(removable, it.removeEnabled, it.removeOnlineOnlyMessage, onRemove) }
 
-/** A titled list of the person's leave ([LeaveListCard]; as the iPhone's page, no word on who a cancellation waits for), or its empty sentence. */
-private fun LazyListScope.leaveList(list: LeaveListUi, tag: String, emptyTag: String = "$tag.empty", remove: RowRemove? = null) {
+/** Android's own "All annual leave" ([LeaveListCard]; no word on who a cancellation waits for), or its empty sentence. */
+private fun LazyListScope.leaveCards(list: LeaveListUi, tag: String, emptyTag: String) {
     item { SectionTitle(list.title, rounded = false) }
-    if (list.rows.isEmpty()) {
-        item { EmptyCard(list.empty, emptyTag) }
-    } else {
-        // iOS `OnlineOnlyNotice` over the rows: why their ✕ is off.
-        remove?.onlineOnly?.takeIf { list.rows.any { row -> row.id in remove.ids } }?.let { words ->
-            item { Text(words, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(vertical = 4.dp).testTag("$tag.offline")) }
+    if (list.rows.isEmpty()) item { EmptyCard(list.empty, emptyTag) }
+    else items(list.rows, key = { "$tag.${it.id}" }) { row -> LeaveListCard(row, "$tag.${row.id}") }
+}
+
+/**
+ * iOS `leaveListCard` ("Booked annual leave", "Pending requests": a [dot] before each line) and `futureApprovedList`
+ * (null: each line in a thin box): one card with its title, then a plain line for each record with its red ✕, or the empty
+ * sentence. The card is drawn in parts, so that a long list still scrolls to any of its lines.
+ */
+private fun LazyListScope.leaveLines(list: LeaveListUi, tag: String, emptyTag: String = "$tag.empty", dot: (() -> Color)?, remove: RowRemove? = null) {
+    item {
+        LeaveLinesPart(first = true, last = list.rows.isEmpty()) {
+            Text(list.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink, modifier = Modifier.spokenAsHeading())
+            if (list.rows.isEmpty()) Text(list.empty, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag(emptyTag))
+            // iOS `OnlineOnlyNotice` over the rows: why their ✕ is off.
+            remove?.onlineOnly?.takeIf { list.rows.any { row -> row.id in remove.ids } }?.let { words ->
+                Text(words, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.offline"))
+            }
         }
-        items(list.rows, key = { "$tag.${it.id}" }) { row ->
-            LeaveListCard(
-                row, "$tag.${row.id}", actionEnabled = remove?.enabled == true,
-                onRemove = remove?.takeIf { row.id in it.ids }?.let { { it.onRemove(row.id) } },
-            )
+    }
+    itemsIndexed(list.rows, key = { _, row -> "$tag.${row.id}" }) { i, row ->
+        LeaveLinesPart(first = false, last = i == list.rows.lastIndex) {
+            LeaveLine(row, "$tag.${row.id}", dot, remove?.enabled == true, remove?.takeIf { row.id in it.ids }?.let { { it.onRemove(row.id) } })
+        }
+    }
+}
+
+/** One part of a list's card: its top with the title, or a line, 10 under the one before. */
+@Composable
+private fun LeaveLinesPart(first: Boolean, last: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val top = if (first) 20.dp else 0.dp
+    val bottom = if (last) 20.dp else 0.dp
+    Column(
+        Modifier.padding(horizontal = 16.dp).padding(top = if (first) 12.dp else 0.dp).fillMaxWidth()
+            .background(LeavePalette.Card, RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
+            .padding(horizontal = 14.dp).padding(top = if (first) 14.dp else 10.dp, bottom = if (last) 14.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
+    )
+}
+
+/**
+ * A record as the iPhone's plain line: its dates, "Full day" / "AM" / "PM" and the ✕. The list's title says what it is, so
+ * its status word shows only where the title does not say it: a cancellation that waits for a decision.
+ */
+@Composable
+private fun LeaveLine(row: LeaveListRow, tag: String, dot: (() -> Color)?, removeEnabled: Boolean, onRemove: (() -> Unit)?) {
+    val box = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().then(if (dot == null) Modifier.border(1.dp, LeavePalette.Line, box).padding(start = 12.dp, top = 12.dp, bottom = 12.dp) else Modifier).testTag(tag),
+        verticalAlignment = if (dot == null) Alignment.CenterVertically else Alignment.Top,
+    ) {
+        dot?.let { Box(Modifier.padding(top = 5.dp, end = 10.dp).size(8.dp).background(it(), CircleShape)) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (dot == null) 4.dp else 2.dp)) {
+            Text(row.title, style = MaterialTheme.typography.titleSmall, fontWeight = if (dot == null) FontWeight.SemiBold else FontWeight.Medium, color = LeavePalette.Ink, modifier = Modifier.testTag("$tag.title"))
+            Text(row.slot, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.slot"))
+            if (row.status == LeaveRowStatus.CANCELLING) Text(row.statusText, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.testTag("$tag.status"))
+            row.pendingSync?.let { PendingSyncBadge(it, "$tag.pendingSync") }
+        }
+        onRemove?.let {
+            IconButton(onClick = it, enabled = removeEnabled, modifier = Modifier.testTag("$tag.remove")) {
+                Icon(
+                    Icons.Rounded.Cancel, contentDescription = stringResource(if (dot == null) R.string.person_leave_delete_row else R.string.person_leave_remove_row),
+                    tint = if (removeEnabled) LeavePalette.Red else LeavePalette.Ink3, modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }

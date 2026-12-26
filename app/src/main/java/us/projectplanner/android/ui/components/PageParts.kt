@@ -328,6 +328,8 @@ fun PPPage(
     inlineTitle: Boolean = true,
     /** With [inlineTitle]: iOS's small line over the title in the bar ("Settings ›" over "Organisation"). */
     inlineOver: String? = null,
+    /** With [inlineTitle]: a small line under the title in the bar (iOS `warningsNavBar`: the company under "Warnings"). */
+    inlineUnder: String? = null,
     /** The title at the start of the bar, beside the round back button, on the pages that have no iPhone bar ([StartTitleStyle]). */
     startTitle: StartTitleStyle? = null,
     glassBack: Boolean = false,
@@ -393,7 +395,7 @@ fun PPPage(
     val onBack = if (leading != null) null else onBack
     if (refresh != null) {
         PPRefreshBox(refresh, tag, Modifier.fillMaxSize()) {
-            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, titleEnd = titleEnd, titleCard = titleCard, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, barStays = barStays, headerStays = headerStays, listState = listState, body = body)
+            PPPage(title, tag, onBack, subtitle, actions, header, inlineTitle, inlineOver, inlineUnder, startTitle, glassBack, contentSheet, refresh = null, plainBar = plainBar, systemBar = systemBar, systemBarTitle = systemBarTitle, titleEnd = titleEnd, titleCard = titleCard, systemBarPage = systemBarPage, roundedTitle = roundedTitle, leading = leading, barStays = barStays, headerStays = headerStays, listState = listState, body = body)
         }
         return
     }
@@ -437,7 +439,7 @@ fun PPPage(
                     if (under) header()
                     return@Column
                 }
-                if (bar) NavyBar(start, if (inlineTitle) ({ InlineTitle(title, tag, inlineOver) }) else null, actions, Modifier.fillMaxWidth().heightIn(min = 44.dp))
+                if (bar) NavyBar(start, if (inlineTitle) ({ InlineTitle(title, tag, inlineOver, inlineUnder) }) else null, actions, Modifier.fillMaxWidth().heightIn(min = 44.dp))
                 if (!under) return@Column
                 if (!inlineTitle) Text(title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, fontFamily = if (roundedTitle) PPFont.Rounded else null, color = Color.White, modifier = Modifier.spokenAsHeading().testTag("$tag.title"))
                 subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPColor.OnNavySecondary) }
@@ -701,11 +703,12 @@ internal fun barButtonFontSize(): TextUnit = with(LocalDensity.current) { (17.dp
  * text a long title ("Sign-in & password", "Delete your account?") still fits the bar of a small phone.
  */
 @Composable
-private fun InlineTitle(title: String, tag: String, over: String?) {
-    val (size, small) = with(LocalDensity.current) { 17.dp.toSp() to 11.dp.toSp() }
+private fun InlineTitle(title: String, tag: String, over: String?, under: String?) {
+    val (size, small, caption) = with(LocalDensity.current) { Triple(17.dp.toSp(), 11.dp.toSp(), 12.dp.toSp()) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         over?.let { Text(it, fontSize = small, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary, maxLines = 1, modifier = Modifier.testTag("$tag.overTitle")) }
         Text(title, fontSize = size, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.spokenAsHeading().testTag("$tag.title"))
+        under?.let { Text(it, fontSize = caption, color = PPColor.OnNavySecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("$tag.underTitle")) }
     }
 }
 

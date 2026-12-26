@@ -54,6 +54,7 @@ import us.projectplanner.android.ui.overview.overviewDaysToLoad
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 
 /** Why a pin set from the unplaced list was not saved, worded by the screen. */
@@ -157,6 +158,20 @@ data class SiteMapUi(
  * day at a time by `addCalendarDayKeys`; the tapped job's figures ([siteMapJobDay]); and a pin set by hand
  * ([JobEditor.setPin]). The day's bookings are asked for through the shared data (`need`).
  */
+/**
+ * What was last worked out for one question: it stands while the same is worked out again after the app was away for some
+ * seconds (known issue #1241), never for another question nor over "Couldn't load the rules".
+ */
+internal class LastAnswer<K : Any, T> {
+    private val kept = AtomicReference<Pair<K, PageState<T>>?>(null)
+
+    fun of(question: K): PageState<T> = kept.get()?.takeIf { it.first == question }?.second ?: PageState.Loading
+
+    fun over(question: K, answers: Flow<PageState<T>>): Flow<PageState<T>> = answers
+        .onStart { emit(PageState.Loading) }
+        .map { next -> if (next == PageState.Loading) of(question) else next.also { kept.set((question to it).takeIf { next is PageState.Ready }) } }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SiteMapViewModel @Inject constructor(
@@ -197,18 +212,19 @@ class SiteMapViewModel @Inject constructor(
     private val page: Flow<SiteState<SiteMapPage>> = combine(source, noDay) { s, failed -> s to failed }
         .flatMapLatest { (s, failed) -> if (failed) flowOf(SiteState.RulesUnavailable) else s?.map?.page ?: flowOf(SiteState.Loading) }
 
+    private val lastDay = LastAnswer<Any, SiteMapJobDay>()
+
     /** The tapped job's figures: only worked out while a job is chosen (they are the whole Daily Overview's). */
     private val jobDay: Flow<PageState<SiteMapJobDay>> = combine(overview.filterNotNull(), selected, day) { overview, id, key -> Triple(overview, id, key) }
         .distinctUntilChanged()
         .flatMapLatest { (overview, id, key) ->
             val s = source.value
             if (s == null || id == null || key == null) return@flatMapLatest flowOf(PageState.Loading)
-            combine(overview.day(key), s.org.jobs, s.org.managers) { state, jobs, managers -> Triple(state, jobs, managers) }
-                .mapLatest { (state, jobs, managers) -> figures(s, id, state, jobs, managers) }
-                .onStart { emit(PageState.Loading) }
+            lastDay.over(Triple(overview, id, key), combine(overview.day(key), s.org.jobs, s.org.managers) { state, jobs, managers -> Triple(state, jobs, managers) }
+                .mapLatest { (state, jobs, managers) -> figures(s, id, state, jobs, managers) })
         }
 
-    val ui: StateFlow<SiteMapUi> = combine(page, completed, selected, jobDay.onStart { emit(PageState.Loading) }, pins.state) { p, done, id, figures, pin ->
+    val ui: StateFlow<SiteMapUi> = combine(page, completed, selected, jobDay.onStart { emit(lastDay.of(Triple(overview.value, selected.value, day.value))) }, pins.state) { p, done, id, figures, pin ->
         SiteMapUi(p.asPage(), done, id, figures, pin.draft, pin.notSaved)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SiteMapUi(PageState.Loading))
 

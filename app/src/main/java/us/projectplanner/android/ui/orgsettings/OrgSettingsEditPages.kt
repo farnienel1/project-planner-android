@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -237,8 +238,9 @@ internal fun OrgSettingsEditContent(
         }
         // iOS pushes that list, so the page under it stays where it was scrolled to.
         PageUnderSheet(covered = choosing) {
-            WithSaveBar(
-                bar = {
+            // iOS Currency: "Save currency" stands at the end of the page, with no bar under it.
+            val saveInPage = section == OrgSection.Currency
+            val saveBar: @Composable () -> Unit = {
                     // Waiting for the server (known issue #128): no "Saving…" spinner; Save stays off until the server answers.
                     val waiting = edit.notes[page] is OrgNote.WaitingForServer
                     // Company details: off while a picked logo is still copied or checked, so Save never drops it, and while a
@@ -254,11 +256,13 @@ internal fun OrgSettingsEditContent(
                         },
                         tag = "$tag.save",
                         blockedMessage = blocked,
+                        title = stringResource(if (saveInPage) R.string.org_edit_save_currency else R.string.own_save),
+                        inPage = saveInPage,
                         // iOS: Working hours and Currency have a Save of their own, without the bar's sentence.
                         tellsWhatSaveDoes = !waiting && section != OrgSection.Hours && section != OrgSection.Currency,
                     )
-                },
-            ) {
+            }
+            WithSaveBar(bar = { if (!saveInPage) saveBar() }) {
                 // iOS: only the Warnings page has the navy header with its subtitle; the others the flat bar.
                 val navyHeader = section == OrgSection.Warnings
                 PPPage(
@@ -286,7 +290,9 @@ internal fun OrgSettingsEditContent(
                         OrgSection.Warnings -> warningsPage(settings, edit, base, actions, tag, people, onOpenList = { picking = true }, onSetUpRuns = { onOpenSection(OrgSection.PayRuns) })
                         OrgSection.Leave -> leavePage(edit, base, actions, tag)
                     }
-                    edit.notes[page]?.let { note -> item { NoteLine(note, page, "$tag.note") } }
+                    // iOS says nothing after these pages' Save: it turns grey (known issue #942).
+                    edit.notes[page]?.takeUnless { it == OrgNote.Saved && section in SilentSaves }?.let { note -> item { NoteLine(note, page, "$tag.note") } }
+                    if (saveInPage) item { saveBar() }
                 }
                 AbbreviationLimit(edit.abbreviationLimits)
             }
@@ -357,6 +363,9 @@ internal fun OrgSection.titleRes(): Int = when (this) {
     OrgSection.CutOff -> R.string.org_material_cut_off
     OrgSection.PayRuns -> R.string.org_payment_runs
 }
+
+/** The pages whose iPhone twin only greys its Save once saved (`OrganisationInvoicingSettingsView` and its like). */
+private val SilentSaves = setOf(OrgSection.PayRuns, OrgSection.CutOff, OrgSection.Leave, OrgSection.Schedule)
 
 @Composable
 private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String) {
@@ -593,10 +602,7 @@ private fun LazyListScope.leavePage(edit: OrgEditState, base: OrgSettingsEditBas
     item { SettingsFooter(stringResource(R.string.org_edit_leave_year_help)) }
     item {
         SettingsCard {
-            val months = (1..12).map { OrgChoice(it.toString(), monthLong(it)) }
-            ChoiceRow(stringResource(R.string.org_edit_leave_starts), months, d.startMonth.toString(), "$tag.start", enabled, valueColor = MenuBlue) { it.toIntOrNull()?.let(actions.leaveStart) }
-            CardDivider()
-            ChoiceRow(stringResource(R.string.org_edit_leave_ends), months, d.endMonth.toString(), "$tag.end", enabled, valueColor = MenuBlue) { it.toIntOrNull()?.let(actions.leaveEnd) }
+            LeaveYearMonths(d.startMonth, d.endMonth, tag, enabled, actions)
             CardDivider()
             Text(
                 stringResource(R.string.org_leave_year_value, monthLong(d.startMonth), monthLong(d.endMonth)),
@@ -911,6 +917,44 @@ private fun ChoiceRow(
             choices.forEach { c ->
                 DropdownMenuItem(text = { Text(c.title) }, onClick = { open = false; onPick(c.id) }, modifier = Modifier.testTag("$tag.${c.id}"))
             }
+        }
+    }
+}
+
+/**
+ * iOS `HStack(alignment: .bottom)`: "Starts" over its month, "→", "Ends" over its month; one under the other at large text,
+ * where two months do not fit beside each other.
+ */
+@Composable
+private fun LeaveYearMonths(start: Int, end: Int, tag: String, enabled: Boolean, actions: OrgEditActions) {
+    val starts: @Composable (Modifier) -> Unit = { m -> MonthMenu(stringResource(R.string.org_edit_leave_starts), start, "$tag.start", enabled, m, actions.leaveStart) }
+    val ends: @Composable (Modifier) -> Unit = { m -> MonthMenu(stringResource(R.string.org_edit_leave_ends), end, "$tag.end", enabled, m, actions.leaveEnd) }
+    if (LocalDensity.current.fontScale > 1.3f) {
+        Column {
+            starts(Modifier.fillMaxWidth())
+            ends(Modifier.fillMaxWidth())
+        }
+    } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        starts(Modifier.weight(1f))
+        Text("→", style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink2, modifier = Modifier.padding(bottom = 10.dp).clearAndSetSemantics {})
+        ends(Modifier.weight(1f))
+    }
+}
+
+/** iOS `monthMenu`: the title small over the month's menu. */
+@Composable
+private fun MonthMenu(title: String, selected: Int, tag: String, enabled: Boolean, modifier: Modifier, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Column(
+            Modifier.fillMaxWidth().clickable(enabled = enabled) { open = true }.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 10.dp).testTag(tag),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink2)
+            MenuValue(monthLong(selected), MenuBlue, enabled)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (month in 1..12) DropdownMenuItem(text = { Text(monthLong(month)) }, onClick = { open = false; onPick(month) }, modifier = Modifier.testTag("$tag.$month"))
         }
     }
 }

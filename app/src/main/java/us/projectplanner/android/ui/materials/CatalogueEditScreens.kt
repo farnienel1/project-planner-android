@@ -235,10 +235,13 @@ internal fun CatalogueEditorContent(
         onBack = null,
         inlineTitle = true,
         barStays = true,
-        actions = {
+        // iOS: Cancel at the start of the bar, Save at its end.
+        leading = {
             TextButton(onClick = onCancel, modifier = Modifier.testTag("catalogueEditor.cancel")) {
                 Text(stringResource(R.string.catalogue_cancel), color = Color.White)
             }
+        },
+        actions = {
             TextButton(onClick = onSave, enabled = ui.saveEnabled, modifier = Modifier.testTag("catalogueEditor.save")) {
                 Text(stringResource(R.string.catalogue_save), color = if (ui.saveEnabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
             }

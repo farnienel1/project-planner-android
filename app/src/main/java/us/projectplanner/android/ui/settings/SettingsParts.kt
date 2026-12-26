@@ -204,6 +204,15 @@ fun ValueRow(title: String, value: String?, tag: String? = null, valueColor: Col
     }
 }
 
+/** A line of its own with nothing at its end (iOS's plain `Text` in a card): never the "—" of a value that is missing. */
+@Composable
+fun TitleRow(title: String, tag: String) {
+    Text(
+        title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag(tag),
+    )
+}
+
 /** A title, an optional subtitle, and a switch that shows the stored value. Read only this round: it can't be changed. */
 @Composable
 fun ReadOnlySwitchRow(title: String, on: Boolean, tag: String, subtitle: String? = null) {

@@ -54,6 +54,9 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import org.junit.Assert.assertNotEquals
 
 /** The sub contractor list's search, trades and "+", a firm's Edit, Add and rows, and the two sheets (parity A46). Words as iOS `SubcontractorsView`. */
 @RunWith(AndroidJUnit4::class)
@@ -161,6 +164,18 @@ class SubcontractorFirmEditContentTest {
         val name = text(person).getUnclippedBoundsInRoot()
         assertTrue("the email has about half the line: $email beside $name", email.right - email.left >= (name.right - name.left) * 0.75f)
         text("al.ash@bolt.co.uk").assertTextNotCut()
+    }
+
+    /** Known issue #963 (1), iOS `contactRow(family:)`: Website and Address have a tile colour each. */
+    @Test fun aFirmsWebsiteAndAddressHaveTheirOwnColours() {
+        rule.setContent { FirmContent(PageState.Ready(bolt), {}, onEdit = null, onAddOperative = null, onOperative = null) }
+        val (website, address) = listOf("firm.website", "firm.address").map { tag ->
+            rule.onNodeWithTag("firm.page").performScrollToNode(hasTestTag(tag))
+            val image = rule.onNodeWithTag(tag).captureToImage().toPixelMap()
+            // Inside the tile, beside its symbol.
+            image[with(rule.density) { 18.dp.roundToPx() }, image.height / 2]
+        }
+        assertNotEquals(website, address)
     }
 
     @Test fun aFirmOpensItsSheetsOnlyForWhoMayChangeIt() {

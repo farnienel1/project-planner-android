@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.warnings
 
 import androidx.compose.runtime.CompositionLocalProvider
+import us.projectplanner.android.data.WarningsNotChecked
 import us.projectplanner.android.data.WarningsScanDays
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
@@ -19,6 +20,8 @@ import us.projectplanner.android.rulebook.WarningActionLabels
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsEnabled
@@ -705,8 +708,8 @@ class WarningsContentTest {
         scrollTo("warnings.clash.b1|b2.approve.noRules")
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.noRules").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("warnings.clash.b1|b2.approve").assertDoesNotExist()
-        scrollTo("warnings.approved.old.noRules")
-        rule.onNodeWithTag("warnings.approved.old.noRules").assertTextEquals("Couldn't load the rules — try again")
+        scrollTo("warnings.approved.noRules")
+        rule.onNodeWithTag("warnings.approved.noRules").assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithTag("warnings.approved.old.unapprove").assertDoesNotExist()
     }
 
@@ -783,9 +786,65 @@ class WarningsContentTest {
         rule.onNodeWithTag("warnings.clash.b1|b2.approve.offline").assertIsDisplayed()
         // Scroll to the reason itself: it sits under Un-approve, so scrolling only to the button can leave it just
         // below the fold now that a clash card is taller ("Open daily overview", CI 21 Dec).
-        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.old.offline"))
+        rule.onNodeWithTag("warnings.page").performScrollToNode(hasTestTag("warnings.approved.offline"))
         rule.onNodeWithTag("warnings.approved.old.unapprove").assertIsNotEnabled()
-        rule.onNodeWithTag("warnings.approved.old.offline").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.approved.offline").assertIsDisplayed()
+    }
+
+    /** Known issue #1030: the iPhone gives the reason once under the list, not under every approved clash. */
+    @Test fun offlineTheApprovedClashesSayWhyOnce() {
+        val other = ClashCard("b7|b8", "operative", "2026-12-02", "Ollie Op", emptyList())
+        show(WarningsUi.Ready(emptyList(), listOf(old, other), "oldest", null, false, approveGate = offline))
+        scrollTo("warnings.approved.offline")
+        rule.onAllNodesWithText("Connect to the internet to change this").assertCountEquals(1)
+    }
+
+    /** Known issue #360: bookings that can't be read leave the last list, and the page says why in the iPhone's words. */
+    @Test fun aListThatCouldNotBeCheckedStaysAndSaysWhy() {
+        val why = mutableStateOf<WarningsNotChecked>(WarningsNotChecked.Bookings)
+        rule.setContent {
+            WarningsContent(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, notChecked = why.value), onClose = {}, onSort = {}, actions = actions)
+        }
+        rule.onNodeWithText("Bookings could not be loaded, so warnings were not checked. Check your connection and tap Refresh.").assertIsDisplayed()
+        scrollTo("warnings.clash.b1|b2")
+        rule.onNodeWithTag("warnings.clash.b1|b2").assertIsDisplayed()
+        rule.runOnIdle { why.value = WarningsNotChecked.Rules("clashScanDays") }
+        scrollTo("warnings.incompleteData")
+        rule.onNodeWithTag("warnings.incompleteData.noRules").assertTextEquals("Couldn't load the rules — try again")
+    }
+
+    /** With no list to keep: the reason, and never "No active warnings". */
+    @Test fun nothingCheckedYetIsNotAllClear() {
+        show(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, notChecked = WarningsNotChecked.ManagerSchedules))
+        rule.onNodeWithText("Manager schedules could not be loaded, so warnings were not checked. Check your connection and tap Refresh.").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+        rule.onNodeWithText("No active warnings").assertDoesNotExist()
+    }
+
+    @Test fun theReasonStaysReadableUnderEachCondition() {
+        rule.showUnderEachCondition(content = {
+            WarningsContent(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, notChecked = WarningsNotChecked.Bookings), onClose = {}, onSort = {}, actions = actions, organisationName = "Acme Builds")
+        }) {
+            rule.onNodeWithTag("warnings.incompleteData").assertUsable()
+            rule.assertTextsNotCut("warnings.incompleteData")
+        }
+    }
+
+    /** Known issue #281 (3), iOS `warningsNavBar`: "Done", the small title over the company, Refresh; all in sight however far the list is scrolled. */
+    @Test fun theBarStaysWhileTheListScrolls() {
+        var closed = 0
+        rule.setContent {
+            WarningsContent(
+                WarningsUi.Ready(listOf(clash, threeAtOnce, material, qualification), listOf(old), "oldest", null, false, cards = cards()),
+                onClose = { closed++ }, onSort = {}, actions = actions, organisationName = "Acme Builds",
+            )
+        }
+        scrollTo("warnings.approved.old")
+        rule.onNodeWithTag("warnings.title").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.underTitle").assertIsDisplayed().assertTextEquals("Acme Builds")
+        rule.onNodeWithTag("warnings.refresh").assertIsDisplayed()
+        rule.onNodeWithText("Done").assertIsDisplayed().performClick()
+        assertEquals(1, closed)
     }
 
     @Test fun unapproveAsksWithTheKeyAndSpinsWhileItRuns() {
@@ -1249,7 +1308,7 @@ class WarningsContentTest {
                 )
             }
         }
-        for (tag in listOf("warnings.clash.b1|b2.approve.retry", "warnings.approved.old.retry")) {
+        for (tag in listOf("warnings.clash.b1|b2.approve.retry", "warnings.approved.retry")) {
             scrollTo(tag)
             rule.onNodeWithTag(tag).performClick()
         }

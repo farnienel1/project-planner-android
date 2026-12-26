@@ -2,6 +2,8 @@
 <resources>
     <!-- Organisation settings saves (wave 6 slice 1, A70–A76). Words from the iOS pages where iOS has them. -->
     <string name="org_edit_saved">Saved.</string>
+    <!-- iOS `OrganisationCurrencyView`: the button at the end of the page. -->
+    <string name="org_edit_save_currency">Save currency</string>
     <string name="org_edit_not_allowed">Only an admin can change organisation settings.</string>
 
     <!-- Company details (iOS CompanyDetailsEditView) -->

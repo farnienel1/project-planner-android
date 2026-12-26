@@ -33,6 +33,7 @@ import us.projectplanner.android.data.CatalogueUploadPhase
 import us.projectplanner.android.data.CatalogueUploadProgress
 import us.projectplanner.android.data.CatalogueUploadRunner
 import kotlin.math.roundToInt
+import androidx.compose.ui.test.performScrollTo
 
 /**
  * The catalogue's "Upload / Download" page (parity A50; iOS `MaterialCatalogueBulkImportView`). Words as iOS; the row
@@ -253,7 +254,8 @@ class CatalogueCsvContentTest {
         rule.onNodeWithTag("catalogueCsv.summary.removed").assertTextEquals("1")
         rule.onNodeWithTag("catalogueCsv.summary.duplicates").assertTextEquals("1")
         rule.onNodeWithText("Duplicates skipped").assertIsDisplayed()
-        rule.onNodeWithTag("catalogueCsv.summary.done").assertTextEquals("Done").performClick()
+        // The box scrolls, so Done is in reach on its side at the largest text (known issue #980 (4)).
+        rule.onNodeWithTag("catalogueCsv.summary.done").performScrollTo().assertTextEquals("Done").performClick()
         assertEquals(listOf("close", "back"), taps)
     }
 

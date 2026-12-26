@@ -59,6 +59,8 @@
     <string name="schedule_hours_standard">Standard %1$s–%2$s</string>
     <string name="schedule_hours_standard_paid">Standard %1$s–%2$s · %3$s hrs</string>
     <string name="schedule_hours_unit">hrs</string>
+    <!-- iOS `ScheduleHoursTimelineBar.centerLabel`: "8h", small on the bar. -->
+    <string name="schedule_hours_on_bar">%1$sh</string>
     <string name="schedule_hours_break">%1$s-minute unpaid break (%2$s–%3$s)</string>
     <string name="schedule_booking_subtitle">%1$s – %2$s · %3$s</string>
     <string name="schedule_ot_chip">OT %1$s</string>
@@ -104,6 +106,9 @@
     <!-- Over the Warnings list when some checks' rules had no answer, never guessed. The iPhone's "… so warnings were not checked. Pull
          to refresh." (`WarningsDataCompleteness`), naming the checks; the button on the bar is Refresh. -->
     <string name="warnings_checks_skipped">Some warnings were not checked: %1$s. Tap Refresh to try again.</string>
+    <!-- iOS `WarningsDataCompleteness.blockingReason`, over the last whole list; the iPhone's "pull to refresh" is the bar's Refresh here. -->
+    <string name="warnings_bookings_not_read">Bookings could not be loaded, so warnings were not checked. Check your connection and tap Refresh.</string>
+    <string name="warnings_schedules_not_read">Manager schedules could not be loaded, so warnings were not checked. Check your connection and tap Refresh.</string>
     <!-- Android only: a check still loading its own records; the rest of the list is shown meanwhile. -->
     <string name="warnings_checks_waiting">Still checking: %1$s.</string>
     <!-- iOS `WarningsHeroCard` PPStat labels and `WarningPriorityBadge` words, over the rulebook's `severity` (P380). -->

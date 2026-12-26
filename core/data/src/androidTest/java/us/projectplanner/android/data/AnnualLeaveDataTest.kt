@@ -35,6 +35,8 @@ import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Annual leave from stored documents, through the readers and the leave rules (RULEBOOK §9), as the app runs them.
@@ -699,6 +701,30 @@ class AnnualLeaveDataTest {
         val shown = ready(states.last())!!.balance as LeaveBalance.Shown
         assertEquals("+2 days", shown.adjustmentLabel)
         assertEquals(21.5, (shown.balance["remaining"] as JsonPrimitive).content.toDouble(), 0.0001)
+    }
+
+    /**
+     * Known issue #1241: after some seconds away the lists are read again, and the balance stands meanwhile. Here the second
+     * read of the adjustments never answers and the wait can't run out: without the last answer the balance would end "waiting".
+     */
+    @Test fun theBalanceStandsWhileItIsReadAgain() = runTest(timeout = 120.seconds) {
+        val stored = Listener(adjusted)
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val once = object : PlannedListener by stored {
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+                if (queries.any { it.collection == "annualLeaveAdjustments" } && reads.incrementAndGet() > 1) kotlinx.coroutines.flow.flow { awaitCancellation() }
+                else stored.listen(organizationId, queries, dateFromMs)
+        }
+        val data = data("ollie", adjusted, once, waitMs = NEVER_MS)
+        val before = ready(data.state(0).first { ready(it)?.balance is LeaveBalance.Shown })!!.balance
+        withContext(Dispatchers.Default) {
+            delay(6_000)
+            // What was last shown is there first; what the second read leaves on the page is what counts.
+            val shown = mutableListOf<LeaveBalance?>()
+            withTimeoutOrNull(15_000) { data.state(0).collect { state -> ready(state)?.let { shown += it.balance } } }
+            assertEquals(before, shown.last())
+        }
+        assertTrue("read again", reads.get() > 1)
     }
 
     @Test fun adjustmentsOnlyFromAnEmptyCacheAreSaidToHaveFailed() = runTest(timeout = 120.seconds) {

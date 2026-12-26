@@ -573,6 +573,7 @@ class OrgSettingsEditController(
         currentSchedule() ?: return
         val text = mutable.value.newItem
         if (text.isBlank()) return
+        // iOS `addCustomItem`: `customItems.sort()` once the new one is in.
         mutable.update { it.copy(newItem = "") }
         val generation = discards
         scope.launch {
@@ -583,7 +584,7 @@ class OrgSettingsEditController(
             fun page() = mutable.value.schedule ?: written?.takeIf { base?.scheduleOptions == storedThen } ?: currentSchedule()
             while (true) {
                 val now = page() ?: return@launch
-                val added = now.copy(customItems = now.customItems + text, customItemEnabled = mapOf(text to true) + now.customItemEnabled)
+                val added = now.copy(customItems = (now.customItems + text.trim()).sorted(), customItemEnabled = mapOf(text.trim() to true) + now.customItemEnabled)
                 val cleaned = saves.cleanedScheduleOptions(added)
                 // Discarded while the rulebook answered: the item is dropped.
                 if (generation != discards) return@launch

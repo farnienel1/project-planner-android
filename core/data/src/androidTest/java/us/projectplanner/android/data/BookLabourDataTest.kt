@@ -277,6 +277,7 @@ class BookLabourDataTest {
     @Test fun bookYourselfListsTheViewerAloneAndBooksAManagerScheduleBooking() = runTest(timeout = 120.seconds) {
         val session = adminSession()
         val (data, snap) = ready(session, selfBooking = true)
+        assertEquals("the iPhone's day, with its year", "8 Dec 2026", snap.dayLine)
         val me = snap.candidates.single()
         assertEquals("admin-uid", me.userId)
         assertTrue(!me.labour)

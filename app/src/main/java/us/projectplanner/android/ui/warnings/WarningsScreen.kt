@@ -38,6 +38,7 @@ import us.projectplanner.android.data.CardWords
 import us.projectplanner.android.data.NoticeCard
 import us.projectplanner.android.data.NoticeRow
 import us.projectplanner.android.data.WarningsData
+import us.projectplanner.android.data.WarningsNotChecked
 import us.projectplanner.android.data.WarningsWords
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -109,6 +111,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StripeCard
+import us.projectplanner.android.ui.components.barButtonFontSize
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -260,8 +263,16 @@ internal fun WarningsContent(
         PPPage(
             title = stringResource(R.string.warnings_title),
             tag = "warnings",
-            onBack = onClose,
-            subtitle = organisationName?.takeIf { it.isNotBlank() },
+            onBack = null,
+            // iOS `warningsNavBar`: "Done", the small title with the company under it, Refresh and the gear, all kept in sight.
+            leading = {
+                TextButton(onClick = onClose, modifier = Modifier.testTag("warnings.back")) {
+                    Text(stringResource(R.string.inbox_done), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = barButtonFontSize(), maxLines = 1)
+                }
+            },
+            inlineUnder = organisationName?.takeIf { it.isNotBlank() },
+            barStays = true,
+            headerStays = false,
             actions = {
                 RefreshButton(refreshing, onRefresh)
                 if (onSettings != null) SettingsGear(onSettings)
@@ -270,6 +281,7 @@ internal fun WarningsContent(
             // #215 owner question 2; PPHomeComponents.swift:78–92).
             contentSheet = true,
             header = {
+                ready?.notChecked?.let { WarningsNotCheckedNote(it) }
                 // iOS draws the hero only while there are active warnings (`warningsScroll`); `emptyState` has none.
                 if (ready != null && ready.active.isNotEmpty()) WarningsHero(ready)
             },
@@ -286,6 +298,8 @@ internal fun WarningsContent(
                     // With checks that could not run, "No active warnings" would be a guess: only the note above.
                     // Nor from this phone's copy alone, or with a list that could not be read (Home's chip says "–" then).
                     if (refreshing) item { WarningsLoading(scanning = true) }
+                    // iOS `.incomplete`: the reason on the navy and nothing under it.
+                    else if (r.notChecked != null) return@stateItems
                     else if (r.skipped.isEmpty() && r.waiting.isEmpty()) item { if (r.offline) WarningsNotKnown() else WarningsEmpty(r.words) }
                     r.fallbackNotice?.let { text ->
                         item { Text(text, style = MaterialTheme.typography.bodySmall, color = PPInk.AmberText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("warnings.fallback")) }
@@ -344,6 +358,30 @@ internal fun WarningsContent(
     }
 }
 
+/**
+ * iOS `incompleteDataBanner`: why the list is the last whole one, on the navy over it. Without a rulebook answer the usual words
+ * with their Try again.
+ */
+@Composable
+private fun WarningsNotCheckedNote(why: WarningsNotChecked) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier.padding(top = 8.dp, bottom = 8.dp).fillMaxWidth().background(PPColor.OnNavyFill, shape).border(0.5.dp, PPColor.OnNavyStroke, shape).padding(12.dp)
+            .testTag("warnings.incompleteData"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = PPColor.WarningAmber, modifier = Modifier.size(16.dp))
+        val style = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+        val words = when (why) {
+            WarningsNotChecked.Bookings -> R.string.warnings_bookings_not_read
+            WarningsNotChecked.ManagerSchedules -> R.string.warnings_schedules_not_read
+            is WarningsNotChecked.Rules -> null
+        }
+        if (words != null) Text(stringResource(words), style = style, color = Color.White.copy(alpha = 0.9f))
+        else RulesUnavailableRow("warnings.incompleteData", modifier = Modifier, onNavy = true, style = style, wordsTag = "warnings.incompleteData.noRules")
+    }
+}
+
 /** The small secondary line under "Couldn't load the rules — try again": "Details: organisation document". */
 @Composable
 private fun WarningsFailureDetail(detail: String) {
@@ -396,6 +434,8 @@ private fun LazyListScope.approvedItems(r: WarningsUi.Ready, actions: WarningsCo
         Text(stringResource(R.string.warnings_approved_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp))
     }
     for (card in r.approved) item(key = "ok-${card.cardId}") { ApprovedRow(card, r, onUnapprove = { actions.onUnapprove(card.cardId) }) }
+    // Once under them all, as iOS (`offlinePolicy.onlineOnlyMessage`), not under every row.
+    if (r.approveGate != ActionGate.Enabled) item { Box(Modifier.padding(horizontal = 20.dp)) { GateReason(r.approveGate, "warnings.approved") } }
 }
 
 /**
@@ -765,7 +805,6 @@ private fun ApprovedRow(card: ClashCard, r: WarningsUi.Ready, onUnapprove: () ->
                     }
                 }
             }
-            GateReason(r.approveGate, "warnings.approved.${card.cardId}")
         }
     }
 }

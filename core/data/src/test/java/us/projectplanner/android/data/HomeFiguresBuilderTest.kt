@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -25,6 +27,24 @@ import us.projectplanner.android.rulebook.HomeOverviewPill
  * constants; the test checks that Kotlin only passes inputs, shows the answers and counts nothing itself.
  */
 class HomeFiguresBuilderTest {
+    /** Known issue #1241: read again after some seconds away, the figures do not go back to loading, so the open ⚙ sheet stays. */
+    @Test fun theFiguresStandWhileTheListsAreReadAgain() = runTest {
+        val loading = HomeHeader(HomeFiguresState.Loading, HomeChips())
+        val shown = HomeHeader(HomeFiguresState.Ready(emptyList(), "On track", customise = null, fromCache = false), HomeChips())
+        val noRules = HomeHeader(HomeFiguresState.RulesUnavailable, HomeChips())
+        val read = MutableStateFlow(loading)
+        val figures = read.figuresStand()
+        assertEquals(loading, figures.first())
+        read.value = shown
+        assertEquals(shown, figures.first())
+        read.value = loading
+        assertEquals("the lists are read again", shown, figures.first())
+        read.value = noRules
+        assertEquals(noRules, figures.first())
+        read.value = loading
+        assertEquals(loading, figures.first())
+    }
+
     private fun obj(vararg pairs: Pair<String, Any?>) = JsonObject(pairs.associate { (k, v) -> k to json(v) })
 
     private fun json(v: Any?): JsonElement = when (v) {
