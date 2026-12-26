@@ -185,8 +185,8 @@ class WalkOperativeTest : WalkRig() {
         }
         if (swipedAway) swipeAway()
         step(id, "The app opened again, the same timesheet; aeroplane mode off; Retry") { offlineTimesheet(words) }
-        // Whatever the step found, the phone is back online for the rest.
-        if (phone.isInAeroplaneMode()) phone.aeroplaneMode(false)
+        // Whatever the step found, the phone is back online for the rest. Not when this run left the step out: it may be the other's.
+        if (isDone(id) && phone.isInAeroplaneMode()) phone.aeroplaneMode(false)
     }
 
     /** Step 11a: no total from what the phone happens to hold, the reason and Retry; then the network and the figures again. */
