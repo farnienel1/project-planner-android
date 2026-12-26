@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -599,11 +600,37 @@ class UserDeleterTest {
         assertTrue(s.jobs.isEmpty())
     }
 
+    /** The person is gone and the signal goes before their bookings: the rest waits for the phone to be back, and is done. */
+    @Test
+    fun aDeleteTheSignalCutOffIsFinished() = runTest {
+        val online = MutableStateFlow(true)
+        val s = setup()
+        s.sink.transactionErrors += Refusal("unavailable")
+        s.sink.beforeTransaction = { if (it == 1) online.value = false }
+        val deleter = UserDeleter(s.engine, FirestoreWriter(s.engine, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(s.jobs), online)
+        val result = async { deleter.delete(session, loaded()) }
+        runCurrent()
+        assertFalse("it waits for the phone to be back", result.isCompleted)
+        online.value = true
+        runCurrent()
+        assertEquals(UserDeleteResult.Deleted(null), result.await())
+        assertEquals("the bookings once more, and nothing else again", 2, s.sink.transactionRuns)
+        assertEquals(1, s.sink.paths().count { "users/o1" in it })
+        // Not back in time: what is left is said.
+        val gone = setup()
+        gone.sink.transactionErrors += Refusal("unavailable")
+        gone.sink.beforeTransaction = { online.value = false }
+        val stopped = UserDeleter(gone.engine, FirestoreWriter(gone.engine, gone.sink, PendingWrites(), waitMillis = 1_000), gone.reads, jobsRecorder(gone.jobs), online).delete(session, loaded())
+        assertFalse((stopped as UserDeleteResult.Deleted).complete)
+        assertEquals(1, gone.sink.transactionRuns)
+    }
+
     /** iOS `PersonDeleteStopped`: the account is gone and a later step was refused, so what is left behind is said; it read as done. */
     @Test
     fun aDeleteThatStopsPartWaySaysWhatWasNotRemoved() = runTest {
         val s = setup()
-        s.sink.transactionErrors += Refusal("unavailable")
+        // Sent once more when the signal goes ([aDeleteTheSignalCutOffIsFinished]), and the signal is still gone.
+        s.sink.transactionErrors += listOf(Refusal("unavailable"), Refusal("unavailable"))
         val bookings = s.deleter.delete(session, loaded()) as UserDeleteResult.Deleted
         assertFalse(bookings.complete)
         val said = bookings.notice!!

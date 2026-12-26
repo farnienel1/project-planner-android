@@ -292,7 +292,7 @@ class AddUserControllerTest {
         assertEquals(listOf(false, true), s.adding.invites.map { it.second })
         val invite = s.adding.invites.last().first
         assertEquals("operative", invite.level)
-        assertEquals(150.0, invite.dayRate!!, 0.0)
+        assertEquals(150.0, invite.rate!!, 0.0)
         assertEquals(listOf("m1"), invite.lineManagerIds)
         assertEquals(25.0, invite.leave.daysPerYear!!, 0.0)
         assertEquals(AddUserResult.Created("the email service answered 500", unsent = unsent), s.ui().form.created)
@@ -459,7 +459,26 @@ class AddUserControllerTest {
         assertNull(s.ui().rateError)
         s.controller.create()
         runCurrent()
-        assertEquals(1250.0, s.adding.invites.single().first.dayRate!!, 0.0)
+        assertEquals(1250.0, s.adding.invites.single().first.rate!!, 0.0)
+    }
+
+    /** Day rate or Hourly rate for somebody invited too: the box that shows is the one sent, and the other keeps what was typed. */
+    @Test
+    fun anInvitationMayHaveAnHourlyRate() = runTest {
+        val hourly = canned.filter { "payRateRequiredError" in it.toString() }.map { json(it.toString().replace("\"payBasis\":\"day\"", "\"payBasis\":\"hourly\"").replace("\"dayRate\"", "\"hourlyRate\"")) }
+        val s = setup(extra = hourly)
+        s.controller.update { it.copy(managerRate = "180", payBasis = AddUserForm.HOURLY, hourlyRate = "150") }
+        repeat(3) { s.controller.next() }
+        runCurrent()
+        s.controller.create()
+        runCurrent()
+        val invite = s.adding.invites.single().first
+        assertEquals("hourly" to 150.0, invite.payBasis to invite.rate)
+        s.controller.update { it.copy(payBasis = AddUserForm.DAY, created = null) }
+        runCurrent()
+        s.controller.create()
+        runCurrent()
+        assertEquals("day" to 180.0, s.adding.invites.last().first.let { it.payBasis to it.rate })
     }
 
     @Test
@@ -486,7 +505,7 @@ class AddUserControllerTest {
         s.controller.update { it.copy(firstName = "Gus", surname = "Ghost") }
         runCurrent()
         assertNull("nothing typed yet is no unclear rate", s.ui().rateError)
-        for (typed in listOf<(AddUserForm) -> AddUserForm>({ it.copy(operativeRate = "1,25") }, { it.copy(ghostBasis = AddUserForm.HOURLY, ghostHourly = "1,25") })) {
+        for (typed in listOf<(AddUserForm) -> AddUserForm>({ it.copy(operativeRate = "1,25") }, { it.copy(payBasis = AddUserForm.HOURLY, hourlyRate = "1,25") })) {
             s.controller.update(typed)
             runCurrent()
             assertEquals(unclear, s.ui().rateError)
@@ -496,7 +515,7 @@ class AddUserControllerTest {
         s.controller.create()
         runCurrent()
         assertTrue(s.adding.ghosts.isEmpty())
-        s.controller.update { it.copy(ghostBasis = AddUserForm.DAY, operativeRate = "1,250") }
+        s.controller.update { it.copy(payBasis = AddUserForm.DAY, operativeRate = "1,250") }
         s.controller.setLineManagers(listOf("m1"), none = false)
         runCurrent()
         assertNull(s.ui().rateError)
