@@ -103,6 +103,7 @@ class EditUserControllerTest {
 
     private class FakeRules(var required: Answered<String>? = Answered(null)) : EditUserRules {
         val typeKinds = mutableListOf<String>()
+        val typesOf = mutableListOf<JsonObject>()
         /** Null: no answer. */
         var managers: String? = "Mia Manager"
         var typesAnswer = true
@@ -120,6 +121,7 @@ class EditUserControllerTest {
         override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = required
         override suspend fun typeRows(kind: String, stored: JsonObject, isSelf: Boolean): List<PermissionToggleRow>? {
             typeKinds += kind
+            typesOf += stored
             typesHold?.await()
             if (!typesAnswer) return null
             return if (kind == "admin") listOf(PermissionToggleRow("annualLeaveSelfBook", "Annual Leave Management", "", true, true, false, null))
@@ -528,6 +530,29 @@ class EditUserControllerTest {
         assertNull(run.ui.typeSheet)
         assertEquals("Their other company keeps its own type.", run.ui.note)
         assertEquals(listOf("operative", "admin"), run.rules.typeKinds)
+    }
+
+    /** Of somebody whose own company is another one the sheet opens with what their membership here holds, also after Try again. */
+    @Test
+    fun theTypeSheetOfAVisitorOpensWithTheirMembershipsToggles() = runTest {
+        val read = """"weeklyReports":true,"timesheetSelfSign":false"""
+        val vi = json("""{"id":"o1","role":"admin","isSuperAdmin":false,$read,"permissions":{$read}}""")
+        val held = json("""{"weeklyReports":false,"timesheetSelfSign":true}""")
+        val retries = ReadRetries()
+        val run = start(ready().copy(stored = vi, togglesHeld = held), retries = retries)
+        run.rules.typesAnswer = false
+        run.controller.openTypeSheet()
+        runCurrent()
+        run.controller.chooseKind("manager")
+        runCurrent()
+        retries.askAndWait()
+        runCurrent()
+        val expected = json("""{"id":"o1","role":"admin","isSuperAdmin":false,"weeklyReports":false,"timesheetSelfSign":true,"permissions":{"weeklyReports":false,"timesheetSelfSign":true}}""")
+        assertEquals(List(3) { expected }, run.rules.typesOf)
+        val own = start(ready().copy(stored = vi))
+        own.controller.openTypeSheet()
+        runCurrent()
+        assertEquals("on their account", listOf(vi), own.rules.typesOf)
     }
 
     @Test

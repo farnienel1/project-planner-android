@@ -442,7 +442,7 @@ class OrganizationVisitorsTest {
 
     /** The signed-in person visiting: their row is what their session has (their membership's level), not the `members` level. */
     @Test fun theSignedInVisitorsRowIsTheirSessions() = runTest {
-        val visiting = session.copy(uid = "sam", otherCompany = OrganizationSessionInputs(obj("role" to "manager"), "operative", "ann", null))
+        val visiting = session.copy(uid = "sam", otherCompany = OrganizationSessionInputs(JsonObject(obj("role" to "manager") + ("projects" to JsonPrimitive(false))), "operative", "ann", null))
         val org = organization(session = visiting)
         val seen = seen(org.users)
         val stored = mutableListOf<StoredRoster>()
@@ -454,6 +454,7 @@ class OrganizationVisitorsTest {
         runCurrent()
         assertEquals("with no company on the account the level is the one on this company's list (1.189.0)", listOf("ann admin null", "sam manager none", "noco operative none"), seen.last())
         assertEquals("a document that names no company is at home here", setOf("sam"), stored.last().visitingIds)
+        assertEquals("their session's membership", mapOf("sam" to JsonObject(mapOf("projects" to JsonPrimitive(false)))), stored.last().togglesHeld)
     }
 
     // MARK: - 1.197.0 (§11, P950): whose account names no company
@@ -587,20 +588,30 @@ class OrganizationVisitorsTest {
             },
         )
         val seen = mutableListOf<List<String>>()
+        val stored = mutableListOf<StoredRoster>()
+        val org = organization(CannedEngine(rules))
+        backgroundScope.launch { org.storedRoster.collect { stored += it } }
         backgroundScope.launch {
-            organization(CannedEngine(rules)).users.collect { live ->
+            org.users.collect { live ->
                 seen += (live as Live.Rows).items.filter { it.text("id") != "ann" }.map { "${it.text("id")} ${it.text("role")} ${it["materials"]} ${it["projects"]}" }
             }
         }
         listener.users.value = rows(ann)
-        listener.organization.value = company("ann" to "admin", "sam" to "operative", "kim" to "admin")
+        listener.organization.value = company("ann" to "admin", "sam" to "operative", "kim" to "admin", "lee" to "admin")
         listener.person("sam").value = rows(StoredDocument("sam", JsonObject(sam.data + ("projects" to JsonPrimitive(true)))))
         listener.person("kim").value = rows(StoredDocument("kim", sam.data))
+        listener.person("lee").value = rows(StoredDocument("lee", sam.data))
         listener.membership("sam").value = rows(StoredDocument("org-1", JsonObject(mapOf("role" to JsonPrimitive("manager"), "permissions" to JsonObject(mapOf("materials" to JsonPrimitive(true)))))))
         listener.membership("kim").value = rows(StoredDocument("org-1", JsonObject(mapOf("role" to JsonPrimitive("member"), "permissions" to JsonObject(mapOf("materials" to JsonPrimitive(true)))))))
         listener.lineManagers.value = rows()
         runCurrent()
-        assertEquals(listOf("sam manager true false", "kim admin false false"), seen.last())
+        assertEquals(listOf("sam manager true false", "kim admin false false", "lee admin false false"), seen.last())
+        // What each holds is kept beside it, for a change of user type: nothing where there is no membership.
+        val held = JsonObject(mapOf("materials" to JsonPrimitive(true)))
+        assertEquals(mapOf("sam" to held, "kim" to held), stored.last().togglesHeld)
+        listener.membership("sam").value = rows(StoredDocument("org-1", JsonObject(mapOf("role" to JsonPrimitive("manager"), "projects" to JsonPrimitive(false), "permissions" to held))))
+        runCurrent()
+        assertEquals("live", JsonObject(held + ("projects" to JsonPrimitive(false))), stored.last().togglesHeld["sam"])
     }
 
     /** A manager may not read the membership: it is never asked for, and this company's own entries for them say it. */

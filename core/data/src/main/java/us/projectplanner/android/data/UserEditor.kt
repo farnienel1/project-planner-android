@@ -610,7 +610,7 @@ class UserEditor(
     private suspend fun typePlan(session: Session, loaded: EditUserState.Ready, kind: String, screen: JsonObject?): TypePlan {
         fun stopped(save: UserEditSave) = TypePlan.Stopped(save)
         val org = session.organizationId
-        val own = namingOwnCompany(loaded.stored)
+        val own = namingOwnCompany(loaded.beforeTypeChange)
         val athome = engine.isHomeOrganization(own, org) ?: return stopped(UserEditSave.RulesUnavailable)
         val elsewhere = !athome && (engine.ownCompanyIsAnother(org, homeOrganizationOf(loaded.stored)) ?: return stopped(UserEditSave.RulesUnavailable))
         val company = if (athome) CompanyList(loaded.members, loaded.creatorUserId) else companyList(session, loaded) ?: return stopped(companyUnread())

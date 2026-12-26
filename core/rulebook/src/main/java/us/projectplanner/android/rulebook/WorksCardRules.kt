@@ -24,15 +24,19 @@ private fun JsonElement?.asInt(): Int? = (this as? JsonPrimitive)?.takeUnless { 
 private fun JsonElement?.textList(): List<String>? = (this as? JsonArray)?.map { it.asText() ?: return null }
 
 /**
- * The roster `jobManagerDisplayName` reads: the `managers` catalogue rows, every users document of the organisation
+ * The roster `jobManagerDisplayName` reads: the `managers` catalogue rows, everyone on the organisation's roster
  * (`parseManagerDocument` / `parseUserDocument` rows, not folded) and the open organisation's id. Pass no users only
- * while the roster has not loaded.
+ * while the roster has not loaded. Each of [users] is given as [organizationId]'s, whose roster they are on: the rule leaves out
+ * a row that names another company, which the account of somebody in two companies does.
  */
-fun jobManagerRoster(managers: List<JsonObject>, users: List<JsonObject>, organizationId: String): JsonObject = JsonObject(mapOf(
-    "managers" to JsonArray(managers),
-    "users" to JsonArray(users),
-    "organizationId" to JsonPrimitive(organizationId),
-))
+fun jobManagerRoster(managers: List<JsonObject>, users: List<JsonObject>, organizationId: String): JsonObject {
+    val open = JsonPrimitive(organizationId)
+    return JsonObject(mapOf(
+        "managers" to JsonArray(managers),
+        "users" to JsonArray(users.map { if (it["organizationId"] == open) it else JsonObject(it + ("organizationId" to open)) }),
+        "organizationId" to open,
+    ))
+}
 
 /** `worksCardProgress(job, now, timeZone)`: the ring's percent, 0–100, on the organisation day. */
 suspend fun RulebookEngine.worksCardProgress(job: JsonObject, nowIso: String, timeZone: String): Int? =

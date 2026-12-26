@@ -359,6 +359,34 @@ class UserEditorHomeCompanyTest {
         assertEquals("users/U1/orgMemberships/org1" to "manager", membership.first to membership.second["role"])
     }
 
+    /**
+     * The rule keeps the toggles as they are stored, so it is given the ones their membership here holds: never those of the page,
+     * where an admin's are all on, which were then written as their own for the switches the page does not show.
+     */
+    @Test fun aChangeOfTypeKeepsWhatTheirMembershipHolds() = runTest {
+        val given = mutableListOf<JsonObject>()
+        val plan = "accountTypeChangeWrites" to { a: JsonArray ->
+            given += a[0].jsonObject
+            json("""{"ok":true,"role":"manager","note":null,"writes":[{"path":"organizations/org1","kind":"organizationMember","fields":{"members.U1":"manager"}}]}""")
+        }
+        val read = """"weeklyReports":true,"operatives":true,"timesheetSelfSign":false"""
+        val admin = JsonObject(away + json("""{"role":"admin","isSuperAdmin":false,$read,"permissions":{$read}}"""))
+        val held = json("""{"weeklyReports":false,"timesheetSelfSign":true}""")
+        for ((page, toggles) in listOf(loaded(admin).copy(togglesHeld = held) to held, loaded(admin).copy(togglesHeld = json("{}")) to json("{}"))) {
+            assertEquals(UserEditSave.Saved(), editor(answers + plan).changeType(session, page, "manager", mapOf("projects" to true)))
+            val asked = given.last()
+            val person = asked.getValue("person").jsonObject
+            assertEquals(toggles, JsonObject(person.filterKeys { it in setOf("weeklyReports", "operatives", "timesheetSelfSign") }))
+            assertEquals(toggles, person["permissions"])
+            assertEquals("the level and the company as before", listOf("U1", "org2", "admin", "false"), listOf("id", "organizationId", "role", "isSuperAdmin").map { person.getValue(it).jsonPrimitive.content })
+            assertEquals("only what was tapped", json("""{"projects":true}"""), asked["permissions"])
+        }
+        // Somebody of this company: as stored on their account.
+        val own = JsonObject(admin + ("organizationId" to JsonPrimitive("org1")))
+        assertEquals(UserEditSave.Saved(), editor(answers + plan).changeType(session, loaded(own), "manager", emptyMap()))
+        assertEquals(own, given.last()["person"])
+    }
+
     /** VAT and UTR are one document, their own company's: refused with no rule to ask, before anything of the save is sent. */
     @Test fun theTaxNumbersOfAnotherCompanysPersonAreNotSent() = runTest {
         val theirs = loaded(away, repairLevel = "operative").copy(sensitive = SensitiveFields.OtherCompanys)

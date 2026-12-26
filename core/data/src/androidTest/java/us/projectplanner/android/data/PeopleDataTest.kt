@@ -27,12 +27,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.AccountTypeChange
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.accountTypeChangeWrites
+import us.projectplanner.android.rulebook.accountTypePermissions
 import us.projectplanner.android.rulebook.memberDetailsNotLoadedMessage
 import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.text
@@ -225,6 +228,34 @@ class PeopleDataTest {
         // Somebody at home here opens as before, with the visitor in the roster their checks read.
         val ollie = edit.state("ollie").first { it is EditUserState.Ready && it.storedRoster.any { row -> row.text("id") == "vi" } } as EditUserState.Ready
         assertEquals(1, ollie.storedRoster.count { it.text("id") == "ollie" })
+    }
+
+    /**
+     * The real rules: a change of Vi's user type starts from the toggles her membership of this company holds, not from those an
+     * admin reads as on, nor from her own company's. A stored "signs their own timesheet" is kept through manager and back.
+     */
+    @Test fun aChangeOfAVisitorsTypeKeepsHerMembershipsToggles() = runTest(timeout = 120.seconds) {
+        fun toggles(vararg on: Pair<String, Boolean>) = JsonObject(on.associate { (key, value) -> key to JsonPrimitive(value) })
+        suspend fun written(role: String, kind: String, held: JsonObject?): Pair<JsonObject, JsonObject> {
+            val membership = StoredDocument("orgA", JsonObject(listOfNotNull("role" to JsonPrimitive(role), held?.let { "permissions" to it }).toMap()))
+            val vi = visitorsPage("ada", membership)
+            val sheet = engine.accountTypePermissions(kind, vi.beforeTypeChange)!!
+            val plan = engine.accountTypeChangeWrites(namingOwnCompany(vi.beforeTypeChange), kind, "orgA", emptyList(), null, null, "ada") as AccountTypeChange.Plan
+            assertEquals("nothing on her account", listOf("organizationMember", "membership"), plan.writes.map { it.kind })
+            return sheet to plan.writes.last().permissions!!
+        }
+        fun on(permissions: JsonObject, vararg keys: String) = keys.map { permissions[it] == JsonPrimitive(true) }
+        val held = toggles("adminAccess" to true, "operatives" to false, "weeklyReports" to false, "projects" to true, "timesheetSelfSign" to true)
+        val keys = arrayOf("operatives", "weeklyReports", "projects", "timesheetSelfSign", "manager", "adminAccess")
+        val (sheet, demoted) = written("admin", "manager", held)
+        assertEquals(sheet, demoted)
+        assertEquals(listOf(false, false, true, true, true, false), on(demoted, *keys))
+        val (_, promoted) = written("manager", "admin", demoted)
+        assertEquals(listOf(false, false, true, true, true, true), on(promoted, *keys))
+        val (_, nothingHeld) = written("admin", "manager", null)
+        assertEquals("none of her own company's, none by the level", listOf(false, false, false, false, true, false), on(nothingHeld, *keys))
+        // On the page itself an admin's are on, as before.
+        assertEquals(JsonPrimitive(true), visitorsPage("ada", StoredDocument("orgA", JsonObject(mapOf("role" to JsonPrimitive("admin"), "permissions" to held)))).stored["weeklyReports"])
     }
 
     /**

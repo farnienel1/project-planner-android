@@ -114,7 +114,10 @@ internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = ar
     },
     "organizationLevelFor" to { args ->
         val input = args[0].jsonObject
+        val membership = input["membership"] as? JsonObject
         if (input.getValue("user").jsonObject["organizationId"] == input["organizationId"]) figuresObj("level" to "admin", "isSuperAdmin" to false, "source" to "users")
+        // As the rule: a role that names none is a manager's on a membership.
+        else if (membership != null) figuresObj("level" to ((membership["role"] as? JsonPrimitive)?.content?.takeIf { it in setOf("admin", "manager", "operative") } ?: "manager"), "isSuperAdmin" to false, "source" to "membership")
         else figuresObj("level" to input.getValue("membersRole"), "isSuperAdmin" to false, "source" to "members")
     },
     // "users" at home here, and for a document that stores no company.
@@ -125,8 +128,11 @@ internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = ar
     },
     "effectivePermissions" to { args ->
         val role = (args[0].jsonObject.getValue("role") as JsonPrimitive).content
-        figuresObj("adminAccess" to (role == "admin"), "manager" to (role == "manager"), "operativeMode" to (role == "operative"), "timesheetSelfSign" to false)
+        // An admin's as it is stored, nobody else's.
+        val selfSign = role == "admin" && (args[0].jsonObject["permissions"] as? JsonObject)?.get("timesheetSelfSign") == JsonPrimitive(true)
+        figuresObj("adminAccess" to (role == "admin"), "manager" to (role == "manager"), "operativeMode" to (role == "operative"), "timesheetSelfSign" to selfSign)
     },
+    "ORG_MEMBERSHIP_PERMISSION_KEYS" to { JsonArray(listOf("adminAccess", "manager", "operativeMode", "materials", "timesheetSelfSign").map(::JsonPrimitive)) },
     cannedOrganizationPayPerson,
 )
 
