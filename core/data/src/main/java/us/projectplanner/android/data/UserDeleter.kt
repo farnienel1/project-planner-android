@@ -247,8 +247,9 @@ class UserDeleter(
         val email = emailWritten.lowercase()
         // Who else in the company has it, and whose its claim is. As the other reads: when it cannot be read, nothing is deleted.
         // Nor while a delete of an account waits in Firestore's queue: every read then says that person is gone, who may not be.
-        val hidden = unfinished.values.any { it.session.uid == session.uid && it.held?.writes.orEmpty().any { w -> w.path.startsWith("$USERS/") } }
-        val onEmail = if (email.isEmpty()) AccountsOnEmail(emptyList(), null) else when (val read = if (hidden) CompanyAccounts.Unread else companyAccounts(engine, reads, org, email, userId) ?: return noRules) {
+        fun waiting() = unfinished.values.any { it.session.uid == session.uid && it.held?.writes.orEmpty().any { w -> w.path.startsWith("$USERS/") } }
+        suspend fun whoIsOnIt() = if (waiting()) CompanyAccounts.Unread else companyAccounts(engine, reads, org, email, userId)?.let { if (waiting()) CompanyAccounts.Unread else it }
+        val onEmail = if (email.isEmpty()) AccountsOnEmail(emptyList(), null) else when (val read = whoIsOnIt() ?: return noRules) {
             is CompanyAccounts.Read -> read.onEmail
             CompanyAccounts.Unread -> return Planned.Stopped(UserDeleteResult.Failed(engine.textConstant(USER_DELETE_EMAIL_UNREAD_MESSAGE) ?: return noRules))
         }
