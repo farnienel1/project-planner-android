@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -154,7 +155,7 @@ sealed interface ExportDownload {
  *    as exported by it, so its PDF, backup copy and email follow, once. One that nobody can confirm is said to be so, and the
  *    others go on. "Not exported" is said only when it is certain.
  * 3. Then, for each pay run (`timesheetExportRunGroups`): the PDFs, their backup copies (`timesheetExportStoragePath`) and one
- *    email (`timesheetExportEmailData`) with one request id, tried once more unless it was refused. An email that was not
+ *    email (`timesheetExportEmailData`) with one request id, tried once more unless it was refused for good. An email that was not
  *    confirmed is reported as not sent, never as sent.
  *
  * From the first stamp on the run finishes even if the screen closes ([NonCancellable]): a stamped sheet is always sent. If
@@ -735,12 +736,14 @@ class TimesheetExporter(
     }
 
     /**
-     * Sends [message], once more when the first answer is not a send and not a refusal (iOS `TimesheetExportHelper.deliver`):
-     * the same words, files and request id, so the function never emails it twice. Null: sent and confirmed; else why not.
+     * Sends [message], once more when the first answer is not a send and not a refusal (iOS `TimesheetExportHelper.deliver`),
+     * or when the service was busy, after the wait it asks for (web `sendExportEmailWithRetry`: the sheets are stamped by then).
+     * The same words, files and request id, so the function never emails it twice. Null: sent and confirmed; else why not.
      */
     private suspend fun send(message: TimesheetExportEmail, words: TimesheetExportWords): String? {
         val first = email.send(message)
-        val settled = first is MaterialEmailAnswer.Sent || first is MaterialEmailAnswer.Refused && first.status in 400..499
+        val busyFor = TimesheetExportEmailPayload.busyWaitMs(first)?.also { delay(it) }
+        val settled = first is MaterialEmailAnswer.Sent || busyFor == null && first is MaterialEmailAnswer.Refused && first.status in 400..499
         return when (val answer = if (settled) first else email.send(message)) {
             // One address: when the provider refused it or nobody was sent to, it did not go.
             is MaterialEmailAnswer.Sent -> if (answer.failed.isEmpty() && (answer.sentCount > 0 || answer.deduped)) null else words.emailUnconfirmed

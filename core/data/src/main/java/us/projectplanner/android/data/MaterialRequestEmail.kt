@@ -64,8 +64,11 @@ sealed interface MaterialEmailAnswer {
     /** No Firebase project to call. */
     data object NotConfigured : MaterialEmailAnswer
 
-    /** The function refused it; [reason] is its `error` text (or iOS's words for a bare status). */
-    data class Refused(val status: Int, val reason: String) : MaterialEmailAnswer
+    /**
+     * The function refused it; [reason] is its `error` text (or iOS's words for a bare status). [retryAfterMs]: when it was busy
+     * (429), how long it asks to be left alone, where the caller reads that ([TimesheetExportEmailPayload.retryAfterMs]).
+     */
+    data class Refused(val status: Int, val reason: String, val retryAfterMs: Long? = null) : MaterialEmailAnswer
 }
 
 /** Sends one `material_request` call. A fake in tests. */

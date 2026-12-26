@@ -996,6 +996,25 @@ class OrgSettingsEditControllerTest {
         assertFalse(c.state.value.dirty(OrgSettingsSave.PayRuns, base(payRuns = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5")))))
     }
 
+    /** Each way to run pay has its own reminder rows: changing those of one never costs the other's, however often it is switched. */
+    @Test fun switchingBackBringsEachRunModesRemindersBack() = scope {
+        fun rows(vararg texts: String) = JsonArray(texts.map(::JsonPrimitive))
+        val stored = twoRuns.copy(timesheetSubmission = rows("run 1", "run 2"))
+        val (c, _) = controller(edit = base(payRuns = stored))
+        c.payRunMode("recurring_timeframe")
+        c.deadline(0, SheetDeadlineEdit(deadlineDay = 4))
+        assertEquals("the weekly run's one row stands in place of both", rows("0:4"), c.currentPayRuns()!!.timesheetSubmission)
+        c.payRunMode("date_ranges")
+        assertEquals(rows("run 1", "run 2"), c.currentPayRuns()!!.timesheetSubmission)
+        assertFalse("nothing of the runs in use was changed", c.state.value.dirty(OrgSettingsSave.PayRuns, base(payRuns = stored)))
+        c.payRunMode("recurring_timeframe")
+        assertEquals(rows("0:4"), c.currentPayRuns()!!.timesheetSubmission)
+        // What was left belongs to these unsaved choices only.
+        c.discard()
+        c.payRunMode("recurring_timeframe")
+        assertEquals(rows("run 1", "run 2"), c.currentPayRuns()!!.timesheetSubmission)
+    }
+
     @Test fun noModeAnswerKeepsTheDraftAndSaysSo() = scope {
         val saves = FakeSaves().apply { modeAnswers = false }
         val (c, _) = controller(saves)

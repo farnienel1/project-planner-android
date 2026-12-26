@@ -654,6 +654,20 @@ class OrgSettingsEditController(
         refreshReminder()
     }
 
+    /** The unsaved choices as each run mode was last left, for its timesheet reminders ([withRemindersLeft]). */
+    private val leftRunModes = mutableMapOf<String, PayRunsDraft>()
+
+    /**
+     * The other run mode's reminder rows take the place of this one's while they are changed, so a mode chosen again has its own
+     * back, as they were left: `paymentRunSettingsAfterModeChange` means switching back to lose nothing. Not when the payday
+     * they follow is another one by now.
+     */
+    private fun PayRunsDraft.withRemindersLeft(): PayRunsDraft {
+        val left = leftRunModes[runMode] ?: return this
+        val samePayday = if (runMode == RUN_RECURRING) left.recurringPayDay == recurringPayDay else left.paymentDates.map(String::trim) == paymentDates.map(String::trim)
+        return if (samePayday) copy(timesheetSubmission = left.timesheetSubmission) else this
+    }
+
     /**
      * "How you run pay" chose [mode] (iOS `paymentRunModeButton`): the draft as `paymentRunSettingsAfterModeChange`
      * leaves it (1.146.0, P116). No answer: the draft stays and the page says "Couldn't load the rules — try again".
@@ -662,14 +676,17 @@ class OrgSettingsEditController(
         if (mutable.value.saving != null) return
         val now = currentPayRuns() ?: return
         if (mode == now.runMode) return
+        // Nothing unsaved: whatever was left belongs to choices saved or discarded since.
+        if (mutable.value.payRuns == null) leftRunModes.clear()
         scope.launch {
-            val switched = saves.withRunMode(now, mode)
+            val switched = saves.withRunMode(now, mode)?.withRemindersLeft()
             val current = currentPayRuns()
             if (current?.runs != now.runs) return@launch
             if (switched == null) {
                 mutable.update { it.copy(notes = it.notes + (OrgSettingsSave.PayRuns to OrgNote.RulesUnavailable)) }
                 return@launch
             }
+            leftRunModes[now.runMode] = now
             mutable.update { it.copy(payRuns = followPayRuns(switched, now, current), notes = it.notes - OrgSettingsSave.PayRuns) }
             refreshReminder()
         }
