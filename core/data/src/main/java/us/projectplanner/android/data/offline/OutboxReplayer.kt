@@ -578,6 +578,7 @@ class OutboxReplayer(
         val change = taxIdsSave.change(
             uid, payload.documentPath, payload.set.text("vatNumber"), payload.set.text("utrNumber"), uid, SyncWriteTrigger.OFFLINE_REPLAY,
             kept = if (entry.kept) payload.before?.let { KeptBefore.Known(it) } ?: KeptBefore.Unknown else null,
+            stillHere = { uid == latestUid },
         )
         return when (change) {
             TaxIdsChange.Saved -> ReplayOutcome.Sent
