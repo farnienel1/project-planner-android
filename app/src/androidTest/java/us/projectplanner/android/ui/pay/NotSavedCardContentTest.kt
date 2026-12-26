@@ -12,7 +12,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -25,6 +24,7 @@ import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.SheetEntry
 import us.projectplanner.android.data.SheetLabour
 import us.projectplanner.android.data.SheetLabourTotals
+import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
@@ -60,10 +60,10 @@ class NotSavedCardContentTest {
 
     /** Failed before: the card came in at the top, out of sight of whoever had just pressed ✓ further down. */
     @Test fun thePageGoesToTheCardOnceForEachSaveThatLostSomething() {
-        val long = PageState.Ready(sheet.value.copy(expenses = List(30) { SheetEntry("e$it", "Expense $it", "Van to site", "2026-12-04", "£20.00", "pending", kind = "expense", shownAmount = "£20.00") }))
+        val long = PageState.Ready(sheet.value.copy(listTitles = TimesheetEntryListTitles("Price Work", "Expenses"), expenses = List(30) { SheetEntry("e$it", "Expense $it", "Van to site", "2026-12-04", "£20.00", "pending", kind = "expense", shownAmount = "£20.00") }))
         var notice by mutableStateOf<NotSavedNotice?>(null)
         rule.setContent { SheetContent(long, onBack = {}, notSaved = notice, onCloseNotSaved = { notice = null }) }
-        fun down() = rule.onNodeWithTag("pay.sheet.page").performScrollToIndex(20)
+        fun down() = rule.onNodeWithTag("pay.sheet.page").performScrollToNode(hasTestTag("pay.sheet.signatures"))
         down()
         rule.onAllNodesWithTag("pay.sheet.notSaved").assertCountEquals(0)
         notice = NotSavedNotice(words, loss = 1)
