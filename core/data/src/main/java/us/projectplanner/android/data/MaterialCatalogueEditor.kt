@@ -19,6 +19,7 @@ import us.projectplanner.android.rulebook.materialCatalogueDuplicate
 import us.projectplanner.android.rulebook.materialCatalogueDuplicateMessage
 import us.projectplanner.android.rulebook.materialCatalogueItemFields
 import us.projectplanner.android.rulebook.materialCatalogueItemWriteFields
+import us.projectplanner.android.rulebook.materialCatalogueQuantityFields
 import us.projectplanner.android.rulebook.materialContentError
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
@@ -143,8 +144,8 @@ interface CatalogueEditing {
  *   time: known issue #68; the rules ask nothing of it).
  * - **Edit**: `materialCatalogueItemWriteFields(as opened, typed)`: only what this person changed. It is never compared
  *   with the item as stored now, or what a colleague saved meanwhile would be put back (RULEBOOK §1 "Two people edit one
- *   document"). A partial update with the write metadata, once the server is known to have the item
- *   ([DocumentReader.serverOnly]). A missing document is refused with the rulebook's
+ *   document"). A changed quantity is the exception ([changes]). A partial update with the write metadata, once the server
+ *   is known to have the item ([DocumentReader.serverOnly]). A missing document is refused with the rulebook's
  *   `EDIT_OF_MISSING_DOCUMENT_MESSAGE`, never re-created (iOS `RecordWritePlan.refuseDeletedElsewhere`).
  * - **What's in one** is checked with `materialContentError` only when the unit or what is in one changed (iOS
  *   `attemptSave`). A catalogue item has no quantity, so `materialQuantityError` is not asked (iOS neither).
@@ -227,8 +228,11 @@ class MaterialCatalogueEditor(
         invalid(input, opened)?.let { return it }
         val path = path(session, id)
         // The item must still be there. iOS reads the server copy only: this phone's could be out of date.
-        when (val read = reader.serverOnly(path)) {
-            is DocumentRead.Found -> if (read.fromCache) return CatalogueSave.Failed(RETRY_MESSAGE)
+        val stored = when (val read = reader.serverOnly(path)) {
+            is DocumentRead.Found -> {
+                if (read.fromCache) return CatalogueSave.Failed(RETRY_MESSAGE)
+                FirestoreJson.document(read.data)
+            }
             DocumentRead.Missing -> {
                 val message = engine.textConstant(MISSING_MESSAGE) ?: return CatalogueSave.RulesUnavailable
                 return CatalogueSave.Failed(message)
@@ -237,8 +241,7 @@ class MaterialCatalogueEditor(
         }
         val asOpened = engine.materialCatalogueItemFields(opened.json(id, creator = null)) ?: return CatalogueSave.RulesUnavailable
         val fields = engine.materialCatalogueItemFields(input.json(id, creator = null)) ?: return CatalogueSave.RulesUnavailable
-        val write = RulebookWrite.fromAnswer(engine.materialCatalogueItemWriteFields(asOpened, fields))
-            ?: return CatalogueSave.RulesUnavailable
+        val write = changes(asOpened, stored, fields) ?: return CatalogueSave.RulesUnavailable
         val late = LateServerAnswer()
         return outcome(
             // iOS awaits `updateData`: the answer is the server's, never "Pending sync"; at most 15 s here (#128).
@@ -248,6 +251,18 @@ class MaterialCatalogueEditor(
             ),
             late, isCreate = false,
         )
+    }
+
+    /**
+     * What this person changed. The quantity is one thing in several fields (`MATERIAL_CATALOGUE_QUANTITY_WRITE_GROUP`): when it
+     * changed it is theirs as a whole, so it is compared with the quantity [stored] now, and a length a colleague gave the item
+     * meanwhile goes with it instead of standing beside the new unit ("Box, 100 m"). Null without an answer.
+     */
+    private suspend fun changes(opened: JsonObject, stored: JsonObject, typed: JsonObject): RulebookWrite? {
+        val write = RulebookWrite.fromAnswer(engine.materialCatalogueItemWriteFields(opened, typed)) ?: return null
+        val quantity = engine.materialCatalogueQuantityFields() ?: return null
+        if ((write.set.keys + write.remove).none { it in quantity }) return write
+        return RulebookWrite.fromAnswer(engine.materialCatalogueItemWriteFields(JsonObject(opened - quantity + stored.filterKeys { it in quantity }), typed))
     }
 
     /** "Remove from catalogue" (iOS `MaterialCatalogStore.delete`). */
