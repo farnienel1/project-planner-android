@@ -41,6 +41,19 @@ suspend fun RulebookEngine.addCalendarDayKeys(dayKey: String, days: Int): String
     (call("addCalendarDayKeys", args(JsonPrimitive(dayKey), JsonPrimitive(days)), memo = true).valueOrNull() as? JsonPrimitive)
         ?.takeIf { it.isString }?.content
 
+/** `dateOverviewPickerRange(todayKey)`'s answer: the first and last day Date Overview's calendar offers, both included. */
+data class DateOverviewRange(val first: String, val last: String)
+
+/**
+ * `dateOverviewPickerRange(todayKey)` (1.196.0, Android P175): one calendar year either side of the organisation's today
+ * [todayKey]. Null: no day was given, or no answer. iOS: `HistoricDailyOverviewView`'s `minDate` and `maxDate`, in Swift.
+ */
+suspend fun RulebookEngine.dateOverviewPickerRange(todayKey: String): DateOverviewRange? {
+    val answer = call("dateOverviewPickerRange", args(JsonPrimitive(todayKey))).valueOrNull() as? JsonObject ?: return null
+    fun day(name: String) = (answer[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    return DateOverviewRange(day("first") ?: return null, day("last") ?: return null)
+}
+
 /**
  * [addCalendarDayKeys] for many `(dayKey, days)` steps in one engine trip, in the order given (the same JSON per step as
  * the single call). Null when any answer is missing or not text, or the engine gives back a different number of answers:
