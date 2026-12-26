@@ -546,8 +546,8 @@ internal fun JobTypesPage(ui: PageState<List<String>>, c: JobTypesController, on
 
 /**
  * Job types for one state, with no live data (tests). Every name has "…" › Delete, the iPhone's swipe and Delete
- * ([JobTypeDeleteConfirm] then asks). A default, or a name a job still holds, shows again at once, with nothing said (RULEBOOK §1, P566, P655;
- * known issue #633).
+ * ([JobTypeDeleteConfirm] then asks). A default, or a name a job still holds, shows again at once, with nothing said
+ * (RULEBOOK §1, P566, P655; known issue #633).
  */
 @Composable
 internal fun JobTypesContent(
@@ -667,7 +667,7 @@ private fun problemText(problem: JobTypeProblem): String = when (problem) {
     is JobTypeProblem.Message -> problem.text
 }
 
-/** Web `JobTypesScreen`'s question, "Delete "Name"?". [mayDelete] false: the connection went meanwhile. */
+/** Web `JobTypesScreen`'s question before a delete. [mayDelete] false: the connection went meanwhile. */
 @Composable
 internal fun JobTypeDeleteConfirm(name: String, mayDelete: Boolean, onDelete: () -> Unit, onCancel: () -> Unit) {
     if (LocalAppLockCovering.current) return
@@ -676,7 +676,7 @@ internal fun JobTypeDeleteConfirm(name: String, mayDelete: Boolean, onDelete: ()
         title = { Text(stringResource(R.string.job_types_delete_question, name), modifier = Modifier.testTag("jobTypes.deleteConfirm")) },
         confirmButton = {
             TextButton(onClick = onDelete, enabled = mayDelete, modifier = Modifier.testTag("jobTypes.deleteConfirm.delete")) {
-                Text(stringResource(R.string.job_types_delete), color = if (mayDelete) PPInk.RedText else PPInk.Ink3)
+                Text(stringResource(R.string.job_types_delete), color = if (mayDelete) PPInk.RedText else PPInk.Ink2)
             }
         },
         dismissButton = { TextButton(onClick = onCancel, modifier = Modifier.testTag("jobTypes.deleteConfirm.cancel")) { Text(stringResource(R.string.catalogue_cancel)) } },

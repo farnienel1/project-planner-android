@@ -108,9 +108,9 @@ class FirebaseAccountDeletionBackend(
  * `POST /api/account/delete` on the host that does not redirect (iOS `endpointURL`: `www.projectplanner.us` answers with
  * a redirect that drops the bearer token), never following a redirect, with iOS's single 20-second limit for the whole request.
  *
- * The App Check token goes with it when one comes, as with the app's emails ([PhoneAppCheck]). The route does not ask for one today, and answers the same without it
- * (P149; the iPhone does not send it here yet). [open] is the phone's own HTTP client, a fake in the tests.
- * [appCheckWaitMs] is how long a token is waited for; the tests set it shorter.
+ * The App Check token goes with it when one comes, as with the app's emails ([PhoneAppCheck]). The route does not ask
+ * for one today, and answers the same without it (P149; the iPhone does not send it here yet). [open] is the phone's own
+ * HTTP client, a fake in the tests. [appCheckWaitMs] is how long a token is waited for; the tests set it shorter.
  */
 internal class WebAccountDeletionRoute(
     private val open: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
