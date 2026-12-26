@@ -43,7 +43,7 @@ class SessionNoticeRostersTest {
     private var orgDocument: DocumentRead = DocumentRead.Found(mapOf("country" to "IE"), fromCache = false)
     private val people = mutableMapOf<String, DocumentRead>()
     private val reader = object : DocumentReader {
-        override suspend fun serverThenCache(path: String): DocumentRead { orgReads += path; return if (path.startsWith("organizations/") && path.count { it == '/' } == 1) orgDocument else people[path] ?: DocumentRead.Missing }
+        override suspend fun serverThenCache(path: String): DocumentRead { require(path.count { it == '/' } % 2 == 1) { "$path is no document's, as Firestore says" }; orgReads += path; return if (path.startsWith("organizations/") && path.count { it == '/' } == 1) orgDocument else people[path] ?: DocumentRead.Missing }
         override suspend fun serverOnly(path: String): DocumentRead = serverThenCache(path)
     }
     private val queried = mutableListOf<String>()
@@ -145,7 +145,7 @@ class SessionNoticeRostersTest {
 
     /** Known issue #594: an approver whose own document names their other company is told too, as this company has them. */
     @Test fun aVisitingMemberIsOnTheServersRoster() = runTest {
-        orgDocument = DocumentRead.Found(mapOf("country" to "IE", "members" to mapOf("u7" to "admin", "v1" to "manager", "gone" to "operative", "off" to "operative")), fromCache = false)
+        orgDocument = DocumentRead.Found(mapOf("country" to "IE", "members" to mapOf("u7" to "admin", "v1" to "manager", "gone" to "operative", "off" to "operative", "not/anId" to "operative")), fromCache = false)
         people["users/v1"] = DocumentRead.Found(mapOf("name" to "Vi Vale", "organizationId" to "o9", "role" to "operative", "employmentType" to "paye", "dayRate" to 999), fromCache = false)
         people["users/off"] = DocumentRead.Failed(IllegalStateException("refused"))
         people["organizations/o2/memberLineManagers/v1"] = DocumentRead.Found(mapOf("manager" to "u7"), fromCache = false)

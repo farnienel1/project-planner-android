@@ -95,7 +95,8 @@ class AnchoredPeople(
         suspend fun anchors(people: List<JsonObject>, missing: List<String>): RosterAnchors? =
             engine.rosterAnchors(organizationId, people.map(::rosterFields), members, creator, signedInUserId, missing)
 
-        val wanted = anchors(listed, emptyList())?.unreadIds ?: return null
+        // An id that cannot be a document's is nobody's.
+        val wanted = anchors(listed, emptyList())?.unreadIds?.filterNot { '/' in it } ?: return null
         if (wanted.isEmpty()) return AnchoredPeopleFound(emptyList(), emptyList())
         val refused = mutableSetOf<String>()
         coroutineScope {
@@ -114,7 +115,7 @@ class AnchoredPeople(
         val status = if (!readsStatus) AnchoredPeopleFound(here.map { it.document }, emptyList()) else withStatus(here, listed.mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }) ?: return null
         return AnchoredPeopleFound(
             documents = status.documents,
-            unread = left.unreadIds.map { UnreadPerson(it, refused = it in refused) } + status.unread,
+            unread = left.unreadIds.filterNot { '/' in it }.map { UnreadPerson(it, refused = it in refused) } + status.unread,
         )
     }
 
