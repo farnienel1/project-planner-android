@@ -108,6 +108,43 @@ class VisitorsPayTest {
         }
     }
 
+    /**
+     * 1.198.0: a manager with Operatives whose own company is another one sees here only the pay of whom they are the line manager of. The read
+     * plan is not told that, and still names everybody: the profile the server would refuse is not asked for, as one refused read fails them
+     * all. Fails without the fix: hal's was asked for.
+     */
+    @Test fun aVisitingManagerAsksOnlyForThePayTheyMaySee() = runTest {
+        val asked = mutableListOf<String>()
+        val options = mutableListOf<JsonElement>()
+        val listener = object : PlannedListener {
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?) = (queries.single() as PlannedQuery.Documents).ids.let { ids ->
+                asked += ids
+                flowOf(PlannedRows(ids.map { StoredDocument(it, paidHere.getValue("fields").jsonObject) }, fromCache = false, failedSources = 0, sources = ids.map { SourceAnswer.Server }))
+            }
+            override fun listenUsers(organizationId: String): Flow<PlannedRows> = error("not read")
+            override fun listenOrganization(organizationId: String): Flow<PlannedRows> = error("not read")
+            override fun listenDocument(path: String): Flow<PlannedRows> = error("not read")
+        }
+        val planned = CannedEngine(rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "payProfileReadPlan" to { a -> figuresObj("kind" to "documents", "ids" to (listOf(a[0].jsonObject.getValue("id")) + a[1].jsonArray.map { it.jsonObject.getValue("id") }).distinct()) },
+            "PAY_PROFILES_COLLECTION" to { JsonPrimitive("payProfiles") },
+            // As the rule answers for them (proved in `PeopleRulesTest`): at home everybody, here their own and their line-managed.
+            "canViewPersonPay" to { a -> options += a[3]; JsonPrimitive(a[3].jsonObject["viewerHomeOrganizationId"] == JsonPrimitive("org-1") || a[1].jsonObject["id"] != JsonPrimitive("hal")) },
+        ))
+        fun row(id: String, home: String) = figuresObj("id" to id, "organizationId" to home, "email" to "$id@x.test", "role" to "manager", "employmentType" to "self_employed")
+        suspend fun read(home: String): Set<String> {
+            asked.clear()
+            val document = row("max", home)
+            val session = Session("max", "max@x.test", "org-1", "Acme", "Europe/London", "manager", JsonObject(document + ("organizationId" to JsonPrimitive("org-1"))), document)
+            val config = flowOf(PlatformConfigSnapshot(figuresObj("privatePay" to true), fromCache = false, failed = false))
+            RosterPayOverlay(planned, listener, session, config, waitMs = 1_000).profiles(listOf(document, row("ann", "org-1"), row("hal", "org-1")), JsonObject(emptyMap())).toList()
+            return asked.toSet()
+        }
+        assertEquals(setOf("max", "ann"), read("org-2"))
+        assertEquals(setOf<JsonElement>(figuresObj("context" to "timesheetReview", "organizationId" to "org-1", "viewerHomeOrganizationId" to "org-2")), options.toSet())
+        assertEquals("in their own company", setOf("max", "ann", "hal"), read("org-1"))
+    }
+
     @Test fun editBookingsNoteIsAboutThisCompanysType() = runTest {
         val documents = mutableMapOf<String, DocumentRead>()
         val reader = object : DocumentReader {

@@ -20,6 +20,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.rulebook.OvertimeReadState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -63,6 +64,7 @@ class OvertimeDirectTest {
     private val page = OvertimePage(
         "lee", "Lee Jones", visible = true, mine = true, rangeStart = "2026-11-26", rangeEnd = "2026-12-25", rangeTitle = "",
         lines = listOf(item), person = objOf("""{"id":"lee","firstName":"Lee"}"""), roster = listOf(objOf("""{"id":"lee"}"""), objOf("""{"id":"max"}""")), jobs = listOf(job),
+        personIds = listOf("lee"),
     )
 
     private val strike = objOf("""{"action":"strike"}""")
@@ -76,8 +78,9 @@ class OvertimeDirectTest {
     /** The stored copy's hours stand for its fingerprint. */
     private fun answers(plan: String?, stale: ((String, String) -> Boolean) = { print, live -> print != live }): Map<String, (JsonArray) -> JsonElement?> = mapOf(
         "overtimeDirectWrites" to { _ -> plan?.let(::json) },
-        "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> JsonPrimitive(GONE) },
-        "OVERTIME_LINE_STATE_LABELS" to { _ -> objOf("""{"reopened":"$CHANGED"}""") },
+        "OVERTIME_BOOKING_CHANGED_MEANWHILE_MESSAGE" to { _ -> JsonPrimitive(MEANWHILE) },
+        "overtimeBookingIsTheirs" to { args -> JsonPrimitive((args[0] as JsonObject)["personId"] in (args[1] as JsonArray)) },
+        "offlineDeleteRefusalDecision" to { args -> JsonPrimitive(if (args[0] == JsonPrimitive("permission-denied")) "refusePermission" else "retry") },
         "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
         "bookingTombstonePath" to { _ -> JsonPrimitive("organizations/o1/deletedBookings/b1") },
         "parseBookingDocument" to { args ->
@@ -85,8 +88,9 @@ class OvertimeDirectTest {
         },
         "dayKeyInOrganizationZone" to { _ -> JsonPrimitive("2026-12-07") },
         "overtimeLineIsStale" to { args ->
-            val live = args[1] as JsonObject
-            JsonPrimitive(stale((args[0] as JsonPrimitive).content, "${live.text("workStartTime")}|${live.text("workEndTime")}"))
+            // One that is not there is not the one on screen.
+            val live = args[1] as? JsonObject
+            JsonPrimitive(live == null || stale((args[0] as JsonPrimitive).content, "${live.text("workStartTime")}|${live.text("workEndTime")}"))
         },
         "jobManagerIds" to { args -> (args[0] as JsonObject)["assignedManagerUserIds"] },
         "bookingHoursChangedRecipients" to { args -> args[1] },
@@ -194,11 +198,41 @@ class OvertimeDirectTest {
     @Test fun aBookingChangedOrDeletedElsewhereIsLeftAlone() = runTest {
         val changed = writes(trimmed)
         changed.sink.docs[bookingPath] = JsonObject(stored + ("workEndTime" to JsonPrimitive("18:00")))
-        assertEquals(OvertimeWriteResult.Refused(CHANGED), changed.actions.direct(page, item, strike))
+        assertEquals(OvertimeWriteResult.Refused(MEANWHILE), changed.actions.direct(page, item, strike))
         val gone = writes(trimmed)
         gone.sink.docs.remove(bookingPath)
-        assertEquals(OvertimeWriteResult.Refused(GONE), gone.actions.direct(page, item, strike))
-        for (w in listOf(changed, gone)) assertTrue(w.sink.committed.flatten().isEmpty() && w.sink.committedUpdates.isEmpty() && w.notices().isEmpty())
+        assertEquals(OvertimeWriteResult.Refused(MEANWHILE), gone.actions.direct(page, item, strike))
+        // Fails without the fix: given to Max with the same hours, his booking was cut.
+        val given = writes(trimmed)
+        given.sink.docs[bookingPath] = JsonObject(stored + ("operativeId" to JsonPrimitive("max")))
+        assertEquals(OvertimeWriteResult.Refused(MEANWHILE), given.actions.direct(page, item, strike))
+        // The security rules refuse Lee a booking that is gone or not his: the same words, not "missing permissions".
+        val refused = writes(trimmed)
+        refused.sink.docs.remove(bookingPath)
+        refused.sink.refusesMissingRead = { it == bookingPath }
+        assertEquals(OvertimeWriteResult.Refused(MEANWHILE), refused.actions.direct(page, item, strike))
+        for (w in listOf(changed, gone, given, refused)) assertTrue(w.sink.committed.flatten().isEmpty() && w.sink.committedUpdates.isEmpty() && w.notices().isEmpty())
+    }
+
+    /**
+     * The office saves the same booking while this press is being saved, so Firestore runs it again: one it cut to the very hours asked for,
+     * or deleted, is its own change, with no review of Lee's beside it. Fails without the fix: the cut was "Saved", and Lee's overtime
+     * stayed unmarked.
+     */
+    @Test fun theSameChangeMadeByTheOfficeIsNotOurs() = runTest {
+        for (plan in listOf(trimmed, deleted)) {
+            val w = writes(plan)
+            w.sink.clashes = 1
+            w.sink.beforeTransaction = { run ->
+                if (run == 2) {
+                    if (plan == trimmed) w.sink.docs[bookingPath] = JsonObject(stored + ("workEndTime" to JsonPrimitive("16:00")))
+                    else w.sink.docs.remove(bookingPath)
+                }
+            }
+            assertEquals(OvertimeWriteResult.Refused(MEANWHILE), w.actions.direct(page, item, strike))
+            assertEquals(2, w.sink.transactionRuns)
+            assertTrue(w.sink.committed.flatten().isEmpty() && w.sink.committedUpdates.isEmpty() && w.notices().isEmpty() && w.told.rows.isEmpty())
+        }
     }
 
     @Test fun nothingIsWrittenWhenNotAllowedOfflineOrWithoutTheRules() = runTest {
@@ -232,13 +266,17 @@ class OvertimeDirectTest {
         val look = """{"tick":"idle","cross":"idle","cog":"idle","figureStruck":false,"oldFigure":"3h","newFigure":null,"label":"","complete":false}"""
         val choices = OvertimeChoices(engine(mapOf(
             "overtimeChoiceView" to { _ -> json(look) },
-            "overtimeGenerateReady" to { _ -> json("""{"ready":true,"message":null,"bookingIds":[]}""") },
+            "overtimeGenerateReady" to { args -> OvertimeCanned.generateReady(args) },
             "OVERTIME_RETURNED_LINE_STATES" to { _ -> json("""["returned"]""") },
         )))
         val none = JsonObject(emptyMap())
-        val view = choices.view(page, none, none)
+        val read = page.copy(reportsState = OvertimeReadState.Read)
+        val view = choices.view(read, none, none)
         assertEquals(OvertimeReadiness(true, null), view?.generate)
-        assertEquals("the lines may be an earlier visit's: no report of them yet", OvertimeReadiness(false, null), choices.view(page.copy(stillReading = true), none, none)?.generate)
+        // 1.198.0: until the server has said which reports are saved, grey with the reason, and Try again once it was not read.
+        assertEquals(OvertimeReadiness(false, "checking"), choices.view(page, none, none)?.generate)
+        assertEquals(OvertimeReadiness(false, "not loaded", retry = true), choices.view(page.copy(reportsState = OvertimeReadState.Failed), none, none)?.generate)
+        assertEquals("the lines may be an earlier visit's: no report of them yet", OvertimeReadiness(false, null), choices.view(read.copy(stillReading = true), none, none)?.generate)
         val line = view?.lines?.single()
         assertEquals("idle", line?.look?.tick)
         assertNull(line?.replacement)
@@ -248,7 +286,6 @@ class OvertimeDirectTest {
     }
 
     private companion object {
-        const val GONE = "This was deleted on another device."
-        const val CHANGED = "Booking changed — check it again"
+        const val MEANWHILE = "Somebody else changed this booking in the meantime. Nothing was saved. Look at it and try again."
     }
 }

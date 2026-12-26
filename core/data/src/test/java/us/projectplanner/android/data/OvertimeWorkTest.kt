@@ -136,15 +136,22 @@ class OvertimeWorkTest {
 
     private class Writes(val sink: FakeSink, val actions: OvertimeActions)
 
-    private fun actions(w: World, online: Boolean = true, engine: RulebookEngine = w.engine): Writes {
+    /** [engine], with every line of the range finished: whether a report may be made then hangs on the saved ones only. */
+    private fun finished(engine: RulebookEngine): RulebookEngine = object : RulebookEngine by engine {
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            if (function == "overtimeGenerateReady") RuleAnswer.Value(OvertimeCanned.generateReady(args)) else engine.call(function, args, memo)
+    }
+
+    /** [saved]: this person's reports as the server has them when one is generated; null: it does not answer. */
+    private fun actions(w: World, online: Boolean = true, engine: RulebookEngine = w.engine, saved: () -> List<StoredDocument>? = { emptyList() }): Writes {
         val sink = FakeSink()
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         var id = 0
         var notice = 0
         val actions = OvertimeActions(
-            engine, w.session, writer,
+            finished(engine), w.session, writer,
             NewRecordSaver(engine, writer, CoroutineScope(Dispatchers.Unconfined), newId = { "new-${++id}" }), OfflineGate(engine), MutableStateFlow(online),
-            nowMs = { NOW }, newId = { "new-${++id}" }, newNoticeId = { "NOTICE-${++notice}" },
+            nowMs = { NOW }, newId = { "new-${++id}" }, newNoticeId = { "NOTICE-${++notice}" }, savedReports = { _, _ -> saved() },
         )
         return Writes(sink, actions)
     }
@@ -567,6 +574,25 @@ class OvertimeWorkTest {
         sink.answerAtOnce = Result.success(Unit)
         assertEquals(OvertimeWriteResult.Saved(documentId = "new-3"), writes.actions.generateReport(p).result)
         assertEquals(listOf("new-1", "new-1", "new-2", "new-3"), ids())
+    }
+
+    /**
+     * 1.198.0: the saved reports are read again from the server at the press. The page said there was none; another phone made one
+     * meanwhile, or the server does not answer: nothing is written, in the rulebook's words. One of another range stops nothing.
+     */
+    @Test fun aReportIsMadeOnlyOnceTheServerSaysThereIsNone() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val made = actions(w)
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), made.actions.generateReport(p).result)
+        val saved = StoredDocument("new-1", Json.parseToJsonElement(JsonEncode.encode(made.sink.sets.single().second + ("generatedAt" to mapOf("seconds" to 1796990400, "nanoseconds" to 0)))).jsonObject)
+        for ((server, said) in listOf(listOf(saved) to "already saved", null to "not loaded")) {
+            val writes = actions(w, saved = { server })
+            assertEquals(OvertimeActions.GeneratedReport(OvertimeWriteResult.Refused(said), null), writes.actions.generateReport(p))
+            assertTrue(said, writes.sink.sets.isEmpty())
+        }
+        val other = StoredDocument("old-1", JsonObject(saved.data + ("rangeStart" to JsonPrimitive("2026-10-26")) + ("rangeEnd" to JsonPrimitive("2026-11-25"))))
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), actions(w, saved = { listOf(other) }).actions.generateReport(p).result)
     }
 
     private val lostAnswerRules: Map<String, (JsonArray) -> JsonElement> = mapOf(

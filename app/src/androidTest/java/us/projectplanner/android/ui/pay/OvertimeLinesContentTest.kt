@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.pay
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -61,6 +63,8 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.LocalAskAgain
+import us.projectplanner.android.ui.components.LocalAskingAgain
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.scrollIntoReach
@@ -286,6 +290,44 @@ class OvertimeLinesContentTest {
         scrollTo("overtime.generateReport.note")
         rule.onNodeWithTag("overtime.generateReport.note").assertTextEquals("Nothing to report yet.")
         assertTrue(calls.calls.isEmpty())
+    }
+
+    /** 1.198.0: the list of saved reports was not read, so whether there is one already is not known. */
+    @Test fun whenTheSavedReportsWereNotReadTryAgainReadsThemAgain() {
+        val notRead = "Saved reports could not be loaded, so a new one cannot be made yet."
+        var generate by mutableStateOf(OvertimeReadiness(false, notRead, retry = true))
+        val asking = MutableStateFlow(false)
+        var asked = 0
+        val actions = Recorder()
+        rule.setContent {
+            CompositionLocalProvider(LocalAskAgain provides { asked++; Unit }, LocalAskingAgain provides asking) { OvertimeWorkContent(mine(generate = generate), actions, onBack = {}) }
+        }
+        scrollTo("overtime.generateReport.retry")
+        rule.onNodeWithTag("overtime.generateReport").assertIsNotEnabled().performClick()
+        rule.onNodeWithTag("overtime.generateReport.note").assertTextEquals(notRead)
+        rule.onNodeWithTag("overtime.generateReport.retry").assertTextEquals("Try again").assertIsEnabled().performClick()
+        assertEquals(1 to emptyList<String>(), asked to actions.calls)
+        asking.value = true
+        rule.onNodeWithTag("overtime.generateReport.retry").assertIsNotEnabled()
+        generate = OvertimeReadiness(false, "Checking for saved reports…")
+        rule.onNodeWithTag("overtime.generateReport.note").assertTextEquals("Checking for saved reports…")
+        rule.onNodeWithTag("overtime.generateReport.retry").assertDoesNotExist()
+        generate = OvertimeReadiness(true, null)
+        rule.onNodeWithTag("overtime.generateReport").assertIsEnabled()
+        rule.onNodeWithTag("overtime.generateReport.note").assertDoesNotExist()
+    }
+
+    /** The same words and button at the largest text, in dark mode and on a small phone. */
+    @Test fun theReasonAndTryAgainStayUsableUnderEachCondition() {
+        var asked = 0
+        val ui = mine(generate = OvertimeReadiness(false, "Saved reports could not be loaded, so a new one cannot be made yet.", retry = true))
+        rule.showUnderEachCondition(content = { CompositionLocalProvider(LocalAskAgain provides { asked++; Unit }) { OvertimeWorkContent(ui, Recorder(), onBack = {}) } }) {
+            scrollTo("overtime.generateReport.note")
+            rule.onNodeWithTag("overtime.generateReport.note").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("overtime.generateReport.retry").scrollIntoReach().assertUsable().performClick()
+            rule.assertTextsNotCut("overtime.generateReport.retry")
+        }
+        assertEquals(PhoneCondition.entries.size, asked)
     }
 
     @Test fun offlineTheOnlineOnlyActionsAreOffWithTheRulebooksWords() {
