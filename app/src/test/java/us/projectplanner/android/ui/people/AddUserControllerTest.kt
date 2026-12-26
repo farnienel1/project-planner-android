@@ -1,13 +1,18 @@
 package us.projectplanner.android.ui.people
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -20,11 +25,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserContextState
 import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.LeaveDefaults
 import us.projectplanner.android.data.FormerLink
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.NewGhost
 import us.projectplanner.android.data.NewInvite
 import us.projectplanner.android.data.Session
@@ -85,10 +92,12 @@ class AddUserControllerTest {
         val linked = mutableListOf<UnlinkedRecords>()
         /** What the next link comes to; null: saved. */
         var stillUnlinked: UnlinkedRecords? = null
-        override suspend fun linkOldRecords(session: Session, unlinked: UnlinkedRecords): UnlinkedRecords? { linked += unlinked; return stillUnlinked }
+        override suspend fun linkOldRecords(session: Session, unlinked: UnlinkedRecords): UnlinkedRecords? { linked += unlinked; withContext(NonCancellable) { running?.await() }; return stillUnlinked }
         override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean, former: FormerLink?): AddUserResult {
             invites += invite to nameConfirmed
             formers += former
+            // As [UserAdder]: from the invitation on it runs to its end.
+            withContext(NonCancellable) { running?.await() }
             return result
         }
         override suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult {
@@ -147,6 +156,9 @@ class AddUserControllerTest {
         extra: List<JsonObject> = emptyList(),
         contexts: MutableStateFlow<AddUserContextState> = MutableStateFlow(AddUserContextState.Ready(context)),
         sharing: SharingStarted = SharingStarted.Eagerly,
+        scope: CoroutineScope = backgroundScope,
+        pageOpen: () -> Boolean = { true },
+        late: (LateReason) -> Unit = {},
     ): Setup {
         // `staffTradeLabel` (the header's chip and the Review step's Trade row), as the rulebook words a listed trade and none.
         val trade = listOf(
@@ -158,8 +170,8 @@ class AddUserControllerTest {
         val engine = Canned(canned.map { it.jsonObject } + trade + rates + extra)
         val adding = Adding()
         val controller = AddUserController(
-            backgroundScope, session, engine, adding, contexts, operativeOnly, startAsGhost,
-            invitesOn = invitesOn, sharing = sharing,
+            scope, session, engine, adding, contexts, operativeOnly, startAsGhost,
+            invitesOn = invitesOn, sharing = sharing, pageOpen = pageOpen, late = late,
         )
         runCurrent()
         return Setup(engine, adding, controller)
@@ -375,6 +387,55 @@ class AddUserControllerTest {
         runCurrent()
         assertEquals("linked: not again", 2, s.adding.linked.size)
         assertEquals(3, s.adding.invites.size)
+    }
+
+    /** Old records that were not linked are said once: by the last page while it is there, over the app once it has closed or its company was left. */
+    @Test
+    fun aLinkThatFailedOnceThePageHasClosedIsToldOverTheApp() = runTest {
+        val unlinked = UnlinkedRecords("n1", FormerPersonOffer(emptyList(), "T", "M", "L", "S"), "refused")
+        for (leaving in listOf("stays", "closed", "company left")) {
+            val scope = CoroutineScope(backgroundScope.coroutineContext + Job())
+            var open = true
+            val late = mutableListOf<LateReason>()
+            val s = setup(scope = scope, pageOpen = { open }, late = { late += it })
+            s.controller.selectLevel("operative")
+            runCurrent()
+            s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
+            repeat(3) { s.controller.next() }
+            runCurrent()
+            s.adding.result = AddUserResult.Created(null, notLinked = unlinked)
+            val answer = CompletableDeferred<Unit>()
+            s.adding.running = answer
+            s.controller.create()
+            runCurrent()
+            assertEquals("$leaving: ${s.engine.missed}", 1, s.adding.invites.size)
+            when (leaving) {
+                "closed" -> open = false
+                "company left" -> scope.cancel()
+            }
+            answer.complete(Unit)
+            runCurrent()
+            val told = LateReason.Own(R.string.add_user_late_not_linked, about = "Nia New", detail = "refused")
+            assertEquals(leaving, if (leaving == "stays") emptyList() else listOf(told), late)
+            if (leaving != "stays") continue
+
+            // Link again, and the page closed before its answer.
+            val second = CompletableDeferred<Unit>()
+            s.adding.running = second
+            s.adding.stillUnlinked = unlinked.copy(why = "not confirmed")
+            s.controller.linkAgain()
+            runCurrent()
+            open = false
+            second.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(told.copy(detail = "not confirmed")), late)
+            // Linked after all: nothing to say.
+            s.adding.stillUnlinked = null
+            s.controller.linkAgain()
+            runCurrent()
+            assertEquals(1, late.size)
+            scope.cancel()
+        }
     }
 
     @Test

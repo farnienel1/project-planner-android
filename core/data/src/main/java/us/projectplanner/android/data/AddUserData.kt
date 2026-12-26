@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -525,33 +527,37 @@ class UserAdder(
             BatchWrite.SetDocument(plan.path, shared, withMetadata = plan.withWriteMetadata, serverTimeFields = plan.serverTimeFields),
             BatchWrite.SetDocument(claimed.path, JsonObject(mapOf("userId" to JsonPrimitive(userId))), withMetadata = false),
         )
-        failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)?.let { return it }
-        // From here the person is added: a failed pay or tax write is reported with the success, never instead of it,
-        // and the set-up email is still sent.
-        var notSaved: String? = null
-        if (payPath != null) {
-            val op = BatchWrite.SetDocument(payPath, payFields!!.value!!, withMetadata = true, merge = true)
-            notSaved = (failure(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), partly = true) as? AddUserResult.Failed)?.message
-        }
-        if (tax != null) {
-            val result = writer.setDocument(tax.first, tax.second, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
-            notSaved = notSaved ?: (failure(result, partly = true) as? AddUserResult.Failed)?.message
-        }
-        val notLinked = linking?.let { link(session, userId, it) }
+        // From here to the end whatever becomes of the page, or of the company it was opened in: a person half added, or their old
+        // records left unlinked, would be told nowhere.
+        return withContext(NonCancellable) {
+            failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)?.let { return@withContext it }
+            // From here the person is added: a failed pay or tax write is reported with the success, never instead of it,
+            // and the set-up email is still sent.
+            var notSaved: String? = null
+            if (payPath != null) {
+                val op = BatchWrite.SetDocument(payPath, payFields!!.value!!, withMetadata = true, merge = true)
+                notSaved = (failure(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), partly = true) as? AddUserResult.Failed)?.message
+            }
+            if (tax != null) {
+                val result = writer.setDocument(tax.first, tax.second, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
+                notSaved = notSaved ?: (failure(result, partly = true) as? AddUserResult.Failed)?.message
+            }
+            val notLinked = linking?.let { link(session, userId, it) }
 
-        // 9. The set-up email. The invitation stands either way; a failed send is shown, with Send again ([resendSetupEmail]).
-        val emailProblem = email.send(organizationId, emailLower, invitationId)
-        // 10. "Operative added" to the admins (iOS `notifyOperativeInvited`, web `notifyOperativeCreated`): only for an
-        // operative-only invitation, the rulebook's `invitationIsOperativeOnly` (iOS: operative mode, no manager or admin access).
-        if (engine.invitationIsOperativeOnly(invitation) == true) {
-            tellAdmins(session, organizationId, context, JsonObject(mapOf(
-                "id" to JsonPrimitive(userId),
-                "firstName" to JsonPrimitive(invite.firstName),
-                "surname" to JsonPrimitive(invite.surname),
-                "email" to JsonPrimitive(emailLower),
-            )))
+            // 9. The set-up email. The invitation stands either way; a failed send is shown, with Send again ([resendSetupEmail]).
+            val emailProblem = email.send(organizationId, emailLower, invitationId)
+            // 10. "Operative added" to the admins (iOS `notifyOperativeInvited`, web `notifyOperativeCreated`): only for an
+            // operative-only invitation, the rulebook's `invitationIsOperativeOnly` (iOS: operative mode, no manager or admin access).
+            if (engine.invitationIsOperativeOnly(invitation) == true) {
+                tellAdmins(session, organizationId, context, JsonObject(mapOf(
+                    "id" to JsonPrimitive(userId),
+                    "firstName" to JsonPrimitive(invite.firstName),
+                    "surname" to JsonPrimitive(invite.surname),
+                    "email" to JsonPrimitive(emailLower),
+                )))
+            }
+            AddUserResult.Created(emailProblem, notSaved, if (emailProblem == null) null else UnsentInvite(organizationId, emailLower, invitationId), notLinked)
         }
-        return AddUserResult.Created(emailProblem, notSaved, if (emailProblem == null) null else UnsentInvite(organizationId, emailLower, invitationId), notLinked)
     }
 
     /**
@@ -569,7 +575,7 @@ class UserAdder(
     }
 
     override suspend fun linkOldRecords(session: Session, unlinked: UnlinkedRecords): UnlinkedRecords? =
-        if (!connection.value) unlinked else link(session, unlinked.userId, unlinked.offer)
+        if (!connection.value) unlinked else withContext(NonCancellable) { link(session, unlinked.userId, unlinked.offer) }
 
     /** `formerPersonLinkWriteFields` onto the person's own document. Null when saved, or when there is nothing to add. */
     private suspend fun link(session: Session, userId: String, offer: FormerPersonOffer): UnlinkedRecords? {

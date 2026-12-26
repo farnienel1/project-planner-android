@@ -10,19 +10,24 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserContextState
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.FormerLink
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.NewGhost
 import us.projectplanner.android.data.NewInvite
 import us.projectplanner.android.data.NewLeave
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UnlinkedRecords
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserAdding
 import us.projectplanner.android.rulebook.DuplicateNameWords
@@ -267,6 +272,9 @@ class AddUserController(
     private val invitesOn: Boolean = UserAdder.INVITES_ON,
     /** For how long the page listens and asks: the app's until it closes (`whileOpen`). Adding runs in [scope], whatever this says. */
     sharing: SharingStarted = SharingStarted.Eagerly,
+    /** Whether the page is still open; once it has closed, old records that were not linked are [late]'s to tell ([LateRefusals]). */
+    private val pageOpen: () -> Boolean = { true },
+    private val late: (LateReason) -> Unit = {},
 ) : AddUserActions {
     private val startGhost = startAsGhost || !invitesOn
     private val form = MutableStateFlow(
@@ -567,8 +575,15 @@ class AddUserController(
         scope.launch {
             val still = adding.linkOldRecords(session, unlinked)
             Feedback.saved(still == null)
+            tellIfLeft(still, f)
             form.update { now -> now.copy(linking = false, created = now.created?.copy(notLinked = still)) }
         }
+    }
+
+    /** The last page says it itself while it is there. [f]: who was added. */
+    private fun tellIfLeft(notLinked: UnlinkedRecords?, f: AddUserForm) {
+        if (notLinked == null || scope.isActive && pageOpen()) return
+        late(LateReason.Own(R.string.add_user_late_not_linked, about = "${f.firstName} ${f.surname}".trim(), detail = notLinked.why))
     }
 
     override fun sendEmailAgain() {
@@ -603,6 +618,7 @@ class AddUserController(
                 else -> inviteOf(f, c, ui.tradeShown, rate)?.let { adding.invite(session, c, it, nameConfirmed, former) } ?: AddUserResult.RulesUnavailable
             }
             Feedback.saved(FeedbackOutcomes.addUser(result))
+            tellIfLeft((result as? AddUserResult.Created)?.notLinked, f)
             form.update { now ->
                 val done = now.copy(saving = false)
                 when (result) {

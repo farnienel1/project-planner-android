@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -384,6 +385,36 @@ class UserAdderTest {
         assertEquals(listOf("users/id1"), s.links.map { it.first }.distinct())
         assertEquals(List(3) { ArrayUnionMarker(listOf("old1", "OLD2")) }, s.links.map { it.second["formerUserIds"] })
         assertEquals(1, s.sink.batches.size)
+    }
+
+    /** Another company opened (or signed out) once the invitation is on its way: the old records are linked and the email goes all the same. */
+    @Test
+    fun leavingTheCompanyAfterTheInvitationStopsNothing() = runTest {
+        val s = formerSetup()
+        var result: AddUserResult? = null
+        s.sink.answerAtOnce = null
+        val adding = launch { result = s.press(FormerLink.Link(offer)) }
+        runCurrent()
+        assertEquals(s.engine.missed.toString(), 1, s.sink.batches.size)
+        assertTrue(s.links.isEmpty())
+        adding.cancel()
+        s.sink.answerAtOnce = Result.success(Unit)
+        s.sink.finish!!(null)
+        adding.join()
+        assertEquals(AddUserResult.Created(null), result)
+        assertEquals(1, s.links.size)
+        assertEquals(1, s.emails.sent.size)
+
+        // "Link again": its answer is heard all the same.
+        var still: UnlinkedRecords? = null
+        s.sink.answerAtOnce = null
+        val again = launch { still = s.adder.linkOldRecords(session(), UnlinkedRecords("id1", offer, "refused")) }
+        runCurrent()
+        assertEquals(2, s.links.size)
+        again.cancel()
+        s.sink.finish!!(Refusal("permission-denied"))
+        again.join()
+        assertEquals("refused: permission-denied", still?.why)
     }
 
     @Test
