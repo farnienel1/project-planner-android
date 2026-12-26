@@ -95,12 +95,13 @@ data class HomeHeader(val figures: HomeFiguresState, val chips: HomeChips)
 /**
  * The figures last worked out stand while the same lists are read again, as [answerStands]: when the app was away for some
  * seconds Home does not go back to its first look, and the open ⚙ sheet stays open (known issue #1241). Never over
- * "Couldn't load the rules". Right before a `shareIn`: it remembers over its starts.
+ * "Couldn't load the rules", and never the Warnings chip: an "All clear" from before could be untrue by now (known issue #360).
+ * Right before a `shareIn`: it remembers over its starts.
  */
 internal fun Flow<HomeHeader>.figuresStand(): Flow<HomeHeader> {
     val last = AtomicReference<HomeHeader?>(null)
     return map { next ->
-        if (next.figures == HomeFiguresState.Loading) last.get() ?: next
+        if (next.figures == HomeFiguresState.Loading) last.get()?.let { it.copy(chips = it.chips.copy(warnings = next.chips.warnings)) } ?: next
         else next.also { last.set(it.takeIf { h -> h.figures is HomeFiguresState.Ready }) }
     }
 }

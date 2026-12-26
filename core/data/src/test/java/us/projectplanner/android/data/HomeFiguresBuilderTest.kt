@@ -30,7 +30,7 @@ class HomeFiguresBuilderTest {
     /** Known issue #1241: read again after some seconds away, the figures do not go back to loading, so the open ⚙ sheet stays. */
     @Test fun theFiguresStandWhileTheListsAreReadAgain() = runTest {
         val loading = HomeHeader(HomeFiguresState.Loading, HomeChips())
-        val shown = HomeHeader(HomeFiguresState.Ready(emptyList(), "On track", customise = null, fromCache = false), HomeChips())
+        val shown = HomeHeader(HomeFiguresState.Ready(emptyList(), "On track", customise = null, fromCache = false), HomeChips(true, "All clear", "5 pending"))
         val noRules = HomeHeader(HomeFiguresState.RulesUnavailable, HomeChips())
         val read = MutableStateFlow(loading)
         val figures = read.figuresStand()
@@ -38,7 +38,9 @@ class HomeFiguresBuilderTest {
         read.value = shown
         assertEquals(shown, figures.first())
         read.value = loading
-        assertEquals("the lists are read again", shown, figures.first())
+        assertEquals("the lists are read again: no \"All clear\" from before", shown.copy(chips = HomeChips(true, null, "5 pending")), figures.first())
+        read.value = HomeHeader(HomeFiguresState.Loading, HomeChips(true, "Scanning…"))
+        assertEquals(shown.copy(chips = HomeChips(true, "Scanning…", "5 pending")), figures.first())
         read.value = noRules
         assertEquals(noRules, figures.first())
         read.value = loading

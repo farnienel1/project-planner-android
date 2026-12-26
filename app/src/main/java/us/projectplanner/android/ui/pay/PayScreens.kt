@@ -955,7 +955,7 @@ internal fun SheetContent(
     OwnDocumentDialogs(ready?.ownDocument, document)
     ready?.ownEntries?.let { own -> ask?.let { asked -> OwnEntryQuestion(own, asked, entries, onClose = { ask = null }) } }
     val list = rememberLazyListState()
-    GoesToNotSaved(notSaved.takeIf { ready?.unread == false }, list)
+    BringsTheCardIntoSight(notSaved.takeIf { ready?.unread == false }, list)
     PPPage(
         systemBar = true,
         listState = list,
@@ -1083,7 +1083,7 @@ private const val NOT_SAVED_ROW = 2
  * there, once for each such save ([NotSavedNotice.loss]), and not again when the phone is turned.
  */
 @Composable
-private fun GoesToNotSaved(notice: NotSavedNotice?, list: LazyListState) {
+private fun BringsTheCardIntoSight(notice: NotSavedNotice?, list: LazyListState) {
     var told by rememberSaveable { mutableLongStateOf(0) }
     LaunchedEffect(notice?.loss) {
         val loss = notice?.loss ?: return@LaunchedEffect

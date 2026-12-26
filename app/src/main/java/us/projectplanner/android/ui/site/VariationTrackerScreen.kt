@@ -529,7 +529,7 @@ private fun TrackerRow(
                     },
                 )
                 .then(drag)
-                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                .padding(start = 14.dp, end = if (movable) 6.dp else 14.dp, top = 8.dp, bottom = 8.dp)
                 .testTag("variationTracker.row.${row.id}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
