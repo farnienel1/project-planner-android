@@ -97,7 +97,7 @@ object MaterialRequestEmailPayload {
 
     /**
      * `data` of the call (iOS `MaterialRequestEmailPayload.data`). `recipientNames`, `{ "<address as in to>": "<name>" }`, is
-     * optional for the function: each address is greeted by its own name, without it all but the saved contacts by the first one's.
+     * optional for the function: with it each address is greeted by its own name, without it a typed one by the saved contact's.
      */
     fun data(request: MaterialEmailRequest): JsonObject {
         val out = linkedMapOf<String, JsonElement>(

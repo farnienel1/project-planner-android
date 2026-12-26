@@ -46,8 +46,7 @@ sealed interface AttachableAudits {
 
 /**
  * The site audits of job [jobId] the signed-in person ([viewer]) may see, live, in the order of its Site audits page
- * (`siteAuditListOrder`): iOS `loadSiteAudits(projectId:)`
- * → `WorkAccess.siteAuditRef`. Which those are is `siteAuditsVisibleToViewer`'s answer (RULEBOOK §29).
+ * (`siteAuditListOrder`): iOS `loadSiteAudits(projectId:)` → `WorkAccess.siteAuditRef`. Which those are is `siteAuditsVisibleToViewer`'s answer (RULEBOOK §29).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 fun attachableAudits(
