@@ -615,6 +615,16 @@ class PeopleDataTest {
         assertEquals("This person's user type was only partly saved. Press Save to finish it on every record.", notice.message)
     }
 
+    /** 1.196.0: Edit user finishes a partly saved user type on Save, never a ghost's: the rulebook refuses to change it, and the save would go with it. */
+    @Test fun aGhostsUserTypeIsNotPutRightOnSave() = runTest(timeout = 120.seconds) {
+        val docs = withMembers(mapOf("ada" to "admin", "mia" to "admin", "ollie" to "operative", "gus" to "operative"), creator = "ada").let { all ->
+            all + ("users" to all.getValue("users").map { row -> if (row.id != "gus") row else StoredDocument("gus", JsonObject(row.data + ("role" to JsonPrimitive("manager")) + ("manager" to JsonPrimitive(true)))) })
+        }
+        suspend fun repair(id: String) = (pages("ada", docs).second.state(id).first { it is EditUserState.Ready } as EditUserState.Ready).let { it.repairLevel to it.outOfSyncMessage }
+        assertEquals(null to null, repair("gus"))
+        assertEquals("manager" to "This person's user type was only partly saved. Press Save to finish it on every record.", repair("mia"))
+    }
+
     @Test fun everyoneInSyncHidesTheNotice() = runTest(timeout = 120.seconds) {
         assertEquals(
             AccountTypeSyncNotice.Hidden,

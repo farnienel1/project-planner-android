@@ -485,6 +485,28 @@ class UserEditorHomeCompanyTest {
         assertEquals("operative", sink.written.single().second["role"])
     }
 
+    /**
+     * 1.196.0, as web `EditUserProfile`: a ghost with stray manager or admin flags can be saved. Their user type is never put
+     * right on the way: `accountTypeChangeWrites` refuses a ghost, and the whole save would go with it.
+     */
+    @Test fun aGhostWithStrayFlagsCanBeSaved() = runTest {
+        val noGhost = answers + mapOf(
+            "accountTypeChangeWrites" to { _: JsonArray -> json("""{"ok":false,"reason":"invalid","message":"NO APP LOGIN"}""") },
+            "rosterPeople" to { a: JsonArray -> JsonObject(mapOf("people" to a[0], "aliasToCanonicalId" to JsonObject(emptyMap()))) },
+            "accountTypeSyncState" to { _: JsonArray -> json("""{"inSync":false,"level":"manager","membersRole":"operative","repair":"manager"}""") },
+            "ACCOUNT_TYPE_OUT_OF_SYNC_MESSAGE" to { _: JsonArray -> JsonPrimitive("OUT OF SYNC") },
+        )
+        val list = AccountTypeSyncInput.Members(mapOf("a1" to "admin", "U1" to "operative"))
+        suspend fun repair(person: JsonObject) = typeRepair(CannedEngine(noGhost), person, "U1", listOf(person), "org1", list)
+        for (flag in listOf("manager", "adminAccess")) {
+            val ghost = JsonObject(home + mapOf("ghost" to JsonPrimitive(true), flag to JsonPrimitive(true)))
+            assertEquals(flag, TypeRepair(null, null), repair(ghost))
+            val page = loaded(ghost, repairLevel = repair(ghost)!!.level).copy(ghost = true)
+            assertEquals(flag, UserEditSave.Saved(), save(UserEdit(page, trade = TradePick("Other", "Estimator")), noGhost))
+        }
+        assertEquals("anybody else's is still finished on Save", TypeRepair("OUT OF SYNC", "manager"), repair(home))
+    }
+
     @Test fun inTheirOwnCompanyAndWithNoCompanyOnTheAccountTheSaveGoesOn() = runTest {
         for (person in listOf(home, noCompany)) {
             sink.written.clear()
