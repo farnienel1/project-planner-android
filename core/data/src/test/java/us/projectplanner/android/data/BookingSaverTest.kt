@@ -189,7 +189,7 @@ class BookingSaverTest {
         assertEquals("u1", fields["updatedBy"])
         report.notices!!.join()
         val save = told.single()
-        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14")), BookedPerson("U-2", listOf("2026-12-14"))), save.people)
+        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"), listOf("ID-2")), BookedPerson("U-2", listOf("2026-12-14"), listOf("ID-3"))), save.people)
         assertEquals("o1", save.organizationId)
         assertEquals("u1", save.actorUid)
     }
@@ -201,7 +201,7 @@ class BookingSaverTest {
         assertEquals(listOf(null, null), sink.sets.map { it.second["bookingGroupId"] })
         assertEquals("TIMESTAMP(1797292800000)", sink.sets[1].second["date"])
         report.notices!!.join()
-        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14", "2026-12-15"))), told.single().people)
+        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14", "2026-12-15"), listOf("ID-2", "ID-3"))), told.single().people)
     }
 
     @Test fun aManagerScheduleBookingIsBuiltByItsOwnBuilderAndTellsNobody() = runTest {
@@ -222,7 +222,7 @@ class BookingSaverTest {
         val booked = input("MANAGER", collection = BookingCollection.MANAGER_SCHEDULE)
         saver.save(session, booked).notices!!.join()
         val off = told.single()
-        assertEquals(listOf(BookedPerson("M-1", listOf("2026-12-14"))), off.people)
+        assertEquals(listOf(BookedPerson("M-1", listOf("2026-12-14"), listOf("ID-2"))), off.people)
         assertEquals(null to JsonObject(mapOf("locationType" to JsonPrimitive("office"))), off.job to off.place)
 
         told.clear()
@@ -245,7 +245,7 @@ class BookingSaverTest {
         assertEquals("SERVER_TIME", writes[2].second!!["deletedAt"])
         assertNull(writes[2].second!!["updatedBy"])
         report.notices!!.join()
-        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"))), told.single().people)
+        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"), listOf("ID-2"))), told.single().people)
         testScheduler.runCurrent()
         assertEquals(listOf(listOf("B-9")), followedUp)
     }
@@ -280,7 +280,7 @@ class BookingSaverTest {
         testScheduler.runCurrent()
         assertEquals(listOf(listOf("B-7")), followedUp)
         report.notices!!.join()
-        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14", "2026-12-15"))), told.single().people)
+        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14", "2026-12-15"), listOf("ID-2", "ID-3"))), told.single().people)
     }
 
     @Test fun aReplacedBookingChangedOnAnotherDeviceRefusesTheReplaceWithNothingWritten() = runTest {
@@ -346,7 +346,7 @@ class BookingSaverTest {
             sink.committed.map { run -> run.map { it.first } },
         )
         report.notices!!.join()
-        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"))), told.single().people)
+        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"), listOf("ID-2"))), told.single().people)
     }
 
     @Test fun itsFollowUpsStillGoOut() = runTest {
@@ -753,6 +753,9 @@ class BookingSaverTest {
         assertEquals(JsonPrimitive("G-NEW"), payload.set["bookingGroupId"])
         report.notices!!.join()
         assertEquals(2, told.single().people.size)
+        // P954: the notice names the ids the waiting bookings are stored under once they are sent.
+        val waiting = entries.map { Json.decodeFromJsonElement(BookingSavePayload.serializer(), it.payload).documentId }
+        assertEquals(waiting.map(::listOf), told.single().people.map { it.bookingIds })
     }
 
     @Test fun offlineAReplaceIsQueuedAsOneItemWithTheReplacedBookingsFingerprint() = runTest {
@@ -880,7 +883,7 @@ class BookingSaverTest {
         assertEquals(BookingRequestResult.Saved, report.results["r1"])
         assertTrue(report.results["r2"] is BookingRequestResult.NotSaved)
         report.notices!!.join()
-        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"))), told.single().people)
+        assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"), listOf("ID-2"))), told.single().people)
     }
 
     @Test fun aWriteTheServerDoesNotConfirmInTimeIsPendingSyncAndLaterWaitsAreShort() = runTest {

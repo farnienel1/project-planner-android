@@ -251,7 +251,7 @@ class OfflineSyncViewModel @Inject constructor(
         words: OfflineSyncResultTexts?,
     ): NotSyncedUi {
         if (who == null) return NotSyncedUi.Loading
-        val rows = control.notSyncedRows(records, who.uid, who.timeZone)
+        val rows = control.notSyncedRows(records, who.uid, who.timeZone, who.organizationId)
         return if (words == null || rows == null) NotSyncedUi.NoRules else NotSyncedUi.Ready(words, rows)
     }
 

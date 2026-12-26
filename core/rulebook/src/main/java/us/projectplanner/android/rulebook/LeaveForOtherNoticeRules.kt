@@ -92,11 +92,15 @@ private fun noticeAnswer(answer: JsonElement?): Answered<JsonObject>? = when (an
  * (1.137.0, P410): the person's inbox row `{ id, type, title, message, userId, relatedId }` when a manager books or
  * changes their leave — "Pat Lee booked your annual leave for 8 Dec 2026 (FULL DAY). Tap to view your annual leave.",
  * [bookedBy] named by the rulebook from their own record (P500, `noticePersonName`), "Your manager" when it has neither
- * a name nor an email. `Answered(null)`: no record, no recipient, or a ghost. Null without an answer. iOS:
+ * a name nor an email. [changedAtMs] (1.198.0): the moment of a CHANGE of the leave, so each change is a notice of its
+ * own; null when the leave is booked. `Answered(null)`: no record, no recipient, or a ghost. Null without an answer. iOS:
  * `NotificationService.notifyAnnualLeaveBookingConfirmation` (words in Swift; no rulebook wrapper yet).
  */
-suspend fun RulebookEngine.holidayBookedForYouNotice(subject: LeaveNoticeSubject, bookedBy: JsonObject?): Answered<JsonObject>? =
-    noticeAnswer(call("holidayBookedForYouNotice", args(subject.input("bookedBy", bookedBy))).valueOrNull())
+suspend fun RulebookEngine.holidayBookedForYouNotice(subject: LeaveNoticeSubject, bookedBy: JsonObject?, changedAtMs: Long? = null): Answered<JsonObject>? {
+    val input = subject.input("bookedBy", bookedBy)
+    val asked = if (changedAtMs == null) input else JsonObject(input + ("changedAtMs" to JsonPrimitive(changedAtMs)))
+    return noticeAnswer(call("holidayBookedForYouNotice", args(asked)).valueOrNull())
+}
 
 /**
  * `holidayCancelledByManagerNotice({ …, manager })` (1.137.0, P410): the person's inbox row when a manager removes

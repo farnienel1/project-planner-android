@@ -82,7 +82,7 @@ data class LeaveDayCell(
     val isWeekend: Boolean,
     /** The bank holiday's name on this day (`bankHolidaysForRegion`), or null. */
     val bankHoliday: String? = null,
-    /** `leaveDayKind`'s `isLocked`: a full day of leave, so no more can be booked on it. */
+    /** `leaveDayKind`'s `isLocked` (a full day of leave), or a half day whose part its owner may not change: nothing more can be booked or changed on it. */
     val isLocked: Boolean = false,
     /** Picked for Book time off (iOS: filled blue, white number). */
     val isSelected: Boolean = false,
@@ -680,7 +680,7 @@ class AnnualLeaveViewModel @Inject constructor(
                 waitingCount = state.waiting.size,
                 monthTitle = month.format(monthFormat),
                 leadingBlanks = month.atDay(1).dayOfWeek.value - 1,
-                days = dayCells(state.dayKinds, state.todayKey, state.dayColours, state.bankHolidays, state.weekendDayKeys).map { it.copy(spokenDate = state.spokenDays[it.dayKey]) },
+                days = dayCells(state.dayKinds, state.todayKey, state.dayColours, state.bankHolidays, state.weekendDayKeys, state.fixedSlotRecordIds).map { it.copy(spokenDate = state.spokenDays[it.dayKey]) },
                 upcoming = upcoming(state),
                 requests = requests(state),
                 upcomingWords = state.lists.upcoming.let { LeaveListWords(it.title, it.note, it.emptyText) },
@@ -811,7 +811,7 @@ class AnnualLeaveViewModel @Inject constructor(
         /**
          * What a day tap shows instead of picking it, in iOS `dayCell`'s order: first `AnnualLeaveCalendarRules.blockReason`
          * (a bank holiday, by its name, before a weekend, so a bank holiday on a weekend shows its name), then a full day
-         * of leave ("Already booked"). Null: the tap picks or un-picks the day ([picksTheDay]), or does nothing.
+         * of leave, or a half day that may not be changed ("Already booked"). Null: the tap picks or un-picks the day ([picksTheDay]), or does nothing.
          */
         internal fun tap(cell: LeaveDayCell): DayTooltip? = when {
             cell.bankHoliday != null -> DayTooltip.BankHoliday(cell.bankHoliday)
@@ -929,6 +929,8 @@ class AnnualLeaveViewModel @Inject constructor(
             bankHolidays: Map<String, String> = emptyMap(),
             /** The days the rulebook calls a weekend (`isWeekendDayKey`, [AnnualLeaveState.Ready.weekendDayKeys]): the day's label and tap. */
             weekendDayKeys: Set<String> = emptySet(),
+            /** The records whose day part may not be changed ([AnnualLeaveState.Ready.fixedSlotRecordIds]): their days answer as booked ones. */
+            fixedSlotRecordIds: Set<String> = emptySet(),
         ): List<LeaveDayCell> = dayKinds.map { (key, answer) ->
             val date = LocalDate.parse(key)
             LeaveDayCell(
@@ -938,7 +940,8 @@ class AnnualLeaveViewModel @Inject constructor(
                 isToday = key == todayKey,
                 isWeekend = key in weekendDayKeys,
                 bankHoliday = bankHolidays[key],
-                isLocked = (answer["isLocked"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true,
+                isLocked = (answer["isLocked"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true ||
+                    answer.text("recordId") in fixedSlotRecordIds,
                 recordId = answer.text("recordId"),
                 colours = colours.getValue(key),
             )

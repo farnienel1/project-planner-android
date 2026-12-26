@@ -85,6 +85,15 @@ class LeaveForOtherNoticeRulesTest {
         )
     }
 
+    /** 1.198.0: a change is a notice of its own, by its moment; the words are the same. */
+    @Test fun eachChangeOfTheirLeaveIsANoticeOfItsOwn() = runTest {
+        suspend fun row(changedAtMs: Long?) = engine.holidayBookedForYouNotice(subject(timeSlot = "AM"), pat, changedAtMs)!!.value!!
+        assertEquals("5480E458-B102-4088-810C-3F58F5702A10", row(null).text("id"))
+        assertEquals("2D83341F-7627-49E7-A488-FE6006782552", row(1_796_000_000_000L).text("id"))
+        assertEquals("65F643BD-BFF2-4C32-BBC0-17DBD3B8C588", row(1_796_000_000_001L).text("id"))
+        assertEquals("Pat Lee booked your annual leave for 8 Dec 2026 (AM). Tap to view your annual leave.", row(1_796_000_000_000L).text("message"))
+    }
+
     @Test fun theCancelledNoticeIsTheIphonesWords() = runTest {
         assertEquals(
             objOf(

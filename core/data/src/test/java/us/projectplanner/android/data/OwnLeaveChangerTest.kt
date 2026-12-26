@@ -310,6 +310,27 @@ class OwnLeaveChangerTest {
         },
     )
 
+    /** 1.198.0 (P956): the half days of the month shown whose part the rulebook says this person may not change. */
+    @Test fun theHalfDaysThatMayNotBeChangedAreTheRulebooks() = runTest {
+        val asked = mutableListOf<String?>()
+        val rules = CannedEngine(mapOf("ownLeaveSlotChangeAllowed" to { a ->
+            val options = a[1].jsonObject
+            assertEquals(JsonPrimitive("uid-ann"), options.getValue("viewer").jsonObject["id"])
+            asked += text(a[0].jsonObject["id"])
+            JsonPrimitive(text(a[0].jsonObject["status"]) == "pending" || options["selfBooks"] == JsonPrimitive(true))
+        }))
+        fun leave(id: String, status: String) = JsonObject(mapOf("id" to JsonPrimitive(id), "status" to JsonPrimitive(status)))
+        fun day(kind: String, id: String?, locked: Boolean = false) =
+            JsonObject(mapOf("kind" to JsonPrimitive(kind), "recordId" to JsonPrimitive(id), "isLocked" to JsonPrimitive(locked)))
+        val records = listOf(leave("half", "approved"), leave("asked", "pending"), leave("full", "approved"), leave("elsewhere", "approved"))
+        val days = listOf(day("none", null), day("approvedHalf", "half"), day("pendingHalf", "asked"), day("approvedFull", "full", locked = true))
+        val me = JsonObject(mapOf("id" to JsonPrimitive("uid-ann")))
+        assertEquals(setOf("half"), rules.fixedSlotRecordIds(records, days, selfBooks = false, viewer = me))
+        assertEquals("only the half days shown", listOf("half", "asked"), asked)
+        assertEquals(emptySet<String>(), rules.fixedSlotRecordIds(records, days, selfBooks = true, viewer = me))
+        assertEquals("no answer", null, CannedEngine(emptyMap()).fixedSlotRecordIds(records, days, selfBooks = true, viewer = me))
+    }
+
     @Test fun aRequestTakenOutOfTheQueueIsRemovedWithNothingWritten() = runTest {
         online.value = false
         val r = withQueue(QueuedLeaveAnswer.TAKEN_BACK)

@@ -50,7 +50,21 @@ class OfflineSyncResultStoreTest {
         store.record(record("mine"))
         store.record(record("theirs", userId = "u2"))
         assertEquals(listOf("mine"), store.visible(store.records.value, "u1").map { it.id })
-        assertEquals(listOf("mine"), store.rows(store.records.value, "u1", "Europe/London")!!.map { it.id })
+        assertEquals(listOf("mine"), store.rows(store.records.value, "u1", "Europe/London", "o1")!!.map { it.id })
+    }
+
+    /** 1.198.0: each row's own company and its zone go to the rule, with the company that is open. */
+    @Test fun aRowOfAnotherCompanyIsGivenAsItsOwn() = runTest {
+        store.record(record("here"))
+        store.record(record("there").copy(organizationId = "o2", timeZone = "Australia/Sydney"))
+        assertEquals(
+            listOf("o1" to null, "o2" to JsonPrimitive("Australia/Sydney")),
+            store.records.value.map { it.ruleInput() }.map { it.getValue("organizationId").jsonPrimitive.content to it["timeZone"] },
+        )
+        val rows = OfflineSyncResultStore(CannedEngine(cannedBookingRules), MemoryOutboxFile(), Dispatchers.Unconfined)
+            .rows(store.records.value, "u1", "Europe/London", "o1")!!
+        assertEquals("only the open company's day can be opened", listOf("2026-11-24", null), rows.map { it.dayKey })
+        assertEquals(listOf("Europe/London", "Australia/Sydney"), rows.map { it.whenText })
     }
 
     /** iOS `ruleInput`: `live` only when it was read; read and gone is null. */

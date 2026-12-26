@@ -18,6 +18,8 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.rulebook.ServerCopy
+import us.projectplanner.android.rulebook.ServerCopyState
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 
 /**
@@ -240,6 +242,79 @@ class BookingReplayTest {
         assertEquals("edit", record.kind)
         assertEquals("missing", record.reason)
         assertTrue(reopened.isEmpty())
+    }
+
+    // MARK: - A new booking refused later (1.198.0, P953)
+
+    private val company = "organizations/o1"
+    private val tombstone = "organizations/o1/deletedBookings/n1"
+
+    /** A new booking made offline, sent and refused with the server holding [onServer]: the alert's words, and its record. */
+    private suspend fun TestScope.refusedCreate(vararg onServer: String): Pair<String?, OfflineSyncResultRecord> {
+        sink.onServer.clear()
+        onServer.forEach { sink.onServer[it] = JsonObject(mapOf("name" to JsonPrimitive("Acme"))) }
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L)), id = "c1"))
+        val r = replayer(allowAll)
+        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        assertTrue(store.entries.value.isEmpty())
+        return r.refused.value.single().message to results.records.value.single()
+    }
+
+    @Test fun aRefusedNewBookingIsUnderNotSyncedWithItsRealReason() = runTest {
+        val (alert, record) = refusedCreate(company)
+        assertEquals("c1", record.id)
+        assertEquals(listOf("o1", "create", "permission", "Europe/London"), listOf(record.organizationId, record.kind, record.reason, record.timeZone))
+        assertEquals("2026-11-24", record.attempted?.dayKey)
+        // The alert says the same, never "cancelled or deleted on another device".
+        assertEquals("You no longer have permission", alert)
+        assertEquals(1, notified.size)
+        // Both are asked of the booking's own company, on the server.
+        assertEquals(setOf(company, tombstone), sink.looked.map { it.first }.toSet())
+    }
+
+    @Test fun aRefusedNewBookingOfACompanyTheyLeftSaysSo() = runTest {
+        val (alert, record) = refusedCreate()
+        assertEquals("the company's document is gone", "leftCompany" to "You are no longer in that company", record.reason to alert)
+        sink.serverSays = ServerCopy(ServerCopyState.REFUSED)
+        assertEquals("they may not read it", "leftCompany", refusedCreate().second.reason)
+    }
+
+    @Test fun aRefusedNewBookingDeletedElsewhereSaysThat() = runTest {
+        val (alert, record) = refusedCreate(company, tombstone)
+        assertEquals("missing" to "Deleted on another device", record.reason to alert)
+    }
+
+    /** What could not be read is not guessed: the server's own refusal is what is left to say. */
+    @Test fun aRefusedNewBookingWhoseReasonCannotBeReadSaysPermission() = runTest {
+        sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
+        assertEquals("permission", refusedCreate().second.reason)
+    }
+
+    @Test fun aNewBookingRefusedAfterFirestoreHeldItIsRecordedToo() = runTest {
+        sink.onServer[company] = JsonObject(emptyMap())
+        sink.answerAtOnce = null
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L)), id = "c-late"))
+        val r = replayer(allowAll)
+        assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        assertEquals("You no longer have permission", r.refused.value.single().message)
+        assertEquals("c-late" to "create", results.records.value.single().let { it.id to it.kind })
+    }
+
+    /** No answer: nothing is said and nothing is lost. */
+    @Test fun aRefusedNewBookingWaitsForTheRules() = runTest {
+        for (missing in listOf("offlineBookingRefusedReason", "offlineReplaceOrganizationReadDecision", "offlineSyncResultRows")) {
+            val rules = CannedEngine(cannedBookingRules - missing)
+            sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+            val waiting = OutboxStore(rules, MemoryOutboxFile(), Dispatchers.Unconfined)
+            waiting.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L)), id = "c1"))
+            val r = OutboxReplayer(waiting, FirestoreWriter(rules, sink, PendingWrites(), waitMillis = 1_000, createGuard = allowAll), rules, backgroundScope, results = results) { 42L }
+            r.replay("u1")
+            assertEquals(missing, listOf("c1"), waiting.entries.value.map { it.id })
+            assertTrue(missing, results.records.value.isEmpty() && r.refused.value.isEmpty())
+        }
     }
 
     /** A create a guard holds back (as manager schedule bookings were until web P52) stays queued, not counted as a try. */

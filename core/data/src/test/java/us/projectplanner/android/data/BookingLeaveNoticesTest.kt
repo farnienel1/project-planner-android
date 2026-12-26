@@ -40,6 +40,8 @@ class BookingLeaveNoticesTest {
     private var recipientsAnswer = true
     /** The requester each `holidayRequestRecipients` call was given. */
     private val requesters = mutableListOf<JsonObject>()
+    /** The `booked` each `bookingCreatedNotices` call was given. */
+    private val bookedArgs = mutableListOf<JsonArray>()
     /** The `stored` each `notificationCreateDocument` call was given. */
     private val storedArgs = mutableListOf<String>()
 
@@ -53,6 +55,7 @@ class BookingLeaveNoticesTest {
         // account listing all its days once, in order; the row id from the account.
         "bookingCreatedNotices" to { a ->
             val i = a[0].jsonObject
+            bookedArgs += i.getValue("booked").jsonArray
             if (i["roster"]!!.jsonArray.isEmpty()) JsonArray(emptyList())
             else {
                 val booker = text(i["booker"]!!.jsonObject["id"])
@@ -234,10 +237,17 @@ class BookingLeaveNoticesTest {
 
     // MARK: - Bookings
 
+    /** 1.198.0 (P954): the ids the bookings are stored under are what tells a second booking of the same day and job apart. */
+    @Test fun theRuleIsGivenTheIdsTheBookingsAreStoredUnder() = runTest {
+        notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-AM", "B-PM"))))
+        val booked = bookedArgs.single().single().jsonObject
+        assertEquals(listOf("B-AM", "B-PM"), booked.getValue("bookingIds").jsonArray.map { it.jsonPrimitive.content })
+    }
+
     /** 1.188.0, point 66: a manager's booking on no job names its place, and opens no job. */
     @Test fun aManagersBookingOffAJobNamesItsPlace() = runTest {
         val place = JsonObject(mapOf("locationType" to JsonPrimitive("custom"), "customLocationName" to JsonPrimitive("Yard")))
-        assertEquals(NoticeReport(written = 1), notices().bookingCreated(save(BookedPerson("op-bob", listOf("2026-12-14"))).copy(job = null, jobCatalogue = null, place = place)))
+        assertEquals(NoticeReport(written = 1), notices().bookingCreated(save(BookedPerson("op-bob", listOf("2026-12-14"), listOf("B-1"))).copy(job = null, jobCatalogue = null, place = place)))
         val fields = sink.sets.single().second
         assertEquals("Sam Lee booked you for Yard on 2026-12-14.", fields["message"])
         assertEquals("uid-bob" to null, fields["userId"] to fields["relatedId"])
@@ -246,8 +256,8 @@ class BookingLeaveNoticesTest {
 
     @Test fun eachBookedPersonGetsOneRowWithTheRulebooksWordsAndNoMetadata() = runTest {
         val report = notices().bookingCreated(save(
-            BookedPerson("op-ann", listOf("2026-12-15", "2026-12-14")),
-            BookedPerson("op-bob", listOf("2026-12-14")),
+            BookedPerson("op-ann", listOf("2026-12-15", "2026-12-14"), listOf("B-1")),
+            BookedPerson("op-bob", listOf("2026-12-14"), listOf("B-1")),
         ))
         assertEquals(NoticeReport(written = 2), report)
         assertEquals(listOf("organizations/o1/notifications/N-UID-ANN", "organizations/o1/notifications/N-UID-BOB"), sink.sets.map { it.first })
@@ -274,33 +284,33 @@ class BookingLeaveNoticesTest {
     @Test fun twoIdsOfOnePersonGetOneRowWithAllTheirDays() = runTest {
         // P191: the rulebook joins the ids of one account; Kotlin writes the rows it gives.
         notices().bookingCreated(save(
-            BookedPerson("op-ann", listOf("2026-12-14")),
-            BookedPerson("uid-ann", listOf("2026-12-16")),
+            BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-1")),
+            BookedPerson("uid-ann", listOf("2026-12-16"), listOf("B-1")),
         ))
         assertEquals(listOf("organizations/o1/notifications/N-UID-ANN"), sink.sets.map { it.first })
         assertEquals("Sam Lee booked you for C123 Station Rd on 2026-12-14, 2026-12-16.", sink.sets.single().second["message"])
     }
 
     @Test fun withoutTheOrganisationsPeopleNobodyIsTold() = runTest {
-        assertEquals(NoticeReport(), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")), roster = emptyList())))
+        assertEquals(NoticeReport(), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-1")), roster = emptyList())))
         assertTrue(sink.written.isEmpty())
     }
 
     @Test fun bookingYourselfTellsNobody() = runTest {
-        val report = notices().bookingCreated(save(BookedPerson("uid-boss", listOf("2026-12-14"))))
+        val report = notices().bookingCreated(save(BookedPerson("uid-boss", listOf("2026-12-14"), listOf("B-1"))))
         assertEquals(NoticeReport(), report)
         assertTrue(sink.written.isEmpty())
     }
 
     @Test fun withoutANameTheEmailIsBookedBy() = runTest {
         val noName = JsonObject(mapOf("id" to JsonPrimitive("uid-boss"), "email" to JsonPrimitive("sam@example.test")))
-        notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")), booker = noName))
+        notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-1")), booker = noName))
         assertEquals("sam@example.test booked you for C123 Station Rd on 2026-12-14.", sink.sets.single().second["message"])
     }
 
     @Test fun aRowAlreadyStoredIsLeftAloneByTheRulebook() = runTest {
         stored["organizations/o1/notifications/N-UID-ANN"] = DocumentRead.Found(mapOf("isRead" to true), fromCache = false)
-        val report = notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"))))
+        val report = notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-1"))))
         assertEquals(NoticeReport(alreadyStored = 1), report)
         assertTrue(sink.written.isEmpty())
         assertEquals("the rulebook was told the row is stored", listOf("exists"), storedArgs)
@@ -309,7 +319,7 @@ class BookingLeaveNoticesTest {
     @Test fun aRowThatCannotBeReadIsStillWritten() = runTest {
         // P190, owner decision 16 Dec: `unreadable` is written.
         stored["organizations/o1/notifications/N-UID-ANN"] = DocumentRead.Failed(IllegalStateException("offline"))
-        assertEquals(NoticeReport(written = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")))))
+        assertEquals(NoticeReport(written = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-1")))))
         assertEquals(1, sink.sets.size)
         assertEquals(listOf("unreadable"), storedArgs)
     }
@@ -318,18 +328,18 @@ class BookingLeaveNoticesTest {
     @Test fun aRowRefusedBothWaysMayBeStoredAlready() = runTest {
         stored["organizations/o1/notifications/N-UID-ANN"] = DocumentRead.Failed(Refusal("permission-denied"))
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        assertEquals(NoticeReport(notWritten = 1, unreadable = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")))))
+        assertEquals(NoticeReport(notWritten = 1, unreadable = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-1")))))
         sink.answerAtOnce = Result.failure(Refusal("invalid-argument"))
-        assertEquals(NoticeReport(notWritten = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")))))
+        assertEquals(NoticeReport(notWritten = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-1")))))
         stored.clear()
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        assertEquals(NoticeReport(notWritten = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14")))))
+        assertEquals(NoticeReport(notWritten = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-1")))))
     }
 
     @Test fun withoutARulebookAnswerNothingIsWritten() = runTest {
         for (missing in listOf("bookingBookedByText", "BOOKING_CREATED_NOTICE_TYPE", "bookingCreatedNotices", "notificationCreateDocument")) {
             val e = CannedEngine(cannedWriteRules + (noticeRules - missing))
-            val report = notices(e).bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"))))
+            val report = notices(e).bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-1"))))
             assertTrue(missing, report.rulesUnavailable)
             assertEquals(missing, 0, report.written)
         }

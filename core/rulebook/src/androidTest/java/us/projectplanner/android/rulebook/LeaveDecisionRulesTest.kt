@@ -119,6 +119,19 @@ class LeaveDecisionRulesTest {
         assertEquals(true, engine.holidayCancellationRequested(objOf("""{"cancellationRequestedByUserId":"u1"}""")))
     }
 
+    /** 1.198.0 (P956): approved leave is changed only by somebody who books their own; a request still waiting by its owner. */
+    @Test fun whoMayChangeTheirOwnDayPartIsTheRulebooks() = runTest {
+        val approved = parsed("""{"userId":"u1","startDate":"2026-12-23","status":"approved","timeSlot":"AM"}""")
+        val older = parsed("""{"userId":"old-u1","startDate":"2026-12-23","status":"approved","timeSlot":"AM"}""")
+        assertEquals(true, engine.ownLeaveSlotChangeAllowed(record("p"), selfBooks = false, viewer = viewer("u1", "operative")))
+        assertEquals(false, engine.ownLeaveSlotChangeAllowed(approved, selfBooks = false, viewer = viewer("u1", "operative")))
+        assertEquals(true, engine.ownLeaveSlotChangeAllowed(approved, selfBooks = true, viewer = viewer("u1", "manager")))
+        // Stored under an older id of theirs: somebody else's to the server, so only an admin's.
+        assertEquals(false, engine.ownLeaveSlotChangeAllowed(older, selfBooks = true, viewer = viewer("u1", "manager")))
+        assertEquals(true, engine.ownLeaveSlotChangeAllowed(older, selfBooks = true, viewer = viewer("u1", "admin")))
+        assertEquals(false, engine.ownLeaveSlotChangeAllowed(record("r"), selfBooks = true, viewer = viewer("u1", "admin")))
+    }
+
     /** 1.133.0 (P300): removing your own leave in the rulebook's words (iOS `Rulebook+OwnLeave.swift`). */
     @Test fun removingYourOwnLeaveUsesTheRulebooksWords() = runTest {
         assertEquals(OwnLeaveRemoveCopy("Remove this booking?", "Remove", "Keep it", "Annual leave removed."), engine.ownLeaveRemoveCopy())

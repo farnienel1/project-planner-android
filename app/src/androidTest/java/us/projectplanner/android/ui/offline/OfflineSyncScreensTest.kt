@@ -206,6 +206,19 @@ class OfflineSyncScreensTest {
         assertTrue(done)
     }
 
+    /** 1.198.0 (P953): a new booking refused in a company that is not open: its real reason, "Got it" and no "Open day". */
+    @Test fun aRefusedNewBookingOfAnotherCompanySaysWhy() {
+        val gotIt = mutableListOf<String>()
+        val refused = row.copy(id = "c1", title = "You tried to book Mon 14 Dec · C1 Yard · 08:00–16:30", detail = "You are no longer in that company", dayKey = null)
+        rule.setContent { NotSyncedPage(NotSyncedUi.Ready(texts, listOf(refused, row)), {}, { gotIt += it }, {}) }
+        rule.onNodeWithText("You tried to book Mon 14 Dec · C1 Yard · 08:00–16:30").assertIsDisplayed()
+        rule.onNodeWithText("You are no longer in that company").assertIsDisplayed()
+        rule.onNodeWithTag("notSynced.c1.openDay").assertDoesNotExist()
+        rule.onNodeWithTag("notSynced.x1.openDay").assertIsDisplayed()
+        rule.onNodeWithTag("notSynced.c1.gotIt").performClick()
+        assertEquals(listOf("c1"), gotIt)
+    }
+
     @Test fun aRowWithoutADayHasNoOpenDay() {
         rule.setContent { NotSyncedPage(NotSyncedUi.Ready(texts, listOf(row.copy(dayKey = null))), {}, {}, {}) }
         rule.onNodeWithTag("notSynced.x1.openDay").assertDoesNotExist()

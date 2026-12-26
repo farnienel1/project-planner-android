@@ -206,6 +206,34 @@ internal val cannedBookingRules: Map<String, (JsonArray) -> JsonElement> = canne
             ),
         ))
     },
+    // 1.198.0 (P953), from offlineSyncResults.ts and offlineReplace.ts, run with node.
+    "offlineReplaceOrganizationReadDecision" to { a ->
+        val read = a[0].jsonObject
+        JsonPrimitive(if (read["code"].text() in setOf("permission-denied", "not-found") || read["exists"].flag() == false) "refusePermission" else "wait")
+    },
+    "offlineBookingRefusedReason" to { a ->
+        val read = a[0].jsonObject
+        JsonPrimitive(if (read["member"].flag() == false) "leftCompany" else if (read["tombstoned"].flag() == true) "missing" else "permission")
+    },
+    "offlineSyncResultRows" to { a ->
+        JsonArray(a[0].jsonArray.map { it.jsonObject }.map { r ->
+            val elsewhere = r["organizationId"].text() != a[2].text()
+            JsonObject(mapOf(
+                "id" to r.getValue("id"),
+                "title" to JsonPrimitive(if (r["kind"].text() == "create") "You tried to book" else "You tried to change"),
+                "detail" to JsonPrimitive(when (r["reason"].text()) {
+                    "leftCompany" -> "You are no longer in that company"
+                    "missing" -> "Deleted on another device"
+                    "permission" -> "You no longer have permission"
+                    else -> "Changed on another device"
+                }),
+                "whenText" to JsonPrimitive(r["timeZone"].text() ?: a[1].text()!!),
+                "dayKey" to (r["attempted"]?.jsonObject?.get("dayKey")?.takeUnless { elsewhere } ?: JsonNull),
+                "openDayLabel" to JsonPrimitive("Open day"),
+                "dismissLabel" to JsonPrimitive("Got it"),
+            ))
+        })
+    },
     "BOOKING_REPLAY_REFUSED_MESSAGE" to { _ -> JsonPrimitive("This booking was cancelled or deleted on another device.") },
     "OFFLINE_DELETE_CHANGED_MESSAGE" to { _ -> JsonPrimitive("Changed on another device — not deleted") },
     "OFFLINE_DELETE_REFUSED_MESSAGE" to { _ ->

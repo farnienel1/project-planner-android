@@ -130,7 +130,9 @@ sealed interface PersonLeaveBookResult {
  *   notice ([CompanyActivityNotices], `notificationCreateDocument`). The rulebook answers nothing for a ghost or a
  *   person with no account. Best effort, only once the server has the change: a book or change that Firestore still
  *   holds past its wait tells the person when it lands (`onSettledAfterTimeout` with no error), never when it is
- *   refused. A notice that fails never undoes the leave (as iOS).
+ *   refused. A change is told with its own moment (`changedAtMs`, 1.198.0), and only when the day part is another one
+ *   (nothing to change writes nothing and tells nobody). A notice that fails never undoes the leave (as iOS). Nobody is
+ *   sent an email about any of it.
  *
  * Writes go to the open organisation only ([PersonLeaveBookBasis.organizationId]).
  */
@@ -145,6 +147,7 @@ class PersonLeaveBooker(
     private val notices: CompanyActivityNotices = CompanyActivityNotices { _, _ -> NoticeReport() },
     /** Where a notice of a write that landed after its wait is sent; it outlives any screen. */
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** The phone's connection, so the panel's buttons are asked again when it changes. */
     val connection: StateFlow<Boolean> get() = online
@@ -226,7 +229,9 @@ class PersonLeaveBooker(
             tokens[token] = writer.timestamp(ms)
             set[key] = JsonPrimitive(token)
         }
-        val notify: suspend () -> Unit = { tell(basis, Notice.BOOKED, record, subject(basis, record, id, newTimeSlot)) }
+        // Each change is a notice of its own (1.198.0): without its moment a second change would be the first one's row again.
+        val changedAt = now()
+        val notify: suspend () -> Unit = { tell(basis, Notice.BOOKED, record, subject(basis, record, id, newTimeSlot), changedAt) }
         val result = try {
             writer.update(
                 path = "organizations/$org/$HOLIDAY_BOOKINGS/$id",
@@ -319,9 +324,9 @@ class PersonLeaveBooker(
      * it is (`leaveDecisionRequester(owner, roster)`, [owner] the record or its `userId` / `operativeId`), who is told
      * (`holidayDecisionRecipients(requester, viewer, roster)`, never the viewer), then one rulebook row each, given
      * the viewer's own record for the rulebook to name them (P500). Best effort: no answer, no recipient or a ghost
-     * writes nothing, and nothing here undoes the save.
+     * writes nothing, and nothing here undoes the save. [changedAtMs]: the moment of a change, null for a booking.
      */
-    private suspend fun tell(basis: PersonLeaveBookBasis, notice: Notice, owner: JsonObject, subject: LeaveNoticeSubject) {
+    private suspend fun tell(basis: PersonLeaveBookBasis, notice: Notice, owner: JsonObject, subject: LeaveNoticeSubject, changedAtMs: Long? = null) {
         try {
             val org = organization(basis) ?: return
             val requester = engine.leaveDecisionRequester(owner, basis.roster)?.value ?: return
@@ -331,7 +336,7 @@ class PersonLeaveBooker(
             val rows = recipients.mapNotNull { recipient ->
                 val to = subject.copy(recipientUserId = recipient)
                 val row = when (notice) {
-                    Notice.BOOKED -> engine.holidayBookedForYouNotice(to, manager)
+                    Notice.BOOKED -> engine.holidayBookedForYouNotice(to, manager, changedAtMs)
                     Notice.CANCELLED -> engine.holidayCancelledByManagerNotice(to, manager)
                 }?.value ?: return@mapNotNull null
                 JsonObject(row + mapOf("organizationId" to JsonPrimitive(org), "actorUserId" to JsonPrimitive(basis.uid)))

@@ -180,15 +180,28 @@ suspend fun RulebookEngine.bookingCreatedNoticeType(): String? = textConstant("B
 data class BookingCreatedNoticeRow(val recipientUserId: String, val notice: NoticeText)
 
 /**
+ * One booked id of a save for [bookingCreatedNotices]: the id the bookings are filed under, the days, and [bookingIds], the
+ * ids those bookings are STORED under. Null: not known (a row of before 1.198.0), and the rule's key is without them.
+ */
+data class BookedDays(val personId: String, val dayKeys: List<String>, val bookingIds: List<String>?) {
+    internal fun json(): JsonObject = JsonObject(buildMap {
+        put("personId", JsonPrimitive(personId))
+        put("dayKeys", JsonArray(dayKeys.map(::JsonPrimitive)))
+        bookingIds?.let { ids -> put("bookingIds", JsonArray(ids.map(::JsonPrimitive))) }
+    })
+}
+
+/**
  * `bookingCreatedNotices({ booked, booker, roster, operatives, bookedBy, job, place })` (1.125.0, Android P191 / P192): every
  * "You've Been Booked" row of ONE save — one per person, whichever ids their bookings are filed under, never the booker,
- * each listing all their days. [booked] is `[{ personId, dayKeys }]` (the ids the bookings are filed under; a manager's
- * booking, 1.188.0 point 66: its `userId`), [operatives] the operatives rows, [job] `{ id, jobNumber, siteName }` or null,
+ * each listing all their days. [booked] is `[{ personId, dayKeys, bookingIds }]` (the ids the bookings are filed under; a
+ * manager's booking, 1.188.0 point 66: its `userId`); with the stored `bookingIds` in the key (1.198.0, P954) a second
+ * booking on the same day and job is a second notice. [operatives] the operatives rows, [job] `{ id, jobNumber, siteName }` or null,
  * [place] `{ locationType, customLocationName }` of a manager's booking, which names a place that is no job ("Office").
  * Empty with no roster. Null without an answer. iOS twin: not yet (iOS hand-off v1.125.0; `NotificationService.notifyBookedUsers` until it syncs).
  */
 suspend fun RulebookEngine.bookingCreatedNotices(
-    booked: List<Pair<String, List<String>>>,
+    booked: List<BookedDays>,
     booker: JsonObject,
     roster: List<JsonObject>,
     operatives: List<JsonObject>?,
@@ -197,9 +210,7 @@ suspend fun RulebookEngine.bookingCreatedNotices(
     place: JsonObject? = null,
 ): List<BookingCreatedNoticeRow>? {
     val input = JsonObject(mapOf(
-        "booked" to JsonArray(booked.map { (id, days) ->
-            JsonObject(mapOf("personId" to JsonPrimitive(id), "dayKeys" to JsonArray(days.map(::JsonPrimitive))))
-        }),
+        "booked" to JsonArray(booked.map(BookedDays::json)),
         "booker" to booker,
         "roster" to JsonArray(roster),
         "operatives" to (operatives?.let(::JsonArray) ?: JsonNull),
