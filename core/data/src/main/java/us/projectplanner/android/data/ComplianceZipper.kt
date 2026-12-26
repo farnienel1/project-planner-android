@@ -129,7 +129,7 @@ class ComplianceZipper(
         val safe = engine.safeExternalUrl(link) ?: return ComplianceZipOutcome.RulesUnavailable
         val url = safe.value ?: return ComplianceZipOutcome.CannotOpen(item.title)
         val answer = try {
-            withTimeoutOrNull(downloadTimeoutMs) { downloader.download(url, into) }
+            whileItArrives(into, downloadTimeoutMs) { downloader.download(url, into) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -162,7 +162,7 @@ class ComplianceZipper(
         /** As the viewers' Storage link wait (`InsuranceAccreditationsViewModel`): not a business rule. */
         const val LINK_TIMEOUT_MS = 15_000L
 
-        /** As the viewers' download limit (`StoredFileFetcher`): not a business rule. */
+        /** As the viewers' ([StoredFileFetcher]): how long nothing of a file may arrive ([whileItArrives]). Not a business rule. */
         const val DOWNLOAD_TIMEOUT_MS = 60_000L
     }
 }
