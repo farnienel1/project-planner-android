@@ -125,6 +125,16 @@ class OwnEmailChangeTest {
         assertEquals(OwnEmailRequest.Sent("We sent a link to new@x.test."), change().ask(session, "old@x.test", "new@x.test"))
     }
 
+    /** A colleague whose delete still waits in the queue reads as gone: who has the address is not known, and no email goes out. */
+    @Test fun aWriteStillInTheQueueLeavesTheAddressUnread() = runTest {
+        sink.answerAtOnce = null
+        sink.update("users/kim", emptyMap()) {}
+        assertEquals(OwnEmailRequest.Refused(EMAIL_UNREAD), change().ask(session, "old@x.test", "new@x.test"))
+        assertTrue(account.asked.isEmpty() && noted.asked.isEmpty())
+        sink.deliverHeld()
+        assertEquals(OwnEmailRequest.Sent("We sent a link to new@x.test."), change().ask(session, "old@x.test", "new@x.test"))
+    }
+
     @Test fun withoutTheRulesNothingIsSent() = runTest {
         for (missing in listOf("selfEmailChangeAction", "selfEmailChangeSentMessage", "newEmailRefusal", "otherAccountsOnEmail")) {
             assertEquals(missing, OwnEmailRequest.RulesUnavailable, change(answers - missing).ask(session, "old@x.test", "new@x.test"))

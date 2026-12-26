@@ -113,11 +113,11 @@ class UserEditorIdentityTest {
         managers = listOf(doc("m1", """{"email":"sam.lee@x.test"}"""), doc("m2", """{"email":"sam@x.test"}"""), doc("m3", "{}")),
     )
 
-    private suspend fun save(edit: UserEdit, rules: Map<String, (JsonArray) -> JsonElement> = answers, reads: UserDeleteReads? = this.reads): UserEditSave {
+    private suspend fun save(edit: UserEdit, rules: Map<String, (JsonArray) -> JsonElement> = answers, reads: UserDeleteReads? = this.reads, online: Boolean = true): UserEditSave {
         val engine = CannedEngine(rules)
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         return UserEditor(
-            engine, writer, NoListener, MutableStateFlow(true), readWaitMillis = 1_000,
+            engine, writer, NoListener, MutableStateFlow(online), readWaitMillis = 1_000,
             rowCopier = LinkedRowCopier(engine, writer, rows), nowMs = { 1_798_110_000_000L }, reads = reads,
         ).save(session, edit)
     }
@@ -255,6 +255,24 @@ class UserEditorIdentityTest {
             UserEditSave.Failed(UserEditor.ADDRESS_UNREAD, rowNotUpdated = true), save(all.copy(retryRow = true, retryEmail = "sam@x.test"), reads = null),
         )
         assertTrue(sink.written.isEmpty())
+    }
+
+    /**
+     * Review of one-email: a colleague's delete waits in Firestore's queue (from before a restart too), so every read says that they
+     * are gone. Who is on the address is not known, as for a failed read: nothing of theirs is taken. With no signal nothing waits.
+     */
+    @Test fun aWriteStillInTheQueueLeavesTheAddressUnread() = runTest {
+        sink.answerAtOnce = null
+        sink.update("users/kim", emptyMap()) {}
+        sink.answerAtOnce = Result.success(Unit)
+        sink.written.clear()
+        assertEquals(UserEditSave.Offline, save(UserEdit(loaded(), name = NameEdit("Samuel", "Lee")), online = false))
+        assertEquals("at once", 0L, testScheduler.currentTime)
+        assertEquals(UserEditSave.Failed(UserEditor.ADDRESS_UNREAD), save(UserEdit(loaded(), name = NameEdit("Samuel", "Lee"))))
+        assertEquals(UserEditSave.Refused(EMAIL_UNREAD), save(UserEdit(loaded(), email = "Sam.Lee@x.test")))
+        assertTrue(sink.written.isEmpty() && sink.batches.isEmpty() && reads.opened.isEmpty())
+        sink.deliverHeld()
+        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(), email = "Sam.Lee@x.test")))
     }
 
     /** The rulebook's refusal is shown in its own words, and nothing of the save is written. */

@@ -559,16 +559,21 @@ private fun RowDeleteDialogs(binding: RowDeleteBinding, tag: String) {
 
 /**
  * What a delete left behind, or could not keep, under the title of iOS's two alerts for it, "Deleted" (`PersonDeleteStopped`,
- * `userStore.deleteNotice`). [UserDeleteNoticeHost] shows it over whatever page is open. [unsure]: it is not known yet whether
- * they were deleted, so the words stand without that title.
+ * `userStore.deleteNotice`). [UserDeleteNoticeHost] shows it over whatever page is open. While it is not known yet
+ * whether they were deleted the words stand without a title; a refusal that came late has iOS's "Could not delete".
  */
 @Composable
-internal fun ManageUsersDeleteNotice(notice: String, unsure: Boolean = false, onShown: () -> Unit) {
+internal fun ManageUsersDeleteNotice(notice: String, end: UserDeleteNotices.End = UserDeleteNotices.End.DELETED, onShown: () -> Unit) {
     if (LocalAppLockCovering.current) return
+    val title = when (end) {
+        // iOS `.alert("Deleted", …)`.
+        UserDeleteNotices.End.DELETED -> R.string.manage_users_deleted_title
+        UserDeleteNotices.End.NOT_DELETED -> R.string.manage_users_delete_failed_title
+        UserDeleteNotices.End.UNKNOWN -> null
+    }
     AlertDialog(
         onDismissRequest = onShown,
-        // iOS `.alert("Deleted", …)`.
-        title = if (unsure) null else { { Text(stringResource(R.string.manage_users_deleted_title)) } },
+        title = title?.let { { Text(stringResource(it)) } },
         text = { Text(notice, modifier = Modifier.testTag("manageUsers.deleteNotice")) },
         confirmButton = {
             TextButton(onClick = onShown, modifier = Modifier.testTag("manageUsers.deleteNoticeOk")) { Text(stringResource(R.string.edit_user_ok)) }

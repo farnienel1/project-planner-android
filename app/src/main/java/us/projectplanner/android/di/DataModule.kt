@@ -945,8 +945,9 @@ object DataModule {
             notices = notices,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         ),
-        afterwards = afterwardsScope { logAfterwards("The rest of a delete after a late answer failed", it) },
-        lateWords = deleteNotices::post,
+        afterwards = afterwardsScope { logAfterwards("The late answer to a delete was not told", it) },
+        lateWords = deleteNotices::late,
+        signedIn = { auth.currentUid == it.uid },
     )
 
     /** "Resend sign-up email" (parity A55, A56): `pickOpenInvitation`, then Add user's set-up email for that invitation. Online only. */
