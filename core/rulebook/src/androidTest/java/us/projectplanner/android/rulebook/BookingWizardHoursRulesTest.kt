@@ -84,6 +84,8 @@ class BookingWizardHoursRulesTest {
         assertNull(engine.bookingOnSiteHours("16:00", "16:00")?.value)
     }
 
+    @Test fun everyTimePickerGoesInQuarterHours() = runTest { assertEquals(15, engine.bookingTimeStepMinutes()) }
+
     @Test fun theWheelsOpenOnTheNearestQuarterHour() = runTest {
         // Web's cases: the start wheel for each time, the finish 16:00.
         for ((time, opens) in listOf("07:07" to "07:00", "07:08" to "07:15", "00:00" to "00:00", "23:59" to "23:45", "24:00" to "23:45", "nonsense" to "08:00")) {

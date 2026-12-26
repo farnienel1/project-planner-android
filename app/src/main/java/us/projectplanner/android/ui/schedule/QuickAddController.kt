@@ -43,6 +43,7 @@ import us.projectplanner.android.rulebook.allowedTimeSlotsOnDay
 import us.projectplanner.android.rulebook.bookingAlreadyBookedLabel
 import us.projectplanner.android.rulebook.bookingConflictsHeading
 import us.projectplanner.android.rulebook.bookingHoursBreakdownDays
+import us.projectplanner.android.rulebook.bookingTimeStepMinutes
 import us.projectplanner.android.rulebook.bookingReplaceChosenText
 import us.projectplanner.android.rulebook.bookingReplaceHelp
 import us.projectplanner.android.rulebook.bookingReplaceLabel
@@ -122,7 +123,7 @@ sealed interface QuickAddUi {
         val weekendNotes: List<String>,
         /** Custom is picked: the Start and End menus show. */
         val custom: Boolean = false,
-        /** Custom's menu choices (every half hour of the day, iOS's menus). */
+        /** Custom's menu choices (the whole day in `BOOKING_TIME_STEP_MINUTES` steps). */
         val times: List<QuickAddTime> = emptyList(),
         val start: QuickAddTime? = null,
         val end: QuickAddTime? = null,
@@ -162,7 +163,7 @@ sealed interface QuickAddUi {
  * - the rows and the save: `bookingSavePlan` and the save (the Schedule booking wizard's), its words `bookingSaveOutcome`.
  *
  * With no answer the sheet says "Couldn't load the rules — try again"; nothing is saved on a guess. Display choices
- * copied from iOS (not rules): the chip it opens on (Full day when offered, else Custom) and the half-hour menus.
+ * copied from iOS (not rules): the chip it opens on (Full day when offered, else Custom).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class QuickAddController(
@@ -275,7 +276,8 @@ class QuickAddController(
             val prefill = (source.prefill(snap, dayKey) ?: return null).value
             val startMinutes = d.start ?: BookingEditorController.minutesOf(prefill?.start)
             val endMinutes = d.end ?: BookingEditorController.minutesOf(prefill?.end)
-            times = MENU_MINUTES.map { QuickAddTime(it, engine.formatClockMinutes(it) ?: return null) }
+            val step = engine.bookingTimeStepMinutes() ?: return null
+            times = (0 until DAY_MINUTES step step).map { QuickAddTime(it, engine.formatClockMinutes(it) ?: return null) }
             start = startMinutes?.let { QuickAddTime(it, engine.formatClockMinutes(it) ?: return null) }
             end = endMinutes?.let { QuickAddTime(it, engine.formatClockMinutes(it) ?: return null) }
             timesError = (engine.customHoursTimesError(start?.label, end?.label) ?: return null).value
@@ -476,8 +478,8 @@ class QuickAddController(
         private const val BOOKING_TIME_SLOTS = "BOOKING_TIME_SLOTS"
         private const val REPLACE_ACTION = "booking.replace"
 
-        /** iOS's Start / End menus: every half hour from 00:00 to 23:30 (display steps, not a rule). */
-        private val MENU_MINUTES = (0 until 48).map { it * 30 }
+        /** A day of the Start / End menus, 00:00 to 23:45: the step between two times is the rulebook's (`BOOKING_TIME_STEP_MINUTES`). */
+        private const val DAY_MINUTES = 24 * 60
 
         /** Which `halfDayWindows` window a named slot shows (iOS `slotClocks`: day, am, pm). */
         private val WINDOW_OF = mapOf(FULL_DAY to "day", AM to "am", PM to "pm")
