@@ -29,13 +29,17 @@ in_place() {
   done
 }
 
-# A bare connection from the phone; nothing is sent. "open", "refused", or whatever else happened.
+# A bare connection from the phone; nothing is sent. "open", "refused", or whatever else happened. nc's own words and how it
+# ended come back over two lines of adb, in either order: how it ended decides, and it must be there exactly once.
 knock() {
-  local said
-  said=$(phone "nc $3 -w 5 -q 1 $1 $2 </dev/null >/dev/null; echo \"ended \$?\"")
-  case "$said" in
-    *"ended 0") echo open ;;
-    *"ended 1") echo "refused (${said%%$'\n'*})" ;;
+  local said ended words
+  said=$(phone "nc $3 -w 5 -q 1 $1 $2 </dev/null 2>&1 >/dev/null; echo \"ended \$?\"")
+  ended=$(grep -oE '^ended [0-9]+$' <<<"$said")
+  words=$(grep -vE '^ended [0-9]+$' <<<"$said" | tr '\n' ' ' | sed 's/ *$//')
+  case "$ended" in
+    "ended 0") echo open ;;
+    # It ends with 1 for a wrong option too: only words that say there was no connection count.
+    "ended 1") if grep -qiE 'refused|no address|unreachable|timed out|timeout' <<<"$words"; then echo "refused ($words)"; else echo "unclear ($words)"; fi ;;
     *) echo "unclear (${said//$'\n'/ })" ;;
   esac
 }
