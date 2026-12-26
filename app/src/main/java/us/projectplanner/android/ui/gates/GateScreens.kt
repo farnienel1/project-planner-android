@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import us.projectplanner.android.R
+import us.projectplanner.android.rulebook.AppUpdateWords
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.window.DialogProperties
@@ -125,19 +126,22 @@ fun OpeningScreen(switching: Boolean = false) {
     }
 }
 
-/** iOS `ForcedUpdateView`: `arrow.down.app`, "Update required", the body, and the store button. Covers everything. */
+/**
+ * iOS `ForcedUpdateView`: `arrow.down.app`, "Update required", the body, and the store button. Covers everything. [words] are
+ * the rulebook's; the app's own copy is read only when it gave none.
+ */
 @Composable
-fun ForcedUpdateScreen() {
+fun ForcedUpdateScreen(words: AppUpdateWords?) {
     val context = LocalContext.current
     GateLayout(
         icon = Icons.Outlined.SystemUpdate,
         iconTint = PPInk.Blue,
         iconSize = 48,
-        title = stringResource(R.string.update_required),
+        title = words?.title ?: stringResource(R.string.update_required),
         titleSize = 20,
         spacing = 20,
         titleTag = "forcedUpdate.title",
-        body = stringResource(R.string.update_body),
+        body = words?.message ?: stringResource(R.string.update_body),
         bodyTag = "forcedUpdate.body",
     ) {
         PrimaryGateButton(stringResource(R.string.open_play_store), "forcedUpdate.playStore", onClick = {

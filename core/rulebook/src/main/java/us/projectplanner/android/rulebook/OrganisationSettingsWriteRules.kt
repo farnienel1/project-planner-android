@@ -110,6 +110,13 @@ suspend fun RulebookEngine.companyMapCentreQuery(details: JsonObject): Answered<
 suspend fun RulebookEngine.companyMapCentre(geocoded: JsonObject?, countryCode: String): JsonObject? =
     answer("companyMapCentre", JsonObject(mapOf("geocoded" to (geocoded ?: JsonNull), "countryCode" to JsonPrimitive(countryCode)))) as? JsonObject
 
+/**
+ * `companyMapDefaultText(countryCode)`: "Map default: Dublin, Ireland", where the map opens without an office address
+ * (§4.1, 1.185.0, P837). iOS: `CountryCapitalDirectory.fallbackDescription` in its own list, the same words.
+ */
+suspend fun RulebookEngine.companyMapDefaultText(countryCode: String): String? =
+    answer("companyMapDefaultText", JsonPrimitive(countryCode)).asText()
+
 // MARK: - Currency (iOS OrganisationCurrencyView, FirebaseBackend.updateOrganizationCurrencyCode)
 
 /** `CURRENCY_OPTIONS`: `[{ code, title, symbol }]` in the rulebook's order. iOS: `OrganizationCurrencyCatalog.all` (`RulebookFoundation.swift`). */

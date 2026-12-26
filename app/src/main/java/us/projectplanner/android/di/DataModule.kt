@@ -10,6 +10,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.data.phoneAppCheck
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionRunner
 import us.projectplanner.android.data.AddressSearch
@@ -964,7 +965,7 @@ object DataModule {
             Firebase.auth,
             projectId = { runCatching { com.google.firebase.FirebaseApp.getInstance().options.projectId }.getOrNull() },
             // iOS `AppEmailClient`: the App Check token when one comes, else no header.
-            appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
+            appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
         ),
         newId = { java.util.UUID.randomUUID().toString() },
         notices = notices,
@@ -1196,7 +1197,7 @@ object DataModule {
             engine,
             FirebaseAccountDeletionBackend(
                 Firebase.auth,
-                appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
+                appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
             ),
         )
 

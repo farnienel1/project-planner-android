@@ -1,6 +1,5 @@
 package us.projectplanner.android.data
 
-import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,15 +87,16 @@ object TimesheetExportEmailPayload {
 class FirebaseTimesheetExportEmailTransport(
     private val auth: FirebaseAuth,
     private val projectId: () -> String?,
-    private val appCheckToken: () -> Task<String>? = { null },
+    /** [PhoneAppCheck.header]. */
+    private val appCheck: suspend (route: String) -> AppCheckHeader? = { null },
 ) : TimesheetExportEmailTransport {
     override suspend fun send(email: TimesheetExportEmail): MaterialEmailAnswer {
         val project = projectId()?.trim().orEmpty()
         if (project.isEmpty()) return MaterialEmailAnswer.NotConfigured
         val user = auth.currentUser?.takeIf { it.uid == email.senderUid } ?: return MaterialEmailAnswer.NotSignedIn
-        val token = tokenOrNull { user.getIdToken(false).await().token } ?: return MaterialEmailAnswer.NotSignedIn
+        val token = tokenOrNull { user.getIdToken(false).await().token?.takeIf(String::isNotBlank) } ?: return MaterialEmailAnswer.NotSignedIn
         // Not enforced by the function yet; an unavailable token is left out rather than blocking the send (iOS).
-        val appCheck = tokenOrNull { appCheckToken()?.await() }
+        val appCheck = tokenOrNull { appCheck(MaterialRequestEmailPayload.FUNCTION) }
         val timeout = if (email.files.isEmpty()) TimesheetExportEmailPayload.TIMEOUT_MS else TimesheetExportEmailPayload.TIMEOUT_WITH_FILES_MS
         val body = TimesheetExportEmailPayload.body(email).toString().toByteArray(Charsets.UTF_8)
         val connection = try {
@@ -115,15 +115,15 @@ class FirebaseTimesheetExportEmailTransport(
     }
 
     /** Nothing has been sent while a token is waited for, so one that does not come is simply missing. */
-    private suspend fun tokenOrNull(read: suspend () -> String?): String? = try {
-        withTimeoutOrNull(TimesheetExportEmailPayload.TIMEOUT_MS.toLong()) { read() }?.takeIf(String::isNotBlank)
+    private suspend fun <T : Any> tokenOrNull(read: suspend () -> T?): T? = try {
+        withTimeoutOrNull(TimesheetExportEmailPayload.TIMEOUT_MS.toLong()) { read() }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
         null
     }
 
-    private fun exchange(connection: HttpURLConnection, token: String, appCheck: String?, body: ByteArray, timeout: Int): MaterialEmailAnswer {
+    private fun exchange(connection: HttpURLConnection, token: String, appCheck: AppCheckHeader?, body: ByteArray, timeout: Int): MaterialEmailAnswer {
         var sending = false
         return try {
             connection.requestMethod = "POST"
@@ -135,7 +135,7 @@ class FirebaseTimesheetExportEmailTransport(
             connection.setFixedLengthStreamingMode(body.size)
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Authorization", "Bearer $token")
-            if (appCheck != null) connection.setRequestProperty(MaterialRequestEmailPayload.APP_CHECK_HEADER, appCheck)
+            if (appCheck != null) connection.setRequestProperty(appCheck.name, appCheck.token)
             connection.outputStream.use {
                 sending = true
                 it.write(body)

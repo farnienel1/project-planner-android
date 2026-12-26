@@ -13,6 +13,7 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import us.projectplanner.android.data.phoneAppCheck
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.FileLinks
 import us.projectplanner.android.data.FirebaseTimesheetExportEmailTransport
@@ -62,7 +63,7 @@ object TimesheetExportModule {
             Firebase.auth,
             projectId = { runCatching { FirebaseApp.getInstance().options.projectId }.getOrNull() },
             // As the quote emails: the App Check token when one comes, else no header.
-            appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
+            appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
         ),
         pdf = TimesheetPdfMaker { document -> withContext(Dispatchers.Default) { TimesheetPdfPage.from(document)?.let(TimesheetPdf::bytes) } },
         folder = { TimesheetExportFiles.uploads(context.cacheDir) },
