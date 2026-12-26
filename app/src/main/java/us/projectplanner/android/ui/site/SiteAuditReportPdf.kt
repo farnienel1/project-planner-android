@@ -80,7 +80,7 @@ class SiteAuditReportImages(private val engine: RulebookEngine, private val fetc
  * the layout gives none.
  */
 class SiteAuditPdfFiles(private val folder: () -> File) : ReportPdfWriter {
-    override suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String, maxLongEdge: Int): File? =
+    override suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String, maxLongEdge: Int): WrittenReport? =
         withContext(Dispatchers.IO) {
             val dir = File(folder(), "site-audit-${UUID.randomUUID()}")
             val named = layout.fileName?.takeIf { it.isNotBlank() && !it.contains('/') && it.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES }
@@ -89,8 +89,10 @@ class SiteAuditPdfFiles(private val folder: () -> File) : ReportPdfWriter {
                 val file = File(dir, name)
                 try {
                     dir.mkdirs()
-                    LayoutOpPdf(pictures, missingPictureFill) { decodeForReport(it, maxLongEdge) }.write(layout, textWidths, file)
-                    return@withContext file
+                    val drawn = LayoutOpPdf(pictures, missingPictureFill) {
+                        if (it == pictures[SiteAuditReportController.LOGO_REF]) decodeForReport(it) else decodeForReport(it, maxLongEdge, Bitmap.Config.RGB_565)
+                    }.write(layout, textWidths, file)
+                    return@withContext WrittenReport(file, drawn.mapNotNull { it.greyBox }.toSet())
                 } catch (e: CancellationException) {
                     dir.deleteRecursively()
                     throw e
@@ -116,15 +118,23 @@ class SiteAuditPdfFiles(private val folder: () -> File) : ReportPdfWriter {
 
         /**
          * Decodes [file] with its longer side at most [maxSide] pixels, turned upright by its EXIF orientation: sampled
-         * down by `inSampleSize`, then scaled exactly, with each in-between bitmap let go. Null when it cannot be decoded.
+         * down by `inSampleSize`, then scaled exactly, with each in-between bitmap let go. [colours]: `RGB_565` for a photo, half
+         * the memory of the default and a smaller PDF (Android keeps a see-through picture in the default). Null when it cannot
+         * be decoded, or there is no memory for it.
          */
-        fun decodeForReport(file: File, maxSide: Int = LOGO_MAX_PIXELS): Bitmap? {
+        fun decodeForReport(file: File, maxSide: Int = LOGO_MAX_PIXELS, colours: Bitmap.Config = Bitmap.Config.ARGB_8888): Bitmap? = try {
+            decode(file, maxSide, colours)
+        } catch (e: OutOfMemoryError) {
+            null
+        }
+
+        private fun decode(file: File, maxSide: Int, colours: Bitmap.Config): Bitmap? {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-            val sampled = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+            val sampled = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = colours }) ?: return null
             val exif = runCatching { ExifInterface(file.path) }.getOrNull()
             val degrees = exif?.rotationDegrees ?: 0
             val flipped = exif?.isFlipped ?: false

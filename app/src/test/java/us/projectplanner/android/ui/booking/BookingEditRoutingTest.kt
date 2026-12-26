@@ -110,6 +110,7 @@ class BookingEditRoutingTest {
         assertEquals(Outcome.Message(MessageKind.TEXT, "Denied"), BookingEditRouting.saveOutcome(BookingEditResult.Failed("Denied", "permission-denied")))
         assertEquals(Outcome.Message(MessageKind.NOT_SAVED), BookingEditRouting.saveOutcome(BookingEditResult.Failed("")))
         assertEquals("the rulebook's own words", Outcome.Message(MessageKind.TEXT, "Not yours."), BookingEditRouting.saveOutcome(BookingEditResult.NotAllowed("Not yours.")))
+        assertEquals("refused, and only the words had no answer: never \"Couldn't load the rules\"", Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.saveOutcome(BookingEditResult.NotAllowed(null)))
         assertEquals(Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.saveOutcome(BookingEditResult.AccountChanged))
         assertEquals(Outcome.Message(MessageKind.UNREADABLE), BookingEditRouting.saveOutcome(BookingEditResult.Unreadable))
         assertEquals(Outcome.Message(MessageKind.RULES_UNAVAILABLE), BookingEditRouting.saveOutcome(BookingEditResult.RulesUnavailable))
@@ -122,6 +123,8 @@ class BookingEditRoutingTest {
         assertEquals(Outcome.Message(MessageKind.PENDING_SYNC), BookingEditRouting.deleteOutcome(BookingEditResult.Queued, labour = true))
         assertEquals(Outcome.NotDeleted("Denied"), BookingEditRouting.deleteOutcome(BookingEditResult.Failed("Denied", "permission-denied"), labour = true))
         assertEquals(Outcome.NotDeleted("Not yours."), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed("Not yours."), labour = true))
+        assertEquals(Outcome.NotDeleted(null), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed(null), labour = true))
+        assertEquals(Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed(null), labour = false))
         assertEquals("no words: Android's own", Outcome.NotDeleted(null), BookingEditRouting.deleteOutcome(BookingEditResult.CallerError("x"), labour = true))
         assertEquals(Outcome.Message(MessageKind.RULES_UNAVAILABLE), BookingEditRouting.deleteOutcome(BookingEditResult.RulesUnavailable, labour = true))
         // A manager schedule delete is feedback only on iOS: a message, not the alert.

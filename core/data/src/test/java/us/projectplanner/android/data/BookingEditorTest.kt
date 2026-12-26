@@ -107,6 +107,11 @@ internal val cannedEditRules: Map<String, (JsonArray) -> JsonElement> = cannedBo
     "parseSubcontractorBookingDocument" to { a -> parsed(a[0], a[1].jsonObject, listOf("projectId", "timeSlot", "workStartTime", "workEndTime")) ?: JsonNull },
     "BOOKING_JOB_NOT_MANAGED_MESSAGE" to { _ -> JsonPrimitive(NOT_MANAGED) },
     "BOOKING_ADMINS_AND_MANAGERS_ONLY_MESSAGE" to { _ -> JsonPrimitive(ONLY_MANAGERS) },
+    // staffAccess.ts `isStaffAccount`.
+    "isStaffAccount" to { a ->
+        fun on(name: String) = a[0].jsonObject.getValue(name).jsonPrimitive.booleanOrNull == true
+        JsonPrimitive(!on("isOperativeMode") && (on("isSuperAdmin") || on("isAdmin") || on("isManager")))
+    },
     "canWriteBooking" to { a -> may(a) },
     "canDeleteBooking" to { a -> may(a) },
     "bookingRemoveAction" to { a -> JsonPrimitive(if ((may(a) as JsonPrimitive).booleanOrNull == true) "delete" else "none") },
@@ -221,12 +226,20 @@ class BookingEditorTest {
 
     // MARK: - Who may
 
-    /** 1.187.0: a manager is told the job is not theirs, anybody else that only admins and the job's managers may; no answer is no rules. */
+    /** 1.187.0: a manager is told the job is not theirs, anybody else that only admins and the job's managers may; without the words it is still a refusal. */
     @Test fun aRefusedChangeSaysWhy() = runTest {
         assertEquals("You can only change bookings on jobs you manage.", (editor().saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times) as BookingEditResult.NotAllowed).message)
         val silent = editor(CannedEngine(cannedEditRules - "BOOKING_JOB_NOT_MANAGED_MESSAGE"))
-        assertEquals(BookingEditResult.RulesUnavailable, silent.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
-        assertEquals(BookingEditResult.RulesUnavailable, silent.delete(session, BookingAccess(manager, otherJob, emptyList()), labour()))
+        assertEquals(BookingEditResult.NotAllowed(null), silent.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
+        assertEquals(BookingEditResult.NotAllowed(null), silent.delete(session, BookingAccess(manager, otherJob, emptyList()), labour()))
+        // Whose account changes bookings is the rulebook's answer (`isStaffAccount`), never read off the role here.
+        val asked = mutableListOf<JsonArray>()
+        val told = editor(CannedEngine(cannedEditRules + ("isStaffAccount" to { a: JsonArray -> asked.add(a); JsonPrimitive(false) })))
+        assertEquals(BookingEditResult.NotAllowed(ONLY_MANAGERS), told.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
+        assertEquals(listOf(JsonArray(listOf(manager.getValue("role")))), asked)
+        val unanswered = editor(CannedEngine(cannedEditRules - "isStaffAccount"))
+        assertEquals(BookingEditResult.NotAllowed(null), unanswered.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
+        assertTrue(sink.written.isEmpty() && store.entries.value.isEmpty())
     }
 
     @Test fun aRefusedEditWritesAndQueuesNothing() = runTest {

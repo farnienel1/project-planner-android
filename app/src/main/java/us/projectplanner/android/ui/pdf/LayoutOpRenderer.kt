@@ -24,8 +24,11 @@ interface LayoutCanvas {
     fun missingImage(op: LayoutOp.Image)
 }
 
-/** One op drawn, for tests (iOS `SiteAuditPDFBuilder.DrawnOp`): the page number, the kind and, for text, the text. */
-data class DrawnOp(val page: Int, val kind: String, val text: String? = null)
+/**
+ * One op drawn (iOS `SiteAuditPDFBuilder.DrawnOp`): the page number, the kind and, for text, the text. [greyBox]: the ref of a
+ * picture that could not be drawn, so its box is grey.
+ */
+data class DrawnOp(val page: Int, val kind: String, val text: String? = null, val greyBox: String? = null)
 
 /**
  * Draws a rulebook layout ([DrawingLayout]: `siteAuditReportLayout`, and any later report laid out the same way) op by op,
@@ -53,8 +56,14 @@ object LayoutOpRenderer {
                         drawn += DrawnOp(page.number, "text", op.text)
                     }
                     is LayoutOp.Image -> {
-                        if (!canvas.image(op)) canvas.missingImage(op)
-                        drawn += DrawnOp(page.number, "image")
+                        // A picture there is no memory for is one that could not be read: the rest of the report is still drawn.
+                        val shown = try {
+                            canvas.image(op)
+                        } catch (e: OutOfMemoryError) {
+                            false
+                        }
+                        if (!shown) canvas.missingImage(op)
+                        drawn += DrawnOp(page.number, "image", greyBox = op.ref.takeUnless { shown })
                     }
                     is LayoutOp.Unknown -> drawn += DrawnOp(page.number, op.kind)
                 }

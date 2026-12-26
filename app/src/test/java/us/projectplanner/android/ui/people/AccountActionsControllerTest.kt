@@ -57,11 +57,12 @@ class AccountActionsControllerTest {
     private val session = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", json("{}"), json("{}"))
 
     /** `canUpgradeGhost` and the words; [upgradable] null: no answer. */
-    private class Engine(private val upgradable: Boolean?) : RulebookEngine {
+    private class Engine(private val upgradable: Boolean?, private val silent: Set<String> = emptySet()) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
             when {
+                function in silent -> RuleAnswer.NoAnswer(function)
                 function == "canUpgradeGhost" && upgradable != null -> RuleAnswer.Value(JsonPrimitive(upgradable))
                 // As the rulebook: the name, else the email.
                 function == "superAdminChangedText" -> (args[0] as JsonObject).let { p -> RuleAnswer.Value(JsonPrimitive("passed on to " + listOf("firstName", "email").firstNotNullOf { p.text(it)?.ifEmpty { null } })) }
@@ -141,11 +142,11 @@ class AccountActionsControllerTest {
 
     private val given = AppAccessResult.Given("gus@x.test", null, UnsentInvite("org1", "gus@x.test", "i1"))
 
-    private fun TestScope.start(state: EditUserState, upgradable: Boolean? = true, answer: AppAccessResult = given, reset: AuthResult = AuthResult.Done, passing: Passing? = null, states: MutableStateFlow<EditUserState> = MutableStateFlow(state), signUp: SignUpEmailResending? = null): Run {
+    private fun TestScope.start(state: EditUserState, upgradable: Boolean? = true, answer: AppAccessResult = given, reset: AuthResult = AuthResult.Done, passing: Passing? = null, states: MutableStateFlow<EditUserState> = MutableStateFlow(state), signUp: SignUpEmailResending? = null, silent: Set<String> = emptySet()): Run {
         val resets = mutableListOf<String>()
         val giving = Giving(answer)
         val online = MutableStateFlow(true)
-        val controller = AccountActionsController(backgroundScope, session, Engine(upgradable), states, giving, { resets += it; reset }, online, Words, superAdmins = passing, signUp = signUp)
+        val controller = AccountActionsController(backgroundScope, session, Engine(upgradable, silent), states, giving, { resets += it; reset }, online, Words, superAdmins = passing, signUp = signUp)
         runCurrent()
         return Run(controller, giving, resets, online)
     }
@@ -552,6 +553,17 @@ class AccountActionsControllerTest {
         runCurrent()
         assertEquals(listOf("b1"), passing.passed)
         assertEquals("passed on to Bea Boss", run.ui.note)
+        assertTrue("the page closes", run.ui.passedOn)
+    }
+
+    /** It has passed and the page closes; the rulebook's sentence has no answer, which is said, not nothing. */
+    @Test
+    fun superAdminPassedOnWithoutTheRulebooksSentenceSaysSo() = runTest {
+        val passing = Passing(SuperAdminTransferResult.Changed)
+        val run = start(ready(superAdmin = true, change = change), passing = passing, silent = setOf("superAdminChangedText"))
+        passOn(run)
+        assertEquals(listOf("b1"), passing.passed)
+        assertEquals("RULES", run.ui.note)
         assertTrue("the page closes", run.ui.passedOn)
     }
 

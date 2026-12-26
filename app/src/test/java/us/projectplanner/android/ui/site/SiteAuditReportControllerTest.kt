@@ -106,11 +106,12 @@ class SiteAuditReportControllerTest {
         var fill: String? = null
         var maxLongEdge: Int? = null
         var answer: File? = File("SiteAudit.pdf")
-        override suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String, maxLongEdge: Int): File? {
+        var greyBoxes: Set<String> = emptySet()
+        override suspend fun write(layout: DrawingLayout, textWidths: List<Double>, pictures: Map<String, File>, missingPictureFill: String, maxLongEdge: Int): WrittenReport? {
             drew = Triple(layout, textWidths, pictures)
             fill = missingPictureFill
             this.maxLongEdge = maxLongEdge
-            return answer
+            return answer?.let { WrittenReport(it, greyBoxes) }
         }
     }
 
@@ -180,6 +181,17 @@ class SiteAuditReportControllerTest {
         advanceUntilIdle()
         assertEquals(File("SiteAudit.pdf"), c.ui.value.share)
         assertNull(c.ui.value.missingPhotos)
+    }
+
+    /** A photo that loaded and then could not be decoded while it was drawn is a grey box too: counted once the PDF is written. */
+    @Test fun aPhotoThatCouldNotBeDrawnIntoThePdfIsCounted() = runTest {
+        val c = controller(this, engine(), Pictures(dir(), both), Writer().apply { greyBoxes = setOf("i2", LOGO) })
+        c.share(audit, job)
+        advanceUntilIdle()
+        assertNull(c.ui.value.share)
+        assertEquals("1 of 2 missing, 1 gone", c.ui.value.missingPhotos)
+        c.shareAnyway()
+        assertEquals(File("SiteAudit.pdf"), c.ui.value.share)
     }
 
     @Test fun cancelSharesNothingAndTheNextTapAsksAgain() = runTest {
@@ -297,21 +309,25 @@ class SiteAuditReportControllerTest {
     }
 
     @Test fun noRulebookAnswerIsNeverAGuessedPdf() = runTest {
+        // Asked once the PDF is drawn: what was drawn is deleted again.
+        val afterDrawing = setOf("siteAuditPhotoAnswer", "siteAuditPdfPhotosNotice")
         for (missing in listOf("siteAuditReportInput", "siteAuditReportLayout", "siteAuditReportTextWidth", "SITE_AUDIT_REPORT_COLORS", "siteAuditPhotoAnswer", "siteAuditPdfPhotosNotice", "SITE_AUDIT_PDF_PHOTO_SPEC")) {
             val engine = engine().also { it.answers.remove(missing) }
-            val writer = Writer()
+            val drawn = File.createTempFile("SiteAudit", ".pdf", dir())
+            val writer = Writer().apply { answer = drawn }
             val c = controller(this, engine, Pictures(dir(), if (missing == "siteAuditPhotoAnswer") emptyMap() else both), writer)
             c.share(audit, job)
             advanceUntilIdle()
-            assertNull(missing, writer.drew)
+            if (missing in afterDrawing) assertFalse(missing, drawn.exists()) else assertNull(missing, writer.drew)
             assertNull(c.ui.value.share)
+            assertNull(missing, c.ui.value.made)
             val notice = c.ui.value.notice as SiteAuditReportNotice.RulesUnavailable
             // Try again builds it again once the rulebook answers.
             engine().answers[missing]?.let { engine.answers[missing] = it }
             notice.retry()
             advanceUntilIdle()
             if (c.ui.value.missingPhotos != null) c.shareAnyway()
-            assertEquals(File("SiteAudit.pdf"), c.ui.value.share)
+            assertEquals(drawn, c.ui.value.share)
         }
     }
 

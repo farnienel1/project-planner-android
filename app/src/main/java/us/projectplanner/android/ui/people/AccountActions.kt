@@ -362,8 +362,8 @@ class AccountActionsController(
             val result = passing.transfer(session, page.storedRoster, next.id)
             Feedback.saved(result == SuperAdminTransferResult.Changed)
             val said = when (result) {
-                // The page closes on it; without the rulebook's words nothing is said.
-                SuperAdminTransferResult.Changed -> engine.superAdminChangedText(JsonObject(mapOf("firstName" to JsonPrimitive(next.name), "email" to JsonPrimitive(next.email))))
+                // The page closes on it.
+                SuperAdminTransferResult.Changed -> engine.superAdminChangedText(JsonObject(mapOf("firstName" to JsonPrimitive(next.name), "email" to JsonPrimitive(next.email)))) ?: words.rules
                 SuperAdminTransferResult.Offline -> offlineWords
                 SuperAdminTransferResult.RulesUnavailable -> words.rules
                 SuperAdminTransferResult.NoLongerSuperAdmin -> words.onlyTheSuperAdmin
