@@ -161,6 +161,8 @@ class OrgSettingsEditControllerTest {
 
         /** What each page last sent to be written. */
         val written = mutableMapOf<OrgSettingsSave, Any>()
+        /** What each save was told the page had shown before anything was changed on it. */
+        val opened = mutableMapOf<OrgSettingsSave, Any?>()
         private suspend fun saved(name: String): SettingsSave {
             calls += name
             hold?.await()
@@ -168,7 +170,8 @@ class OrgSettingsEditControllerTest {
         }
         /** The address being looked up, before anything is written. */
         var lookup: CompletableDeferred<Unit>? = null
-        override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, beforeWrite: () -> Unit): SettingsSave {
+        override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, opened: CompanyDraft?, beforeWrite: () -> Unit): SettingsSave {
+            this.opened[OrgSettingsSave.Company] = opened
             lookup?.await()
             beforeWrite()
             written[OrgSettingsSave.Company] = draft
@@ -182,12 +185,14 @@ class OrgSettingsEditControllerTest {
         override suspend fun scheduleHours(session: Session, base: JsonObject, previous: JsonObject, policy: JsonObject, effectiveFrom: String) = saved("schedule:$effectiveFrom")
         override suspend fun cancelScheduledHours(session: Session, base: JsonObject) = saved("cancel")
         var optionsHold: CompletableDeferred<Unit>? = null
-        override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft): SettingsSave {
+        override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft, opened: ScheduleOptionsDraft?): SettingsSave {
+            this.opened[OrgSettingsSave.Schedule] = opened
             written[OrgSettingsSave.Schedule] = draft
             optionsHold?.await()
             return saved("scheduleOptions")
         }
-        override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft): SettingsSave {
+        override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft, opened: CutOffDraft?): SettingsSave {
+            this.opened[OrgSettingsSave.CutOff] = opened
             written[OrgSettingsSave.CutOff] = draft
             return saved("cutOff")
         }
@@ -203,11 +208,13 @@ class OrgSettingsEditControllerTest {
         override suspend fun withDeadlineReset(draft: PayRunsDraft, index: Int) = draft.copy(timesheetSubmission = JsonArray(listOf(JsonPrimitive("reset $index")))).takeIf { leaveMonths }
         override suspend fun withLeaveStart(draft: LeaveDefaultsDraft, month: Int) = draft.copy(startMonth = month, endMonth = if (month == 1) 12 else month - 1).takeIf { leaveMonths }
         override suspend fun withLeaveEnd(draft: LeaveDefaultsDraft, month: Int) = draft.copy(startMonth = month % 12 + 1, endMonth = month).takeIf { leaveMonths }
-        override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft): SettingsSave {
+        override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft, opened: LeaveDefaultsDraft?): SettingsSave {
+            this.opened[OrgSettingsSave.Leave] = opened
             written[OrgSettingsSave.Leave] = draft
             return saved("leave:${draft.days}:${draft.startMonth}-${draft.endMonth}")
         }
-        override suspend fun savePayRuns(session: Session, draft: PayRunsDraft, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave {
+        override suspend fun savePayRuns(session: Session, draft: PayRunsDraft, opened: PayRunsDraft?, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave {
+            this.opened[OrgSettingsSave.PayRuns] = opened
             payRunsCall = Triple(draft, reminderChanged, payeChanged)
             return saved("payRuns")
         }
@@ -221,7 +228,8 @@ class OrgSettingsEditControllerTest {
             return WarningsPreview("2026-12-20", "2026-12-26", null, shown, CoverDraft(true, "07:30", "13:00"), CoverDraft(true, "07:30", "16:00"))
         }
         override suspend fun excludablePeople(users: List<JsonObject>) = listOf(ExcludablePerson("u2", "Bea", "bea@example.test", setOf("u2")))
-        override suspend fun saveWarnings(session: Session, draft: WarningsDraft): SettingsSave {
+        override suspend fun saveWarnings(session: Session, draft: WarningsDraft, opened: WarningsDraft?): SettingsSave {
+            this.opened[OrgSettingsSave.Warnings] = opened
             warningsCall = draft
             return saved("warnings")
         }
@@ -984,6 +992,26 @@ class OrgSettingsEditControllerTest {
         c.baseChanged(base().copy(scheduleOptions = ScheduleOptionsDraft(showSiteSurvey = false)))
         assertEquals(ScheduleOptionsDraft(showOffice = false, showSiteSurvey = false), c.state.value.schedule)
         assertTrue(c.state.value.dirty(OrgSettingsSave.Schedule, base()))
+    }
+
+    /** Point 44: each save is told what the page showed before the change, with what somebody else saved while it was open. */
+    @Test fun aSaveSaysWhatThePageHadShown() = scope {
+        val runs = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), note = "Old")
+        val (c, saves) = controller(edit = base(payRuns = runs))
+        val now = base(payRuns = runs.copy(note = "Theirs"))
+        c.payRuns(runs.copy(paymentDates = listOf("22", "5")))
+        c.baseChanged(now)
+        c.save(OrgSettingsSave.PayRuns)
+        assertEquals(runs.copy(note = "Theirs"), saves.opened[OrgSettingsSave.PayRuns])
+        c.schedule(now.scheduleOptions.copy(showOffice = false))
+        c.save(OrgSettingsSave.Schedule)
+        assertEquals(now.scheduleOptions, saves.opened[OrgSettingsSave.Schedule])
+        c.cutOff(now.cutOff.copy(saturday = !now.cutOff.saturday))
+        c.save(OrgSettingsSave.CutOff)
+        assertEquals(now.cutOff, saves.opened[OrgSettingsSave.CutOff])
+        c.company(now.company.copy(name = "New name"))
+        c.save(OrgSettingsSave.Company)
+        assertEquals(now.company, saves.opened[OrgSettingsSave.Company])
     }
 
     @Test fun switchingBackBeforeSaveIsWhateverTheRulebookGives() = scope {

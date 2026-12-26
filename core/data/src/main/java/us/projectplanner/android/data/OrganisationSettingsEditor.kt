@@ -15,7 +15,11 @@ import us.projectplanner.android.data.write.LateServerAnswer
 import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
+import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
+import us.projectplanner.android.rulebook.parseCompanyDetails
+import us.projectplanner.android.rulebook.parseWarningDetection
 import us.projectplanner.android.rulebook.paymentRunGlanceLines
 import us.projectplanner.android.rulebook.paymentRunScheduleRows
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -23,6 +27,9 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
 import us.projectplanner.android.rulebook.formatOverviewHours
+import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
+import us.projectplanner.android.rulebook.settingsWithMyChanges
+import us.projectplanner.android.rulebook.storedWarningDetection
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.LeaveDaysCheck
 import us.projectplanner.android.rulebook.LeaveDefaultsWrite
@@ -212,7 +219,37 @@ data class CompanyDraft(
     val countryCode: String = "",
     /** The bank holiday region picked ("" when none). */
     val regionId: String = "",
-)
+) {
+    /** The office address with its switch, one part of the page. */
+    val address get() = listOf(hasOfficeAddress, line1, line2, city, county, postcode)
+
+    /** The country and its bank holiday region: one answer. */
+    val place get() = countryCode to regionId
+
+    /** The page's fields for `settingsWithMyChanges`, read back with [of]. */
+    internal fun json(): JsonObject = JsonObject(
+        mapOf(
+            "name" to name, "documentAbbreviation" to abbreviation, "officeAddressLine1" to line1, "officeAddressLine2" to line2, "officeCity" to city,
+            "officeCounty" to county, "officePostcode" to postcode, "countryCode" to countryCode, "bankHolidayRegionId" to regionId,
+        ).mapValues { JsonPrimitive(it.value) } + ("hasOfficeAddress" to JsonPrimitive(hasOfficeAddress)),
+    )
+
+    companion object {
+        /** `parseCompanyDetails`' answer, or [json], as a draft. */
+        internal fun of(details: JsonObject, regionId: String = details.text("bankHolidayRegionId").orEmpty()) = CompanyDraft(
+            name = details.text("name").orEmpty(),
+            abbreviation = details.text("documentAbbreviation").orEmpty(),
+            hasOfficeAddress = (details["hasOfficeAddress"] as? JsonPrimitive)?.content == "true",
+            line1 = details.text("officeAddressLine1").orEmpty(),
+            line2 = details.text("officeAddressLine2").orEmpty(),
+            city = details.text("officeCity").orEmpty(),
+            county = details.text("officeCounty").orEmpty(),
+            postcode = details.text("officePostcode").orEmpty(),
+            countryCode = details.text("countryCode").orEmpty(),
+            regionId = regionId,
+        )
+    }
+}
 
 /** Schedule options as edited (iOS `MyScheduleOptions`): the three standard rows and the custom items with their switches. */
 data class ScheduleOptionsDraft(
@@ -588,7 +625,7 @@ interface OrgSettingsSaves {
     /** [draft] with the leave year ending in [month]: the start follows (`leaveYearStartMonth`). Null: no answer. */
     suspend fun withLeaveEnd(draft: LeaveDefaultsDraft, month: Int): LeaveDefaultsDraft? = null
 
-    suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft): SettingsSave = SettingsSave.RulesUnavailable
+    suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft, opened: LeaveDefaultsDraft?): SettingsSave = SettingsSave.RulesUnavailable
 
     /** `lineManagerReminderSummary(days)`. */
     suspend fun reminderSummary(days: Int): String?
@@ -640,7 +677,7 @@ interface OrgSettingsSaves {
     suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? = null
 
     /** [beforeWrite] is called once the address has been looked up, just before the write goes to Firestore: until then a cancel writes nothing. */
-    suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, beforeWrite: () -> Unit = {}): SettingsSave
+    suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, opened: CompanyDraft?, beforeWrite: () -> Unit = {}): SettingsSave
 
     /**
      * Company details' logo as picked: `uploadAllowed('company_logo')` on its bytes (a photo also `photoPrepareRefusal`),
@@ -672,11 +709,11 @@ interface OrgSettingsSaves {
 
     suspend fun cancelScheduledHours(session: Session, base: JsonObject): SettingsSave
 
-    suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft): SettingsSave
+    suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft, opened: ScheduleOptionsDraft?): SettingsSave
 
-    suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft): SettingsSave
+    suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft, opened: CutOffDraft?): SettingsSave
 
-    suspend fun savePayRuns(session: Session, draft: PayRunsDraft, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave
+    suspend fun savePayRuns(session: Session, draft: PayRunsDraft, opened: PayRunsDraft?, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave
 
     /** The Warnings page's answers for [draft]: the scan window, the fallback notice and the weekend hours. */
     suspend fun warningsPreview(draft: WarningsDraft, organization: JsonObject, policy: JsonObject, timeZone: String): WarningsPreview?
@@ -684,7 +721,7 @@ interface OrgSettingsSaves {
     /** The people the warnings may skip, then everybody else for their names, from the organisation's users (parsed rows). Null without an answer. */
     suspend fun excludablePeople(users: List<JsonObject>): List<ExcludablePerson>?
 
-    suspend fun saveWarnings(session: Session, draft: WarningsDraft): SettingsSave
+    suspend fun saveWarnings(session: Session, draft: WarningsDraft, opened: WarningsDraft?): SettingsSave
 }
 
 /**
@@ -993,6 +1030,30 @@ class OrganisationSettingsEditor(
         is TransactionResult.Failed -> SettingsSave.Failed(message, code)
     }
 
+    /** What one page writes over the settings as they are stored now. */
+    private sealed interface PageSave {
+        data class Write(val write: RulebookWrite) : PageSave
+        data class Refused(val message: String) : PageSave
+    }
+
+    /**
+     * A page saves only what was changed on it (RULEBOOK §1, 1.190.0, point 44): the organisation is read in the transaction
+     * that writes, and [build] lays the page's changes over it (`settingsWithMyChanges`), as web `saveOrganizationFields`.
+     */
+    private suspend fun overStored(session: Session, build: suspend TransactionWriter.(live: JsonObject) -> PageSave): SettingsSave {
+        val path = path(session)
+        return writer.transaction<SettingsSave>(session.uid, SyncWriteTrigger.USER_ACTION) {
+            val live = read(path) ?: return@transaction (missingOrganisation() ?: noAnswer())
+            when (val save = build(live)) {
+                is PageSave.Refused -> SettingsSave.Invalid(save.message)
+                is PageSave.Write -> if (save.write.isEmpty) SettingsSave.NothingToSave else {
+                    update(path, save.write, withMetadata = true)
+                    SettingsSave.Saved
+                }
+            }
+        }.outcome()
+    }
+
     /**
      * The organisation document is gone: the rulebook's refusal (`editOfMissingDocumentIsRefused`,
      * `EDIT_OF_MISSING_DOCUMENT_MESSAGE`), never Kotlin's own words. Null without an answer.
@@ -1038,19 +1099,37 @@ class OrganisationSettingsEditor(
     }
 
     /**
-     * Saves Company details: `companyDetailsValidationError` then `companyDetailsWriteFields` → `{ set, remove }`, one
-     * partial update. [saved] is `parseCompanyDetails` of the live organisation (its country and region are the builder's
-     * `previous`).
+     * Saves Company details: what the page changed over the company as it is stored now (`settingsWithMyChanges`), then
+     * `companyDetailsValidationError` and `companyDetailsWriteFields` → `{ set, remove }`, one partial update. [saved] is
+     * `parseCompanyDetails` of the organisation as the page last heard it. As web `companyDetailsWithMyChanges`: the country
+     * and its bank holiday region are one answer, and an address edited here is there also when somebody else has just taken
+     * the address off. The map centre goes in only with a changed address or place.
      */
-    override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, beforeWrite: () -> Unit): SettingsSave {
+    override suspend fun saveCompany(session: Session, saved: JsonObject, draft: CompanyDraft, opened: CompanyDraft?, beforeWrite: () -> Unit): SettingsSave {
         refusal(session, OrgSettingsSave.Company)?.let { return it }
         val input = companyInput(draft, saved) ?: return SettingsSave.RulesUnavailable
         val error = engine.companyDetailsValidationError(input) ?: return SettingsSave.RulesUnavailable
         error.value?.let { return SettingsSave.Invalid(it) }
         val centre = mapCentre(input, saved) ?: return SettingsSave.RulesUnavailable
-        val write = RulebookWrite.fromAnswer(engine.companyDetailsWriteFields(JsonObject(input + centre))) ?: return SettingsSave.RulesUnavailable
         beforeWrite()
-        return write(session, write)
+        return overStored(session) { live ->
+            val details = engine.parseCompanyDetails(live) ?: noAnswer()
+            val now = CompanyDraft.of(details)
+            val merged = engine.settingsWithMyChanges(opened?.json(), now.json(), draft.json())?.let(CompanyDraft::of) ?: noAnswer()
+            val newAddress = opened == null || opened.address != draft.address
+            val newPlace = opened == null || opened.place != draft.place
+            val next = merged.copy(
+                name = if (now.name.isEmpty()) draft.name else merged.name,
+                hasOfficeAddress = if (newAddress) draft.hasOfficeAddress else merged.hasOfficeAddress,
+                countryCode = if (newPlace) draft.countryCode else now.countryCode,
+                regionId = if (newPlace) draft.regionId else now.regionId,
+            )
+            val whole = companyInput(next, details) ?: noAnswer()
+            val refused = engine.companyDetailsValidationError(whole) ?: noAnswer()
+            refused.value?.let { return@overStored PageSave.Refused(it) }
+            val fields = JsonObject(whole + if (newAddress || newPlace) centre else emptyMap())
+            PageSave.Write(RulebookWrite.fromAnswer(engine.companyDetailsWriteFields(fields)) ?: noAnswer())
+        }
     }
 
     /**
@@ -1257,31 +1336,45 @@ class OrganisationSettingsEditor(
 
     // MARK: Schedule options
 
-    /** Saves `settings.myScheduleOptions` whole: exactly `scheduleOptionsWriteFields(draft)`, never merged with the stored list. */
-    override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft): SettingsSave {
+    /**
+     * Saves `settings.myScheduleOptions`: what the page changed over the stored options (`settingsWithMyChanges`; the own
+     * places are a set, so one somebody else just added stays), as `scheduleOptionsWriteFields` writes them.
+     */
+    override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft, opened: ScheduleOptionsDraft?): SettingsSave {
         refusal(session, OrgSettingsSave.Schedule)?.let { return it }
-        val written = engine.scheduleOptionsWriteFields(draft.json()) ?: return SettingsSave.RulesUnavailable
-        return write(session, RulebookWrite(JsonObject(mapOf(SCHEDULE_OPTIONS to written))))
+        return overStored(session) { live ->
+            val stored = engine.scheduleOptionsWriteFields((live[SETTINGS] as? JsonObject)?.get(MY_SCHEDULE_OPTIONS) as? JsonObject ?: JsonObject(emptyMap())) ?: noAnswer()
+            val merged = engine.settingsWithMyChanges(opened?.json(), stored, draft.json(), sets = listOf(CUSTOM_ITEMS)) ?: noAnswer()
+            val written = engine.scheduleOptionsWriteFields(merged) ?: noAnswer()
+            PageSave.Write(RulebookWrite(JsonObject(mapOf(SCHEDULE_OPTIONS to written))))
+        }
     }
 
     // MARK: Material cut-off
 
     /**
-     * Saves the cut-off at `settings.materialCutOff` (`materialCutOffToFirestore`), the whole map as iOS and web. [stored]
-     * is `resolveMaterialCutOffClock`'s: without a new time its own goes back unchanged. What is written is
-     * `parseMaterialCutOff`'s reading of the choice, so the rulebook has the last word on the time.
+     * Saves the cut-off at `settings.materialCutOff` (`materialCutOffToFirestore`): what the page changed over the stored one
+     * (`settingsWithMyChanges`). [stored] is `resolveMaterialCutOffClock`'s as the page heard it: without a new time its own
+     * is not a change. What is written is `parseMaterialCutOff`'s reading of the choice, so the rulebook has the last word on
+     * the time.
      */
-    override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft): SettingsSave {
+    override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft, opened: CutOffDraft?): SettingsSave {
         refusal(session, OrgSettingsSave.CutOff)?.let { return it }
-        val prefs = JsonObject(stored + mapOf(
-            "materialOrderCutOff" to JsonPrimitive(draft.on),
-            "materialCutOffOnSaturday" to JsonPrimitive(draft.saturday),
-            "materialCutOffOnSunday" to JsonPrimitive(draft.sunday),
-        ) + draft.minutes?.let(::cutOffClock).orEmpty())
-        val clock = engine.parseMaterialCutOff(prefs) ?: return SettingsSave.RulesUnavailable
-        val written = engine.materialCutOffToFirestore(clock) ?: return SettingsSave.RulesUnavailable
-        return write(session, RulebookWrite(JsonObject(mapOf(MATERIAL_CUT_OFF to written))))
+        return overStored(session) { live ->
+            val now = engine.resolveMaterialCutOffClock(live[SETTINGS] as? JsonObject) ?: noAnswer()
+            val merged = engine.settingsWithMyChanges(opened?.over(stored), now, draft.over(stored)) ?: noAnswer()
+            val clock = engine.parseMaterialCutOff(merged) ?: noAnswer()
+            val written = engine.materialCutOffToFirestore(clock) ?: noAnswer()
+            PageSave.Write(RulebookWrite(JsonObject(mapOf(MATERIAL_CUT_OFF to written))))
+        }
     }
+
+    /** The cut-off as chosen, over the clock the page started from. */
+    private fun CutOffDraft.over(clock: JsonObject) = JsonObject(clock + mapOf(
+        "materialOrderCutOff" to JsonPrimitive(on),
+        "materialCutOffOnSaturday" to JsonPrimitive(saturday),
+        "materialCutOffOnSunday" to JsonPrimitive(sunday),
+    ) + minutes?.let(::cutOffClock).orEmpty())
 
     /** Minutes of the day as the stored hour and minute (iOS `minutes / 60`, `minutes % 60`). */
     private fun cutOffClock(minutes: Int): Map<String, JsonElement> =
@@ -1305,29 +1398,50 @@ class OrganisationSettingsEditor(
      * Saves the company's leave defaults and bank holiday region: exactly `annualLeaveDefaultsWriteFields`' fields, as web
      * and iOS `updateOrganizationAnnualLeaveSettings`, once `annualLeaveDaysPerYearCheck` has read the days typed (asked
      * first, as web: an empty box is refused, never saved as the default). The cap is `parseMaxCarryOverDays`' and only
-     * counts with carrying over on (off writes "no cap", as both apps).
+     * counts with carrying over on (off writes "no cap", as both apps). Only what the page changed goes over the stored
+     * defaults (`settingsWithMyChanges`), and the region only when it was changed here.
      */
-    override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft): SettingsSave {
+    override suspend fun saveLeaveDefaults(session: Session, draft: LeaveDefaultsDraft, opened: LeaveDefaultsDraft?): SettingsSave {
         refusal(session, OrgSettingsSave.Leave)?.let { return it }
-        val days = when (val check = engine.annualLeaveDaysPerYearCheck(draft.days)) {
+        val mine = when (val read = leaveDefaults(draft)) {
             null -> return SettingsSave.RulesUnavailable
-            is LeaveDaysCheck.Refused -> return SettingsSave.Invalid(check.message)
+            is ReadLeave.Refused -> return SettingsSave.Invalid(read.message)
+            is ReadLeave.Defaults -> read.fields
+        }
+        val before = opened?.let { (leaveDefaults(it) ?: return SettingsSave.RulesUnavailable) as? ReadLeave.Defaults }
+        val region = draft.regionId.takeIf { it != opened?.regionId }
+        return overStored(session) { live ->
+            val stored = engine.parseAnnualLeaveDefaults(live[LEAVE_DEFAULTS] as? JsonObject) ?: noAnswer()
+            val merged = engine.settingsWithMyChanges(before?.fields, stored, mine) ?: noAnswer()
+            when (val fields = engine.annualLeaveDefaultsWriteFields(merged, region.orEmpty())) {
+                null -> noAnswer()
+                is LeaveDefaultsWrite.Refused -> PageSave.Refused(fields.message)
+                is LeaveDefaultsWrite.Fields -> PageSave.Write(RulebookWrite(fields.set))
+            }
+        }
+    }
+
+    private sealed interface ReadLeave {
+        data class Defaults(val fields: JsonObject) : ReadLeave
+        data class Refused(val message: String) : ReadLeave
+    }
+
+    /** The boxes of [draft] as the rulebook reads them; null without an answer. */
+    private suspend fun leaveDefaults(draft: LeaveDefaultsDraft): ReadLeave? {
+        val days = when (val check = engine.annualLeaveDaysPerYearCheck(draft.days)) {
+            null -> return null
+            is LeaveDaysCheck.Refused -> return ReadLeave.Refused(check.message)
             is LeaveDaysCheck.Days -> check.days
         }
-        val cap = if (draft.carriesOver) engine.parseMaxCarryOverDays(draft.maxCarry.trim().replace(',', '.')) ?: return SettingsSave.RulesUnavailable else Answered(null)
-        val defaults = JsonObject(mapOf(
+        val cap = if (draft.carriesOver) engine.parseMaxCarryOverDays(draft.maxCarry.trim().replace(',', '.')) ?: return null else Answered(null)
+        return ReadLeave.Defaults(JsonObject(mapOf(
             "daysPerYear" to JsonPrimitive(days),
             "startMonth" to JsonPrimitive(draft.startMonth),
             "endMonth" to JsonPrimitive(draft.endMonth),
             "carriesOver" to JsonPrimitive(draft.carriesOver),
             // Given every time: null is "no cap", so an old cap never stays behind.
             "maxCarryOverDays" to (cap.value?.let(::JsonPrimitive) ?: JsonNull),
-        ))
-        return when (val fields = engine.annualLeaveDefaultsWriteFields(defaults, draft.regionId)) {
-            null -> SettingsSave.RulesUnavailable
-            is LeaveDefaultsWrite.Refused -> SettingsSave.Invalid(fields.message)
-            is LeaveDefaultsWrite.Fields -> write(session, RulebookWrite(fields.set))
-        }
+        )))
     }
 
     // MARK: Payment runs & timesheets
@@ -1413,7 +1527,7 @@ class OrganisationSettingsEditor(
      * `saveInvoicingSettings`: the paths then make the map iOS writes whole. The server
      * copy is read in a transaction (iOS reads it with `getDocument(source: .server)` and then `updateData`).
      */
-    override suspend fun savePayRuns(session: Session, draft: PayRunsDraft, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave {
+    override suspend fun savePayRuns(session: Session, draft: PayRunsDraft, opened: PayRunsDraft?, reminderChanged: Boolean, payeChanged: Boolean): SettingsSave {
         refusal(session, OrgSettingsSave.PayRuns)?.let { return it }
         if (reminderChanged) {
             val reminder = engine.lineManagerReminderDaysValidationError(draft.reminderDays) ?: return SettingsSave.RulesUnavailable
@@ -1430,10 +1544,14 @@ class OrganisationSettingsEditor(
             val stored = live[INVOICING] as? JsonObject ?: JsonObject(emptyMap())
             val today = today(session) ?: noAnswer()
             val previous = engine.parseInvoicing(stored) ?: noAnswer()
-            val edited = payRunSettings(previous, draft)
-            // 1.146.0 (P116): Save always writes `paymentRunSettingsAfterModeChange(...).saved` for the draft's mode, the
+            // Only what the page changed, over the runs as they are stored now (1.190.0, point 44).
+            val edited = engine.settingsWithMyChanges(
+                opened?.let { payRunSettings(previous, it) }, JsonObject(previous + ("lineManagerReminderDaysBeforePayday" to JsonNull)), payRunSettings(previous, draft),
+            ) ?: noAnswer()
+            val mode = edited.text("paymentRunMode") ?: noAnswer()
+            // 1.146.0 (P116): Save always writes `paymentRunSettingsAfterModeChange(...).saved` for the mode saved, the
             // reminders rebuilt for it (web Save: `syncedTimesheetSubmission(draft)` on every save, a switch or not).
-            val next = engine.paymentRunSettingsAfterModeChange(edited, draft.runMode)?.saved ?: noAnswer()
+            val next = engine.paymentRunSettingsAfterModeChange(edited, mode)?.saved ?: noAnswer()
             val history = engine.paymentRunHistoryAfterChange(
                 window(previous), window(next), previous["paymentRunHistory"] as? JsonArray ?: JsonArray(emptyList()), today,
             ) ?: noAnswer()
@@ -1525,15 +1643,27 @@ class OrganisationSettingsEditor(
 
     /**
      * Saves the warning settings, as iOS `updateOrganizationWarningDetectionSettings`: `warningDetectionToFirestore` of
-     * the draft, written as `warningDetection.{key}` paths (never the nested `settings.warningDetection`). A changed or
+     * what the page changed over the stored settings (`settingsWithMyChanges`), written as `warningDetection.{key}` paths (never the nested `settings.warningDetection`). A changed or
      * saved `weekendCoverage` goes in through `parseWeekendCoverage` first, so a typed time that is not one is never
      * stored (iOS's time field puts the last value back instead).
      */
-    override suspend fun saveWarnings(session: Session, draft: WarningsDraft): SettingsSave {
+    override suspend fun saveWarnings(session: Session, draft: WarningsDraft, opened: WarningsDraft?): SettingsSave {
         refusal(session, OrgSettingsSave.Warnings)?.let { return it }
-        val coverage = draft.coverage?.let { engine.parseWeekendCoverage(it.json(), draft.includeWeekends) ?: return SettingsSave.RulesUnavailable }
-        val written = engine.warningDetectionToFirestore(draft.json(coverage)) ?: return SettingsSave.RulesUnavailable
-        return write(session, RulebookWrite(JsonObject(written.mapKeys { (key, _) -> "$WARNING_DETECTION.$key" })))
+        val mine = detection(draft) ?: return SettingsSave.RulesUnavailable
+        val before = opened?.let { detection(it) ?: return SettingsSave.RulesUnavailable }
+        return overStored(session) { live ->
+            val raw = (engine.storedWarningDetection(live) ?: noAnswer()).value
+            val parsed = engine.parseWarningDetection(raw) ?: noAnswer()
+            val now = WarningsDraft.of(parsed, coverageSaved = raw?.containsKey("weekendCoverage") == true)?.let { detection(it) } ?: noAnswer()
+            val merged = engine.settingsWithMyChanges(before, now, mine, sets = listOf(EXCLUDED)) ?: noAnswer()
+            val written = engine.warningDetectionToFirestore(merged) ?: noAnswer()
+            PageSave.Write(RulebookWrite(JsonObject(written.mapKeys { (key, _) -> "$WARNING_DETECTION.$key" })))
+        }
+    }
+
+    private suspend fun detection(draft: WarningsDraft): JsonObject? {
+        val coverage = draft.coverage?.let { engine.parseWeekendCoverage(it.json(), draft.includeWeekends) ?: return null }
+        return draft.json(coverage)
     }
 
     companion object {
@@ -1544,6 +1674,14 @@ class OrganisationSettingsEditor(
         const val SCHEDULE_OPTIONS = "settings.myScheduleOptions"
         const val MATERIAL_CUT_OFF = "settings.materialCutOff"
         const val NOT_FOUND = "not-found"
+
+        private const val SETTINGS = "settings"
+        private const val MY_SCHEDULE_OPTIONS = "myScheduleOptions"
+        private const val LEAVE_DEFAULTS = "annualLeaveDefaults"
+
+        /** The two lists a page adds to and takes from (`settingsWithMyChanges` `sets`), as web's pages name them. */
+        private const val CUSTOM_ITEMS = "customItems"
+        private const val EXCLUDED = "excludedUserIdsFromUnbookedWarnings"
 
         private const val RECURRING_RUNS = "recurring_timeframe"
 
