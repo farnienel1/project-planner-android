@@ -16,13 +16,23 @@ internal class AddressReads(
     private val users: List<StoredDocument> = emptyList(),
     private val operatives: List<StoredDocument> = emptyList(),
     private val managers: List<StoredDocument> = emptyList(),
-    /** The collections that cannot be read. */
+    /** The collections, and the paths of documents, that cannot be read. */
     private val failing: Set<String> = emptySet(),
+    /** The documents there are, by path: the company, a claim, a person of another company, a name of the company's own. */
+    private val documents: Map<String, JsonObject> = emptyMap(),
+    /** The documents the security rules will not show. */
+    private val refused: Set<String> = emptySet(),
 ) : UserDeleteReads {
     /** Each read: the collection and what its documents must equal. */
     val asked = mutableListOf<Pair<String, List<Pair<String, String>>>>()
+    val opened = mutableListOf<String>()
 
-    override suspend fun document(path: String): ServerRead<JsonObject?> = error("no document is read: $path")
+    override suspend fun document(path: String): ServerRead<JsonObject?> {
+        opened += path
+        if (path in failing) return ServerRead.Failed("unavailable", "offline")
+        if (path in refused) return ServerRead.Failed("permission-denied", "not allowed")
+        return ServerRead.Found(documents[path])
+    }
 
     override suspend fun query(collectionPath: String, equals: List<Pair<String, String>>, inField: String?, inValues: List<String>, limit: Long?): ServerRead<List<StoredDocument>> {
         asked += collectionPath to equals
@@ -38,18 +48,61 @@ internal class AddressReads(
     }
 }
 
+private fun texts(value: JsonElement?): List<String> = (value as? JsonArray).orEmpty().map { (it as JsonPrimitive).content }
+private fun JsonObject.address() = text("email").orEmpty().trim().lowercase()
+
 /**
- * `personIdentityWrites` as the contract's samples have it (rulebook 1.182.0, `PERSON_IDENTITY_RULE`): the address' claim,
- * the names on the other accounts and rows on it, and this company's own name. [homeCompany] is asked as the rule asks
- * itself. The real rule answers every sample on the emulator (`PersonIdentityRulesTest`).
+ * Who has an email in the company (1.186.0): web `sameEmailAccounts.ts`, `memberNames.ts`, `userProfile.ts` and
+ * `inviteEmailClaim.ts` for what the tests have. The real rules answer on the emulator (`SameEmailRulesTest`).
+ */
+internal val cannedAccountRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    "userEmailClaimPath" to { a -> texts(a).let { (org, email) -> if (email.isEmpty()) JsonNull else JsonPrimitive("organizations/$org/userEmails/$email") } },
+    "parseUserEmailClaim" to { a -> (a.single() as? JsonObject)?.get("userId") ?: JsonNull },
+    "parseFormerUserIds" to { a -> a.single().jsonObject["formerUserIds"] ?: JsonArray(emptyList()) },
+    "otherAccountsOnEmail" to { a ->
+        val input = a.single().jsonObject
+        val person = input.getValue("person").jsonObject.text("id")
+        JsonArray(input.getValue("accounts").jsonArray.filter { it.jsonObject.address() == input.address() && it.jsonObject.text("id") != person })
+    },
+    "memberNamePath" to { a -> texts(a).let { (org, id) -> JsonPrimitive("organizations/$org/memberNames/$id") } },
+    "parseMemberNameDocuments" to { a -> JsonObject(a.single().jsonArray.associate { it.jsonObject.text("id")!!.lowercase() to it.jsonObject.getValue("data") }) },
+    "memberNameFor" to { a ->
+        val person = a[0].jsonObject
+        (listOf(person.text("id")!!) + texts(person["formerUserIds"])).firstNotNullOfOrNull { a[1].jsonObject[it.lowercase()] } ?: JsonNull
+    },
+)
+
+/** `newEmailRefusal` as the contract's samples have it: a new address that is none, somebody's who has signed in, or not checked. */
+internal val cannedNewEmailRefusal: (JsonArray) -> JsonElement = { args ->
+    val input = args.single().jsonObject
+    val person = input.getValue("person").jsonObject
+    val email = input.getValue("next").jsonObject.address()
+    val taken = input.getValue("sameEmailAccounts").jsonArray.map { it.jsonObject }.any {
+        val theirs = it.text("id") in texts(person["formerUserIds"]) || person.text("id") in texts(it["formerUserIds"])
+        val waiting = it["passwordSet"] == JsonPrimitive(false) && input["emailClaimUserId"] == JsonNull
+        !theirs && !waiting
+    }
+    when {
+        email == input.getValue("before").jsonObject.address() -> JsonNull
+        email.isEmpty() -> JsonPrimitive("Email cannot be empty.")
+        taken -> JsonPrimitive("A user with email $email already exists in this organisation.")
+        input["emailUnread"] == JsonPrimitive(true) -> JsonPrimitive(EMAIL_UNREAD)
+        else -> JsonNull
+    }
+}
+internal const val EMAIL_UNREAD = "Nothing was saved: the new email could not be checked. Check your connection and try again."
+
+/**
+ * `personIdentityWrites` as the contract's samples have it (rulebook 1.186.0, `PERSON_IDENTITY_RULE`): what refuses the
+ * address, its claim, the names on the other accounts and rows on it, and this company's own name. [homeCompany] is asked as
+ * the rule asks itself. The real rule answers every sample on the emulator (`PersonIdentityRulesTest`).
  */
 internal fun cannedPersonIdentityWrites(
     homeCompany: (JsonArray) -> JsonElement = cannedWriteRules.getValue("homeCompanyEditRefusal"),
 ): (JsonArray) -> JsonElement = { args ->
-    // One argument: the website's answers are never overruled here.
+    // One argument: the answers in force are never overruled here.
     val input = args.single().jsonObject
     fun JsonObject.typed(key: String) = text(key).orEmpty().trim()
-    fun JsonObject.address() = typed("email").lowercase()
     fun names(person: JsonObject): Map<String, JsonElement> {
         val (first, surname) = person.typed("firstName") to person.typed("surname")
         val whole = JsonPrimitive("$first $surname".trim())
@@ -65,7 +118,8 @@ internal fun cannedPersonIdentityWrites(
     val id = input.getValue("person").jsonObject.text("id")!!
     val atHome = input["homeOrganizationId"] == input["organizationId"]
     val changed = account(next).filter { (key, value) -> account(opened)[key] != value && (atHome || key !in names(next)) }
-    val refusal = if (changed.isEmpty()) JsonNull else homeCompany(JsonArray(listOf(JsonObject(mapOf(
+    val email = cannedNewEmailRefusal(JsonArray(listOf(JsonObject(input + ("before" to opened)))))
+    val refusal = if (email != JsonNull || changed.isEmpty()) email else homeCompany(JsonArray(listOf(JsonObject(mapOf(
         "organizationId" to JsonPrimitive(org), "homeOrganizationId" to input.getValue("homeOrganizationId"), "changedFields" to JsonArray(changed.keys.map(::JsonPrimitive)),
         "firstName" to JsonPrimitive(next.typed("firstName")), "isSelf" to JsonPrimitive(writer.text("userId") == id),
     )))))
@@ -79,7 +133,9 @@ internal fun cannedPersonIdentityWrites(
     val writes = buildList {
         val address = next.address()
         if (address.isNotEmpty()) {
-            add(JsonObject(mapOf(
+            val claimed = input["emailClaimUserId"]
+            val anothers = input.getValue("sameEmailAccounts").jsonArray.any { it.jsonObject["id"] == claimed }
+            if (input["emailUnread"] != JsonPrimitive(true) && !anothers) add(JsonObject(mapOf(
                 "op" to JsonPrimitive("set"), "path" to JsonPrimitive("organizations/$org/userEmails/$address"), "fields" to JsonObject(mapOf("userId" to JsonPrimitive(id))),
                 "timestampFields" to none, "serverTimestampFields" to none,
             )))
@@ -114,7 +170,7 @@ internal fun cannedPersonIdentityWrites(
 }
 
 /** What a changed name, email or mobile asks the rulebook, for a person who is no operative of the writer's. */
-internal val cannedIdentityRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+internal val cannedIdentityRules: Map<String, (JsonArray) -> JsonElement> = cannedAccountRules + mapOf(
     "memberNameWriterManagesOperative" to { _ -> JsonPrimitive(false) },
     "personIdentityWrites" to cannedPersonIdentityWrites(),
 )

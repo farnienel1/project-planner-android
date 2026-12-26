@@ -1034,7 +1034,7 @@ class EditUserController(
      * iOS `EditUserView.deleteUser`: the delete, then the page always closes (the person is gone, so the page could only
      * say "Person not found"). What was not removed, or not kept, is told over the page it was opened from, whichever that is
      * ([deleteNotices], [UserDeleteNoticeHost]; iOS `deleteStopped` on this page, `userStore.deleteNotice` on `ManageUsersView`).
-     * A refused or failed delete keeps the page open with the message above Save (iOS `saveErrorMessage`).
+     * A refused or failed delete, and one whose end is not known yet, keeps the page open with the message above Save (iOS `saveErrorMessage`).
      */
     override fun confirmDelete() {
         val loaded = latest.value as? EditUserState.Ready ?: return
@@ -1052,6 +1052,7 @@ class EditUserController(
                 }
                 is UserDeleteResult.Refused -> refusal.value = result.message
                 is UserDeleteResult.Failed -> refusal.value = result.message
+                is UserDeleteResult.Unknown -> refusal.value = result.message
                 UserDeleteResult.Offline -> refusal.value = loaded.onlineOnlyMessage
                 UserDeleteResult.RulesUnavailable -> refusal.value = RULES_UNAVAILABLE
             }

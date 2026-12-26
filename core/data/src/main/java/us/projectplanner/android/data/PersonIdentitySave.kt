@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -12,6 +13,7 @@ import us.projectplanner.android.rulebook.PersonIdentityWrite
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.memberNameWriterManagesOperative
 import us.projectplanner.android.rulebook.number
+import us.projectplanner.android.rulebook.otherAccountsOnEmail
 import us.projectplanner.android.rulebook.personIdentityWrites
 import us.projectplanner.android.rulebook.text
 
@@ -20,7 +22,7 @@ internal sealed interface IdentitySave {
     /** The rulebook's words: nothing is written. */
     data class Refused(val message: String) : IdentitySave
 
-    /** The accounts or rows on the address could not be read: nothing is written, never taken as there being none. */
+    /** The company's Operatives and Managers rows could not be read: nothing is written, never taken as there being none. */
     data object Unread : IdentitySave
 
     /** [account] the change of `users/{id}` (empty: left as it is), [ops] every other document, for the same batch. */
@@ -29,9 +31,11 @@ internal sealed interface IdentitySave {
 
 /**
  * The name, email and mobile number of [edit] through `personIdentityWrites` (RULEBOOK §11, 1.182.0, P776; web
- * `userStore.prepareSaveUser`): which documents take them and what refuses them. Read from the server first: the company's
- * accounts on the address the person has after this save, and its Operatives and Managers rows, of which the rule takes
- * those on that address. Never those on the old one, which can be a colleague's. Null: no rulebook answer.
+ * `userStore.prepareSaveUser`): which documents take them and what refuses them. Read from the server first: who in the
+ * company is on the address the person has after this save and whose its claim is ([companyAccounts]), and its Operatives and
+ * Managers rows with their names and links, of which the rule takes the person's on that address (1.186.0). Never those on the
+ * old one, which can be a colleague's. When who is on it could not be read the rule is told so: it refuses a new address, and
+ * lets a save go on that leaves the address as it was. Null: no rulebook answer.
  */
 internal suspend fun identitySave(
     engine: RulebookEngine, writer: FirestoreWriter, reads: UserDeleteReads?, session: Session, edit: UserEdit, nowMs: Long,
@@ -49,17 +53,12 @@ internal suspend fun identitySave(
     val manages = engine.memberNameWriterManagesOperative(JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid))), loaded.stored) ?: return null
 
     val address = next.getValue(EMAIL).trim().lowercase()
-    val accounts = if (address.isEmpty()) emptyList() else when (val read = server.query("users", listOf("organizationId" to org, EMAIL to address))) {
-        is ServerRead.Failed -> return IdentitySave.Unread
-        is ServerRead.Found -> read.value.filter { it.id != id }.map { account ->
-            JsonObject(mapOf("id" to JsonPrimitive(account.id), EMAIL to (account.data[EMAIL] ?: JsonNull), "passwordSet" to (account.data["passwordSet"] ?: JsonNull)))
-        }
-    }
+    val onAddress = whoIsOn(engine, server, org, address, id) ?: return null
     val rows = listOf("operatives", "managers").flatMap { collection ->
         when (val read = server.query("organizations/$org/$collection")) {
             is ServerRead.Failed -> return IdentitySave.Unread
             is ServerRead.Found -> read.value.map { row ->
-                JsonObject(mapOf("collection" to JsonPrimitive(collection), "id" to JsonPrimitive(row.id), EMAIL to (row.data[EMAIL] ?: JsonNull)))
+                JsonObject(storedTexts(row.data, ROW_FIELDS) + mapOf("collection" to JsonPrimitive(collection), "id" to JsonPrimitive(row.id)))
             }
         }
     }
@@ -68,6 +67,8 @@ internal suspend fun identitySave(
         "organizationId" to JsonPrimitive(org),
         "person" to JsonObject(mapOf(
             "id" to JsonPrimitive(id), "formerUserIds" to (person["formerUserIds"] ?: JsonNull), "ghost" to (person["ghost"] ?: JsonNull),
+            // Their own name, where this company has one of its own for them.
+            "accountName" to JsonObject(storedTexts(loaded.stored, NAME_FIELDS)),
         )),
         "homeOrganizationId" to (homeOrganizationOf(loaded.stored) ?: JsonNull),
         "opened" to JsonObject(opened.mapValues { JsonPrimitive(it.value) }),
@@ -76,15 +77,31 @@ internal suspend fun identitySave(
             "userId" to JsonPrimitive(session.uid), "isAdmin" to JsonPrimitive(loaded.viewerIsAdmin),
             "managesOperative" to JsonPrimitive(manages), "platform" to JsonPrimitive("android"),
         )),
-        "sameEmailAccounts" to JsonArray(accounts),
         "staffRows" to JsonArray(rows),
         "nowMs" to JsonPrimitive(nowMs),
-    ))
+    ) + onAddress)
     return when (val plan = engine.personIdentityWrites(input) ?: return null) {
         is PersonIdentityPlan.Refused -> IdentitySave.Refused(plan.message)
         is PersonIdentityPlan.Writes -> IdentitySave.Writes(
             RulebookWrite.fromAnswer(plan.account) ?: return null,
             plan.writes.map { identityOp(writer, it) ?: return null },
+        )
+    }
+}
+
+/**
+ * What `personIdentityWrites` and `newEmailRefusal` are told of the others on [address] besides [personId]: `sameEmailAccounts`
+ * and `emailClaimUserId`, or `emailUnread` when that could not be read. Null: no rulebook answer.
+ */
+internal suspend fun whoIsOn(
+    engine: RulebookEngine, reads: UserDeleteReads, organizationId: String, address: String, personId: String,
+): Map<String, JsonElement>? {
+    if (address.isEmpty()) return mapOf("sameEmailAccounts" to JsonArray(emptyList()), "emailClaimUserId" to JsonNull)
+    return when (val read = companyAccounts(engine, reads, organizationId, address, personId) ?: return null) {
+        CompanyAccounts.Unread -> mapOf("sameEmailAccounts" to JsonArray(emptyList()), "emailUnread" to JsonPrimitive(true))
+        is CompanyAccounts.Read -> mapOf(
+            "sameEmailAccounts" to JsonArray(engine.otherAccountsOnEmail(personId, address, read.onEmail.accounts) ?: return null),
+            "emailClaimUserId" to (read.onEmail.emailClaimUserId?.let(::JsonPrimitive) ?: JsonNull),
         )
     }
 }
@@ -106,5 +123,7 @@ private fun identityOp(writer: FirestoreWriter, write: PersonIdentityWrite): Bat
 }
 
 private const val EMAIL = "email"
+/** What tells whose a row is: its email, its links and its name. */
+private val ROW_FIELDS = listOf(EMAIL, "linkedUserId", "userId", "uid") + NAME_FIELDS
 private val IDENTITY_KEYS = listOf("firstName", "surname", EMAIL, "mobileNumber")
 private const val INSTANT_TOKEN = "\u0000pp-identity-instant:"

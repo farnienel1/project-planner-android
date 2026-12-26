@@ -215,8 +215,6 @@ sealed interface EditUserState {
         val superAdminChange: SuperAdminChange? = null,
         /** False: this viewer may not read whether the person is active here ([ActiveHere.NotTold]), so the page does not say. */
         val activeKnown: Boolean = true,
-        /** [storedRoster] is every account of the company as the server has it ([StoredRoster.whole]): `userDeleteWrites`' `accountIds`. */
-        val rosterWhole: Boolean = false,
     ) : EditUserState
 }
 
@@ -351,7 +349,7 @@ class EditUserData(
             val people = roster.rows.documents.map(::withId)
             val person = people.firstOrNull { it.text("id") == id }
             StoredPeople(
-                person, people, visiting = id in roster.visitingIds, whole = roster.whole,
+                person, people, visiting = id in roster.visitingIds,
                 elsewhere = person?.let { engine.ownCompanyIsAnother(session.organizationId, homeOrganizationOf(it)) },
             )
         }
@@ -405,10 +403,10 @@ class EditUserData(
 
     /**
      * [person]: the one edited, null when they are not on the roster; [roster] everyone on it, as stored; [visiting]: on it
-     * by their membership of this company; [whole]: as [StoredRoster]; [elsewhere]: `ownCompanyIsAnother` for them (null:
+     * by their membership of this company; [elsewhere]: `ownCompanyIsAnother` for them (null:
      * nobody, or no answer).
      */
-    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val visiting: Boolean, val whole: Boolean, val elsewhere: Boolean?)
+    private data class StoredPeople(val person: JsonObject?, val roster: List<JsonObject>, val visiting: Boolean, val elsewhere: Boolean?)
 
     /** The signed-in person as `editUserAccess` takes them. */
     private val viewerRow = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
@@ -574,7 +572,6 @@ class EditUserData(
             sensitive = sensitive,
             active = here == ActiveHere.NotTold || (person.flag("isActive") ?: return unavailable),
             activeKnown = here != ActiveHere.NotTold,
-            rosterWhole = people.whole,
             lineManagerLockedMessage = engine.textConstant("LINE_MANAGER_LOCKED_MESSAGE") ?: return unavailable,
             adminLockedMessage = engine.textConstant("ADMIN_LOCKED_PERMISSION_MESSAGE") ?: return unavailable,
             nameRefusedMessage = engine.textConstant("MEMBER_NAME_REFUSED_MESSAGE") ?: return unavailable,

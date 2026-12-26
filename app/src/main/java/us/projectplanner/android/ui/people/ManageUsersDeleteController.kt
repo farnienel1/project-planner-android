@@ -33,6 +33,8 @@ data class RowDeleteUi(
     val busy: Boolean = false,
     /** iOS "Could not delete": a refused or failed delete's message. */
     val error: String? = null,
+    /** [error] is no failure: it is not known yet whether they were deleted, so it stands without that title. */
+    val unsure: Boolean = false,
 )
 
 /** Who is asked about, in the rulebook's words ([question]); null: it gave no answer, so there is no Delete to press. */
@@ -146,15 +148,16 @@ class ManageUsersDeleteController(
                 }
                 is UserDeleteResult.Refused -> result.message
                 is UserDeleteResult.Failed -> result.message
+                is UserDeleteResult.Unknown -> result.message
                 UserDeleteResult.Offline -> person.onlineOnlyMessage
                 UserDeleteResult.RulesUnavailable -> EditUserController.RULES_UNAVAILABLE
             }
-            _ui.value = RowDeleteUi(error = error)
+            _ui.value = RowDeleteUi(error = error, unsure = result is UserDeleteResult.Unknown)
         }
     }
 
     fun errorShown() {
-        _ui.value = _ui.value.copy(error = null)
+        _ui.value = _ui.value.copy(error = null, unsure = false)
     }
 
     companion object {

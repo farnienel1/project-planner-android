@@ -535,7 +535,7 @@ private fun RowEmailButton(row: PersonRowUi, binding: RowResetBinding, label: St
 
 /**
  * The question before a delete, in the rulebook's words (iOS `ManageUsersView` and `OperativesView` ask in their own), and
- * iOS's "Could not delete".
+ * iOS's "Could not delete", without that title while it is not known whether they were deleted.
  */
 @Composable
 private fun RowDeleteDialogs(binding: RowDeleteBinding, tag: String) {
@@ -548,7 +548,7 @@ private fun RowDeleteDialogs(binding: RowDeleteBinding, tag: String) {
     binding.ui.error?.takeUnless { LocalAppLockCovering.current }?.let { message ->
         AlertDialog(
             onDismissRequest = binding.onErrorShown,
-            title = { Text(stringResource(R.string.manage_users_delete_failed_title)) },
+            title = if (binding.ui.unsure) null else { { Text(stringResource(R.string.manage_users_delete_failed_title)) } },
             text = { Text(message, modifier = Modifier.testTag("$tag.deleteError")) },
             confirmButton = {
                 TextButton(onClick = binding.onErrorShown, modifier = Modifier.testTag("$tag.deleteErrorOk")) { Text(stringResource(R.string.edit_user_ok)) }
