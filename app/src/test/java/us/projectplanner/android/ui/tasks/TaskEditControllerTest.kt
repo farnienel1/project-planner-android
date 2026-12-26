@@ -339,6 +339,18 @@ class TaskEditControllerTest {
         assertTrue(c.form.value!!.waitsForPeople)
     }
 
+    /** Named from the phone's older copy, and gone once the server has answered: the rulebook's last answer is the answer. */
+    @Test fun aMakerTheServerNoLongerHasIsTakenOff() = runTest {
+        val c = TaskEditController(slowPeopleEngine(), FakeEditing(), this, makerSession(), nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        c.peopleCame(board().copy(operativeRows = emptyList()))
+        assertEquals("their list may still be coming", listOf("op1"), c.form.value!!.draft.operativeIds)
+        c.peopleCame(board().copy(operativeRows = emptyList(), listsLoaded = true))
+        assertEquals(emptyList<String>(), c.form.value!!.draft.operativeIds)
+        assertFalse(c.form.value!!.changed)
+    }
+
     /** The email of the person's own document first, as elsewhere. */
     @Test fun theMakerIsFoundByTheirOwnEmail() = runTest {
         val own = session.copy(email = "sign-in@site.example", user = JsonObject(mapOf("email" to JsonPrimitive("max@site.example"))))

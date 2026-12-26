@@ -368,29 +368,34 @@ class TaskEditController(
      * person has changed that.
      */
     suspend fun peopleCame(board: TaskBoardState.Ready) {
+        peopleBoard = board
         val open = _form.value?.takeIf { it.waitsForPeople } ?: return
+        val read = board.listsLoaded
         val maker = engine.newTaskAssignees(makerEmail(), board.managerRows, board.operativeRows)
-        val found = maker?.let { people(board, if (open.ticksAsOpened) open.draft.withMaker(it) else open.draft) }
+        val found = maker?.let { people(board, if (open.ticksAsOpened) open.draft.withMaker(it, read) else open.draft) }
         if (maker == null || found == null) {
             // Nobody to offer and no answer: said, not left as an empty list. With somebody there the next board asks again.
-            if (open.managers.isEmpty() && open.operatives.isEmpty()) rulesUnavailable { scope.launch { peopleCame(board) } }
+            if (open.managers.isEmpty() && open.operatives.isEmpty()) rulesUnavailable { scope.launch { peopleCame(peopleBoard ?: board) } }
             return
         }
         _form.update { ui ->
             if (ui == null || !ui.waitsForPeople || ui.busy) return@update ui
             ui.copy(
-                draft = if (ui.ticksAsOpened) ui.draft.withMaker(maker) else ui.draft,
-                opened = if (ui.ticksAsOpened) ui.opened.withMaker(maker) else ui.opened,
+                draft = if (ui.ticksAsOpened) ui.draft.withMaker(maker, read) else ui.draft,
+                opened = if (ui.ticksAsOpened) ui.opened.withMaker(maker, read) else ui.opened,
                 managers = found.first,
                 operatives = found.second,
-                peopleRead = board.listsLoaded,
+                peopleRead = read,
             )
         }
     }
 
-    /** Nobody named yet, as while their list is still coming: who is on it stays. */
-    private fun TaskDraft.withMaker(maker: NewTaskAssignees): TaskDraft =
-        if (maker.managerIds.isEmpty() && maker.operativeIds.isEmpty()) this else copy(managerIds = maker.managerIds, operativeIds = maker.operativeIds)
+    /** The newest board [peopleCame] was given: what its Try again asks about. */
+    private var peopleBoard: TaskBoardState.Ready? = null
+
+    /** Nobody named while the lists are still coming: who is on it stays. Once they are all [read], the rulebook's answer is the answer. */
+    private fun TaskDraft.withMaker(maker: NewTaskAssignees, read: Boolean): TaskDraft =
+        if (!read && maker.managerIds.isEmpty() && maker.operativeIds.isEmpty()) this else copy(managerIds = maker.managerIds, operativeIds = maker.operativeIds)
 
     /** The email of the person's own document first, as elsewhere. */
     private fun makerEmail(): String? = session.user.text("email")?.ifBlank { null } ?: session.email
