@@ -25,6 +25,7 @@ import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.TimesheetEntryDraft
 import us.projectplanner.android.rulebook.canEditTimesheetEntry
 import us.projectplanner.android.rulebook.flag
+import us.projectplanner.android.rulebook.moneyFieldValue
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
