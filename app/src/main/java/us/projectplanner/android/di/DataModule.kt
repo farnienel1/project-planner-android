@@ -165,10 +165,12 @@ import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.FirebaseObjectStore
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.TimesheetEntryReviewer
+import us.projectplanner.android.data.TimesheetNotSaved
 import us.projectplanner.android.data.OwnTimesheetEntriesSaver
 import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.OwnTimesheetRevisions
 import us.projectplanner.android.data.OwnTimesheetSaver
+import us.projectplanner.android.data.DeclinedEntryNotifier
 import us.projectplanner.android.data.TimesheetEntryAmountEditor
 import us.projectplanner.android.data.TimesheetSubmittedNotifier
 import us.projectplanner.android.data.PersonalSiteAuditEditor
@@ -1359,16 +1361,16 @@ object DataModule {
      * `timesheetEntryReviewWriteFields` in one transaction, online only (`approvals.timesheet_signing`).
      */
     @Provides @Singleton
-    fun provideTimesheetEntryReviewer(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryReviewer =
-        TimesheetEntryReviewer(engine, writer, gate, connectivity.isOnline)
+    fun provideTimesheetEntryReviewer(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, notSaved: TimesheetNotSaved): TimesheetEntryReviewer =
+        TimesheetEntryReviewer(engine, writer, gate, connectivity.isOnline, notSaved = notSaved)
 
     /**
      * A reviewer's ⚙ (a new amount) on a timesheet's price work and expenses (parity A67): `timesheetReviewAmountEdit`
      * then `timesheetSavePlan` in one transaction, online only (`approvals.timesheet_signing`).
      */
     @Provides @Singleton
-    fun provideTimesheetEntryAmountEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): TimesheetEntryAmountEditor =
-        TimesheetEntryAmountEditor(engine, writer, gate, connectivity.isOnline)
+    fun provideTimesheetEntryAmountEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, notSaved: TimesheetNotSaved): TimesheetEntryAmountEditor =
+        TimesheetEntryAmountEditor(engine, writer, gate, connectivity.isOnline, notSaved = notSaved)
 
     /**
      * Signing your own timesheet (parity A65; iOS `MyTimesheetView.markTimesheetSigned`): the rulebook's signing steps and
@@ -1404,11 +1406,18 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         auth: AuthRepository,
-    ): OwnTimesheetEntriesSaver = OwnTimesheetEntriesSaver(
-        engine, writer, uploader, gate, connectivity.isOnline,
-        scope = afterwardsScope { logAfterwards("A clean-up after a timesheet entry save failed", it) },
-        signedInUid = { auth.currentUid },
-    )
+        reader: DocumentReader,
+        replayContext: ReplaySessionContext,
+        notices: BookingLeaveNotices,
+        notSaved: TimesheetNotSaved,
+    ): OwnTimesheetEntriesSaver {
+        val scope = afterwardsScope { logAfterwards("A clean-up after a timesheet entry save failed", it) }
+        val rosters = SessionNoticeRosters(engine, replayContext, { auth.currentUid }, reader, FirestoreOrganizationUsersQuery(Firebase.firestore))
+        return OwnTimesheetEntriesSaver(
+            engine, writer, uploader, gate, connectivity.isOnline, scope = scope, signedInUid = { auth.currentUid }, notSaved = notSaved,
+            declined = DeclinedEntryNotifier(engine, rosters, notices, scope),
+        )
+    }
 
     /** The "Note to manager" while it is typed (parity A65): kept on this phone until it is saved, gone with the account ([ProjectPlannerApp]). */
     @Provides @Singleton

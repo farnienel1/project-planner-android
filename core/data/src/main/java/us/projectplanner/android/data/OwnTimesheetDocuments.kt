@@ -142,7 +142,7 @@ class OwnTimesheetDocuments(
         val input = request.input
         val person = input.inputs.person
         val role = engine.taskViewerRole(session.userDocument) ?: return OwnDocumentOutcome.RulesUnavailable
-        val taxIds = (pages.taxIds(session, role, session.uid, person, includeTaxIds) ?: return OwnDocumentOutcome.RulesUnavailable).value
+        val taxIds = (pages.taxIds(session, role, session.uid, person, includeTaxIds) ?: return OwnDocumentOutcome.RulesUnavailable).ids
         if (includeTaxIds && taxIds?.utr.isNullOrBlank() && !acceptBlankUtr) return OwnDocumentOutcome.BlankUtr
         val at = nowMs()
         val sheet = engine.timesheetLoadedSheet(input.data, input.documentId, session.timeZone, input.ownerUserIds, at) ?: return OwnDocumentOutcome.RulesUnavailable

@@ -1278,7 +1278,7 @@ class PayData(
             )
         }.let { exportedList.withPeriodTexts(it) ?: return unavailable }
             .sortedByDescending { it.exportedAtMs ?: Double.NEGATIVE_INFINITY } // Display order only: newest export first, as iOS.
-        val runs = exportedList.runs(b.invoicing, exported, b.today, zone) ?: return unavailable
+        val runs = exportedList.runs(b.invoicing, b.organization, exported, b.today, zone) ?: return unavailable
         val rowsShown = waiting.map { it.copy(figures = figures[it.documentId]) }
         return PayLoad.Ready(
             UserTimesheets(b.today, seesEvery, rowsShown.filter { it.bucket == "awaiting" }, rowsShown.filter { it.bucket == "signed" }, exported, runs, b.run),
@@ -1502,7 +1502,8 @@ class PayData(
 
     /**
      * The one of the person's [sheets] to list for each pay run (`ownTimesheetPerPeriod`, known issue #819). Somebody whose
-     * login was replaced can have two, one under each login; the other one stays stored as it is. One with no stored
+     * login was replaced can have two, one under each login; the other one stays stored as it is. An empty one under the login
+     * they use now gives way to a signed one under an older (1.190.0, point 22). One with no stored
      * `weekStart` counts as stored where its first day starts.
      */
     private suspend fun onePerRun(sheets: List<Sheet>): List<Sheet>? {
@@ -1513,6 +1514,7 @@ class PayData(
                 "documentId" to JsonPrimitive(sheet.documentId), "userId" to JsonPrimitive(storedUnder(sheet)),
                 "weekStart" to JsonPrimitive(stored[i].value ?: engine.organizationDayStartMs(sheet.start, zone) ?: return null),
                 "startDayKey" to JsonPrimitive(sheet.start), "endDayKey" to JsonPrimitive(sheet.end),
+                "sheet" to JsonObject(sheet.data + ("revision" to JsonPrimitive(sheet.revision))),
             ))
         }
         val byId = sheets.associateBy { it.documentId }
@@ -1522,7 +1524,7 @@ class PayData(
     /**
      * The person's stored sheets, one for each run, as rows in their stored state; [documents] are all of them. [signed]: the
      * ones somebody signed. [all]: also the sheets [onePerRun] leaves out. [opens]: for a run (its first and last day) with a
-     * sheet under the login they use now, the one of theirs that opens ([ownSheet]), whichever is listed. [own]: every sheet under that login. [scanFrom]: the first day of the last six
+     * sheet under the login they use now, the one of theirs that opens ([ownSheet]) when one of them is listed. [own]: every sheet under that login. [scanFrom]: the first day of the last six
      * pay runs, whose bookings are checked for changes, and [span] the days from the first signed one among them to the end of
      * this pay run, so signing that one asks for nothing new; null when there is none.
      */
@@ -1543,8 +1545,10 @@ class PayData(
         val all = sheets(documents, b) ?: return null
         val sheets = onePerRun(all) ?: return null
         val own = all.filter { storedUnder(it).equals(session.uid, ignoreCase = true) }
-        // A run with a sheet under an older login only keeps that one (iOS `aliasSheetIds`, by the run's first and last day).
-        val runs = own.map { it.start to it.end }.distinct()
+        // A run with a sheet under an older login only keeps that one (iOS `aliasSheetIds`, by the run's first and last day), and so
+        // does one that lists it: the one listed is the one that opens (point 22).
+        val older = sheets.filterNot { storedUnder(it).equals(session.uid, ignoreCase = true) }.map { it.start to it.end }.toSet()
+        val runs = own.map { it.start to it.end }.distinct() - older
         val opens = runs.zip(engine.timesheetDocumentIds(session.uid, runs.map { it.first }, zone) ?: return null)
             .mapNotNull { (run, id) -> (ownSheet(run.first, id, all, own) ?: return null).value?.let { run to it.documentId } }.toMap()
         val rows = sheets.map { storedRow(it, selfSigned) ?: return null }
@@ -1604,7 +1608,9 @@ class PayData(
         val now = b.run.startDayKey to b.run.endDayKey
         val covered = stored.map { it.startDayKey to it.endDayKey }.distinct()
         val runs = engine.selectableTimesheetPaymentRunPeriods(b.invoicing, covered, b.today, zone) ?: return unavailable
-        val without = runs.map { (it.text("startDayKey") ?: return unavailable) to (it.text("endDayKey") ?: return unavailable) } - (covered + now).toSet()
+        val listed = runs.map { (it.text("startDayKey") ?: return unavailable) to (it.text("endDayKey") ?: return unavailable) }
+        // Back to the day the organisation was made; a run with a sheet is in [covered] and always listed.
+        val without = (ExportedTimesheets.since(engine, listed, b.organization, covered, emptyList(), zone) ?: return unavailable) - (covered + now).toSet()
         val me = withPay(session.user, profile) ?: return unavailable
         val theirs = engine.showsMyTimesheetsEach(me, without, zone) ?: return unavailable
         val others = without.filterIndexed { i, _ -> theirs[i] }
@@ -1622,7 +1628,7 @@ class PayData(
         }
         // This pay run's sheet as web and iOS open it: the one under the login they use now (its latest version, a revision once the
         // original was exported), the one kept under an older login when that is the only one of this run, theirs that starts on its first
-        // day ([ownSheet]), or the original's id while nothing is stored. The rulebook says which one is listed, and so whose state is shown; never which one opens (#819).
+        // day ([ownSheet]), or the original's id while nothing is stored. The rulebook says which one is listed (`ownTimesheetPerPeriod`), and that one opens (#819).
         val thisRun = stored.filter { (it.startDayKey to it.endDayKey) == now }
         val opened = held.opens[now] ?: thisRun.singleOrNull()?.documentId
             ?: (ownSheet(now.first, current, held.all, held.own) ?: return unavailable).value?.documentId ?: current
@@ -1977,7 +1983,7 @@ class PayData(
         val operativeSigned = engine.isTimesheetOperativeSigned(fields) ?: return unavailable
         val managerSigned = engine.isTimesheetManagerSigned(fields) ?: return unavailable
         // The revision number is the document id's, as on every other page.
-        val decisions = engine.timesheetDecisionsApply(JsonObject(data + ("revision" to JsonPrimitive(revision)))) ?: return unavailable
+        val decisions = engine.timesheetDecisionsApply(JsonObject(data + ("revision" to JsonPrimitive(revision))), viewerIsReviewer = who.reviewer) ?: return unavailable
         // The person's own page: a line manager's change shows as the new amount with the old one struck through.
         val ownPage = labourRead != null
         suspend fun money(value: Double?): String? {
@@ -2095,7 +2101,7 @@ class PayData(
             if (sheetStart != null && sheetEnd != null && b.currency != null) {
                 fun approverRow(row: JsonObject) = JsonObject(row + ("organizationId" to JsonPrimitive(orgId)))
                 ownEntries = OwnSheetEntriesBuilder(engine, zone).build(
-                    OwnEntriesRequest(documentId, session.uid, signerIds, sheetStart, sheetEnd, who.subjectSelfSigned, shown),
+                    OwnEntriesRequest(documentId, session.uid, signerIds, sheetStart, sheetEnd, who.subjectSelfSigned, shown, currency = b.currency),
                     loaded,
                     OwnEntryFormData(
                         person = approverRow(labourRead.inputs.person),

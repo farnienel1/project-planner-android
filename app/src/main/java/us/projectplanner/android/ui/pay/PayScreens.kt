@@ -102,6 +102,7 @@ import androidx.lifecycle.viewModelScope
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.MyTimesheets
+import us.projectplanner.android.data.NotSavedNotice
 import us.projectplanner.android.data.OvertimeHub
 import us.projectplanner.android.data.OvertimeLines
 import us.projectplanner.android.data.OwnPayWait
@@ -245,8 +246,11 @@ fun PayPage(page: Page, session: Session, shared: SessionDataViewModel) {
             // The document is the person's own: a reviewer's page has no use for it.
             val document = if (person == session.uid) rememberOwnDocument(session, doc, shared.openPages) else OwnDocumentActions()
             OwnEntryFormRoute(vm, doc, read)
+            val notSaved by remember(vm, doc) { vm.notSaved(doc) }.collectAsStateWithLifecycle(null)
             SheetContent(
                 state,
+                notSaved = notSaved,
+                onCloseNotSaved = { vm.closeNotSaved(doc) },
                 onBack = nav::back,
                 someoneElses = person != session.uid,
                 refresh = PageRefresh(asking) { refresher.refresh() },
@@ -940,7 +944,7 @@ internal fun SheetContent(
     manager: ManagerReviewActions = ManagerReviewActions(),
     entries: OwnEntriesActions = OwnEntriesActions(), correct: SheetCorrectionActions = SheetCorrectionActions(),
     document: OwnDocumentActions = OwnDocumentActions(), note: OwnNoteActions = OwnNoteActions(),
-    someoneElses: Boolean = false,
+    someoneElses: Boolean = false, notSaved: NotSavedNotice? = null, onCloseNotSaved: () -> Unit = {},
 ) {
     var ask by rememberSaveable(stateSaver = EntryAsk.Saver) { mutableStateOf(null) }
     var viewing by rememberFileViewerRequest()
@@ -986,6 +990,7 @@ internal fun SheetContent(
                 item { SheetUnread(refresh) }
                 return@stateItems
             }
+            if (notSaved != null) item(key = "notSaved") { NotSavedCard(notSaved, onCloseNotSaved) }
             sheet.manager?.let { managed ->
                 managerReviewItems(sheet, managed, reviewing, manager, refresh)
                 return@stateItems
@@ -1068,6 +1073,23 @@ internal fun SheetContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Something a save could not keep because somebody else changed it at the same time (rulebook 1.190.0, point 41): amber, until "Close". */
+@Composable
+internal fun NotSavedCard(notice: NotSavedNotice, onClose: () -> Unit) {
+    SheetPartCard(radius = 12.dp, tag = "pay.sheet.notSaved") {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, end = 12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.padding(top = 5.dp).size(8.dp).clip(CircleShape).background(PPSystem.Orange))
+                Text(
+                    notice.message ?: stringResource(R.string.engine_failed), color = PPInk.Ink, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f).testTag("pay.sheet.notSaved.message"),
+                )
+            }
+            TextButton(onClick = onClose, modifier = Modifier.align(Alignment.End).testTag("pay.sheet.notSaved.close")) { Text(stringResource(R.string.close)) }
         }
     }
 }

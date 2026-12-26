@@ -142,7 +142,7 @@ class FirebaseTimesheetExportEmailTransport(
             }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            MaterialRequestEmailPayload.answer(status, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+            MaterialRequestEmailPayload.answer(status, stream?.bufferedReader()?.use { it.readText() }.orEmpty(), connection.getHeaderField("Retry-After"))
         } catch (_: SocketTimeoutException) {
             // While connecting nothing went; after that it may have (iOS `.timedOut`).
             if (sending) MaterialEmailAnswer.Unconfirmed else MaterialEmailAnswer.NoConnection

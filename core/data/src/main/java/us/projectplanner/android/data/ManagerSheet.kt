@@ -43,6 +43,7 @@ import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
 import us.projectplanner.android.rulebook.timesheetEntryFingerprintMap
 import us.projectplanner.android.rulebook.timesheetLabourLineReviewActions
 import us.projectplanner.android.rulebook.timesheetLateExtraReviewable
+import us.projectplanner.android.rulebook.timesheetLateExtrasDecidable
 import us.projectplanner.android.rulebook.timesheetLateExtrasPending
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
 import us.projectplanner.android.rulebook.timesheetLineReviewActionsAllowed
@@ -105,7 +106,7 @@ data class ReviewStanding(
     val bookingsReopened: Boolean,
     /** `signedTimesheetActions(…).lineManagerMayCounterSign`, on a sheet open for review. */
     val mayCounterSign: Boolean,
-    /** Late extras may be decided (each still asks `timesheetLateExtraReviewable`). */
+    /** Late extras may be decided (`timesheetLateExtrasDecidable`; each still asks `timesheetLateExtraReviewable`). */
     val lateExtrasOpen: Boolean,
     val signedEntriesChanged: Boolean,
     /** The sheet waits for the line manager because its pay changed. */
@@ -163,7 +164,7 @@ suspend fun RulebookEngine.reviewStanding(stored: JsonObject, change: JsonElemen
         reopened = reopened,
         bookingsReopened = actions.rebuildSnapshot && bookingsChanged != false,
         mayCounterSign = canReview && actions.lineManagerMayCounterSign,
-        lateExtrasOpen = open && managerSigned,
+        lateExtrasOpen = timesheetLateExtrasDecidable(stored, who.reviewer, row.text("waitingFor")) ?: return null,
         signedEntriesChanged = entriesChanged,
         payChanged = forLineManager && (row["payChangedBookingIds"] as? JsonArray)?.isNotEmpty() == true,
         message = row.text("reviewerMessage")?.takeIf(String::isNotBlank),
@@ -369,7 +370,7 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
 
     /**
      * [stored] is the document as stored, [sheet] it with its entries as `parseTimesheetEntries` reads them, [loaded]
-     * `timesheetLoadedSheet` of it, [viewer] the reviewer's users row, [decisions] `timesheetDecisionsApply` of [stored].
+     * `timesheetLoadedSheet` of it, [viewer] the reviewer's users row, [decisions] `timesheetDecisionsApply` of [stored], asked for a reviewer.
      */
     suspend fun build(
         request: ManagerSheetRequest, stored: JsonObject, sheet: JsonObject, loaded: JsonObject, viewer: JsonObject, decisions: TimesheetDecisionsApply,
@@ -412,9 +413,9 @@ class ManagerSheetBuilder(private val engine: RulebookEngine, private val timeZo
         val change = engine.signedTimesheetChangeForPeriod(changeInput(linesInput, loaded, request.who.subjectSelfSigned)) ?: return null
         val standing = engine.reviewStanding(stored, change, request.who) ?: return null
 
-        // The line manager's decisions count here while they review (iOS `applyLiveReview`), else as on the person's own sheet
-        // (iOS `reviewTotals`).
-        val applied = TimesheetDecisionsApply(decisions.onLines || standing.canReview, decisions.inTotals || standing.canReview)
+        // The line manager's decisions count on the lines while they review (iOS `applyLiveReview`), else as on the person's own
+        // sheet; in a reviewer's totals always (1.190.0, point 8).
+        val applied = TimesheetDecisionsApply(decisions.onLines || standing.canReview, decisions.inTotals)
         val labour = labourRules.build(
             inputs, sheet, request.startDayKey, request.endDayKey, currency,
             managerSigned = managerSigned || standing.canReview, operativeSigned = true, selfSigned = request.who.subjectSelfSigned, decisions = applied,
