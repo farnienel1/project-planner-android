@@ -46,6 +46,7 @@ import us.projectplanner.android.rulebook.bookingOnSiteHours
 import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.customHoursBreakWarning
 import us.projectplanner.android.rulebook.formatOverviewHoursEach
+import us.projectplanner.android.rulebook.editSlotBreakWarningHours
 import us.projectplanner.android.rulebook.editSlotChoices
 import us.projectplanner.android.rulebook.editHoursOnlySave
 import us.projectplanner.android.rulebook.editSlotSave

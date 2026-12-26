@@ -179,7 +179,7 @@ class TasksHubWiringTest {
     @Test fun theOpenNewTaskGetsThePeopleListsFromTheHub() = runTest(UnconfinedTestDispatcher()) {
         val nobody = listOf(
             """{"function":"newTaskAssignees","args":[{"email":null,"managers":[],"operatives":[]}],"answer":{"managerIds":[],"operativeIds":[]}}""",
-            """{"function":"taskAssigneeCandidates","args":[{"managers":[],"operatives":[],"roster":${canned["refs"]!!.jsonObject["roster"]}}],"answer":{"managerIds":[],"operativeIds":[]}}""",
+            """{"function":"taskAssigneeCandidates","args":[{"managers":[],"operatives":[],"roster":${canned["refs"]!!.jsonObject["roster"]}}],"answer":{"managerIds":[],"operativeIds":[],"goneIds":[],"leftovers":[]}}""",
         ).map { Json.parseToJsonElement(it).jsonObject }
         val rig = Rig(this, withJobs.copy(managerRows = emptyList(), operativeRows = emptyList()), nobody + offered)
         rig.model.newTask()
