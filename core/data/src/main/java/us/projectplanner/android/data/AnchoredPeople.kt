@@ -20,7 +20,7 @@ import us.projectplanner.android.rulebook.isActiveHere
 import us.projectplanner.android.rulebook.memberDetailsPath
 import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.isSuperAdminHere
-import us.projectplanner.android.rulebook.membershipRoleSaysLevel
+import us.projectplanner.android.rulebook.membershipWithLevel
 import us.projectplanner.android.rulebook.membershipTogglesHeld
 import us.projectplanner.android.rulebook.organizationLevelFor
 import us.projectplanner.android.rulebook.organizationPayPeople
@@ -244,8 +244,9 @@ internal fun holdingOnly(stored: JsonObject, held: JsonObject): JsonObject {
  *
  * With [membership], their `orgMemberships/{organizationId}` as read, the level and the toggles are the ones it holds, as they
  * have them when they sign in here (RULEBOOK §11 "Level and toggles", 1.195.0); a toggle it does not hold goes by the level. A
- * role on it that says no level leaves the level to this company's own list, as without one. A Super Admin mark on it counts as
- * little as the one on their account: that is only whoever made this company (RULEBOOK §14, `isSuperAdminHere`, told of no mark).
+ * membership whose role names no level, with no toggle that says one, leaves the level to this company's own list, as without one
+ * (`membershipWithLevel`, as when they sign in). A mark on it makes nobody Super Admin: that is only whoever made this company
+ * (RULEBOOK §14, `isSuperAdminHere`, told of no mark).
  *
  * @param membersRole the company's `members[id]` as stored.
  */
@@ -260,7 +261,7 @@ internal suspend fun RulebookEngine.personHere(
     val own = ownDocumentCountsIn(organizationId, home) ?: return null
     val there = membership?.takeUnless { own }
     val togglesHeld = there?.let { membershipTogglesHeld(it) ?: return null }
-    val held = there?.takeIf { membershipRoleSaysLevel(organizationId, person.id, it) ?: return null }
+    val held = there?.let { membershipWithLevel(organizationId, person.id, it, membersRole) ?: return null }
     val level = organizationLevelFor(organizationId, person.id, JsonObject(mapOf("organizationId" to (home ?: JsonNull))), membersRole, creatorUserId, held) ?: return null
     val here = if (own) person.data else organizationPayPeople(organizationId, listOf(person.data to null))?.single() ?: return null
     if (level.source == "users") return PersonHere(StoredDocument(person.id, here), visiting = !own, togglesHeld = togglesHeld)

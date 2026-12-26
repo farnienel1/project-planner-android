@@ -163,6 +163,19 @@ class AnchoredPeopleTest {
         }
     }
 
+    /**
+     * RULEBOOK §11 "Level and toggles": where the role names no level, a toggle that says one does, as when they sign in here; the
+     * company's list only without either. Failed before: the list's level, so the people list had a manager as an operative.
+     */
+    @Test fun aToggleThatSaysALevelCountsWhereTheRoleNamesNone() = runTest {
+        for (role in listOf("member", " ", null)) for ((toggles, level) in listOf(figuresObj("manager" to true) to "manager", figuresObj("materials" to true) to "operative")) {
+            val membership = JsonObject(figuresObj("permissions" to toggles) + listOfNotNull(role?.let { "role" to JsonPrimitive(it) }))
+            val vi = engine.personHere("org-1", StoredDocument("vi", stored("vi")), "operative", "ada", membership)!!
+            assertEquals("$role $toggles", JsonPrimitive(level), vi.document.data["role"])
+            assertEquals("$role: what it holds is kept", toggles, vi.togglesHeld)
+        }
+    }
+
     /** What Change user type starts from: nothing of the account's own company, nor what their level reads as on. */
     @Test fun whatTheirMembershipHoldsIsKeptApart() = runTest {
         val vi = StoredDocument("vi", JsonObject(stored("vi") + ("timesheetSelfSign" to JsonPrimitive(true))))

@@ -35,6 +35,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.dates.OrgCalendarForTests
 import us.projectplanner.android.ui.dates.WithOrgCalendar
+import us.projectplanner.android.ui.dates.waitForDayGrid
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -100,6 +101,7 @@ class MaterialLineEditContentTest {
         rule.onNodeWithTag("materialLine.date.ok").assertDoesNotExist()
         rule.onNodeWithTag("materialLine.page").performScrollToNode(hasTestTag("materialLine.date"))
         rule.onNodeWithTag("materialLine.date").performClick()
+        rule.waitForDayGrid("December 2026")
         rule.onNodeWithTag("materialLine.date.ok").performClick()
         assertEquals(listOf("2026-12-28"), days)
     }

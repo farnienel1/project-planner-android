@@ -37,6 +37,8 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.accountTypeChangeWrites
 import us.projectplanner.android.rulebook.accountTypePermissions
 import us.projectplanner.android.rulebook.memberDetailsNotLoadedMessage
+import us.projectplanner.android.rulebook.membershipWithLevel
+import us.projectplanner.android.rulebook.organizationLevelFor
 import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
@@ -258,6 +260,14 @@ class PeopleDataTest {
         for (role in listOf("member", "")) {
             val vi = engine.personHere("orgA", withVisitor().getValue("users/vi").single(), "admin", "ada", JsonObject(mapOf("role" to JsonPrimitive(role), "permissions" to toggles("timesheetSelfSign" to true))))!!.document.data
             assertEquals(role, listOf("admin", "true", "true"), listOf("role", "timesheetSelfSign", "adminAccess").map { (vi[it] as JsonPrimitive).content })
+        }
+        // Unless one of those toggles says a level: then the list and the sign-in have her at the same one.
+        for (role in listOf("member", "")) for ((toggle, level) in listOf("manager" to "manager", "adminAccess" to "admin", "projects" to "operative")) {
+            val membership = JsonObject(mapOf("role" to JsonPrimitive(role), "permissions" to toggles(toggle to true)))
+            val vi = engine.personHere("orgA", withVisitor().getValue("users/vi").single(), "operative", "ada", membership)!!.document.data
+            assertEquals("$role $toggle", level, (vi["role"] as JsonPrimitive).content)
+            val signsIn = engine.organizationLevelFor("orgA", "vi", JsonObject(mapOf("organizationId" to JsonPrimitive("orgB"))), "operative", "ada", engine.membershipWithLevel("orgA", "vi", membership, "operative"))
+            assertEquals("$role $toggle, signed in", level, signsIn!!.level)
         }
         // An account that names no company keeps its own (known issue #1618).
         val account = JsonObject(withVisitor().getValue("users/vi").single().data - "organizationId" + toggles("weeklyReports" to false, "timesheetSelfSign" to true) + ("permissions" to toggles("operatives" to false, "projects" to true)))

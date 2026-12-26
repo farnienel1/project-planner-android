@@ -120,6 +120,11 @@ internal val rosterAnswers: Array<Pair<String, (JsonArray) -> JsonElement>> = ar
         else if (membership != null) figuresObj("level" to ((membership["role"] as? JsonPrimitive)?.content?.takeIf { it in setOf("admin", "manager", "operative") } ?: "manager"), "isSuperAdmin" to false, "source" to "membership")
         else figuresObj("level" to input.getValue("membersRole"), "isSuperAdmin" to false, "source" to "members")
     },
+    // As the rule: no toggle that says a level (asked only of a membership whose role names none).
+    "userMissingLevel" to { args ->
+        val toggles = args[0].jsonObject["permissions"] as? JsonObject
+        JsonPrimitive(listOf("adminAccess", "manager", "operativeMode").none { toggles?.get(it) == JsonPrimitive(true) })
+    },
     // "users" at home here, and for a document that stores no company.
     "organizationLineManagerFields" to { args ->
         val input = args[0].jsonObject

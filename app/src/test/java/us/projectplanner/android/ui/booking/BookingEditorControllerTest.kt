@@ -182,7 +182,8 @@ class BookingEditorControllerTest {
         c.save()
         advanceUntilIdle()
         val save = requests.single() as BookingEditRequest.Save
-        assertEquals(setOf("isBreakRemoved"), save.next.keys)
+        // The hours are written together, also for a change of the break alone (RULEBOOK §1); the note is not one of them.
+        assertEquals(setOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved"), save.next.keys)
     }
 
     /** The reader gives "" for a booking with no note, and one of spaces is no note either. */

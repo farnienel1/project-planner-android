@@ -55,6 +55,11 @@ class OrganizationVisitorsTest {
             val level = if (role in setOf("admin", "manager", "operative")) role!! else if (source == "membership") "manager" else "operative"
             JsonObject(mapOf("level" to JsonPrimitive(level), "isSuperAdmin" to JsonPrimitive(false), "source" to JsonPrimitive(if (home) "users" else source)))
         },
+        // No toggle that says a level.
+        "userMissingLevel" to { a ->
+            val toggles = a[0].jsonObject["permissions"] as? JsonObject
+            JsonPrimitive(listOf("adminAccess", "manager", "operativeMode").none { toggles?.get(it) == JsonPrimitive(true) })
+        },
         // Each toggle as it is stored, the top one first.
         "accountTypePermissions" to { a ->
             val previous = a[1].jsonObject
