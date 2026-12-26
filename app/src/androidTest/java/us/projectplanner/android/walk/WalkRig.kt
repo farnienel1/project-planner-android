@@ -228,9 +228,11 @@ abstract class WalkRig {
         if (name != null) shot(name)
         var all = top
         var down = false
-        repeat(12) {
-            if (!pageDown()) return@repeat
-            down = true
+        var ends = 0
+        var looks = 0
+        // Looked at once more at its end: the last rows are drawn a moment after the page has come to rest.
+        while (ends < 2 && looks++ < 16) {
+            if (pageDown()) { down = true; ends = 0 } else { ends++; pass(500) }
             all += seen()
         }
         if (name != null) {

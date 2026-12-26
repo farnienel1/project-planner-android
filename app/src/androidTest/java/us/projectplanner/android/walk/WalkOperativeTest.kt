@@ -10,6 +10,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 
 /** Part 1 of docs/release/PHONE_WALKTHROUGH.md: the operative (steps 1 to 14). */
 @RunWith(AndroidJUnit4::class)
@@ -72,9 +73,11 @@ class WalkOperativeTest : WalkRig() {
                 tap("leave.book.submit")
                 expect("Annual leave request submitted")
                 shot("leave asked for")
-                val asked = whole(null).tags.filter { it.matches(Regex("leave\\.request\\.[^.]+")) }
-                if (asked.isEmpty()) fault("Nothing under Your requests")
-                "${asked.size} under Your requests"
+                val asked = whole(null).tags.filter { it.matches(Regex("leave\\.request\\.[^.]+\\.title")) }
+                val rows = asked.map { find(it); wordsOf(it) }
+                val wanted = day.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)) + if (half != null) " · ${half.uppercase()}" else ""
+                if (wanted !in rows) fault("\"$wanted\" is not under Your requests: $rows")
+                "Under Your requests: ${rows.joinToString(", ")}"
             }
         step("11", "Timesheets, My Timesheets, the current pay run") {
             myTimesheet()

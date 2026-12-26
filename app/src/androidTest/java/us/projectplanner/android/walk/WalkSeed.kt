@@ -218,10 +218,12 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         val pick = checkNotNull(engine.toolboxTalkPicker(none, none, "", null)).groups.flatMap { it.talks }.first().id
         val talk = checkNotNull(checkNotNull(engine.toolboxTalkById(none, none, pick)).value)
         put("$org/settings", checkNotNull(engine.healthSafetyDocumentIds(PROJECT, false)).first(), obj(
-            "talks" to listOf(talk), "signatures" to emptyList<Any>(), "ramsDocuments" to emptyList<Any>(), "otherDocuments" to emptyList<Any>(),
+            "talks" to listOf(talk), "ramsDocuments" to emptyList<Any>(), "otherDocuments" to emptyList<Any>(),
             "issues" to listOf(mapOf(
                 "id" to "ISS-1", "projectId" to PROJECT, "talkId" to pick, "weekCommencing" to at(monday), "status" to "awaiting", "issuedByUserId" to ADMIN.uid, "issuedAt" to now, "recipientUserIds" to listOf(OPERATIVE.uid, MANAGER.uid, ADMIN.uid),
             )),
+            // Issuing a talk writes a row to sign for each person: only that puts it on their page (RULEBOOK, `toolboxTalksToSign`).
+            "signatures" to listOf(OPERATIVE, MANAGER, ADMIN).map { mapOf("id" to "SIG-${it.key}", "issueId" to "ISS-1", "userId" to it.uid, "status" to "pending") },
         ))
 
         put("$org/variations", "V-1", obj(
