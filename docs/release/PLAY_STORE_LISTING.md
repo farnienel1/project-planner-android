@@ -162,7 +162,7 @@ here, stop and send me its words. Choose the kind of app that is a tool for work
 | With whom? | Only people in the same company, who were invited | Nobody can join by themselves |
 | Can people report something? | **Yes, a file**: press and hold it, **Report a problem with this file** | It goes to the company's admins |
 | Can people block somebody? Is it checked before others see it? | **No** to both | An admin can take away somebody's access instead |
-| Does it show a person's place to other people? | **No** | The app never reads where the phone is. The map shows the jobs. (An HEIC photo can keep the place it was taken: Data safety says so) |
+| Does it show a person's place to other people? | **No** | The app never reads where the phone is. The map shows the jobs. A photo is sent without the place it was taken |
 | Can people buy anything in the app? | **No** | Nothing is sold |
 | Is it a web browser, a search engine or a news app? | **No** | |
 
