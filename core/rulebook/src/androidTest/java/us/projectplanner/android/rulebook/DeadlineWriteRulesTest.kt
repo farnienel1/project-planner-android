@@ -51,6 +51,10 @@ class DeadlineWriteRulesTest {
         // The app never asks for the two exceptions (a due day before the start day; the audit line on a new deadline).
         val asked = samples("deadlineFormSave").filter { it.input().keys.none { key -> key == "allowDueBeforeStart" || key == "siteAuditLineOnCreate" } }
         assertTrue(asked.size >= 5)
+        assertTrue(
+            "1.187.0: a stored one with no due date stays without",
+            asked.any { it.input()["existing"] is JsonObject && it.input().getValue("form").jsonObject["dueDayKey"].textOrNull().isNullOrEmpty() && it.getValue("expected").jsonObject["ok"]?.jsonPrimitive?.booleanOrNull == true },
+        )
         asked.forEach { sample ->
             val i = sample.input()
             assertEquals(
@@ -166,7 +170,9 @@ class DeadlineWriteRulesTest {
     // MARK: - The list
 
     @Test fun everyListSampleAnswersAsTheContract() = runTest {
-        samples("deadlineList").forEach { sample ->
+        val lists = samples("deadlineList")
+        assertTrue("1.187.0: the chosen trade as it is spelled in the choices", lists.any { it.getValue("expected").jsonObject["tradeValue"].textOrNull() == "Electrical" })
+        lists.forEach { sample ->
             val i = sample.input()
             assertEquals(
                 sample.name(), sample["expected"],

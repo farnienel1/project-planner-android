@@ -316,8 +316,8 @@ suspend fun RulebookEngine.ownCompanyIsAnother(organizationId: String, homeOrgan
  * [changedFields], the `users/{uid}` fields it would write, because one of them belongs to the person's own company and
  * another is open: "Change this in Sam's own company."; `Answered(null)` when the save may go on. A toggle, the trade,
  * Timesheets on or off and an annual leave setting always do; the pay does unless [privatePay] is on for the open company
- * (null: not known, taken as off); the mobile number and the photo do unless [isSelf], the signed-in person changing their
- * own. Null: no answer, and nothing is written. iOS: `CanonicalBusinessEngine.homeCompanyEditRefusal`
+ * (null: not known, taken as off); the mobile number, the photo and (1.187.0) `email` do unless [isSelf], the signed-in
+ * person changing their own. Null: no answer, and nothing is written. iOS: `CanonicalBusinessEngine.homeCompanyEditRefusal`
  * (`Rulebook+OrgLineManagers.swift`).
  */
 suspend fun RulebookEngine.homeCompanyEditRefusal(

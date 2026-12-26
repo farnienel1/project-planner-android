@@ -37,8 +37,9 @@ data class DeadlineListWords(
 )
 
 /**
- * `deadlineList(input)`: `{ tabs, summary, tradeOptions, locationOptions, responsibleOptions, responsibleValue,
- * filtersActive, groups, timeline, empty }`. [items] are the deadlines this person sees (`scopedDeadlines`) in any
+ * `deadlineList(input)`: `{ tabs, summary, tradeOptions, tradeValue, locationOptions, responsibleOptions, responsibleValue,
+ * filtersActive, groups, timeline, empty }`. `tradeOptions` has each trade once whatever its capitals and `tradeValue` is the
+ * chosen one as it is spelled there (1.187.0). [items] are the deadlines this person sees (`scopedDeadlines`) in any
  * order, never sorted here: the list puts them in its own. [canManage]: whether they may add and change them. Null: no answer.
  */
 suspend fun RulebookEngine.deadlineList(
