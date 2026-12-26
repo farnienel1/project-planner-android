@@ -11,7 +11,6 @@
     <string name="leave_decline_reason">Reason</string>
     <!-- Android only: the record was read again and no longer waits for this decision. -->
     <string name="leave_decision_not_saved">Not saved</string>
-    <string name="leave_decision_no_longer_waiting">This request has already been decided or changed on another device. Look at it again.</string>
     <string name="leave_pending_request">Pending request</string>
     <string name="leave_pending_goes_to_approvers">This request goes to the people who approve this person\'s leave.</string>
     <string name="leave_request_approved">Request approved.</string>

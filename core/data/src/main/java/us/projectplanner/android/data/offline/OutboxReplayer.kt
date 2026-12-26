@@ -15,17 +15,20 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import us.projectplanner.android.data.BookingCancelledNotices
-import us.projectplanner.android.data.OvertimeReopenNotices
 import us.projectplanner.android.data.LinkedRowCopier
+import us.projectplanner.android.data.OvertimeReopenNotices
 import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.TaxIdsChange
 import us.projectplanner.android.data.TaxIdsSave
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.KeptBefore
 import us.projectplanner.android.rulebook.LeavePick
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.WaitingChangesMoment
 import us.projectplanner.android.rulebook.leaveRecordDayKeys
 import us.projectplanner.android.rulebook.leaveRequestCheck
 import us.projectplanner.android.rulebook.parseHolidays
@@ -46,6 +49,12 @@ internal sealed interface ReplayOutcome {
      * Replace's taken changes go back.
      */
     data object Dropped : ReplayOutcome
+
+    /**
+     * Not sent and on the "Not synced" page already ([BookingReplay.notSynced]): it leaves the queue, and that page (with its
+     * notification) is where the person hears of it.
+     */
+    data object NotSynced : ReplayOutcome
 
     data class Retry(val message: String, val countsAsAttempt: Boolean) : ReplayOutcome
     data object NoRules : ReplayOutcome
@@ -70,10 +79,10 @@ interface OutboxFollowUps {
     fun settled(entry: OutboxEntry, confirmed: Boolean)
 
     /**
-     * Sign-out: the queue was cleared, so nothing held for it will ever settle. Awaited by
-     * [OutboxReplayer.forgetAccount], so it has finished before the next account signs in.
+     * [userId] chose to sign out: their queued changes went, so nothing held for them will ever settle. What is held for
+     * anybody else stays. Awaited by [OutboxReplayer.signedOutByPerson], so it has finished before the next account signs in.
      */
-    suspend fun forgotten() {}
+    suspend fun forgotten(userId: String) {}
 
     companion object {
         /** No follow-ups. */
@@ -139,6 +148,8 @@ fun interface QueuedLeave {
  * @param followUps told when a queued leave request settles ([OutboxFollowUps]): confirmed by the server (a write
  *   Firestore held is told when it confirms), refused, or discarded.
  * @param cancelled told of each booking a queued delete or Replace deleted, with the copy the replay read.
+ * @param waiting what of the queue may be sent, kept or removed as people sign in and out (RULEBOOK §2 "Signed out by the
+ *   app", 1.190.0, point 46). Null (tests of one account in one company): every change of the signed-in account is sent.
  * @param reopened told of each booking a queued edit changed (a write Firestore held is told when the server confirms
  *   it) and each one a queued delete or Replace deleted, for the overtime reopen notice.
  */
@@ -158,6 +169,7 @@ class OutboxReplayer(
     private val reopened: OvertimeReopenNotices = OvertimeReopenNotices.None,
     /** How long taking back a leave request waits for a pass that is sending it now ([takeBack]). */
     private val takeBackWaitMillis: Long = FirestoreWriter.DEFAULT_WAIT_MILLIS,
+    private val waiting: WaitingChanges? = null,
     // Last, so tests can pass the clock as a trailing lambda.
     private val now: () -> Long = System::currentTimeMillis,
 ) : QueuedLeave {
@@ -196,19 +208,52 @@ class OutboxReplayer(
      */
     fun signedIn(userId: String?) {
         latestUid = userId?.trim().orEmpty()
+        store.showOnly(latestUid)
     }
 
     /**
-     * Sign-out, whatever caused it: nothing queued or refused here is kept for the next account (iOS
-     * `clearDeviceQueuesOnSignOut`, which runs on every sign-out). A write still on its way for the old account is
-     * not reported or put back later ([lateFailure] checks the account).
+     * The person chose to sign out: what `waitingChangesPlan` removes goes (their own changes, in every company; they were
+     * told how many), and nobody else's is touched. Without an answer nothing is removed, and theirs are put aside as at any
+     * other sign-out. A write still on its way for them is not reported or put back later ([lateFailure]).
      */
-    suspend fun forgetAccount() {
+    suspend fun signedOutByPerson() {
+        val person = latestUid
+        nobodyIsHere()
+        if (person.isEmpty()) return
+        store.load()
+        val plan = waiting?.plan(WaitingChangesMoment.SIGNED_OUT_BY_PERSON, store.everyEntry.value, person)
+        if (plan == null) {
+            store.putAside(null, now())
+            return
+        }
+        store.removeAll(plan.remove)
+        // Awaited, not launched: a new account's held notices are never wiped by the old account's sign-out.
+        tell { followUps.forgotten(person) }
+    }
+
+    /**
+     * [previous] is signed out without having chosen it (a locked company, an expired session, somebody else in their place):
+     * every change that is not [signedInNow]'s stays on this phone for the person who made it (`waitingChangesPlan` at
+     * `signedOutByApp`), and nobody else sees or sends it. Also asked when the app opens, for a session that ended while it
+     * was closed. Returns how many of [previous]'s are kept.
+     */
+    suspend fun putAside(previous: String?, signedInNow: String?): Int {
+        val person = previous?.trim().orEmpty()
+        if (person.isNotEmpty()) nobodyIsHere()
+        store.load()
+        store.putAside(signedInNow, now())
+        val plan = if (person.isEmpty()) null else waiting?.plan(WaitingChangesMoment.SIGNED_OUT_BY_APP, store.everyEntry.value, person)
+        if (plan != null) store.removeAll(plan.remove)
+        return store.everyEntry.value.count { person.isNotEmpty() && it.userId.trim() == person }
+    }
+
+    /** [putAside] for the person signed in now, whom the app is about to sign out. Returns how many of their changes are kept. */
+    suspend fun keepForLater(): Int = putAside(latestUid, null)
+
+    /** A pass that is running stops before its next change, and nothing refused is shown to the next account. */
+    private fun nobodyIsHere() {
         latestUid = ""
         refusedState.update { emptyList() }
-        store.clearAll()
-        // Awaited, not launched: a new account's held notices are never wiped by the old account's sign-out.
-        tell { followUps.forgotten() }
     }
 
     /**
@@ -324,11 +369,26 @@ class OutboxReplayer(
         var waiting = 0
         if (uid.isEmpty()) return ReplayReport(0, 0, 0)
         store.load()
+        val sendable = when (val may = maySend(uid)) {
+            MaySend.Everything -> null
+            // No answer (or signed out meanwhile): nothing is sent, and everything stays.
+            MaySend.NoRules -> return ReplayReport(0, 0, 0, store.everyEntry.value.size)
+            is MaySend.These -> {
+                refused += may.notSent
+                may.ids
+            }
+        }
         // The documents of entries left unsent in this pass (held for an app update, retried, or at the try limit): a later entry
         // of the same one waits too, so an edit never overtakes its own create or Replace (iOS sends the queue in order).
         val held = mutableSetOf<String>()
-        for (id in store.entries.value.map { it.id }) {
-            val entry = store.claim(id) ?: continue
+        for (queued in store.everyEntry.value) {
+            // Not this person's, or for a company that is not open: it waits, and nothing of the same document overtakes it.
+            if (sendable != null && queued.id !in sendable) {
+                if (queued.userId.trim() == uid) held += documentKeys(queued)
+                waiting++
+                continue
+            }
+            val entry = store.claim(queued.id) ?: continue
             try {
                 // latestUid, not uid: someone who signs out mid-pass has nothing more sent.
                 if (entry.userId.trim() != uid || uid != latestUid || entry.attemptCount >= MAX_ATTEMPTS) {
@@ -343,19 +403,28 @@ class OutboxReplayer(
                 }
                 // "Syncing…" only while something is really being sent.
                 syncingState.value = true
-                val outcome = try {
-                    send(entry)
+                val answer = try {
+                    keptOrSent(entry)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     ReplayOutcome.Retry(COULD_NOT_SEND, countsAsAttempt = true)
                 }
+                // Refused while they were being signed out (the server no longer knew them): it is kept for them, not lost.
+                val outcome = if (uid != latestUid && (answer is ReplayOutcome.Refused || answer == ReplayOutcome.NotSynced)) {
+                    results?.dismiss(entry.id)
+                    ReplayOutcome.Retry(COULD_NOT_SEND, countsAsAttempt = false)
+                } else answer
                 when (outcome) {
                     ReplayOutcome.Sent -> { store.remove(entry.id); synced++ }
                     is ReplayOutcome.Refused -> {
                         store.removeAndRestore(entry.id)
                         refuse(entry, outcome.message)
                         tell { followUps.settled(entry, confirmed = false) }
+                        refused++
+                    }
+                    ReplayOutcome.NotSynced -> {
+                        leaveUnsent(entry)
                         refused++
                     }
                     ReplayOutcome.Dropped -> { store.removeAndRestore(entry.id); synced++ }
@@ -372,6 +441,56 @@ class OutboxReplayer(
         }
         return ReplayReport(synced, failed, refused, waiting)
     }
+
+    private suspend fun leaveUnsent(entry: OutboxEntry) {
+        store.removeAndRestore(entry.id)
+        tell { followUps.settled(entry, confirmed = false) }
+    }
+
+    /** What of the queue one pass may send. */
+    private sealed interface MaySend {
+        /** No [waiting]: the signed-in account's own, whatever the company. */
+        data object Everything : MaySend
+        data object NoRules : MaySend
+
+        /** [ids]; [notSent] went to "Not synced" instead. */
+        data class These(val ids: Set<String>, val notSent: Int) : MaySend
+    }
+
+    /**
+     * `waitingChangesPlan` at `signedIn` for [uid] (RULEBOOK §2 "Signed out by the app"): what may be sent now, and what waited
+     * too long or is for a company they left goes to "Not synced". One that could not be kept there stays in the queue, unsent.
+     */
+    private suspend fun maySend(uid: String): MaySend {
+        val waiting = waiting ?: return MaySend.Everything
+        if (store.everyEntry.value.none { it.userId.trim() == uid }) return MaySend.These(emptySet(), 0)
+        var moved = 0
+        while (true) {
+            val plan = waiting.plan(WaitingChangesMoment.SIGNED_IN, store.everyEntry.value, uid) ?: return MaySend.NoRules
+            if (uid != latestUid) return MaySend.NoRules
+            var some = false
+            for (row in plan.notSent) {
+                val entry = store.claim(row.id) ?: continue
+                try {
+                    if (entry.userId.trim() == uid && bookings.notSynced(entry, row.reason)) {
+                        // A Replace puts back the changes it had taken in: they are asked about next.
+                        leaveUnsent(entry)
+                        moved++
+                        some = true
+                    }
+                } finally {
+                    store.release(entry.id)
+                }
+            }
+            if (some) continue
+            store.nobodyIsWaitedFor(plan.send)
+            return MaySend.These(plan.send.toSet(), moved)
+        }
+    }
+
+    /** A change that was kept through a sign-out is sent only when `keptChangeDecision` still lets it. */
+    private suspend fun keptOrSent(entry: OutboxEntry): ReplayOutcome =
+        (if (entry.kept) bookings.keptCheck(entry) else null) ?: send(entry)
 
     /**
      * The documents [entry] writes, lower case (booking ids are compared without case, as iOS does): its `entityId`,
@@ -450,7 +569,28 @@ class OutboxReplayer(
             else if (confirmed != null) lateScope.launch { if (entry.userId.trim() == latestUid) confirmed() }
         }
 
+    /**
+     * The typed VAT or UTR number over the stored ones, in one transaction ([TaxIdsSave.change], 1.190.0, point 43); the old
+     * copies on `users/{uid}` go after it. A refusal is read as a create's: the document may not be there yet.
+     */
+    private suspend fun sendTaxNumbers(entry: OutboxEntry, payload: PartialUpdatePayload): ReplayOutcome {
+        val uid = entry.userId.trim()
+        val change = taxIdsSave.change(
+            uid, payload.documentPath, payload.set.text("vatNumber"), payload.set.text("utrNumber"), uid, SyncWriteTrigger.OFFLINE_REPLAY,
+            kept = if (entry.kept) payload.before?.let { KeptBefore.Known(it) } ?: KeptBefore.Unknown else null,
+        )
+        return when (change) {
+            TaxIdsChange.Saved -> ReplayOutcome.Sent
+            is TaxIdsChange.Refused -> ReplayOutcome.Refused(null)
+            is TaxIdsChange.Overtaken -> bookings.overtaken(entry, change.decision)
+            TaxIdsChange.RulesUnavailable -> ReplayOutcome.NoRules
+            TaxIdsChange.NotAllowed -> ReplayOutcome.Retry(NOT_ALLOWED, countsAsAttempt = false)
+            is TaxIdsChange.Failed -> outcomeOf(WriteResult.Failed(change.message, change.code), isCreate = true)
+        }
+    }
+
     private suspend fun sendPartial(entry: OutboxEntry, payload: PartialUpdatePayload): ReplayOutcome {
+        if (payload.taxNumbersOnly) return sendTaxNumbers(entry, payload)
         // A whole document or a set-merge never edits a missing document: its refusal is read as a create's.
         val isCreate = payload.replacesDocument || payload.mergesDocument
         // The person's own mobile number: once the server has it, the copy onto their own Operatives row (#47).

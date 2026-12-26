@@ -116,8 +116,32 @@ class OutboxStore(
     private val sent = ArrayDeque<String>()
     private var loaded = false
 
-    /** Every queued entry, oldest first. */
-    val entries: StateFlow<List<OutboxEntry>> = state.asStateFlow()
+    private val shown = MutableStateFlow<List<OutboxEntry>>(emptyList())
+    /** Who may see the queue: null until [showOnly] is told (then every entry shows), blank for nobody. */
+    private var viewer: String? = null
+
+    /**
+     * What the signed-in person may see of the queue ([showOnly]), oldest first. A change kept for somebody else is never in
+     * it: nobody else sees, counts, sends or removes it (RULEBOOK §2 "Signed out by the app").
+     */
+    val entries: StateFlow<List<OutboxEntry>> = shown.asStateFlow()
+
+    /** Every entry on this phone, whoever's: for [OutboxReplayer] alone, never a screen. */
+    internal val everyEntry: StateFlow<List<OutboxEntry>> = state.asStateFlow()
+
+    /** The person signed in now ([OutboxEntry.userId]); null: nobody. */
+    fun showOnly(userId: String?) = synchronized(shown) {
+        viewer = userId?.trim().orEmpty()
+        shown.value = visible(state.value)
+    }
+
+    private fun visible(list: List<OutboxEntry>): List<OutboxEntry> =
+        viewer?.let { who -> list.filter { who.isNotEmpty() && it.userId.trim() == who } } ?: list
+
+    private fun publish(list: List<OutboxEntry>) = synchronized(shown) {
+        state.value = list
+        shown.value = visible(list)
+    }
 
     /** Goes up when there is something new to send (a change queued, a Retry), so [OutboxSync] starts a pass. */
     val changes: StateFlow<Int> = changeCount.asStateFlow()
@@ -228,7 +252,7 @@ class OutboxStore(
                 }
             }
             val saveIndex = list.indexOfFirst { queued ->
-                queued.id !in claimed && queued.attemptCount < OutboxReplayer.MAX_ATTEMPTS && sameAccount(queued, entry) &&
+                queued.id !in claimed && queued.attemptCount < OutboxReplayer.MAX_ATTEMPTS && !queued.kept && sameAccount(queued, entry) &&
                     bookingSave(queued)?.let { sameBooking(it.collection, it.documentId, later) } == true
             }
             val merged = if (saveIndex >= 0) joinedSave(bookingSave(list[saveIndex])!!, later) else null
@@ -430,6 +454,8 @@ class OutboxStore(
     private fun restoreTaken(list: List<OutboxEntry>, removed: OutboxEntry): List<OutboxEntry> {
         val back = replacePayload(removed)?.replaced?.flatMap { it.allTaken() }.orEmpty()
             .filter { taken -> list.none { it.id == taken.id } }
+            // What a kept Replace had taken in was put aside with it.
+            .map { if (removed.kept) it.copy(keptSinceMs = removed.keptSinceMs, kept = true) else it }
         if (back.isEmpty()) return list
         val out = list.toMutableList()
         for (entry in back.sortedBy { it.createdAtMs }) {
@@ -523,13 +549,31 @@ class OutboxStore(
             this.organizationId.trim().equals(organizationId.trim(), ignoreCase = true) &&
             entityId.trim().equals(documentId.trim(), ignoreCase = true)
 
-    /**
-     * Sign-out: everything queued on this phone goes, so nothing replays as the next account (iOS
-     * `clearDeviceQueuesOnSignOut`). The person was told first how many changes this discards.
-     */
-    suspend fun clearAll() = lock.withLock {
+    /** A sign-out the person chose: what `waitingChangesPlan` removes goes, unsent. They were told first how many. */
+    suspend fun removeAll(ids: Collection<String>) = lock.withLock {
         loadLocked()
-        save(emptyList())
+        val gone = ids.toSet()
+        if (state.value.any { it.id in gone }) save(state.value.filterNot { it.id in gone })
+    }
+
+    /**
+     * Puts aside every change that is not [signedInUserId]'s and is not put aside yet: nothing is removed, and each waits
+     * for the account it was made with ([OutboxEntry.keptSinceMs]).
+     */
+    suspend fun putAside(signedInUserId: String?, nowMs: Long) = lock.withLock {
+        loadLocked()
+        val here = signedInUserId?.trim().orEmpty()
+        fun left(entry: OutboxEntry) = entry.keptSinceMs == null && (here.isEmpty() || entry.userId.trim() != here)
+        if (state.value.any(::left)) save(state.value.map { if (left(it)) it.copy(keptSinceMs = nowMs, kept = true) else it })
+    }
+
+    /** These may be sent again: they are not waiting for anybody any more. Each stays [OutboxEntry.kept] until it is sent. */
+    suspend fun nobodyIsWaitedFor(ids: Collection<String>) = lock.withLock {
+        loadLocked()
+        val back = ids.toSet()
+        if (state.value.any { it.id in back && it.keptSinceMs != null }) {
+            save(state.value.map { if (it.id in back) it.copy(keptSinceMs = null) else it })
+        }
     }
 
     suspend fun release(id: String) = lock.withLock {
@@ -618,7 +662,8 @@ class OutboxStore(
      * still being tried, and no field of one inside a field of the other (Firestore refuses `a` with `a.b`).
      */
     private fun joins(queued: OutboxEntry, later: OutboxEntry): Boolean {
-        if (queued.attemptCount >= OutboxReplayer.MAX_ATTEMPTS) return false
+        // A change kept through a sign-out is checked on its own before it is sent, against what the phone had then.
+        if (queued.attemptCount >= OutboxReplayer.MAX_ATTEMPTS || queued.kept) return false
         val a = partial(queued) ?: return false
         val b = partial(later) ?: return false
         if (queued.userId != later.userId || queued.organizationId != later.organizationId) return false
@@ -631,16 +676,25 @@ class OutboxStore(
         return first.none { x -> second.any { y -> x != y && (x.startsWith("$y.") || y.startsWith("$x.")) } }
     }
 
+    /** What the phone had before both changes: the first one's values, and the later one's of the fields only it changes. Null: not known of one. */
+    private fun beforeBoth(first: PartialUpdatePayload, later: PartialUpdatePayload): JsonObject? {
+        val known = later.before ?: return null
+        return first.before?.let { JsonObject(known.filterKeys { key -> key !in first.set && key !in first.remove } + it) }
+    }
+
     /** [later]'s fields over [queued]'s: a field set later wins, a field removed later is removed. */
     private fun joined(queued: OutboxEntry, later: OutboxEntry): OutboxEntry {
         val a = partial(queued)!!
         val b = partial(later)!!
+        // Each typed tax number over what waits already; a whole one an older build queued stays whole.
+        if (b.taxNumbersOnly) return queued.copy(payload = encode(a.copy(set = JsonObject(a.set + b.set), before = beforeBoth(a, b))))
         if (b.replacesDocument) return queued.copy(payload = later.payload)
         val set = LinkedHashMap(a.set).apply { b.remove.forEach { remove(it) }; putAll(b.set) }
         val remove = (a.remove.filterNot { it in b.set } + b.remove).distinct()
         val serverTime = (a.serverTimeFields.filterNot { it in b.set || it in b.remove } + b.serverTimeFields).distinct()
         val merged = PartialUpdatePayload(
             a.documentPath, JsonObject(set), remove, a.withMetadata, serverTimeFields = serverTime, mergesDocument = a.mergesDocument,
+            before = beforeBoth(a, b),
         )
         return queued.copy(payload = json.encodeToJsonElement(merged) as JsonObject)
     }
@@ -658,13 +712,13 @@ class OutboxStore(
             runCatching { withContext(io) { file.keepAside(text) } }
             return
         }
-        state.value = list
+        publish(list)
     }
 
     /** Saved to the file first: if that fails, the queue on screen still matches the queue on disk. */
     private suspend fun save(list: List<OutboxEntry>) {
         val text = json.encodeToString(ListSerializer(OutboxEntry.serializer()), list)
         withContext(io) { file.write(text) }
-        state.value = list
+        publish(list)
     }
 }

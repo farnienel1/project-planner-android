@@ -315,21 +315,17 @@ class MyProfileViewModel internal constructor(
                     }
                 }
                 if (start.billingDirty(p)) {
-                    val vatValue = start.vat.valueToSave(start.vatSaved(p))
-                    val utrValue = start.utr.valueToSave(start.utrSaved(p))
-                    val result = writer.saveBillingDetails(s, vatNumber = vatValue, utrNumber = utrValue)
+                    val vatValue = start.vat.change(start.vatSaved(p))
+                    val utrValue = start.utr.change(start.utrSaved(p))
+                    val result = writer.saveBillingDetails(s, vatNumber = vatValue, utrNumber = utrValue, shownVat = start.vatSaved(p), shownUtr = start.utrSaved(p))
                     results += result
                     billingNote = note(e, result)
                     if (result.kept()) {
                         vat = SensitiveDraft()
                         utr = SensitiveDraft()
                         if (result == OwnSave.Queued) {
-                            queued = queued.copy(
-                                vat = vatValue,
-                                vatMasked = if (vatValue.isEmpty()) "" else e.maskSensitiveValue(vatValue).orEmpty(),
-                                utr = utrValue,
-                                utrMasked = if (utrValue.isEmpty()) "" else e.maskSensitiveValue(utrValue).orEmpty(),
-                            )
+                            if (vatValue != null) queued = queued.copy(vat = vatValue, vatMasked = if (vatValue.isEmpty()) "" else e.maskSensitiveValue(vatValue).orEmpty())
+                            if (utrValue != null) queued = queued.copy(utr = utrValue, utrMasked = if (utrValue.isEmpty()) "" else e.maskSensitiveValue(utrValue).orEmpty())
                         }
                     }
                 }

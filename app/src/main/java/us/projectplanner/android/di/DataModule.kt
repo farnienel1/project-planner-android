@@ -10,6 +10,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.data.offline.WaitingChanges
 import us.projectplanner.android.data.phoneAppCheck
 import us.projectplanner.android.data.AccountDeleter
 import us.projectplanner.android.data.AccountDeletionHandover
@@ -24,6 +25,8 @@ import us.projectplanner.android.data.push.OpenAppPush
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestSender
 import us.projectplanner.android.data.push.PushTokenRegistrar
+import us.projectplanner.android.rulebook.waitingChangesKeptText
+import us.projectplanner.android.ui.auth.SignedOutNotice
 import us.projectplanner.android.ui.pay.SharedPreferencesNoteDrafts
 import us.projectplanner.android.ui.push.SharedPreferencesPushTokenMemory
 import us.projectplanner.android.ui.push.firebaseMessagingToken
@@ -369,8 +372,10 @@ object DataModule {
 
     /** The queue of changes made offline (parity A81), kept in the app's private files across restarts. */
     @Provides @Singleton
-    fun provideOutboxStore(@ApplicationContext context: Context, engine: RulebookEngine): OutboxStore =
+    fun provideOutboxStore(@ApplicationContext context: Context, engine: RulebookEngine, auth: AuthRepository): OutboxStore =
         OutboxStore(engine, AtomicOutboxFile(File(context.filesDir, "offline-outbox.json")))
+            // From the first screen on, nobody sees what is kept for somebody else; [OutboxSync] follows who signs in after.
+            .also { it.showOnly(auth.currentUid) }
 
     /** Refused booking changes kept for "Not synced" (RULEBOOK §2 1.86.0): on this phone only, never Firestore. */
     @Provides @Singleton
@@ -390,6 +395,7 @@ object DataModule {
         notices: BookingLeaveNotices,
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
+        memberships: OrganizationMemberships,
     ): OutboxReplayer = OutboxReplayer(
         store, writer, engine, CoroutineScope(SupervisorJob() + Dispatchers.Default),
         results = results,
@@ -402,6 +408,10 @@ object DataModule {
         cancelled = cancelled,
         // A queued edit, delete or Replace that reopens an overtime line tells the person (RULEBOOK §25).
         reopened = reopened,
+        // What waited for somebody who was signed out by the app (RULEBOOK §2, 1.190.0). A short list of companies is no list.
+        waiting = WaitingChanges(engine, replayContext::openOrganizationId, {
+            replayContext.session?.let { memberships.membershipIds(it) }?.takeIf { it.complete }?.ids
+        }),
     )
 
     /**
@@ -1213,6 +1223,8 @@ object DataModule {
         engine: RulebookEngine,
         store: OutboxStore,
         replayer: OutboxReplayer,
+        replayContext: ReplaySessionContext,
+        notice: SignedOutNotice,
     ): OutboxSync = OutboxSync(
         connectivity.isOnline,
         auth.user.map { it?.uid },
@@ -1220,6 +1232,8 @@ object DataModule {
         store.changes,
         replayer,
         entries = store.entries,
+        openOrganizationId = replayContext.openOrganization,
+        onKept = { count -> notice.sayKept(engine.waitingChangesKeptText(count)?.text) },
         // RULEBOOK §2 1.147.0 (P150): the waits are the rulebook's; no answer, no timer pass.
         retryDelayMillis = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
     )

@@ -111,7 +111,9 @@ class TaskWriteRulesTest {
             val expected = c.getValue("expected").jsonObject
             val answer = engine.taskEditFields(stored, opened, next)!!
             assertEquals(c.getValue("name").jsonPrimitive.content, expected["fields"] to expected["message"], answer.fields to JsonPrimitive(answer.message))
+            assertEquals(c.getValue("name").jsonPrimitive.content, expected.text("refusal"), answer.refusal)
         }
+        assertEquals("a checklist changed meanwhile is refused (1.190.0, point 38)", engine.taskCopy("errors", "checklistChanged"), cases.firstNotNullOf { it.getValue("expected").jsonObject.text("refusal") })
         assertEquals("the message is TASK_COPY's", engine.taskCopy("toasts", "pdfReplaced"), cases.firstNotNullOf { it.getValue("expected").jsonObject.text("message") })
     }
 

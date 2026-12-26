@@ -208,7 +208,6 @@ internal fun LeaveDecisionAlertDialog(alert: LeaveDecisionAlert?, onShown: () ->
             text = {
                 Text(
                     when (alert) {
-                        LeaveDecisionAlert.NoLongerWaiting -> stringResource(R.string.leave_decision_no_longer_waiting)
                         is LeaveDecisionAlert.Failed -> alert.message
                         else -> stringResource(R.string.engine_failed)
                     },

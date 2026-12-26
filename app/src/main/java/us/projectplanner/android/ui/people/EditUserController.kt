@@ -641,7 +641,7 @@ class EditUserController(
         val togglesChanged = editable.any { row -> (d.toggles[row.field] ?: row.value) != row.value }
         val toggles = if (togglesChanged) editable.associate { it.field to (d.toggles[it.field] ?: it.value) } else null
         val sensitive = (loaded.sensitive as? SensitiveFields.Shown)?.takeIf { sections.sensitive }?.let { shown ->
-            if (d.vat.isDirty(shown.vat) || d.utr.isDirty(shown.utr)) d.vat.valueToSave(shown.vat) to d.utr.valueToSave(shown.utr) else null
+            (d.vat.change(shown.vat) to d.utr.change(shown.utr)).takeUnless { it.first == null && it.second == null }
         }
         return UserEdit(
             loaded = loaded,
