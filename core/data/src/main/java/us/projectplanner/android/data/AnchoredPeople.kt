@@ -107,8 +107,10 @@ internal data class PersonHere(val document: StoredDocument, val visiting: Boole
 /**
  * [person] at `organizationLevelFor`'s level in [organizationId], as web's `withOrganizationLevel`: the role, the Super Admin
  * flag and that level's `effectivePermissions` over the stored ones. The toggles go in both places a document can hold them,
- * because the rules read the top one first. A document that names this company, or no company at all, is this company's
- * ([ownDocumentCountsIn]) and keeps its own level, as on web and iPhone. Null: no answer.
+ * because the rules read the top one first. A document that names this company keeps its own level. One that names no company at
+ * all is this company's too ([ownDocumentCountsIn]), but its level is the one on this company's own list (1.189.0), never the
+ * flags on the account. Asked anew for every live change of the account, so a save never brings the other level back. Null: no
+ * answer.
  *
  * Everybody else's pay basis, rates and employment type are their other company's and never this one's (RULEBOOK "Somebody in
  * two companies"; owner, 26 Dec 2026), so `organizationPayPerson` takes them off here, before any reader sees them: this is
@@ -125,8 +127,7 @@ internal suspend fun RulebookEngine.personHere(
 ): PersonHere? {
     val home = person.data["organizationId"]
     val own = ownDocumentCountsIn(organizationId, home) ?: return null
-    val named = JsonObject(mapOf("organizationId" to if (own) JsonPrimitive(organizationId) else home ?: JsonNull))
-    val level = organizationLevelFor(organizationId, person.id, named, membersRole, creatorUserId) ?: return null
+    val level = organizationLevelFor(organizationId, person.id, JsonObject(mapOf("organizationId" to (home ?: JsonNull))), membersRole, creatorUserId) ?: return null
     val here = if (own) person.data else organizationPayPeople(organizationId, listOf(person.data to null))?.single() ?: return null
     if (level.source == "users") return PersonHere(StoredDocument(person.id, here), visiting = !own)
     val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(level.isSuperAdmin)))

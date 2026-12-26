@@ -26,6 +26,8 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.employmentTypeNotChosen
+import us.projectplanner.android.rulebook.employmentTypeNotSetLabel
 import us.projectplanner.android.rulebook.formatMoney
 import us.projectplanner.android.rulebook.ghostBadgeLabel
 import us.projectplanner.android.rulebook.ghostBadgeLabels
@@ -34,12 +36,15 @@ import us.projectplanner.android.rulebook.mayEditUsers
 import us.projectplanner.android.rulebook.normalizeEmploymentType
 import us.projectplanner.android.rulebook.number
 import us.projectplanner.android.rulebook.operativeRowsForPerson
+import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.payEditorStartingValues
+import us.projectplanner.android.rulebook.payKeptInCompanyProfile
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.peopleFilterSheet
 import us.projectplanner.android.rulebook.personQualifications
 import us.projectplanner.android.rulebook.qualificationExpiryRows
+import us.projectplanner.android.rulebook.rateNotSetText
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.rosterListFor
 import us.projectplanner.android.rulebook.rosterSegment
@@ -123,8 +128,13 @@ sealed interface ProfilePay {
      */
     data object NotLoaded : ProfilePay
 
-    /** [employmentType] `normalizeEmploymentType` of the stored value (`paye`, `self_employed`); [basis] `day` or `hourly`; [rate] `formatMoney` of the rulebook's `rate`, null when none is set. [elsewhereMessage]: the rate is another company's, never shown here, and this says where it is changed ([payChangedElsewhere]). */
-    data class Shown(val employmentType: String?, val basis: String, val rate: String?, val elsewhereMessage: String? = null) : ProfilePay
+    /**
+     * [employmentType] `normalizeEmploymentType` of the stored value (`paye`, `self_employed`); [basis] `day` or `hourly`; [rate]
+     * `formatMoney` of the rulebook's `rate`, null when none is set. Of somebody whose own company is another one it is this
+     * company's pay (1.189.0): [typeNotSet] is `EMPLOYMENT_TYPE_NOT_SET_LABEL` while nobody has chosen their type here
+     * (`employmentTypeNotChosen`), and [rateNotSet] says that they have no rate here. Null: nothing to say.
+     */
+    data class Shown(val employmentType: String?, val basis: String, val rate: String?, val typeNotSet: String? = null, val rateNotSet: String? = null) : ProfilePay
 }
 
 /** One qualification on a profile (`personQualifications`), its expiry day and `qualificationExpiryRows` tone. */
@@ -176,6 +186,8 @@ sealed interface PersonState {
         val photoUrl: String? = null,
         /** What [pay] was read from, for Edit user's own starting values; null unless [pay] is [ProfilePay.Shown]. */
         val paySource: PaySource? = null,
+        /** Of somebody whose own company is another one: why [pay] is [ProfilePay.NotLoaded] (1.189.0). Null for anybody else. */
+        val payUnread: OtherCompanyPayUnread? = null,
     ) : PersonState
 }
 
@@ -330,13 +342,30 @@ class PeopleData(
             .distinctUntilChanged()
     }
 
+    /**
+     * This company's pay of [roster]: with `privatePay` on everybody's profiles ([RosterPayOverlay]), and with it off those of
+     * the people whose own company is another one alone, whom this company pays from its profile all the same ([visitorsPay]).
+     * [only]: the ids of the people whose pay is wanted.
+     */
+    private fun rosterPay(roster: List<JsonObject>, organization: JsonObject, only: Set<String>? = null): Flow<RosterPay> = privatePay.flatMapLatest { switch ->
+        when (switch) {
+            Waiting -> flowOf(RosterPay(RosterPayProfiles.Loading))
+            null -> flowOf(RosterPay(RosterPayProfiles.RulesUnavailable))
+            true -> overlay.profiles(roster, organization, only).map { RosterPay(it) }
+            else -> visitorsPay(engine, listener, session, if (only == null) roster else roster.filter { it.text("id") in only }, waitMs).map { RosterPay(RosterPayProfiles.Off, it) }
+        }
+    }.distinctUntilChanged()
+
+    /** [visitors]: only while [profiles] is [RosterPayProfiles.Off]. */
+    private data class RosterPay(val profiles: RosterPayProfiles, val visitors: VisitorsPay = VisitorsPay.Loading)
+
     /** The rates of those of [people] whose pay the viewer may see here; no [roster]: no answer. With nobody left no pay is read at all. */
     private fun rates(people: List<JsonObject>, roster: List<JsonObject>?, live: Live, stored: List<StoredDocument>): Flow<FilterFacts> = flow {
         if (roster == null) { emit(FilterFacts.RulesUnavailable); return@flow }
         val shown = finder.payShown(people, roster) ?: run { emit(FilterFacts.RulesUnavailable); return@flow }
         if (shown.isEmpty()) { emit(FilterFacts.Read(emptyMap())); return@flow }
         val organization = (live as? Live.Rows)?.items?.firstOrNull() ?: JsonObject(emptyMap())
-        emitAll(overlay.profiles(roster, organization, only = shown.mapNotNull { it.text("id") }.toSet()).mapLatest { finder.rates(shown, stored, it) })
+        emitAll(rosterPay(roster, organization, only = shown.mapNotNull { it.text("id") }.toSet()).mapLatest { finder.rates(shown, stored, it.profiles, it.visitors) })
     }
 
     /** The open organisation's `members` map for the partly saved user type notice ([membersReads]). */
@@ -347,19 +376,18 @@ class PeopleData(
     private val payRateNotice = PayRateNoticeBuilder(engine, session)
 
     /**
-     * The roster's pay profiles for the pay-rate notice ([RosterPayOverlay], the reader the Payrun Snapshot uses).
-     * Admins only (the notice is theirs, as iOS `hasAdminAccess` and web `isAdminViewer`): no profile is read for
-     * anyone else.
+     * The roster's pay for the pay-rate notice ([rosterPay]). Admins only (the notice is theirs, as iOS `hasAdminAccess` and
+     * web `isAdminViewer`): no profile is read for anyone else.
      */
-    private val rosterPay: Flow<RosterPayProfiles> =
-        if (session.permissionLevel != ADMIN_LEVEL) flowOf(RosterPayProfiles.Off)
+    private val noticePay: Flow<RosterPay> =
+        if (session.permissionLevel != ADMIN_LEVEL) flowOf(RosterPay(RosterPayProfiles.Off))
         else combine(org.users, organizationDocument) { users, live ->
             val orgRows = live as Live.Rows
             (users as? Live.Rows)?.items to (orgRows.items.firstOrNull() ?: JsonObject(emptyMap()))
         }
             .distinctUntilChanged()
-            .flatMapLatest { (users, orgDoc) -> if (users == null) flowOf(RosterPayProfiles.RulesUnavailable) else overlay.profiles(users, orgDoc) }
-            .onStart { emit(RosterPayProfiles.Loading) }
+            .flatMapLatest { (users, orgDoc) -> if (users == null) flowOf(RosterPay(RosterPayProfiles.RulesUnavailable)) else rosterPay(users, orgDoc) }
+            .onStart { emit(RosterPay(RosterPayProfiles.Loading)) }
             .distinctUntilChanged()
 
     /**
@@ -368,7 +396,7 @@ class PeopleData(
      */
     private data class Notices(
         val members: MembersRead,
-        val pay: RosterPayProfiles,
+        val pay: RosterPay,
         val roster: List<JsonObject>?,
     )
 
@@ -382,8 +410,8 @@ class PeopleData(
         else org.wholeRoster.map { (it as? Live.Rows)?.items }.onStart { emit(null) }.distinctUntilChanged()
 
     // Starts with both notices loading, so the lists never wait for the organisation document or the pay profiles.
-    private val notices: Flow<Notices> = combine(members, rosterPay, wholeUsers) { m, p, users -> Notices(m, p, users) }
-        .onStart { emit(Notices(MembersRead.Unread, RosterPayProfiles.Loading, null)) }
+    private val notices: Flow<Notices> = combine(members, noticePay, wholeUsers) { m, p, users -> Notices(m, p, users) }
+        .onStart { emit(Notices(MembersRead.Unread, RosterPay(RosterPayProfiles.Loading), null)) }
 
     val people: Flow<PeopleState> = combine(lists, notices) { state, n -> state to n }
         .mapLatestAgain(org.asked, ::noticeMissing) { (state, n) ->
@@ -451,7 +479,7 @@ class PeopleData(
      */
     private suspend fun payRate(ready: PeopleState.Ready, n: Notices): PayRateNotice {
         if (!ready.viewerIsAdmin) return PayRateNotice.Hidden
-        return payRateNotice.notice(activePeople(ready), n.pay)
+        return payRateNotice.notice(activePeople(ready), n.pay.profiles, n.pay.visitors)
     }
 
     private suspend fun buildPeople(users: Live, claims: Claims, roster: StoredRoster): PeopleState {
@@ -495,7 +523,7 @@ class PeopleData(
                 PayKey.None -> flowOf(PayProfileRead.NotRead)
                 PayKey.Waiting -> flowOf(PayProfileRead.Loading)
                 PayKey.RulesUnavailable -> flowOf(PayProfileRead.RulesUnavailable)
-                is PayKey.Read -> payProfile(key.ids)
+                is PayKey.Read -> payProfile(key.ids, key.visitor)
             }
         }
         val sources: List<Flow<Any?>> = listOf(org.users, org.operatives, organizationDocument, privatePay, profile, waited())
@@ -507,29 +535,29 @@ class PeopleData(
 
     /** What the pay-profile read depends on. */
     private sealed interface PayKey {
-        /** Not read: no such person, private pay off, or the viewer may not see their pay. */
+        /** Not read: no such person, their pay is on their account (`payKeptInCompanyProfile`), or the viewer may not see it. */
         data object None : PayKey
         data object Waiting : PayKey
         data object RulesUnavailable : PayKey
-        data class Read(val ids: List<String>) : PayKey
+        data class Read(val ids: List<String>, val visitor: Boolean) : PayKey
     }
 
     private suspend fun payKey(id: String, users: Live?, switch: Any?): PayKey {
         if (users is Live.RulesUnavailable) return PayKey.RulesUnavailable
         val rows = users as? Live.Rows ?: return PayKey.None
         val subject = rows.items.firstOrNull { it.text("id") == id } ?: return PayKey.None
-        return when (switch) {
-            Waiting -> PayKey.Waiting
+        if (switch == Waiting) return PayKey.Waiting
+        val own = ownCompanyOf(session, subject)
+        // Their pay is on this company's profile with the switch off too when their own company is another one (1.189.0).
+        val kept = engine.payKeptInCompanyProfile(session.organizationId, own, switch as? Boolean ?: return PayKey.RulesUnavailable)
+        return when (if (kept == true) engine.canViewPersonPay(session.user, subject, rows.items, "profile") else kept) {
             null -> PayKey.RulesUnavailable
             false -> PayKey.None
-            else -> when (engine.canViewPersonPay(session.user, subject, rows.items, "profile")) {
-                null -> PayKey.RulesUnavailable
-                false -> PayKey.None
-                true -> PayKey.Read(
-                    (listOfNotNull(subject.text("id")) + ((subject["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList()))
-                        .filter { it.isNotBlank() }.distinct(),
-                )
-            }
+            true -> PayKey.Read(
+                (listOfNotNull(subject.text("id")) + ((subject["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content } ?: emptyList()))
+                    .filter { it.isNotBlank() }.distinct(),
+                visitor = engine.ownCompanyIsAnother(session.organizationId, own) ?: return PayKey.RulesUnavailable,
+            )
         }
     }
 
@@ -538,8 +566,11 @@ class PeopleData(
         data object Loading : PayProfileRead
         data object RulesUnavailable : PayProfileRead
 
-        /** The server refused it or could not be reached; [offline]: it had not answered when the wait ran out. */
-        data class NotLoaded(val offline: Boolean) : PayProfileRead
+        /**
+         * The server refused it or could not be reached; [offline]: it had not answered when the wait ran out; [refused]: of
+         * somebody whose own company is another one, the security rules refused this company's profile of them.
+         */
+        data class NotLoaded(val offline: Boolean, val refused: Boolean = false) : PayProfileRead
 
         /** [profile] the parsed pay profile, null when the server has none: the stored document then shows. */
         data class Read(val profile: JsonObject?) : PayProfileRead
@@ -551,13 +582,17 @@ class PeopleData(
      * document found, the phone's copy of it included. An id with no document that failed, or that the server has not
      * answered for within [waitMs], is [PayProfileRead.NotLoaded]: an older profile never stands in for it (as
      * [payProfileAnswer]). The listener stays open, so the pay shows once the server answers.
+     *
+     * [visitor]: their own company is another one. Refused under their current login is then that this viewer may not see their
+     * pay here, a copy the phone still holds included, and not a read that failed (1.189.0).
      */
-    private fun payProfile(ids: List<String>): Flow<PayProfileRead> = flow {
+    private fun payProfile(ids: List<String>, visitor: Boolean): Flow<PayProfileRead> = flow {
         val paths = ids.map { pid -> engine.payProfilePath(session.organizationId, pid) ?: run { emit(PayProfileRead.RulesUnavailable); return@flow } }
         if (paths.isEmpty()) { emit(PayProfileRead.Read(null)); return@flow }
         emit(PayProfileRead.Loading)
         combine(listener.listenPayProfiles(paths), waited()) { answers, waited -> answers to waited }.collect { (answers, waited) ->
             for ((index, rows) in answers.withIndex()) {
+                if (visitor && index == 0 && rows.refused) { emit(PayProfileRead.NotLoaded(offline = false, refused = true)); return@collect }
                 val doc = rows.documents.firstOrNull()
                 if (doc != null) {
                     emit(engine.parsePayProfileDocument(ids[index], doc.data)?.let { PayProfileRead.Read(it) } ?: PayProfileRead.RulesUnavailable)
@@ -589,32 +624,35 @@ class PeopleData(
         val zone = session.timeZone
 
         var paySource: PaySource? = null
+        // Whose account it is (P811): another company's pay is not this one's, and this one's is on its own profile of them,
+        // `privatePay` on or off (`payKeptInCompanyProfile`, 1.189.0).
+        val own = ownCompanyOf(session, person)
+        val visitor = engine.ownCompanyIsAnother(session.organizationId, own) ?: return unavailable
         val pay: ProfilePay = when {
-            engine.canViewPersonPay(session.user, person, users.items, "profile") ?: return unavailable -> when {
-                privatePay == null -> return unavailable
-                privatePay == Waiting || profileRead is PayProfileRead.Loading -> ProfilePay.Loading
-                privatePay == true && profileRead is PayProfileRead.NotLoaded -> ProfilePay.NotLoaded
+            engine.canViewPersonPay(session.user, person, users.items, "profile") ?: return unavailable -> {
+                val switch = if (privatePay == Waiting) null else privatePay as? Boolean ?: return unavailable
+                val kept = engine.payKeptInCompanyProfile(session.organizationId, own, switch == true) ?: return unavailable
+                if (switch == null || profileRead is PayProfileRead.Loading) ProfilePay.Loading
+                else if (kept && profileRead is PayProfileRead.NotLoaded) ProfilePay.NotLoaded
                 // The switch has just come on and the profile is not asked for yet: never the shared document's blank.
-                privatePay == true && profileRead is PayProfileRead.NotRead -> ProfilePay.Loading
-                else -> {
+                else if (kept && profileRead is PayProfileRead.NotRead) ProfilePay.Loading
+                else {
                     val profile = (profileRead as? PayProfileRead.Read)?.profile
-                    paySource = PaySource(profile, privatePay == true)
-                    // Told whose account it is (P811): another company's rate is not this one's. The reader keeps no
-                    // `homeOrganizationId`, so the signed-in person's own company comes from their session.
-                    val own = if (id == session.uid) homeOrganizationOf(session.userDocument) else homeOrganizationOf(person)
-                    val shown = engine.payEditorStartingValues(namingOwnCompany(person, own), profile, privatePay == true, session.organizationId) ?: return unavailable
+                    paySource = PaySource(profile, kept)
+                    val shown = engine.payEditorStartingValues(namingOwnCompany(person, own), profile, kept, session.organizationId) ?: return unavailable
                     val stored = shown["pay"] as? JsonObject ?: return unavailable
                     // The rate is the rulebook's `rate` (it picks the day or hourly rate by the basis); the basis only
                     // chooses the label.
                     val basis = if (stored.text("payBasis") == "hourly") "hourly" else "day"
                     val amount = shown.number("rate")
                     val currency = engine.resolveOrganizationCurrency(orgDoc.items.firstOrNull()) ?: return unavailable
-                    val elsewhere = engine.payChangedElsewhere(session, id, own, person.text("firstName"), privatePay == true) ?: return unavailable
+                    val notChosen = engine.employmentTypeNotChosen(session.organizationId, own, shown.text("employmentType")) ?: return unavailable
                     ProfilePay.Shown(
                         employmentType = engine.normalizeEmploymentType(shown.text("employmentType")) ?: return unavailable,
                         basis = basis,
                         rate = amount?.let { engine.formatMoney(it, currency) ?: return unavailable },
-                        elsewhereMessage = elsewhere.value,
+                        typeNotSet = if (notChosen) engine.employmentTypeNotSetLabel() ?: return unavailable else null,
+                        rateNotSet = if (visitor && amount == null) engine.rateNotSetText() ?: return unavailable else null,
                     )
                 }
             }
@@ -637,6 +675,11 @@ class PeopleData(
                 (profileRead as? PayProfileRead.NotLoaded)?.offline == true,
             photoUrl = engine.safeExternalUrl(person.text("profilePhotoURL"))?.value,
             paySource = paySource,
+            payUnread = when {
+                !visitor || pay != ProfilePay.NotLoaded -> null
+                (profileRead as? PayProfileRead.NotLoaded)?.refused == true -> OtherCompanyPayUnread.Refused
+                else -> OtherCompanyPayUnread.Failed
+            },
         )
     }
 
