@@ -61,17 +61,23 @@ class PayePagesRulesTest {
     }
 
     @Test fun whatALineSays() = runTest {
-        fun line(start: String = "07:30", end: String = "18:00", window: String? = "07:30–16:00", asked: JsonObject? = null) = JsonObject(mapOf(
-            "dayLabel" to JsonPrimitive("Tue 4 Nov"), "start" to JsonPrimitive(start), "end" to JsonPrimitive(end), "timeSlot" to JsonPrimitive("FULL DAY"),
+        fun line(start: String = "07:30", end: String = "18:00", window: String? = "07:30–16:00", asked: JsonObject? = null, slot: String = "FULL DAY") = JsonObject(mapOf(
+            "dayLabel" to JsonPrimitive("Tue 4 Nov"), "start" to JsonPrimitive(start), "end" to JsonPrimitive(end), "timeSlot" to JsonPrimitive(slot),
             "figures" to JsonObject(mapOf("dayWindow" to JsonPrimitive(window))), "requestLine" to (asked ?: JsonNull),
         ))
         assertEquals(
             listOf(
                 "Tue 4 Nov · 07:30–18:00 · day 07:30–16:00", "Tue 4 Nov · 07:30–18:00 (asked 07:30–17:00) · day 07:30–16:00",
-                "Tue 4 Nov · 07:30–18:00", "Tue 4 Nov · FULL DAY · day 07:30–16:00",
+                "Tue 4 Nov · 07:30–18:00", "Tue 4 Nov · Full day · day 07:30–16:00",
             ),
             engine.overtimeLineDetailTexts(listOf(line(), line(asked = shorter), line(window = null), line(start = "", end = ""))),
         )
+        assertEquals(
+            "a line with no times says its slot as the website words it",
+            listOf("Tue 4 Nov · Morning (AM)", "Tue 4 Nov · Afternoon (PM)", "Tue 4 Nov · Custom hours"),
+            engine.overtimeLineDetailTexts(listOf("AM", "PM", "CUSTOM_HOURS").map { line(start = "", end = "", window = null, slot = it) }),
+        )
+        assertEquals(emptyList<String>(), engine.overtimeLineDetailTexts(emptyList()))
     }
 
     /**
