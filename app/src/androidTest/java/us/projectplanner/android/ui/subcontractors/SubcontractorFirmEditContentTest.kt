@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.subcontractors
 
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -33,6 +34,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,6 +55,7 @@ import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.people.TradeInventory
 import us.projectplanner.android.ui.showUnderEachCondition
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
@@ -117,6 +120,7 @@ class SubcontractorFirmEditContentTest {
         override fun newContactId() = "new"
         override suspend fun contactsWith(contacts: List<JsonObject>, form: SubcontractorContactForm): List<JsonObject>? = null
         override suspend fun save(session: Session, opened: JsonObject?, input: SubcontractorFirmInput): SubcontractorFirmSave = SubcontractorFirmSave.RulesUnavailable
+        override suspend fun companyTrades(session: Session): List<String>? = null
     }
 
     /** iOS presents New sub contractor over the list, which stays where it was scrolled to. */
@@ -228,6 +232,31 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("firmEditor.save").assertIsNotEnabled()
         rule.onNodeWithTag("firmEditor.page").performScrollToNode(hasTestTag("firmEditor.offline"))
         rule.onNodeWithTag("firmEditor.offline").assertTextEquals("Connect to the internet to change this")
+    }
+
+    /** Known issue #682 (2): the company's trades kept on this phone are suggested in its own sheets and in no other company's. */
+    @Test fun aCompanysTradesAreSuggestedInThatCompanyOnly() {
+        TradeInventory.remember(rule.activity, "org1", listOf("Thatching", "roofer"))
+        var ui by mutableStateOf(editor.copy(input = input.copy(trade = "that"), company = "org1"))
+        rule.setContent { FirmEditorContent(ui, FirmSaveState(), {}, {}, {}, {}, {}, {}) }
+        rule.onNodeWithTag("firmEditor.trade.suggestion.Thatching").assertExists()
+        ui = ui.copy(company = "org2")
+        rule.onNodeWithTag("firmEditor.trade.suggestions").assertDoesNotExist()
+        // One that comes while the sheet is open is there from the next letter on.
+        rule.runOnIdle { TradeInventory.remember(rule.activity, "org2", listOf("Thatch cutter")) }
+        ui = ui.copy(input = input.copy(trade = "thatc"))
+        rule.onNodeWithTag("firmEditor.trade.suggestion.Thatch cutter").assertExists()
+        rule.onNodeWithTag("firmEditor.trade.suggestion.Thatching").assertDoesNotExist()
+        assertEquals("in the app's list already", setOf("Thatching"), TradeInventory.typedBefore(rule.activity, "org1"))
+        // What Save keeps goes to the company of the sheet.
+        ui = ui.copy(input = input.copy(trade = "Cobbling"))
+        rule.onNodeWithTag("firmEditor.save").performClick()
+        assertEquals(setOf("Thatching"), TradeInventory.typedBefore(rule.activity, "org1"))
+        assertEquals(setOf("Thatch cutter", "Cobbling"), TradeInventory.typedBefore(rule.activity, "org2"))
+    }
+
+    @After fun noTradesKept() {
+        rule.activity.getSharedPreferences("trade_type_inventory", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     /** The iPhone's bar stays on both sheets: at the end of the form Save is still there. */

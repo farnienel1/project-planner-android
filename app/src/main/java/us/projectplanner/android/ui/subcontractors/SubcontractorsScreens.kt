@@ -118,6 +118,7 @@ import us.projectplanner.android.ui.materials.NavyCircleAction
 import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
+import us.projectplanner.android.ui.people.TradeInventory
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
@@ -331,7 +332,9 @@ class SubcontractorsViewModel @Inject constructor(
             sweepPickFolder()
         }
         if (data.value != null) return
-        _controller.value = SubcontractorFirmEditorController(shared.engine, firmEditing, viewModelScope, session)
+        _controller.value = SubcontractorFirmEditorController(shared.engine, firmEditing, viewModelScope, session) { company, trades ->
+            TradeInventory.remember(context, company, trades)
+        }.also { it.pageOpened() }
         data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)
     }
 

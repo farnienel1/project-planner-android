@@ -28,12 +28,22 @@ import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 
-/** The firm sheet (iOS `SubcontractorFirmEditorView`). [opened]: the firm's reader row as opened, null for a new one. */
-data class FirmEditorUi(val opened: JsonObject?, val input: SubcontractorFirmInput, val trades: List<String> = emptyList(), val ready: Boolean = false)
+/**
+ * The firm sheet (iOS `SubcontractorFirmEditorView`). [opened]: the firm's reader row as opened, null for a new one.
+ * [company]: the organisation's id, whose trades on this phone are suggested too.
+ */
+data class FirmEditorUi(
+    val opened: JsonObject?,
+    val input: SubcontractorFirmInput,
+    val trades: List<String> = emptyList(),
+    val ready: Boolean = false,
+    val company: String = "",
+)
 
 /**
  * The operative sheet (iOS `SubcontractorOperativeEditorSheet`). [suggestions]: `SUBCONTRACTOR_CONTACT_POSITIONS`, then
  * the company's trades. [firm]: the firm's reader row to save at once (its own page); null inside the firm sheet.
+ * [company] as [FirmEditorUi.company].
  */
 data class OperativeEditorUi(
     val firm: JsonObject?,
@@ -43,6 +53,7 @@ data class OperativeEditorUi(
     val positions: List<String>,
     val trades: List<String>,
     val ready: Boolean = false,
+    val company: String = "",
 ) {
     val suggestions: List<String> get() = (positions + trades).distinct()
 }
@@ -72,6 +83,8 @@ class SubcontractorFirmEditorController(
     private val editing: SubcontractorFirmEditing,
     private val scope: CoroutineScope,
     private val session: Session,
+    /** Keeps the company's stored trades on this phone, under its id, for the boxes that suggest them. */
+    private val keepTrades: (company: String, trades: List<String>) -> Unit = { _, _ -> },
 ) {
     private val _firm = MutableStateFlow<FirmEditorUi?>(null)
     val firm: StateFlow<FirmEditorUi?> = _firm
@@ -103,6 +116,11 @@ class SubcontractorFirmEditorController(
     /** The company's firms as last read, for the trades the boxes suggest. */
     var firms: List<JsonObject> = emptyList()
 
+    /** The page is opened: the company's stored trades are read, for a colleague's to be suggested too (iOS `SubcontractorsView.task`). */
+    fun pageOpened() {
+        scope.launch { editing.companyTrades(session)?.let { keepTrades(session.organizationId, it) } }
+    }
+
     /** "+": New sub contractor. */
     fun openNew() = openFirm(null)
 
@@ -110,7 +128,7 @@ class SubcontractorFirmEditorController(
     fun openFirm(row: JsonObject?) {
         start()
         _operative.value = null
-        _firm.value = FirmEditorUi(row, row?.let(::firmInput) ?: SubcontractorFirmInput())
+        _firm.value = FirmEditorUi(row, row?.let(::firmInput) ?: SubcontractorFirmInput(), company = session.organizationId)
         checkFirm()
         scope.launch {
             val trades = engine.subcontractorTrades(firms) ?: return@launch
@@ -160,7 +178,7 @@ class SubcontractorFirmEditorController(
                     position = contact?.text("position") ?: default, tradeType = contact?.text("tradeType").orEmpty(),
                     createdAtMs = contact?.get("createdAtMs"),
                 ),
-                positions = positions, trades = trades,
+                positions = positions, trades = trades, company = session.organizationId,
             )
             checkOperative()
         }

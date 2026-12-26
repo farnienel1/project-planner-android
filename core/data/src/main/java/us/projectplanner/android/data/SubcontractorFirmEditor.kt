@@ -27,6 +27,7 @@ import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.canManageSubcontractors
 import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
+import us.projectplanner.android.rulebook.parseTradeTypeInventory
 import us.projectplanner.android.rulebook.subcontractorContactFields
 import us.projectplanner.android.rulebook.subcontractorContactReady
 import us.projectplanner.android.rulebook.subcontractorContactsWith
@@ -88,6 +89,8 @@ interface SubcontractorFirmEditing {
     suspend fun contactsWith(contacts: List<JsonObject>, form: SubcontractorContactForm): List<JsonObject>?
     /** [opened] null: a new firm; else the firm's reader row as the editor opened it, saved as [input]. */
     suspend fun save(session: Session, opened: JsonObject?, input: SubcontractorFirmInput): SubcontractorFirmSave
+    /** The company's stored trade types (iOS `loadOrganizationTradeTypes`), a help with typing; null when they could not be read. */
+    suspend fun companyTrades(session: Session): List<String>?
 }
 
 /**
@@ -106,7 +109,7 @@ interface SubcontractorFirmEditing {
  *   never in the payload.
  * - **The company's trades**: once the server has the firm, its trade and its operatives' join
  *   `settings/tradeTypeInventory` through `tradeTypeInventoryWriteFields` (iOS `mergeOrganizationTradeTypes`), from
- *   [scope] and best effort: the firm is saved either way.
+ *   [scope] and best effort: the firm is saved either way. [companyTrades] reads them (`parseTradeTypeInventory`).
  * - **Metadata**: `writeMetadataFields(uid, 'android')` with the server's `updatedAt`, and the server's `createdAt` on a
  *   new firm. The operatives' `createdAt` is a Firestore Timestamp, a stored one kept.
  * - A firm deleted elsewhere is refused with `EDIT_OF_MISSING_DOCUMENT_MESSAGE`, never made again.
@@ -114,6 +117,7 @@ interface SubcontractorFirmEditing {
 class SubcontractorFirmEditor(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
+    private val reader: DocumentReader,
     private val online: StateFlow<Boolean>,
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -149,6 +153,16 @@ class SubcontractorFirmEditor(
         val id = opened.text("id")?.takeIf(String::isNotBlank) ?: return SubcontractorFirmSave.Failed(RETRY_MESSAGE)
         return edit(session, id, opened, input)
     }
+
+    override suspend fun companyTrades(session: Session): List<String>? =
+        when (val read = reader.serverThenCache(tradesPath(session) ?: return null)) {
+            is DocumentRead.Found -> engine.parseTradeTypeInventory(FirestoreJson.document(read.data))
+            DocumentRead.Missing -> engine.parseTradeTypeInventory(null)
+            is DocumentRead.Failed -> null
+        }
+
+    private suspend fun tradesPath(session: Session): String? =
+        engine.textConstant(TRADES_DOCUMENT)?.let { "organizations/${session.organizationId}/settings/$it" }
 
     private suspend fun add(session: Session, input: SubcontractorFirmInput): SubcontractorFirmSave {
         val id = newId()
@@ -215,7 +229,7 @@ class SubcontractorFirmEditor(
         val trades = (fields[CONTACTS] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.text("tradeType") } + listOfNotNull(fields.text("subcontractorType"))
         scope.launch {
             try {
-                val path = "organizations/${session.organizationId}/settings/${engine.textConstant(TRADES_DOCUMENT) ?: return@launch}"
+                val path = tradesPath(session) ?: return@launch
                 writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
                     val set = (engine.tradeTypeInventoryWriteFields(read(path), trades) ?: noAnswer()).value ?: return@transaction
                     setMerge(path, set, withMetadata = true)
