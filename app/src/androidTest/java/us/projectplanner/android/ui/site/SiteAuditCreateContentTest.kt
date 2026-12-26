@@ -111,10 +111,10 @@ class SiteAuditCreateContentTest {
         ),
     )
 
-    private fun show(ui: SiteAuditCreateUi, sending: SiteAuditSendState? = null, send: SiteAuditSendActions = SiteAuditSendActions(), pickers: SiteAuditPickers = SiteAuditPickers(), report: SiteAuditReportUi = SiteAuditReportUi()): Recorder {
+    private fun show(ui: SiteAuditCreateUi, sending: SiteAuditSendState? = null, send: SiteAuditSendActions = SiteAuditSendActions(), pickers: SiteAuditPickers = SiteAuditPickers(), report: SiteAuditReportUi = SiteAuditReportUi(), initials: String = ""): Recorder {
         val r = Recorder(ui)
         rule.setContent {
-            SiteAuditCreateContent(r.ui, r, onClose = { r.asked += "closed" }, projects = jobs, smallWorks = PageState.Ready(SiteAuditJobChoice(allowed = true)), pickers = pickers, sending = sending, send = send, report = report)
+            SiteAuditCreateContent(r.ui, r, onClose = { r.asked += "closed" }, projects = jobs, smallWorks = PageState.Ready(SiteAuditJobChoice(allowed = true)), pickers = pickers, sending = sending, send = send, report = report, initials = initials)
         }
         return r
     }
@@ -234,7 +234,7 @@ class SiteAuditCreateContentTest {
     @Test fun theItemEditor() {
         var taken = 0
         var library = 0
-        val r = show(base.copy(step = SiteAuditStep.Items, item = item.copy(photo = "", title = ""), itemIsNew = true), pickers = SiteAuditPickers(take = { taken++ }, library = { library++ }))
+        val r = show(base.copy(step = SiteAuditStep.Items, item = item.copy(photo = "", title = "")), pickers = SiteAuditPickers(take = { taken++ }, library = { library++ }))
         rule.onNodeWithText("New item").assertIsDisplayed()
         // iOS's block where the picture will be, and the two buttons under it.
         scroll("siteAuditItem", "siteAuditItem.addPhoto")
@@ -257,6 +257,14 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithTag("siteAuditItem.save").performClick()
         rule.onNodeWithTag("siteAuditItem.cancel").performClick()
         assertEquals(listOf("save", "close"), r.asked)
+    }
+
+    /** Known issue #900 (3): iOS names the page "New item" for one in the list too, and counts the items over them. */
+    @Test fun anItemOfTheListIsOpenedUnderTheIphonesTitle() {
+        val r = show(base.copy(step = SiteAuditStep.Items, draft = draft.copy(items = listOf(item)), coming = listOf(SiteAuditPhotoComing("c1"))))
+        rule.onNodeWithTag("siteAuditItems.title").assertTextEquals("Items · 2")
+        rule.runOnIdle { r.ui = r.ui.copy(item = item, itemReady = true) }
+        rule.onNodeWithTag("siteAuditItem.title").assertTextEquals("New item")
     }
 
     /** The iPhone's bar stays on each step: at the end of the page Next, Preview and an item's Save are still there. */
@@ -389,6 +397,19 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithTag("siteAuditPreview.submit").performClick()
         rule.onNodeWithTag("siteAuditPreview.edit").performClick()
         assertEquals(listOf("submit", "back"), r.asked)
+        // Not known yet: no mark, and no empty box.
+        rule.onNodeWithTag("siteAuditPreview.initials", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** Known issue #900 (4): iOS's `orgBadge`, the company's initials in the corner of the navy card, whole in the largest text too. */
+    @Test fun thePreviewHasTheCompanysInitials() {
+        val ui = base.copy(step = SiteAuditStep.Preview, draft = draft.copy(items = listOf(item), customTitle = "Plant room on the second floor"))
+        rule.showUnderEachCondition(content = { SiteAuditCreateContent(ui, Recorder(ui), onClose = {}, initials = "WMW") }) { _ ->
+            scroll("siteAuditPreview", "siteAuditPreview.hero")
+            rule.onNodeWithTag("siteAuditPreview.initials", useUnmergedTree = true).assertTextEquals("WMW").assertIsDisplayed()
+            rule.onNodeWithContentDescription("Company initials, WMW", useUnmergedTree = true).assertExists()
+            rule.assertTextsNotCut("siteAuditPreview.hero")
+        }
     }
 
     /** iOS `SiteAuditPreviewStepView`: Edit and Submit are at the foot of the screen, over a long audit's photos too. */
@@ -568,7 +589,7 @@ class SiteAuditCreateContentTest {
 
     /** iOS's block for a photo that is not there yet. */
     @Test fun anItemWithoutAPhotoUnderEachCondition() {
-        val ui = base.copy(step = SiteAuditStep.Items, item = item.copy(photo = "", title = "Door"), itemIsNew = true)
+        val ui = base.copy(step = SiteAuditStep.Items, item = item.copy(photo = "", title = "Door"))
         rule.showUnderEachCondition(content = { SiteAuditCreateContent(ui, Recorder(ui), onClose = {}) }) {
             for (tag in listOf("siteAuditItem.addPhoto", "siteAuditItem.take", "siteAuditItem.library")) {
                 scroll("siteAuditItem", tag)
@@ -689,6 +710,15 @@ class SiteAuditCreateContentTest {
         scroll("siteAuditItem", "siteAuditItem.photoUnread")
         rule.onNodeWithTag("siteAuditItem.photoLoading").assertDoesNotExist()
         rule.onNodeWithTag("siteAuditItem.addPhoto").assertDoesNotExist()
+    }
+
+    /** Known issue #696: iOS says that the PDF is ready beside "Saved". */
+    @Test fun aSavedAuditWithItsPdfSaysBothAreReady() {
+        val pdf = File.createTempFile("SiteAudit_J-1_", ".pdf").apply { deleteOnExit(); writeBytes(ByteArray(1024)) }
+        val r = show(base.copy(step = SiteAuditStep.Submitted), SiteAuditSendState.Saved, report = SiteAuditReportUi(made = pdf))
+        rule.onNodeWithTag("siteAuditSubmitted.text").assertTextEquals("Saved · PDF ready")
+        rule.runOnIdle { r.ui = changing.copy(step = SiteAuditStep.Submitted, sent = true) }
+        rule.onNodeWithTag("siteAuditSubmitted.text").assertTextEquals("Changes saved · PDF ready")
     }
 
     @Test fun aChangedAuditSaysSoAndSharesItsPdf() {

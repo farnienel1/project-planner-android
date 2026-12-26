@@ -197,6 +197,9 @@ class SiteAuditContentTest {
         rule.waitForIdle()
         assertEquals(setOf(link), asked.toSet())
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo.image", useUnmergedTree = true).assertDoesNotExist()
+        // Known issue #900 (2): the tint is plain until then, as iOS's, and TalkBack still says what a tap does.
+        rule.onNodeWithText("View photo", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("View photo").assertIsDisplayed()
         rule.runOnIdle { held = mapOf(link to AuditPhoto.Shown(ImageBitmap(8, 8))) }
         rule.onNodeWithTag("siteAuditDetail.item.i1.photo.image", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("View photo").performClick()
@@ -493,6 +496,9 @@ class SiteAuditContentTest {
         val shared = mutableListOf<JsonObject>()
         rule.setContent { PersonalSiteAuditContent(PageState.Ready(personalPage), "pa1", onBack = {}, onShare = { shared += it }) }
         rule.onNodeWithText("Share PDF").assertIsDisplayed()
+        // Known issue #900 (6): iOS's one line, and no Summary card.
+        rule.onNodeWithTag("personalAudit.summary").assertTextEquals("Job number J-1 · Job name Shop · Bo · 1 item(s)")
+        rule.onNodeWithText("Summary").assertDoesNotExist()
         rule.onNodeWithTag("personalAudit.item.it1.taken").assertExists()
         rule.onNodeWithText("Taken 11 Dec 2026, 14:05").assertExists()
         rule.onNodeWithTag("personalAudit.share").performClick()
