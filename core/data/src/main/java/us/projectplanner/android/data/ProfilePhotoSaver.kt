@@ -53,15 +53,18 @@ sealed interface ProfilePhotoOutcome {
     data class Failed(val message: String?) : ProfilePhotoOutcome
 }
 
-/** Whose photo is changed: their id, the company their account names ([homeOrganizationOf]) and their first name as shown. */
-data class PhotoOwner(val id: String, val homeOrganizationId: JsonElement?, val firstName: String?) {
+/**
+ * Whose photo is changed: their id, the company their account names ([homeOrganizationOf]) and their first name as shown.
+ * [byAdministrator]: whether the page saves as an administrator, the company's creator included; null asks the session's level.
+ */
+data class PhotoOwner(val id: String, val homeOrganizationId: JsonElement?, val firstName: String?, val byAdministrator: Boolean? = null) {
     companion object {
         /** The signed-in person, on My Profile. */
         fun self(session: Session) = PhotoOwner(session.uid, homeOrganizationOf(session.userDocument), session.user.text("firstName"))
 
         /** The person on Edit user. */
         fun of(loaded: EditUserState.Ready) =
-            PhotoOwner(loaded.stored.text("id").orEmpty(), homeOrganizationOf(loaded.stored), loaded.person.text("firstName"))
+            PhotoOwner(loaded.stored.text("id").orEmpty(), homeOrganizationOf(loaded.stored), loaded.person.text("firstName"), loaded.sections.adminMembershipWrite)
     }
 }
 
@@ -167,7 +170,7 @@ class ProfilePhotoSaver(
     /** [fields] split between the account and this company's record of [owner], whose own company is another one. */
     private suspend fun split(session: Session, owner: PhotoOwner, fields: ProfilePhotoWrite): MemberDetailsSplit? = memberDetailsSplit(
         engine, writer, session.organizationId, owner.homeOrganizationId, owner.id, fields.set, fields.remove, fields.serverTimeFields,
-        writerUserId = session.uid, writerIsAdmin = session.permissionLevel == ADMIN,
+        writerUserId = session.uid, writerIsAdmin = owner.byAdministrator ?: (session.permissionLevel == ADMIN),
     )
 
     private suspend fun storeLink(session: Session, owner: PhotoOwner, kept: Boolean, path: String): ProfilePhotoOutcome {

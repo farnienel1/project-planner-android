@@ -157,6 +157,16 @@ class ProfilePhotoSaverTest {
         assertEquals(onTheRecord, op.fields)
     }
 
+    /** Edit user says who saves as an administrator (the company's creator too, whatever the session's level), as its own Save asks. */
+    @Test fun editUsersOwnAnswerDecidesWhoSavesAsAnAdministrator() = runTest {
+        assertEquals(ProfilePhotoOutcome.Saved, saver().save(session, jpeg(), sam.copy(byAdministrator = true)))
+        assertEquals("organizations/org1/memberDetails/o1", (sink.batches.single().single() as SinkOp.SetDoc).path)
+        assertEquals(
+            ProfilePhotoOutcome.Refused("Change this in Sam's own company."),
+            saver().save(session.copy(permissionLevel = "admin"), jpeg(), sam.copy(byAdministrator = false)),
+        )
+    }
+
     /** One who may not write that record: said before anything is uploaded. No answer: nothing either. */
     @Test fun whoMayNotChangeItHereIsRefusedBeforeItsUpload() = runTest {
         assertEquals(ProfilePhotoOutcome.Refused("Change this in Sam's own company."), saver().save(session, jpeg(), sam))
