@@ -273,7 +273,7 @@ abstract class WalkRig {
 
     /** The words and tags the app uses when something is wrong. */
     private fun problems(s: Seen): List<String> =
-        s.texts.filter { WRONG.containsMatchIn(it) }.map { "says \"${it.take(160)}\"" } +
+        s.texts.filter { WRONG.containsMatchIn(it) && !NO_OUTSIDE_WORLD.containsMatchIn(it) }.map { "says \"${it.take(160)}\"" } +
             s.tags.filter { tag -> "rulesUnavailable" in tag || BAD_ENDS.any { tag.endsWith(it) } }.map { "shows $it" }
 
     internal fun shot(name: String) {
@@ -500,6 +500,9 @@ abstract class WalkRig {
 
     private companion object {
         val WRONG = Regex("couldn['’]t|could not|can['’]t be (shown|opened|read|loaded)|something went wrong|try again|may be offline|permission.denied|not opened|failed to|no answer", RegexOption.IGNORE_CASE)
+
+        /** True on this phone, and what the app should say: the bank holidays come from a public service the phone's lock keeps out (scripts/whole-app-walk-lock.sh). */
+        val NO_OUTSIDE_WORLD = Regex("^Bank holidays could not be loaded")
         val BAD_ENDS = listOf(".notRead", ".notOpened", ".notFound", ".error", ".failed", ".unavailable", ".notVisible")
     }
 }

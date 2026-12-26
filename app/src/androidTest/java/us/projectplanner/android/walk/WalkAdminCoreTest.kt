@@ -57,15 +57,16 @@ class WalkAdminCoreTest : WalkHands() {
             tap("bookLabourFlow.projects")
             shot("book labour, the projects")
             tap("bookLabourFlow.job.${WalkSeed.PROJECT}")
-            val hours = await(20) { s -> s.tags.any { it.startsWith("bookLabourFlow.quick.") || it.endsWith(".pickSlotManager") } }
+            // The quick option books at once; "Save booking" further down is for the custom hours.
+            val fullDay = tagLike("(?i)bookLabourFlow\\.quick\\.full.?day")
             shot("book labour, the hours")
-            if (hours.tags.any { it.endsWith(".pickSlotManager") }) tap("bookLabourFlow.row.FULL DAY.pickSlotManager") else tapWords("FULL DAY")
-            if ("bookLabourFlow.saveBooking" in seen().tags) tap("bookLabourFlow.saveBooking")
+            tap(fullDay)
             val said = answer(60, "bookLabourFlow.breakWarning.save", "bookingSaveAlert.ok", "bookLabourFlow.ok", picture = "book labour, a question") { s -> s.tags.none { it.startsWith("bookLabourFlow") } }
             val booked = awaitStored("a booking of ${WalkSeed.SPARE.name} on the project", read = ::theSparesBookings) { it.isNotEmpty() }
             await(20) { s -> s.tags.any(::isTheSparesRow) }
             val after = whole("daily overview, booked")
             if (after.tags.none(::isTheSparesRow)) fault("${WalkSeed.SPARE.first} is not under the project")
+            if (booked.values.any { it.said("timeSlot") != "FULL DAY" }) fault("Full day was tapped, stored is ${booked.values.map { it.said("timeSlot") }}")
             if (unbooked(after) != unbooked(before) - 1) fault("There is not one unbooked person fewer: ${counts(before)}, then ${counts(after)}")
             "Before: ${counts(before)}. After: ${counts(after)}. $said Stored: ${booked.values.map { "${it.said("timeSlot")} ${it.said("workStartTime")}-${it.said("workEndTime")}" }}"
         }

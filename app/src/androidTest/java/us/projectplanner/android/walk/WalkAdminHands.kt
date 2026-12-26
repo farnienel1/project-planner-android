@@ -265,8 +265,9 @@ abstract class WalkHands : WalkRig() {
             if (button != null) {
                 shot(picture)
                 said += "$button: ${wordsNear(button)}"
-                tap(button)
-                pass(600)
+                // It may close by itself, or from the tap before, while the finger is on its way.
+                runCatching { tap(button, 3) }.onFailure { if (button in seen().tags) throw it }
+                await(5) { button !in it.tags }
             } else if (done(now)) return said.joinToString("; ")
             if (SystemClock.elapsedRealtime() > end) throw NotThere("Still not done after $seconds s ($said): ${now.texts.take(15)}")
         }
