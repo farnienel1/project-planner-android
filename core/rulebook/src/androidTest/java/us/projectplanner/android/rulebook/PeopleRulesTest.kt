@@ -113,13 +113,14 @@ class PeopleRulesTest {
     private fun contract(function: String) = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
         .filter { it.getValue("function").jsonPrimitive.content == function }.also { assertTrue(function, it.isNotEmpty()) }
 
-    /** 1.184.0 (P811): a rate at another company is none here, and is not asked for where it can't be given. */
+    /** 1.184.0, 1.189.0 (P811): a rate at another company is none here, asked for with private pay off only once their pay here was read. */
     @Test fun whoHasNoRateHereIsTheContracts() = runTest {
         for (sample in contract("organizationUsersMissingPayRate")) {
             val input = sample.getValue("input").jsonObject
             fun rows(name: String) = (input[name] as? JsonArray).orEmpty().map { it.jsonObject }
             val answer = engine.organizationUsersMissingPayRate(
                 input.getValue("organizationId").jsonPrimitive.content, input["privatePay"] == JsonPrimitive(true), rows("roster"), rows("payProfiles"),
+                otherCompanyPayRead = input["otherCompanyPayRead"] == JsonPrimitive(true),
             )
             assertEquals(sample.getValue("name").jsonPrimitive.content, sample.getValue("expected").jsonArray.map { it.jsonPrimitive.content }, answer)
         }
@@ -196,15 +197,15 @@ class PeopleRulesTest {
         assertEquals(null, nothing.number("rate"))
     }
 
-    /** 1.181.0 (P811), web's own cases: Sam's account is company A's, on 180 a day there; company B is open. */
+    /** 1.181.0 (P811), web's own cases: Sam's account is company A's, PAYE on 180 a day there; company B is open. Since 1.189.0 the type is A's too. */
     @Test fun anotherCompanysRateIsNeverAStartingValue() = runTest {
         val sam = objOf("""{"id":"sam","organizationId":"company-a","firstName":"Sam","payBasis":"day","dayRate":180,"employmentType":"paye"}""")
         suspend fun inB(profile: String?) = answered(engine.payEditorStartingValues(sam, profile?.let { answered(engine.parsePayProfileDocument("sam", objOf(it))) }, privatePay = true, organizationId = "company-b"))
         val none = inB(null)
-        assertEquals("the source is the account, its rate is not", JsonPrimitive("users"), none["source"])
-        assertEquals(objOf("""{"id":"sam","organizationId":"company-a","firstName":"Sam","employmentType":"paye"}"""), none["record"])
+        assertEquals("the source is the account, its rate and type are not", JsonPrimitive("users"), none["source"])
+        assertEquals(objOf("""{"id":"sam","organizationId":"company-a","firstName":"Sam"}"""), none["record"])
         assertEquals(objOf("""{"payBasis":null,"dayRate":null,"hourlyRate":null}"""), none["pay"])
-        assertEquals(null to "paye", none.number("rate") to none.text("employmentType"))
+        assertEquals(null to JsonNull, none.number("rate") to none["employmentType"])
         assertEquals(21.0, inB("""{"userId":"sam","payBasis":"hourly","hourlyRate":21}""").number("rate"))
         assertEquals("a record here without a rate does not bring the other one back", null, inB("""{"userId":"sam","employmentType":"self_employed"}""").number("rate"))
         // 1.184.0: nor with private pay off here.
