@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.canChangePersonPay
 import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
+import us.projectplanner.android.rulebook.constantText
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formerPeopleForEmail
 import us.projectplanner.android.rulebook.formerPersonLinkEntry
@@ -509,7 +510,7 @@ class UserAdder(
             ClaimInput.RulesUnavailable -> return rules
         }
         val claim = engine.resolveInviteEmailClaim(emailLower, claimed.users, claimed.pointer) ?: return rules
-        if (claim.action != ALLOW) return AddUserResult.Refused(emailTakenMessage(emailLower))
+        if (claim.action != ALLOW) return AddUserResult.Refused(engine.constantText(EMAIL_ALREADY_USED) ?: return rules)
         val userId = claim.reuseUserId ?: newId()
         if (engine.userCreateRequiresAgeConfirmation(session.uid, userId) ?: return rules) return AddUserResult.Refused(PLACEHOLDER_MESSAGE)
 
@@ -716,7 +717,7 @@ class UserAdder(
             ClaimInput.RulesUnavailable -> return rules
         }
         val claim = engine.resolveInviteEmailClaim(emailLower, read.users, read.pointer) ?: return rules
-        if (claim.action != ALLOW) return AppAccessResult.Refused(emailTakenMessage(emailLower))
+        if (claim.action != ALLOW) return AppAccessResult.Refused(engine.constantText(EMAIL_ALREADY_USED) ?: return rules)
 
         val invitationId = newId()
         val plan = engine.ghostUpgradeWrites(viewer, organizationId, ghostId, ghost, email, invitationId, session.uid, session.uid) ?: return rules
@@ -877,8 +878,8 @@ class UserAdder(
         const val NOT_ALLOWED_MESSAGE = "You don't have permission to add this person."
         const val RULES_MESSAGE = "Couldn't load the rules — try again"
 
-        fun emailTakenMessage(email: String) =
-            "A user with the email address '$email' already exists in this organization. Each email address can only be used once per organization."
+        /** The rulebook's one sentence for an email somebody in the company already has (1.194.2, §11). */
+        const val EMAIL_ALREADY_USED = "EMAIL_ALREADY_USED_MESSAGE"
 
         fun claimUnreadMessage(email: String) = "Could not check whether $email is already in this organisation. Try again."
 

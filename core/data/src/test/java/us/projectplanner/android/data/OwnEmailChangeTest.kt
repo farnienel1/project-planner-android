@@ -113,7 +113,7 @@ class OwnEmailChangeTest {
     @Test fun anAddressAColleagueHasIsNotAskedFor() = runTest {
         val kim = json("""{"organizationId":"org1","email":"New@x.test","firstName":"Kim","passwordSet":true}""")
         documents.users = listOf(StoredDocument("kim", kim))
-        assertEquals(OwnEmailRequest.Refused("A user with email new@x.test already exists in this organisation."), change().ask(session, "old@x.test", "new@x.test"))
+        assertEquals(OwnEmailRequest.Refused("This email has already been used within this organisation."), change().ask(session, "old@x.test", "new@x.test"))
         val told = refusalAsked.single()
         assertEquals(listOf("U", "old@x.test", "new@x.test"), listOf(told.getValue("person").jsonObject.text("id"), address(told.getValue("before").jsonObject["email"]), address(told.getValue("next").jsonObject["email"])))
         documents.failing = mapOf("users" to "unavailable")
