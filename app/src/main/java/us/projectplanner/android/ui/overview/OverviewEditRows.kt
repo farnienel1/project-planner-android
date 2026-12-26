@@ -14,7 +14,7 @@ import us.projectplanner.android.rulebook.canScheduleOperatives
 import us.projectplanner.android.rulebook.text
 
 /** A row Edit booking can open, with the job its card names (null for Site survey). */
-internal data class OverviewEditRow(val row: JsonObject, val booking: EditableBooking, val job: JsonObject?, val place: String?)
+internal data class OverviewEditRow(val row: JsonObject, val booking: EditableBooking, val job: JsonObject?)
 
 /** The rows of a day that open Edit booking (iOS DailyOverviewView.openEditSheet), and who may change each one. */
 internal class OverviewEditRows(private val engine: RulebookEngine, private val editor: BookingEditor) {
@@ -27,16 +27,16 @@ internal class OverviewEditRows(private val engine: RulebookEngine, private val 
         for (card in state.day.objects("jobCards")) {
             val jobId = card.text("jobId") ?: continue
             val job = state.jobs.firstOrNull { it.text("id") == jobId } ?: continue
-            val place = "${card.text("jobNumber").orEmpty()} ${card.text("siteName").orEmpty()}".trim()
-            for (row in card.objects("people")) storedBooking(row, state)?.let { out += OverviewEditRow(row, it, job, place) }
+            for (row in card.objects("people")) storedBooking(row, state)?.let { out += OverviewEditRow(row, it, job) }
         }
-        for (row in state.day.objects("siteSurveyRows")) storedBooking(row, state)?.let { out += OverviewEditRow(row, it, null, null) }
+        for (row in state.day.objects("siteSurveyRows")) storedBooking(row, state)?.let { out += OverviewEditRow(row, it, null) }
         return out
     }
 
     /**
      * The job whose managers may change [edit]'s booking: the card's, or the small work of the same id when the booking
-     * says it is on that one ([jobOfBooking]). Null: no answer.
+     * says it is on that one ([jobOfBooking]). Null: no answer. The editor asks [BookingEditor.jobOf], which follows a move
+     * that still waits to be sent.
      */
     suspend fun jobOf(edit: OverviewEditRow, state: DailyOverviewState.Ready): Answered<JsonObject>? {
         val id = edit.job?.text("id") ?: return Answered(null)

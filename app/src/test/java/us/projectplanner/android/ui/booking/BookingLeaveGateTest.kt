@@ -21,6 +21,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.BookedAlready
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingLeaveCheck
 import us.projectplanner.android.data.EditableBooking
@@ -53,7 +54,11 @@ class BookingLeaveGateTest {
     private fun objects(name: String) = canned[name]!!.jsonArray.map { it.jsonObject }
 
     /** [pauseOn]: that function's answer waits for [resume] (an engine still working). */
-    private inner class Canned(private val silent: Set<String> = emptySet(), private val pauseOn: String? = null) : RulebookEngine {
+    private inner class Canned(
+        private val silent: Set<String> = emptySet(),
+        private val pauseOn: String? = null,
+        private val more: Map<String, (JsonArray) -> JsonElement> = emptyMap(),
+    ) : RulebookEngine {
         val asked = mutableListOf<String>()
         val resume = CompletableDeferred<Unit>()
         var waiting = false
@@ -71,6 +76,7 @@ class BookingLeaveGateTest {
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             asked += function
             if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
+            more[function]?.let { return RuleAnswer.Value(it(args)) }
             val hit = objects("calls").firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
                 ?: return RuleAnswer.NoAnswer("not canned: $function $args")
             return RuleAnswer.Value(hit["answer"]!!)
@@ -166,6 +172,63 @@ class BookingLeaveGateTest {
 
     private fun changed(next: JsonObject) =
         BookingEditRequest.Save(next, null, SyncSummaryBooking(dayKey = DAY, place = "", startTime = null, endTime = null, timeSlot = "FULL DAY"))
+
+    // MARK: - A booking moved to another job
+
+    private fun words(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { (k, v) -> k to JsonPrimitive(v) })
+
+    /** The answers a move's double-booking check needs, as the rulebook gives them for [bookedAlready] (the emulator's `BookingLeaveCheckTest` asks the real one). */
+    private val moveRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        "addCalendarDayKeys" to { a -> JsonPrimitive(if (a[1].jsonPrimitive.content == "-1") "2026-12-08" else "2026-12-11") },
+        "organizationDayStartMs" to { a -> JsonPrimitive(java.time.Instant.parse("${a[0].jsonPrimitive.content}T00:00:00Z").toEpochMilli()) },
+        "bookingPersonInputFromRoster" to { _ -> JsonObject(emptyMap()) },
+        "bookingIdsForPerson" to { a -> JsonArray(listOf(a[0])) },
+        "normalizeDocumentId" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.lowercase()) },
+        "dayKeyInOrganizationZone" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.take(10)) },
+        "bookingRequestClashIds" to { a -> JsonArray(a[0].jsonObject["existing"]!!.jsonArray.map { it.jsonObject["id"]!! }) },
+        "bookingJobId" to { _ -> JsonNull },
+        "bookingClashRowText" to { _ -> JsonObject(mapOf("lines" to JsonArray(emptyList()), "detail" to JsonPrimitive("Already booked · 07:30–16:00 · Office"))) },
+    )
+    private val wednesday = JsonPrimitive(java.time.Instant.parse("2026-12-09T00:00:00Z").toEpochMilli())
+    private fun bookedAlready(vararg labourRows: JsonObject) =
+        people.copy(booked = BookedAlready(labourRows.toList(), emptyList(), emptyList(), emptyList(), policy))
+    private val itself = JsonObject(words("id" to "B-1", "operativeId" to "op-1", "timeSlot" to "FULL DAY") + ("dateMs" to wednesday))
+    private val another = JsonObject(words("id" to "b-2", "operativeId" to "OP-1", "timeSlot" to "FULL DAY") + ("dateMs" to wednesday))
+    private fun moved(request: BookingEditRequest.Save) = request.copy(movedTo = words("id" to "p2"))
+
+    /** The person is booked elsewhere at the time: nothing is saved until the orange row is ticked. */
+    @Test fun aMoveOntoATakenTimeIsAskedAbout() = runTest {
+        val gate = BookingLeaveGate()
+        val out = runGate(gate, Canned(more = moveRules), labour, moved(save("12:00", "15:00")), bookedAlready(itself, another))
+        assertEquals(0, out.saved)
+        val ui = gate.ui.value!!
+        assertEquals(
+            listOf(LeaveClashRow("op-1|$DAY|double_booking", "Ollie Op", "Wed 9 Dec", "Already booked · 07:30–16:00 · Office", "", pending = false, booked = true)),
+            ui.rows,
+        )
+        gate.decide(ui.id, ui.rows.single().id, LeaveDecision.CONFIRM)
+        gate.book(ui.id)
+        assertEquals(1, out.saved)
+    }
+
+    /** The booking itself is no clash, and a change that moves nothing never asks about other bookings (iOS). */
+    @Test fun onlyAnotherBookingAndOnlyAMoveIsAsked() = runTest {
+        assertEquals(1, runGate(BookingLeaveGate(), Canned(more = moveRules), labour, moved(save("12:00", "15:00")), bookedAlready(itself)).saved)
+        val engine = Canned(more = moveRules)
+        assertEquals(1, runGate(BookingLeaveGate(), engine, labour, save("12:00", "15:00"), bookedAlready(itself, another)).saved)
+        assertFalse("bookingRequestClashIds" in engine.asked)
+    }
+
+    /** A move is checked with the times unchanged, and with no answer, or nothing to check it against, saves nothing. */
+    @Test fun aMoveIsNeverSavedUnchecked() = runTest {
+        assertTrue(BookingEditRouting.leaveGateRuns(BookingCollection.LABOUR, moved(changed(JsonObject(emptyMap())))))
+        for (silent in listOf("bookingRequestClashIds", "bookingClashRowText", "bookingIdsForPerson", "normalizeDocumentId")) {
+            val out = runGate(BookingLeaveGate(), Canned(setOf(silent), more = moveRules), labour, moved(save("12:00", "15:00")), bookedAlready(itself, another))
+            assertEquals(silent, 0 to 1, out.saved to out.rulesUnavailable)
+        }
+        val unread = runGate(BookingLeaveGate(), Canned(more = moveRules), labour, moved(save("12:00", "15:00")))
+        assertEquals(0 to 1, unread.saved to unread.rulesUnavailable)
+    }
 
     // MARK: - What the rulebook answers
 

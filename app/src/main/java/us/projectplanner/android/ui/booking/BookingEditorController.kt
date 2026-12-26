@@ -21,8 +21,11 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.BookingMove
+import us.projectplanner.android.data.BookingMoveChoices
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.OvertimeRateChoice
+import us.projectplanner.android.data.SiteAuditJob
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.BookingCollection
@@ -63,6 +66,7 @@ import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.unpaidBreakAppliesOnDay
 import us.projectplanner.android.rulebook.weekendBookingNotes
 import us.projectplanner.android.ui.booking.BookingEditRouting.CUSTOM
+import us.projectplanner.android.ui.components.PageState
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
@@ -101,6 +105,12 @@ data class BookingEditTarget(
     val about: String get() = listOf(personName, dayLabel).filter { it.isNotBlank() }.joinToString(", ")
 }
 
+/**
+ * The editor's job picker: its lists, and the job picked from them (null: the booking's own). Null lists: this editor offers no
+ * job.
+ */
+private data class JobPick(val jobs: PageState<BookingMoveChoices>? = null, val picked: BookingMove? = null)
+
 /** What the editor asks its screen to write once it has closed. */
 sealed interface BookingEditRequest {
     /** [asksLeave]: leave on that day is asked about though the slot and the times stay (iOS `ScheduleBookingEditSave.asksAboutLeave`). */
@@ -109,6 +119,8 @@ sealed interface BookingEditRequest {
         val rate: OvertimeRateChoice?,
         val summary: SyncSummaryBooking,
         val asksLeave: Boolean = false,
+        /** The job it moves to ([BookingAccess.movedToJob]); null: it stays where it is. */
+        val movedTo: JsonObject? = null,
     ) : BookingEditRequest
     data object Delete : BookingEditRequest
 }
@@ -244,6 +256,9 @@ class BookingEditorController(
     /** `BOOKING_PERSON_PAYE_NOTE` while it shows (see [setPayeNote]). */
     private val payeNote = MutableStateFlow<String?>(null)
 
+    /** The job picker ([offerJobs]) and what was picked. */
+    private val job = MutableStateFlow(JobPick())
+
     private val base = BookingEditorUi(
         personName = target.personName,
         initials = target.initials,
@@ -252,13 +267,13 @@ class BookingEditorController(
         loading = true,
     )
 
-    val ui: StateFlow<BookingEditorUi> = combine(load, inputs, deleteBlocked, payeNote) { l, i, d, p -> Triple(l, i, d to p) }
+    val ui: StateFlow<BookingEditorUi> = combine(load, inputs, deleteBlocked, payeNote, job) { l, i, d, p, j -> Triple(l, i, Triple(d, p, j)) }
         .mapLatest { (l, i, notes) ->
-            val (d, paye) = notes
+            val (d, paye, move) = notes
             when (l) {
                 Load.Loading -> base
                 Load.Failed -> base.copy(loading = false, rulesUnavailable = true)
-                is Load.Ready -> build(l.fixed, i)?.copy(deleteDisabledReason = d, payeNote = paye, onSite = l.fixed.people?.shown(i.people)) ?: base.copy(
+                is Load.Ready -> build(l.fixed, i)?.copy(deleteDisabledReason = d, payeNote = paye, onSite = l.fixed.people?.shown(i.people))?.withJob(move) ?: base.copy(
                     loading = false,
                     startText = clock(i.start),
                     endText = clock(i.end),
@@ -292,6 +307,25 @@ class BookingEditorController(
         // owner decision 14 Dec, Q21); a person's booking shows it when they are PAYE that day ([followPayeNote]).
         if (!options.showsBreakControls) scope.launch { setPayeNote(engine.textConstant(PAYE_NOTE)) }
     }
+
+    /** The booking's job as it will be saved, over the header and on the row that opens the picker. */
+    private fun BookingEditorUi.withJob(move: JobPick): BookingEditorUi {
+        val jobs = move.jobs ?: return this
+        val picked = move.picked ?: return copy(job = EditorJob(target.place, moved = false, jobs))
+        return copy(job = EditorJob(picked.place, moved = true, jobs), subtitle = listOf(target.dayLabel, picked.place).filter { it.isNotEmpty() }.joinToString(" · "))
+    }
+
+    /** The jobs this booking may be moved to ([followMoveJobs]); null: none is offered. */
+    fun offerJobs(jobs: PageState<BookingMoveChoices>?) = job.update { it.copy(jobs = jobs) }
+
+    /** A job picked. The booking's own again is no move. */
+    fun pickJob(row: SiteAuditJob) = job.update { now ->
+        val move = (now.jobs as? PageState.Ready)?.value?.move(row) ?: return@update now
+        now.copy(picked = move.takeUnless { it.job.isSameJobAs(target.access.job) })
+    }
+
+    /** The same document of the same collection, whatever has changed in it since the editor opened. */
+    private fun JsonObject.isSameJobAs(other: JsonObject?) = other != null && text("id") == other.text("id") && text("collection") == other.text("collection")
 
     /** The PAYE line's words (the rulebook's), or null for none. */
     fun setPayeNote(words: String?) {
@@ -806,7 +840,7 @@ class BookingEditorController(
         // A firm's people: no fields when they are as stored.
         val people = f.people?.let { it.write(engine, i.people) ?: return fail(EditorMessage.RulesUnavailable) }.orEmpty()
         // Nothing changed: no lunch question for an untouched booking (the save is then NothingToSave).
-        val untouched = next.isEmpty() && people.isEmpty() && i.rate == f.rate
+        val untouched = job.value.picked == null && next.isEmpty() && people.isEmpty() && i.rate == f.rate
         // RULEBOOK §8 `customHoursBreakWarning`: confirm before saving custom hours that cover the unpaid break.
         if (f.breakApplies && !breakWarningConfirmed && !untouched) {
             val asked = JsonObject(mapOf(
@@ -847,21 +881,23 @@ class BookingEditorController(
     /** The save handed to the screen, with the booking as it will be for "Not synced". */
     private fun request(f: Fixed, i: Inputs, next: JsonObject, rate: RateResult): BookingEditRequest.Save {
         val stored = f.stored
+        val move = job.value.picked
         fun after(key: String, before: String?): String? = when (val v = next[key]) {
             null -> before
             else -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content
         }
         return BookingEditRequest.Save(
-            next,
+            if (move == null) next else JsonObject(next + move.fields),
             rate.choice,
             SyncSummaryBooking(
                 dayKey = target.dayKey,
-                place = target.place,
+                place = move?.place ?: target.place,
                 startTime = after("workStartTime", stored.workStartTime),
                 endTime = after("workEndTime", stored.workEndTime),
                 timeSlot = after("timeSlot", stored.timeSlot),
             ),
             asksLeave = asksLeave(f, i, next, rate),
+            movedTo = move?.job,
         )
     }
 

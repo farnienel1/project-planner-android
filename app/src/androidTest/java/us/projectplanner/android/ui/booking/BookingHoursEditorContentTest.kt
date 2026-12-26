@@ -12,7 +12,11 @@ import androidx.compose.ui.test.assert
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.theme.PPFamily
+import us.projectplanner.android.data.BookingMoveChoices
+import us.projectplanner.android.data.SiteAuditJob
+import us.projectplanner.android.data.SiteAuditJobChoice
 import us.projectplanner.android.rulebook.EditSlotChip
+import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.assertNoUnnamedToggles
 import us.projectplanner.android.ui.assertIsNamedSwitch
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -77,6 +81,7 @@ class BookingHoursEditorContentTest {
         onKeepBreak = { presses += "keepBreak" },
         onPayFullDay = { presses += "payFullDay" },
         onGoBack = { presses += "goBack" },
+        onJob = { presses += "job:${it.kind}/${it.id}" },
     )
 
     private val ready = BookingEditorUi(
@@ -219,6 +224,59 @@ class BookingHoursEditorContentTest {
         rule.onNodeWithTag("bookingEditor.slot.CUSTOM").assertIsNotSelected().assertTextEquals("Custom hours").performClick()
         rule.onNodeWithTag("bookingEditor.slot.FULL_DAY").performClick()
         assertEquals(listOf("slot:CUSTOM", "slot:FULL DAY"), presses)
+    }
+
+    // MARK: - The job (web's Daily Overview booking sheet; the picker is the iPhone's SiteAuditProjectPickerView)
+
+    private val jobs = BookingMoveChoices(
+        projects = SiteAuditJobChoice(
+            allowed = true,
+            jobs = listOf(SiteAuditJob("p1", "projects", "J100", "High St", "1 High St"), SiteAuditJob("p2", "projects", "J200", "Low Rd", null)),
+            tabs = mapOf("active" to setOf("p1", "p2"), "upcoming" to emptySet(), "completed" to emptySet()),
+        ),
+        smallWorks = SiteAuditJobChoice(allowed = true, jobs = listOf(SiteAuditJob("s1", "smallWorks", "S1", "Mill Ln", null)), tabs = mapOf("active" to setOf("s1"))),
+    )
+    private val withJob = ready.copy(job = EditorJob("J100 High St", moved = false, PageState.Ready(jobs)))
+
+    @Test fun theJobRowOpensThePickerAndAPickCallsBack() {
+        show(withJob)
+        rule.onNodeWithTag("bookingEditor.changeJob").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.save").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.jobs.row.p1").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.jobs.row.p2").performClick()
+        rule.onNodeWithTag("bookingEditor.jobs.row.p2").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.save").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.changeJob").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.jobs.smallWorks").performClick()
+        rule.onNodeWithTag("bookingEditor.jobs.row.s1").performClick()
+        assertEquals(listOf("job:projects/p2", "job:smallWorks/s1"), presses)
+    }
+
+    @Test fun leavingThePickerChangesNothing() {
+        show(withJob)
+        rule.onNodeWithTag("bookingEditor.changeJob").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.jobs.back").performClick()
+        rule.onNodeWithTag("bookingEditor.changeJob").assertExists()
+        assertEquals(emptyList<String>(), presses)
+    }
+
+    @Test fun noRulebookAnswerForTheJobsSaysSo() {
+        show(ready.copy(job = EditorJob("J100 High St", moved = false, PageState.RulesUnavailable)))
+        rule.onNodeWithTag("bookingEditor.changeJob").performScrollTo().performClick()
+        rule.onNodeWithTag("bookingEditor.jobs.rulesUnavailable").assertIsDisplayed()
+    }
+
+    /** Schedule and My Schedule offer no job, as on the website. */
+    @Test fun noJobRowWhereNoneIsOffered() {
+        show(ready)
+        rule.onNodeWithTag("bookingEditor.changeJob").assertDoesNotExist()
+    }
+
+    @Test fun theJobRowIsWholeUnderEveryCondition() {
+        rule.showUnderEachCondition(content = { BookingHoursEditorContent(withJob, actions) }) {
+            rule.onNodeWithTag("bookingEditor.changeJob").assertUsable().assertHeightIsAtLeast(48.dp)
+            rule.assertTextsNotCut("bookingEditor.changeJob")
+        }
     }
 
     /** Largest text, dark mode and a small phone: every chip can be reached and its words are whole. */

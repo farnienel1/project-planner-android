@@ -112,6 +112,8 @@ sealed interface MyScheduleState {
         val leave: List<JsonObject> = emptyList(),
         /** The jobs loaded and the working-hours state ("Add this week to Calendar", [weekCalendar]). */
         val jobs: List<JsonObject> = emptyList(),
+        /** The small works whose id one of the [jobs] has too ([Live.Rows.twinSmallWorks]). */
+        val twinSmallWorks: List<JsonObject> = emptyList(),
         val policyState: JsonElement = JsonNull,
         /** How much of the week's bookings has arrived. A calendar file is made only from [WeekBookings.Arrived] or [WeekBookings.MayBeMissing] rows ([weekCalendar]). */
         val bookings: WeekBookings = WeekBookings.Loading,
@@ -346,6 +348,7 @@ class MyScheduleData(
             operatives = operatives.items,
             leave = leave.items,
             jobs = jobs.items,
+            twinSmallWorks = jobs.twinSmallWorks,
             policyState = settings.getValue(weekStart).policyState(),
             bookings = bookingsArrived(engine, listOf(bookings, managerBookings), dayKeys, values[12] as Boolean, zone),
             bankHolidayStatus = holidaysLoaded.status(years),
