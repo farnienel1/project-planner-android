@@ -11,6 +11,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportSection
 import us.projectplanner.android.rulebook.WeeklyReportSheetRow
 import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.employmentTypesNotChosen
 import us.projectplanner.android.rulebook.organizationPayPeople
 import us.projectplanner.android.rulebook.overlayPayProfiles
 import us.projectplanner.android.rulebook.parseFormerPeople
@@ -118,6 +119,11 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
      * pay taken off it, so only this company's pays them (§8 "Somebody in two companies", `organizationPayPerson`). The
      * roster is then folded to one row per email (`rosterPeople`, an admin's login first, as web's). Null: no answer.
      *
+     * The pay of the [visitors], the people whose own company is another one, is on this company's profile whatever the switch
+     * says (1.189.0): with [privatePay] off only theirs are laid, and nobody else's document or Operatives row changes. One of
+     * them nobody chose an employment type for here keeps none (`employmentTypeNotChosen`; web `withTypeAsStored`), where the
+     * reader says self-employed.
+     *
      * @param organization the stored organisation document. @param profiles `parsePayProfileDocument` rows by `subjectId`.
      */
     suspend fun people(
@@ -126,27 +132,38 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
         profiles: Map<String, JsonObject>?,
         organization: JsonObject,
         organizationId: String,
+        visitors: Set<String>,
+        privatePay: Boolean,
     ): WeeklyReportPeople? {
         val leaveDefaults = organizationAnnualLeaveDefaultsMap(organization)
-        val stored = laid(users, profiles) ?: return null
+        val stored = laid(users, profiles, only = visitors.takeUnless { privatePay }) ?: return null
         val paid = engine.organizationPayPeople(organizationId, stored.documents.mapIndexed { i, document -> document.data to stored.profiles[i] }) ?: return null
-        val userRows = engine.parseUsers(stored.documents.mapIndexed { i, document -> StoredDocument(document.id, paid[i]) }, leaveDefaults, zone) ?: return null
+        val parsed = engine.parseUsers(stored.documents.mapIndexed { i, document -> StoredDocument(document.id, paid[i]) }, leaveDefaults, zone) ?: return null
+        val away = users.indices.filter { users[it].id in visitors }
+        val typeless = engine.employmentTypesNotChosen(organizationId, away.map { homeOrganizationOf(users[it].data) to paid[it].text("employmentType") }) ?: return null
+        val noType = away.filterIndexed { i, _ -> typeless[i] }.mapTo(HashSet()) { users[it].id }
+        val userRows = parsed.map { row -> if (row.text("id") in noType) JsonObject(row - "employmentType") else row }
         val rows = people.people(userRows, null, organizationId, organization.text("creatorUserId"), leaveDefaults) ?: return null
         val folded = engine.rosterPeople(withAdminMarks(rows)) ?: return null
         return WeeklyReportPeople(
             users = folded.people ?: return null,
-            operatives = engine.parseOperatives(laid(operatives, profiles)?.documents ?: return null, zone) ?: return null,
+            operatives = engine.parseOperatives(laid(operatives, profiles.takeIf { privatePay })?.documents ?: return null, zone) ?: return null,
             userIdAliases = folded.userIdAliases ?: return null,
         )
     }
 
-    /** Documents with their pay profiles laid over them, and the profile that counts for each (null: none, or private pay off). */
+    /** The ids of those of the stored [users] documents whose own company is another one than [organizationId] ([payKeptHere]). Null: no answer. */
+    suspend fun visitors(users: List<StoredDocument>, organizationId: String): Set<String>? =
+        engine.payKeptHere(organizationId, users.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }, privatePay = false, ::homeOrganizationOf)
+
+    /** Documents with their pay profiles laid over them, and the profile that counts for each (null: none, or not kept on one). */
     private class Laid(val documents: List<StoredDocument>, val profiles: List<JsonObject?>)
 
-    private suspend fun laid(documents: List<StoredDocument>, profiles: Map<String, JsonObject>?): Laid? {
+    /** [only]: the ids whose pay is on a profile; null: everyone's. */
+    private suspend fun laid(documents: List<StoredDocument>, profiles: Map<String, JsonObject>?, only: Set<String>? = null): Laid? {
         if (profiles == null) return Laid(documents, documents.map { null })
         val ids = documents.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "formerUserIds" to (it.data["formerUserIds"] ?: JsonNull))) }
-        val chosen = engine.personPayProfiles(ids, profiles) ?: return null
+        val chosen = (engine.personPayProfiles(ids, profiles) ?: return null).mapIndexed { i, profile -> profile.takeIf { only == null || documents[i].id in only } }
         val data = engine.overlayPayProfiles(documents.mapIndexed { i, document -> document.data to chosen[i] }) ?: return null
         return Laid(documents.mapIndexed { i, document -> StoredDocument(document.id, data[i]) }, chosen)
     }

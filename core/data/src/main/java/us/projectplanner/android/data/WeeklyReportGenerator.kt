@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -20,9 +21,12 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseMemberNames
+import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parsePayProfiles
+import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.payProfileReadPlan
 import us.projectplanner.android.rulebook.payRunsOverlapping
+import us.projectplanner.android.rulebook.personPayProfileIdsEach
 import us.projectplanner.android.rulebook.reportReadsCheck
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
@@ -310,21 +314,44 @@ class WeeklyReportGenerator(
 
     /**
      * The people with their own pay. The `privatePay` switch must be the server's answer; while it is on, every pay
-     * profile is read whole (`payProfileReadPlan` is `all` for everyone this page opens for). Anything less is "the pay
-     * could not be read", never a rate from a document without its pay.
+     * profile is read whole (`payProfileReadPlan` is `all` for everyone this page opens for). While it is off only the
+     * people whose own company is another one have theirs here on a profile (RULEBOOK §8, 1.189.0; web `companyPayProfileOf`),
+     * and only theirs are read ([visitorsPay]). Anything less is "the pay could not be read", never a rate from a document
+     * without its pay, nor "Rate not set".
      */
     private suspend fun people(
         wait: Long, users: List<StoredDocument>, operatives: List<StoredDocument>, organization: JsonObject, viewer: JsonObject,
     ): WeeklyReportPeople {
         val config = withTimeoutOrNull(wait) { platformConfig.firstOrNull { !it.failed && !it.fromCache } } ?: throw Stop(builder.payFailed(viewer))
         val privatePay = engine.securitySwitchOn(config.config, orgId, "privatePay") ?: rules()
-        val asStored = builder.people(users, operatives, null, organization, orgId) ?: rules()
-        if (!privatePay) return asStored
+        val visitors = builder.visitors(users, orgId) ?: rules()
+        suspend fun paid(profiles: Map<String, JsonObject>?) = builder.people(users, operatives, profiles, organization, orgId, visitors, privatePay) ?: rules()
+        if (!privatePay) return paid(if (visitors.isEmpty()) null else visitorsPay(users.filter { it.id in visitors }, viewer))
+        val asStored = paid(null)
         val subjects = asStored.users + (engine.catalogueOperativeSubjects(asStored.operatives, asStored.users) ?: rules())
         val plan = engine.payProfileReadPlan(viewer, subjects, asStored.users) ?: rules()
         if (plan.text("kind") != "all") throw Stop(builder.payFailed(viewer))
         val documents = reads.collection(orgId, engine.textConstant("PAY_PROFILES_COLLECTION") ?: rules()) ?: throw Stop(builder.payFailed(viewer))
-        val profiles = (engine.parsePayProfiles(documents) ?: rules()).associateBy { it.text("subjectId").orEmpty() }
-        return builder.people(users, operatives, profiles, organization, orgId) ?: rules()
+        return paid((engine.parsePayProfiles(documents) ?: rules()).associateBy { it.text("subjectId").orEmpty() })
+    }
+
+    /**
+     * This company's pay profiles of the [people] who have one, by `subjectId`: each under their own id, else under a login id
+     * they had before (`personPayProfileIds`, in its order), read one by one. One that was refused or did not arrive ends the
+     * report; a former id the server refuses holds none, as on web (`payProfileReadFailures`).
+     */
+    private suspend fun visitorsPay(people: List<StoredDocument>, viewer: JsonObject): Map<String, JsonObject> = coroutineScope {
+        val ids = engine.personPayProfileIdsEach(people.map {
+            JsonObject(mapOf("id" to JsonPrimitive(it.id), "formerUserIds" to (it.data["formerUserIds"] ?: JsonArray(emptyList()))))
+        }) ?: rules()
+        people.mapIndexed { i, person -> async { payProfileOf(person.id, ids[i], viewer) } }.awaitAll().filterNotNull().associateBy { it.text("subjectId").orEmpty() }
+    }
+
+    private suspend fun payProfileOf(own: String, ids: List<String>, viewer: JsonObject): JsonObject? {
+        for (id in ids) when (val read = reads.document(engine.payProfilePath(orgId, id) ?: rules())) {
+            is ServerRead.Found -> read.value?.let { return engine.parsePayProfileDocument(id, it) ?: rules() }
+            is ServerRead.Failed -> if (id == own || !read.refused) throw Stop(builder.payFailed(viewer))
+        }
+        return null
     }
 }

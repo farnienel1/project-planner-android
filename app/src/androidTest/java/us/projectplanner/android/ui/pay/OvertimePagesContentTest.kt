@@ -94,7 +94,7 @@ class OvertimePagesContentTest {
         val none = ranges.copy(personName = "Vi Visitor", paye = false, current = null, typeNotSet = true)
         var kind by mutableStateOf("overtime")
         rule.setContent { PayRangesContent(PageState.Ready(none), kind, onBack = {}, onRange = { _, _ -> }) }
-        rule.onNodeWithText("Vi Visitor's employment type is not set", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Vi Visitor's employment type is not set: their overtime is on their timesheet. Open User Timesheets.").assertIsDisplayed()
         rule.onNodeWithText("self-employed", substring = true, ignoreCase = true).assertDoesNotExist()
         kind = "priceWork"
         rule.onNodeWithText("Vi Visitor's employment type is not set", substring = true).assertIsDisplayed()
