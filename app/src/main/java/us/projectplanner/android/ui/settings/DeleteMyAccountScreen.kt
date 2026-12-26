@@ -364,7 +364,7 @@ private fun DeleteMyAccountList(
     ) {
         item {
             SettingsCard(Modifier.padding(top = 8.dp), tag = "deleteMyAccount.consequences") {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     listOf(R.string.delete_account_consequence_1, R.string.delete_account_consequence_2, R.string.delete_account_consequence_3)
                         .forEach { Text(stringResource(it), style = SettingsText.Subheadline, color = PPInk.Ink) }
                 }
@@ -391,7 +391,7 @@ private fun DeleteMyAccountList(
             item {
                 SettingsCard {
                     form.companies.forEachIndexed { index, company ->
-                        if (index > 0) CardDivider(16.dp)
+                        if (index > 0) CardDivider()
                         PlainRow(
                             label = stringResource(R.string.delete_account_type_company, company.orgName),
                             placeholder = company.orgName,
@@ -415,7 +415,7 @@ private fun DeleteMyAccountList(
                     tag = "deleteMyAccount.confirmation",
                     onChange = actions.onConfirmation,
                 )
-                CardDivider(16.dp)
+                CardDivider()
                 SecureRow(
                     stringResource(R.string.delete_account_password), stringResource(R.string.delete_account_password),
                     form.password, editable, "deleteMyAccount.password", actions.onPassword,
@@ -489,7 +489,7 @@ private fun PlainRow(
     onChange: (String) -> Unit,
 ) {
     val typed = rememberTypedText(value)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 10.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
         // iOS `RoundedBorderTextFieldStyle`: a thin line around the field, corners 5.
         Box(Modifier.fillMaxWidth().padding(top = 6.dp).border(1.dp, PPInk.Line, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 6.dp)) {

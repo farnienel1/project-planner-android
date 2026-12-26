@@ -91,6 +91,7 @@ import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.settings.CardDivider
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsColor
 import us.projectplanner.android.ui.settings.SettingsFooter
@@ -581,7 +582,7 @@ internal fun ExcludedUsersPicker(
                 item { SettingsFooter(stringResource(R.string.org_warn_picker_removed_footer)) }
             }
             if (current.isEmpty()) {
-                item { SettingsCard { Text(stringResource(R.string.org_warn_picker_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("$tag.empty")) } }
+                item { SettingsCard { Text(stringResource(R.string.org_warn_picker_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp).testTag("$tag.empty")) } }
             } else {
                 val shown = filterPeople(current, query)
                 if (shown.isNotEmpty()) {
@@ -605,7 +606,7 @@ private fun PickRow(title: String, detail: String, ticked: Boolean, tag: String,
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = ticked, enabled = enabled, role = Role.Checkbox) { onToggle() }
             .semantics { stateDescription = state; contentDescription = "$title, $detail" }
-            .padding(horizontal = 16.dp, vertical = 10.dp).testTag(tag),
+            .padding(horizontal = SettingsCardInset, vertical = 10.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

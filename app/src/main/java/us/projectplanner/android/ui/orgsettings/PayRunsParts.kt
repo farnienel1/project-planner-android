@@ -69,6 +69,7 @@ import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.settings.SettingsCard
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SettingsColor
 import us.projectplanner.android.ui.settings.SettingsText
 import us.projectplanner.android.ui.theme.PPColor
@@ -119,7 +120,7 @@ internal fun PayRunsGlanceCard(glance: PayRunGlance?, tag: String) {
         }
     }
     SettingsCard(Modifier.padding(top = 16.dp)) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 stringResource(R.string.org_pay_at_a_glance), style = SettingsText.Footnote, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2,
                 modifier = Modifier.semantics { heading() },
@@ -137,7 +138,7 @@ internal fun PayRunsGlanceCard(glance: PayRunGlance?, tag: String) {
 internal fun WeeklyRunNote(text: String, tag: String) {
     Text(
         text, style = SettingsText.Footnote, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).clip(RoundedCornerShape(8.dp)).background(SettingsColor.Well)
+        modifier = Modifier.padding(start = SettingsCardInset, end = SettingsCardInset, bottom = 12.dp).clip(RoundedCornerShape(8.dp)).background(SettingsColor.Well)
             .padding(horizontal = 10.dp, vertical = 6.dp).testTag(tag),
     )
 }
@@ -162,7 +163,7 @@ internal fun PayDateModePicker(selected: String, weekly: Boolean, tag: String, e
             Text(stringResource(title), style = SettingsText.Footnote, fontWeight = FontWeight.SemiBold, color = if (chosen) PPInk.Ink else PPInk.Ink2, textAlign = TextAlign.Center)
         }
     }
-    val well = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SettingsColor.Well).padding(3.dp).testTag(tag)
+    val well = Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SettingsColor.Well).padding(3.dp).testTag(tag)
     if (largeText()) {
         Column(well, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             segment(R.string.org_edit_pay_day_specific, PAY_SPECIFIC_DATES, !weekly, Modifier.fillMaxWidth())
@@ -209,14 +210,14 @@ internal fun RunDaysRow(index: Int, days: List<OrgChoice>, start: String, end: S
     val from = stringResource(R.string.org_pay_start_day)
     val to = stringResource(R.string.org_pay_end_day)
     if (largeText()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 8.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RunPill(index)
             DayBox(from, days, start, "$tag.start", enabled, Modifier.fillMaxWidth(), onStart)
             DayBox(to, days, end, "$tag.end", enabled, Modifier.fillMaxWidth(), onEnd)
         }
     } else {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag),
+            Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 8.dp).testTag(tag),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom,
         ) {
             RunPill(index, Modifier.padding(bottom = 5.dp))
@@ -234,7 +235,7 @@ internal fun RunDaysRow(index: Int, days: List<OrgChoice>, start: String, end: S
 @Composable
 internal fun MonthStrip(coverage: PaymentRunCoverage, tag: String) {
     Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SettingsColor.Well)
+        Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(SettingsColor.Well)
             .padding(12.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -343,7 +344,7 @@ internal fun DayBox(label: String, days: List<OrgChoice>, value: String, tag: St
 @Composable
 internal fun PayePaydayCard(view: PayRunsView, choices: PayRunChoices, saved: String, picked: String, tag: String, enabled: Boolean, onPick: (String) -> Unit) {
     SettingsCard {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             view.payeBanner?.let { PayeBannerText(it, "$tag.banner") }
             Text(view.paye ?: stringResource(R.string.org_pay_paye_none), style = SettingsText.Subheadline, color = PPInk.Ink, modifier = Modifier.testTag("$tag.payrun"))
             view.payePending?.let {
@@ -437,5 +438,5 @@ internal fun PayRunCheckBox(check: PayRunCheck, tag: String) {
 /** In a card whose choices or words the rulebook did not give. */
 @Composable
 internal fun NoRulesLine(tag: String) {
-    RulesUnavailableRow(tag, modifier = Modifier.padding(16.dp), color = PPInk.RedText, style = SettingsText.Subheadline, wordsTag = tag)
+    RulesUnavailableRow(tag, modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp), color = PPInk.RedText, style = SettingsText.Subheadline, wordsTag = tag)
 }
