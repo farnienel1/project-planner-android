@@ -169,6 +169,24 @@ class OrganizationMembershipsTest {
         assertEquals(listOf("orgA", "orgB", "orgC"), result.rows.map { it.id })
     }
 
+    /** The account beside the three queries: in a trial company the session waits for this list as the app opens. */
+    @Test fun theAccountIsReadWithThem() = runTest {
+        val queried = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val together = object : DocumentReader by reader {
+            override suspend fun serverThenCache(path: String): DocumentRead {
+                queried.await()
+                return reader.serverThenCache(path)
+            }
+        }
+        val asked = object : MembershipQueries {
+            override suspend fun listedIn(uid: String) = listed.also { queried.complete(Unit) }
+            override suspend fun createdBy(uid: String) = created
+            override suspend fun memberships(uid: String) = memberships
+        }
+        val result = OrganizationMemberships(CannedEngine(rules), together, asked, { remembered }) { 0L }.load("u1", "orgA", "Zed Build")
+        assertEquals(listOf("orgA", "orgB", "orgC"), (result as MembershipList.Ready).rows.map { it.id })
+    }
+
     @Test fun aGateOffersASwitchToAnyOtherCompany() = runTest {
         val source = list()
         val all = source.load("u1", "orgB", null) as MembershipList.Ready
