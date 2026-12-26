@@ -75,7 +75,7 @@ class OperativeSheetReadsTest {
     private fun job(id: String) = StoredDocument(id, json("""{"jobNumber":"No. $id"}"""))
 
     /** The person's own id, their older login and their Operatives rows, in the rulebook's order. */
-    private fun ids(person: JsonObject, rows: JsonArray) = listOf(person.id()) + person.getValue("formerUserIds").jsonArray.map { it.jsonPrimitive.content } +
+    private fun ids(person: JsonObject, rows: JsonArray) = listOf(person.id()) + (person["formerUserIds"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content } +
         rows.filter { it.jsonObject["email"] == person["email"] }.map { it.id() }
 
     /** Everybody here is at home, where both rules give the same ids. */
@@ -880,6 +880,7 @@ class OperativeSheetReadsTest {
         "MEMBER_LINE_MANAGERS_COLLECTION" to { JsonPrimitive("memberLineManagers") },
         "parseMemberLineManagerDocuments" to { json("{}") },
         "withOrganizationLineManager" to { a -> a[0] },
+        "payProfilePath" to { a -> JsonPrimitive("organizations/${a[0].jsonPrimitive.content}/payProfiles/${a[1].jsonPrimitive.content}") },
         // Sam's own session: his document without the other company's pay, as `organizationSessionUser` answers.
         "organizationSessionUser" to { a ->
             val input = a[0].jsonObject
@@ -890,6 +891,15 @@ class OperativeSheetReadsTest {
             )
         },
     )
+
+    /** What a page shows once Sam's own document is in too: the page itself never waits for it. */
+    private fun <T> TestScope.onceRead(page: Flow<PayLoad<T>>): PayLoad.Ready<T> {
+        var last: PayLoad<T>? = null
+        val job = backgroundScope.launch { page.collect { last = it } }
+        advanceTimeBy(60_000)
+        job.cancel()
+        return last as? PayLoad.Ready ?: error("$last")
+    }
 
     /** The day rate a `timesheetPayrollLines` input is priced with: the pay profile's here, else the one on the person it holds; null: "Rate not set". */
     private fun rateIn(input: JsonObject): JsonElement? =
@@ -912,7 +922,7 @@ class OperativeSheetReadsTest {
             var asked: JsonObject? = null
             val own = rules + privatePayRules + visiting + ("timesheetPayrollLines" to { a: JsonArray -> asked = a[0].jsonObject; json("""{"lines":[],"calculationFailed":false}""") })
             val membership = OrganizationSessionInputs(membership = null, membersRole = "operative", creatorUserId = null, lineManagerRecord = null)
-            ownSheet(pages("sam", SamVisits(Rules("sam", true, data = data)), true, own, privatePay = private, otherCompany = membership), "sam")
+            onceRead(pages("sam", SamVisits(Rules("sam", true, data = data)), true, own, privatePay = private, otherCompany = membership).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13"))
             assertEquals("pay here: $here", List(3) { here?.get("dayRate") }, listOf(reviewed, exported, rateIn(asked!!)))
         }
     }
@@ -922,9 +932,8 @@ class OperativeSheetReadsTest {
         for ((type, paye) in listOf(null to false, "self_employed" to false, "paye" to true)) {
             val data = stored + ("payProfiles" to listOfNotNull(type?.let { StoredDocument("sam", json("""{"employmentType":"$it"}""")) }))
             val mia = pages("mia", SamVisits(Rules("mia", true, data = data)), true, rules + privatePayRules + visiting, privatePay = type != null)
-            val people = mia.pay.overtimePeople.first { load -> (load as? PayLoad.Ready)?.value?.any { it.id == "sam" && it.paye != null } == true } as PayLoad.Ready
-            assertEquals("$type", paye, people.value.single { it.id == "sam" }.paye)
-            assertEquals("$type", paye, settled(mia.pay.claims("sam", "priceWork", FROM, TO)).value.paye)
+            assertEquals("$type", paye, onceRead(mia.pay.overtimePeople).value.single { it.id == "sam" }.paye)
+            assertEquals("$type", paye, onceRead(mia.pay.claims("sam", "priceWork", FROM, TO)).value.paye)
         }
     }
 

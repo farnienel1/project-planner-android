@@ -32,7 +32,7 @@ class VisitorsPayTest {
         },
         "rosterPeople" to { a -> figuresObj("people" to a[0].jsonArray.toList(), "userIdAliases" to JsonObject(emptyMap())) },
         "isOrganizationSuperAdmin" to { JsonPrimitive(false) },
-        "overlayPayProfile" to { a -> JsonObject(a[0].jsonObject + a[1].jsonObject.getValue("fields").jsonObject) },
+        "overlayPayProfile" to { a -> JsonObject(a[0].jsonObject + (a[1] as? JsonObject)?.getValue("fields")?.jsonObject.orEmpty()) },
         // Edit booking's note.
         "parseBookingDocument" to { a -> figuresObj("ok" to true, "booking" to JsonObject(a[1].jsonObject + ("id" to a[0]))) },
         "resolveBookingPerson" to { a -> figuresObj("accountId" to a[0]) },
