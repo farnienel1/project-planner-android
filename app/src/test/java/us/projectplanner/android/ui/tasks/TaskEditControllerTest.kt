@@ -1,8 +1,10 @@
 package us.projectplanner.android.ui.tasks
 
 import java.io.File
+import javax.inject.Provider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,8 +14,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -28,6 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.AttachmentOutcome
 import us.projectplanner.android.data.AttachmentPlace
+import us.projectplanner.android.data.JobTasksState
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.TaskBoardState
@@ -198,6 +203,77 @@ class TaskEditControllerTest {
         assertFalse("nothing was changed yet", ui.changed)
         c.cancelForm()
         assertNull("Back at once closes it", c.form.value)
+    }
+
+    /** The rulebook's answers for [makerEngine] when nobody is loaded yet: it names and offers nobody (`taskOwnPerson`, `taskAssigneeCandidates`). */
+    private fun slowPeopleEngine() = Canned(
+        canned["calls"]!!.jsonArray.map { it.jsonObject } + listOf(
+            canned("newTaskAssignees", """{"email":"$makerEmail","managers":[],"operatives":[]}""", """{"managerIds":[],"operativeIds":[]}"""),
+            canned("newTaskAssignees", """{"email":"$makerEmail","managers":${refs["managers"]},"operatives":${refs["operatives"]}}""", """{"managerIds":[],"operativeIds":["op1"]}"""),
+            canned("taskAssigneeCandidates", """{"managers":[],"operatives":[],"roster":${refs["roster"]}}""", """{"managerIds":[],"operativeIds":[],"goneIds":[],"leftovers":[]}"""),
+        ),
+    )
+
+    private fun canned(function: String, input: String, answer: String) = JsonObject(mapOf(
+        "function" to JsonPrimitive(function), "args" to JsonArray(listOf(Json.parseToJsonElement(input))), "answer" to Json.parseToJsonElement(answer),
+    ))
+
+    /** Known issue #1400: opened before the phone had the people lists, the form gets them, and its maker, when they come. */
+    @Test fun aNewTaskOpenedBeforeThePeopleListsGetsItsMakerWhenTheyCome() = runTest {
+        val engine = slowPeopleEngine()
+        val c = TaskEditController(engine, FakeEditing(), this, makerSession(), nowMs = { clock })
+        val early = board().copy(managerRows = emptyList(), operativeRows = emptyList())
+        c.openNew(early, "J1")
+        advanceUntilIdle()
+        assertTrue(engine.missed.toString(), engine.missed.isEmpty())
+        assertTrue(c.form.value!!.waitsForPeople)
+        c.change(c.form.value!!.draft.copy(title = "Order sand"))
+        c.peopleCame(early)
+        assertEquals("nobody yet", emptyList<String>(), c.form.value!!.draft.operativeIds)
+        c.peopleCame(board())
+        val ui = c.form.value!!
+        assertTrue(engine.missed.toString(), engine.missed.isEmpty())
+        assertEquals(emptyList<String>() to listOf("op1"), ui.draft.managerIds to ui.draft.operativeIds)
+        assertEquals(listOf("m1") to listOf("op1"), ui.managers.map { it.id } to ui.operatives.map { it.id })
+        assertEquals("what was typed stays", "Order sand", ui.draft.title)
+        // The maker is no change of theirs, as when the lists were there from the start.
+        assertEquals(ui.opened.copy(title = "Order sand"), ui.draft)
+    }
+
+    private object NoFilters : TaskFilterStore {
+        override fun get(key: String): String? = null
+        override fun set(key: String, value: String) = Unit
+    }
+
+    private fun <T> never() = Provider<T> { error("only the app's own open makes these") }
+
+    /** The job's Tasks page hands the lists on by itself as soon as they are read. */
+    @Test fun theOpenNewTaskGetsThePeopleListsFromTheJobsPage() = runTest(UnconfinedTestDispatcher()) {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            val engine = slowPeopleEngine()
+            val read = MutableStateFlow<TaskBoardState>(board().copy(managerRows = emptyList(), operativeRows = emptyList()))
+            val c = TaskEditController(engine, FakeEditing(), backgroundScope, makerSession(), nowMs = { clock })
+            val model = JobTasksViewModel(NoFilters, never(), never())
+            model.open(makerSession(), engine, read, flowOf(JobTasksState.Loading), "J1", c)
+            model.newTask()
+            assertEquals(emptyList<String>(), c.form.value!!.draft.operativeIds)
+            read.value = board()
+            assertEquals(listOf("op1"), c.form.value!!.draft.operativeIds)
+            assertEquals(listOf("op1"), c.form.value!!.operatives.map { it.id })
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** The maker taken off stays off when the board comes again, and Edit task never gets anybody by itself. */
+    @Test fun peopleComingAgainPutNobodyBack() = runTest {
+        val c = TaskEditController(slowPeopleEngine(), FakeEditing(), this, makerSession(), nowMs = { clock })
+        c.openNew(board(), "J1")
+        advanceUntilIdle()
+        c.togglePerson(manager = false, id = "op1")
+        c.peopleCame(board())
+        assertEquals(emptyList<String>(), c.form.value!!.draft.operativeIds)
     }
 
     /** The email of the person's own document first, as elsewhere. */

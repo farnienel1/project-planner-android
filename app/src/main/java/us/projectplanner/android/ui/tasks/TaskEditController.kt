@@ -120,6 +120,9 @@ data class TaskFormUi(
 ) {
     val changed: Boolean get() = draft != opened
 
+    /** A new task that opened before the phone had anybody to offer ([TaskEditController.peopleCame]). */
+    val waitsForPeople: Boolean get() = editingId == null && managers.isEmpty() && operatives.isEmpty()
+
     /** The ticked lines' ids: this person's, else as the task was opened. */
     val ticks: List<String> get() = draft.ticks ?: task?.let { TaskEditController.ticksOf(it) }.orEmpty()
 }
@@ -345,13 +348,32 @@ class TaskEditController(
             val retry = { openNew(board, jobId) }
             val priority = engine.taskDefaultPriority() ?: return@launch rulesUnavailable(retry = retry)
             val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(retry = retry)
-            val email = session.user.text("email")?.ifBlank { null } ?: session.email
-            val maker = engine.newTaskAssignees(email, board.managerRows, board.operativeRows) ?: return@launch rulesUnavailable(retry = retry)
+            val maker = engine.newTaskAssignees(makerEmail(), board.managerRows, board.operativeRows) ?: return@launch rulesUnavailable(retry = retry)
             val draft = TaskDraft(locationId = jobId, managerIds = maker.managerIds, operativeIds = maker.operativeIds, priority = priority, dueDayKey = today)
             limitTasks = board.allTasks
             open(board, null, draft, jobId)
         }
     }
+
+    /**
+     * The people lists arrived after New task opened with none (first use on a weak signal): the form offers them, and whoever
+     * makes the task is on it (`newTaskAssignees`), as when they were there from the start. What was typed stays. No answer from
+     * the rulebook: the form stays as it is, and the next board asks again.
+     */
+    suspend fun peopleCame(board: TaskBoardState.Ready) {
+        val open = _form.value?.takeIf { it.waitsForPeople && (board.managerRows.isNotEmpty() || board.operativeRows.isNotEmpty()) } ?: return
+        val maker = engine.newTaskAssignees(makerEmail(), board.managerRows, board.operativeRows) ?: return
+        val made = open.draft.copy(managerIds = maker.managerIds, operativeIds = maker.operativeIds)
+        val (managers, operatives) = people(board, made) ?: return
+        _form.update { ui ->
+            if (ui == null || !ui.waitsForPeople || ui.busy) return@update ui
+            fun TaskDraft.withMaker() = copy(managerIds = maker.managerIds, operativeIds = maker.operativeIds)
+            ui.copy(draft = ui.draft.withMaker(), opened = ui.opened.withMaker(), managers = managers, operatives = operatives)
+        }
+    }
+
+    /** The email of the person's own document first, as elsewhere. */
+    private fun makerEmail(): String = session.user.text("email")?.ifBlank { null } ?: session.email
 
     /** Every task of the organisation when New task opened: counted only when [latestTasks] has none. */
     private var limitTasks: List<JsonObject> = emptyList()
