@@ -52,6 +52,12 @@ class MaterialRequestRulesTest {
         assertEquals(listOf("sam@supplies.test", "one@other.test"), check.to)
     }
 
+    /** The two addresses of one person are one key, as the send record leaves a refused address out. */
+    @Test fun anAddressIsOneRecipientInAnySpelling() = runTest {
+        assertEquals(listOf("one@other.test", "one@other.test", ""), engine.materialRecipientEmailKeys(listOf(" One@Other.test ", "one@other.test", " ")))
+        assertEquals(emptyList<String>(), engine.materialRecipientEmailKeys(emptyList()))
+    }
+
     @Test fun theRecipientCheckRefusesInItsOwnWords() = runTest {
         val max = engine.materialOrderTypedRecipientsMax()!!
         assertEquals(3, max)

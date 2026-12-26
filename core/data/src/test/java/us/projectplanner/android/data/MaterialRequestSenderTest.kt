@@ -151,18 +151,54 @@ class MaterialRequestSenderTest {
 
     private fun statusesOf(sink: FakeSink) = sink.written.filter { "/materials/" in it.first }.map { it.second["status"] }
 
+    /** `materialRecipientEmailKey` of each address: trimmed, lower case (`MaterialRequestRulesTest` asks the real one). */
+    private val keys = mapOf("sam@supplies.test" to "sam@supplies.test", "One@Other.test" to "one@other.test", "one@other.test" to "one@other.test")
+        .map { (email, key) ->
+            JsonObject(mapOf("function" to JsonPrimitive("materialRecipientEmailKey"), "args" to JsonArray(listOf(JsonPrimitive(email))), "answer" to JsonPrimitive(key)))
+        }
+
+    /** The canned record of this order without its second recipient, in what is asked and in the answer; every other field as canned. */
+    private fun recordWithoutTheSecond(): JsonObject {
+        fun JsonObject.firstOnly() = JsonObject(this + ("recipients" to JsonArray(this["recipients"]!!.jsonArray.take(1))))
+        val call = canned["calls"]!!.jsonArray.map { it.jsonObject }.first { it["function"]!!.jsonPrimitive.content == "materialSendRecordCreateDocument" }
+        val answer = call["answer"]!!.jsonObject
+        return JsonObject(call + mapOf(
+            "args" to JsonArray(listOf(call["args"]!!.jsonArray.single().jsonObject.firstOnly())),
+            "answer" to JsonObject(answer + ("set" to answer["set"]!!.jsonObject.firstOnly())),
+        ))
+    }
+
     /**
-     * Web `MaterialsSendListSheet.proceedSend` (owner decision 3 Nov): the address is named and the lines move on. The
-     * record still names everybody it was sent for, as iOS, until the rulebook says who it should name (P784).
+     * Web `MaterialsSendListSheet.proceedSend` (owner decisions 3 Nov and 26 Dec): the address is named, the lines move on
+     * and the record, which the job's history and a wholesaler's last order read, leaves that address out and nothing else.
      */
-    @Test fun anAddressTheServiceRefusedIsNamedToTheSender() = runTest {
-        val engine = engine()
+    @Test fun anAddressTheServiceRefusedIsNamedToTheSenderAndLeftOutOfTheRecord() = runTest {
+        val engine = engine(more = keys + recordWithoutTheSecond())
         val sink = FakeSink()
         val result = sender(engine, sink, FakeTransport(oneRefused)).send(session, input())
         assertEquals(engine.missed.toString(), MaterialSendResult.Sent(recipientCount = 1, itemCount = 2, refused = listOf("one@other.test")), result)
-        val recipients = recordOf(sink).single().second["recipients"] as List<*>
-        assertEquals(listOf("sam@supplies.test", "One@Other.test"), recipients.map { (it as Map<*, *>)["email"] })
+        val record = recordOf(sink).single().second
+        assertEquals(listOf("sam@supplies.test"), (record["recipients"] as List<*>).map { (it as Map<*, *>)["email"] })
+        ids = 0
+        val whole = FakeSink().also { sender(engine(), it, FakeTransport(sentAnswer)).send(session, input()) }
+        assertEquals((recordOf(whole).single().second - "recipients").keys, (record - "recipients").keys)
+        assertEquals(recordOf(whole).single().second["lines"], record["lines"])
         assertEquals(listOf<Any?>("ordered", "ordered"), statusesOf(sink))
+    }
+
+    /** An answer that names everybody as refused leaves nobody to record. */
+    @Test fun withEverybodyNamedAsRefusedNoRecordIsWritten() = runTest {
+        val sink = FakeSink()
+        val all = MaterialEmailAnswer.Sent(sentCount = 1, failed = listOf("sam@supplies.test", "one@other.test"), deduped = false)
+        sender(engine(more = keys), sink, FakeTransport(all)).send(session, input())
+        assertTrue(recordOf(sink).isEmpty())
+    }
+
+    /** Who was refused cannot be told apart without the rulebook: no record that may name them. */
+    @Test fun withoutTheRulebooksAnswerForARefusedAddressNoRecordIsWritten() = runTest {
+        val sink = FakeSink()
+        sender(engine(), sink, FakeTransport(oneRefused)).send(session, input())
+        assertTrue(recordOf(sink).isEmpty())
     }
 
     @Test fun withNoneRefusedNobodyIsNamed() = runTest {
@@ -189,7 +225,7 @@ class MaterialRequestSenderTest {
     @Test fun theLogHoldsNoAddressIdOrServerMessage() = runTest {
         val logged = mutableListOf<String>()
         val sink = FakeSink().apply { answerAtOnce = Result.failure(IllegalStateException("No document at organizations/org1/materials/m1")) }
-        sender(engine(), sink, FakeTransport(oneRefused)) { logged += it }.send(session, input())
+        sender(engine(more = keys + recordWithoutTheSecond()), sink, FakeTransport(oneRefused)) { logged += it }.send(session, input())
         sender(engine(silent = setOf("materialSendStatusUpdate", "materialSendRecordCreateDocument")), FakeSink(), FakeTransport(sentAnswer)) { logged += it }
             .send(session, input())
         assertTrue(logged.toString(), "materials/send: addresses refused: 1" in logged)
