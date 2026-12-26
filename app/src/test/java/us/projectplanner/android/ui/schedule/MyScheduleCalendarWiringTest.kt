@@ -30,7 +30,9 @@ import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.MyScheduleState
 import us.projectplanner.android.data.MyScheduleWeeks
 import us.projectplanner.android.data.PersonTimesheetReads
+import us.projectplanner.android.data.PricedBooking
 import us.projectplanner.android.data.ReadRetries
+import us.projectplanner.android.data.ScheduleDay
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.WeekBookings
@@ -177,6 +179,21 @@ class MyScheduleCalendarWiringTest {
         assertEquals(listOf<JsonElement>(JsonPrimitive("Acme")), rig.engine.names)
         // The page asks for the day before the week too.
         assertTrue("2026-12-20" in rig.needed.last())
+    }
+
+    private fun booked(id: String, note: String?) = PricedBooking(
+        JsonObject(listOfNotNull("id" to JsonPrimitive(id), note?.let { "notes" to JsonPrimitive(it) }).toMap()),
+        "2026-12-24", JsonObject(emptyMap()), "8h", null, "07:30", "16:00",
+    )
+
+    /** Known issue #1602: the reader's note stands on the row (`parseBookingDocument.notes`); a blank one is none. */
+    @Test fun aBookingsNoteStandsOnItsRow() = runTest {
+        val rig = Rig(this)
+        val day = ScheduleDay("2026-12-24", isToday = true, leave = null, attendance = emptyList(),
+            onSite = listOf(booked("b1", "Bring keys"), booked("b2", ""), booked("b3", "  "), booked("b4", null)))
+        rig.weeks.of("2026-12-21").value = week("2026-12-21").copy(days = listOf(day))
+        rig.open()
+        assertEquals(listOf("b1" to "Bring keys", "b2" to null, "b3" to null, "b4" to null), rig.page.days.single().onSite.map { it.id to it.note })
     }
 
     /** Known issue #792: the button's words are asked for again on a Try again; the week on the screen stays. */
