@@ -1,10 +1,14 @@
 package us.projectplanner.android.rulebook
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 // The toolbox talk PDF (RULEBOOK §39 point 151, 1.188.0; web `lib/canonical/toolboxTalkPdfLayout.ts`): the same drawing steps
 // as the site audit report ([siteAuditReportLayout]), so it is drawn with the same code and the same text widths.
+
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
 
 /**
  * `toolboxTalkPdfLayout({ talk, issue, signatures, users, projectLabel, timeZone })`: every page of a talk from the library
