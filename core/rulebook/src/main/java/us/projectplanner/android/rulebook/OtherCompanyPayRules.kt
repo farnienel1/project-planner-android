@@ -10,6 +10,8 @@ import kotlinx.serialization.json.booleanOrNull
 // Pay in a second company is that company's own (RULEBOOK §7, §8, 1.189.0): somebody whose own company is another one, as
 // their timesheet, the Payrun Snapshot and Overtime read them. iOS has no wrapper yet (web's hand-off v1.189.0, steps 2, 5, 7b, 8).
 
+private fun args(vararg values: JsonElement) = JsonArray(values.toList())
+
 private suspend fun RulebookEngine.flags(function: String, inputs: List<JsonObject>): List<Boolean>? {
     if (inputs.isEmpty()) return emptyList()
     val answers = batchInTrips(inputs.map { RuleCall(function, args(it)) })
