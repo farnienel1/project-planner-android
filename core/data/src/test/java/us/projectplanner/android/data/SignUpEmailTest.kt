@@ -165,6 +165,7 @@ class SignUpEmailTest {
         "permissionLevelOf" to { _ -> JsonPrimitive("operative") },
         "invitationCreateFields" to { args -> given += args[0].jsonObject; JsonObject(args[0].jsonObject + ("isUsed" to JsonPrimitive(false))) },
         "invitationIsOperativeOnly" to { args -> JsonPrimitive(args[0].jsonObject["role"] == JsonPrimitive("operative")) },
+        "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
     )
 
     private fun reads() = Reads(found).apply { people["sam@x.test"] = ServerRead.Found(listOf(waiting)) }

@@ -574,7 +574,7 @@ class UserAdderTest {
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.adder.invite(session(), context(), invite().copy(payBasis = "hourly"), nameConfirmed = false))
         val invitation = (s.sink.batches.single().first() as SinkOp.SetDoc).fields
         assertEquals(listOf("hourly", null), listOf(invitation["payBasis"], invitation["dayRate"]))
-        assertEquals("150.0", invitation["hourlyRate"].toString())
+        assertEquals(150.0, (invitation["hourlyRate"] as Number).toDouble(), 0.0)
     }
 
     /**
