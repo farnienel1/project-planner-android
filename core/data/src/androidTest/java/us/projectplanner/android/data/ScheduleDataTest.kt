@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.organizationTimeZone
+import us.projectplanner.android.rulebook.payrollHoursResult
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -640,6 +641,20 @@ class ScheduleDataTest {
         assertNotNull("no engine answer", priced)
         assertEquals(null to null, priced!!.start to priced.end)
         assertTrue(priced.hoursLabel.isNotBlank())
+    }
+
+    /** A Saturday with its own window: My Schedule said 07:30 to 16:00, and Daily overview 07:30 to 13:00. Paid as before. */
+    @Test fun aFullDayOnASaturdayShowsThatDaysOwnHours() = runTest(timeout = 120.seconds) {
+        val policy = Json.parseToJsonElement(
+            """{"standardDayStart":"07:30","standardDayEnd":"16:00","unpaidBreakMinutes":30,"standardPaidHours":8,"breakWindowStart":"12:00","breakWindowEnd":"12:30","weekdayOutsideStandardMultiplier":1.5,"saturday":{"allHoursAtMultiplierMode":false,"allHoursMultiplier":2,"definedWindowStart":"07:30","definedWindowEnd":"13:00","countsAsStandardHours":8,"outsideWindowMultiplier":2,"sameAsSaturday":false,"breakPaid":true},"sunday":{"allHoursAtMultiplierMode":true,"allHoursMultiplier":2,"definedWindowStart":"07:30","definedWindowEnd":"16:00","countsAsStandardHours":8,"outsideWindowMultiplier":2,"sameAsSaturday":false,"breakPaid":true}}""",
+        ) as JsonObject
+        val booking = JsonObject(mapOf("id" to JsonPrimitive("b9"), "timeSlot" to JsonPrimitive("FULL DAY")))
+        val friday = sources("ada").price(booking, "2026-12-11", policy)!!
+        assertEquals("07:30" to "16:00", friday.start to friday.end)
+        val saturday = sources("ada").price(booking, "2026-12-12", policy)!!
+        assertEquals("07:30" to "13:00", saturday.start to saturday.end)
+        val asked = JsonObject(mapOf("timeSlot" to JsonPrimitive("FULL DAY"), "isBreakRemoved" to JsonPrimitive(false)))
+        assertEquals(engine.payrollHoursResult(asked, "2026-12-12", policy, zone), saturday.result)
     }
 
     @Test fun noOrganisationDocumentIsNotAnEndlessSpinner() = runTest(timeout = 120.seconds) {

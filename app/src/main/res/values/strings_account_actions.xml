@@ -24,10 +24,6 @@
     <string name="account_actions_email_not_sent">App access was given, but the set-up email was not sent: %1$s. Use Resend on their profile.</string>
     <!-- Change Super Admin (iOS changeSuperAdminPicker, pendingSuperAdminConfirmationMessage, transferSuperAdmin). -->
     <string name="super_admin_change">Change Super Admin</string>
-    <string name="super_admin_change_subtitle">Pick another administrator to take over.</string>
-    <string name="super_admin_question">Change Super Admin?</string>
-    <string name="super_admin_question_message">%1$s will become the Super Admin. You will stay an administrator. Other permission toggles stay as they are.</string>
-    <string name="super_admin_passed_on">✅ Ownership transferred. %1$s is now Super Admin.</string>
     <string name="super_admin_not_passed_on">Failed to transfer ownership: %1$s</string>
     <!-- Android only, in the words of pay_entry_unconfirmed: sent, and no answer came back, so whether it changed is not known. -->
     <string name="super_admin_unconfirmed">The connection dropped while this was being sent, so the Super Admin may already be changed. When you are back online, check who is Super Admin before you try again.</string>

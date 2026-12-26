@@ -35,7 +35,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
-import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.rulebook.HealthSafetyHubStats
 import us.projectplanner.android.rulebook.ToolboxPickerGroup
@@ -50,6 +50,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -175,6 +176,7 @@ class HealthSafetyContentTest {
     @Test fun noTalksToSignSaysSo() {
         rule.setContent { HealthSafetyContent(PageState.Ready(operativePage.copy(issues = emptyList(), pendingMine = 0, yourTalks = yourTalks(emptyList(), emptyList()))), "projects", null, onTab = {}, onBack = {}, onOpenFile = {}) }
         rule.onNodeWithTag("healthSafety.weeks").assertDoesNotExist()
+        rule.onNodeWithTag("healthSafety.toSign").assertDoesNotExist()
         rule.onNodeWithText("No talks this week").assertIsDisplayed()
     }
 
@@ -603,8 +605,8 @@ class HealthSafetyContentTest {
         }
     }
 
-    private val laddersPage = ToolboxTalkPage(ladders, "General", "Why ladders matter.", listOf("Check the feet", "Three points of contact"), uploaded = false, fileUrl = null, facts = HsTalkFacts("1", "approved"))
-    private val uploadedPage = ToolboxTalkPage(hotWorks, "Roofing", "Our own rules.", listOf("Not shown"), uploaded = true, fileUrl = "https://files.test/hot.pdf", facts = HsTalkFacts("1", "approved"))
+    private val laddersPage = ToolboxTalkPage(ladders, "General", "Why ladders matter.", listOf("Check the feet", "Three points of contact"), uploaded = false, fileUrl = null, pdf = HsTalkPdf(JsonObject(emptyMap())))
+    private val uploadedPage = ToolboxTalkPage(hotWorks, "Roofing", "Our own rules.", listOf("Not shown"), uploaded = true, fileUrl = "https://files.test/hot.pdf", pdf = HsTalkPdf(JsonObject(emptyMap())))
 
     /** iOS `HSToolboxTalkDetailView`: what a library talk says, and "Issue" from the page. */
     @Test fun aLibraryTalksPageIsReadAndIssued() {

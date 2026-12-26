@@ -107,6 +107,7 @@ class LeaveDeciderTest {
             // The other line managers' rows (canned): one for each of [peers], echoing what the decider passed.
             "leaveDecisionPeerNotices" to { a: JsonArray ->
                 val i = a[0].jsonObject
+                askedAt += "peers" to i["cancellationRequestedAtMs"]
                 JsonArray(peers.map { peer ->
                     JsonObject(mapOf(
                         "id" to JsonPrimitive("P-${i["kind"]!!.jsonPrimitive.content}-$peer"),
@@ -123,6 +124,7 @@ class LeaveDeciderTest {
             },
             "holidayDecisionNotice" to { a: JsonArray ->
                 val i = a[0].jsonObject
+                askedAt += "requester" to i["cancellationRequestedAtMs"]
                 JsonObject(mapOf(
                     "id" to JsonPrimitive("N-${i["kind"]!!.jsonPrimitive.content}-${i["holidayId"]!!.jsonPrimitive.content}"),
                     "type" to JsonPrimitive("holiday_request_approved"),
@@ -134,6 +136,9 @@ class LeaveDeciderTest {
             },
         )).filterKeys { it !in silent },
     )
+
+    /** Which request the two notices were asked about (`cancellationRequestedAtMs`). */
+    private val askedAt = mutableListOf<Pair<String, JsonElement?>>()
 
     private fun sink(cancellation: Boolean = false, requested: Boolean = cancellation) = FakeSink().apply {
         docs[path] = JsonObject(
@@ -370,6 +375,16 @@ class LeaveDeciderTest {
             assertEquals("Name of nobody|$kind|Name of u1|2026-12-21|2026-12-22|AM|u1|boss|1", row["message"]!!.jsonPrimitive.content)
             assertEquals(listOf("line_manager_peer_update", "Line manager update", "kim", "h1", "org1", "boss"), listOf("type", "title", "userId", "relatedId", "organizationId", "actorUserId").map { row[it]!!.jsonPrimitive.content })
         }
+    }
+
+    /** 1.188.0, point 80: each answer to a request to cancel is told, so both notices name the request by its own moment. */
+    @Test fun theAnswerToARequestToCancelNamesThatRequest() = runTest {
+        val sink = datedSink(cancellation = true).apply { docs[path] = JsonObject(docs[path]!! + ("cancellationRequestedAt" to JsonPrimitive(1_797_811_200_000))) }
+        decider(engine(peers = listOf("kim")), sink).decide(session, basis, "h1", LeaveDecision.KeepBooking)
+        assertEquals(listOf("requester", "peers").map { it to JsonPrimitive(1_797_811_200_000) }, askedAt.distinct())
+        askedAt.clear()
+        decider(engine(peers = listOf("kim")), datedSink()).decide(session, basis, "h1", LeaveDecision.Approve)
+        assertEquals("a request for leave", listOf("requester", "peers").map { it to JsonNull }, askedAt.distinct())
     }
 
     /** The decider's name is their own roster row's (ids compare without case), else the signed-in account's. */

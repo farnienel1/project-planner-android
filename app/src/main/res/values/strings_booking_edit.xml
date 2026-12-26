@@ -23,6 +23,8 @@
     <!-- A firm's booking (iOS SubcontractorBookingEditSheet bookedOperativesSection). -->
     <string name="booking_edit_on_site">Operatives on site</string>
     <string name="booking_edit_on_site_hint">Select who from %1$s is booked. Leave none selected for firm-wide attendance.</string>
+    <!-- The row that opens the job picker (Daily Overview's Edit booking; web's sheet says "Change this booking"). -->
+    <string name="booking_edit_change_job">Change job</string>
     <string name="booking_edit_hours">Hours</string>
     <string name="booking_edit_start">START</string>
     <string name="booking_edit_end">END</string>

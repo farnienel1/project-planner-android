@@ -32,6 +32,7 @@ import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
@@ -123,7 +124,8 @@ class OvertimeCogControllerTest {
         val online = MutableStateFlow(true)
         val dispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(testScheduler)
         val scope = CoroutineScope(backgroundScope.coroutineContext + dispatcher + job)
-        val actions = OvertimeActions(engine, session, FirestoreWriter(engine, sink, PendingWrites()), OfflineGate(engine), online)
+        val writer = FirestoreWriter(engine, sink, PendingWrites())
+        val actions = OvertimeActions(engine, session, writer, NewRecordSaver(engine, writer, scope), OfflineGate(engine), online)
         val controller = OvertimeController(engine, OvertimeChoices(engine), actions, scope, flowOf(PayLoad.Ready(page, offline = false)), online)
         backgroundScope.launch(dispatcher) { controller.state.collect { } }
         runCurrent()

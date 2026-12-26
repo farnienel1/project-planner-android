@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -472,13 +473,34 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("Annual leave adjusted for Ollie Op.").assertIsDisplayed()
     }
 
-    /** Review M1: a save held for sync shows the rulebook's `PENDING_SYNC_MESSAGE`, not "Success". */
-    @Test fun aHeldSaveShowsThePendingMessage() {
+    /** RULEBOOK §1 (1.186.0): an earlier try was the one saved. The rulebook's words, not "Success", until it is closed. */
+    @Test fun anEarlierTryThatWasSavedSaysSoInPlaceOfSuccess() {
+        var shown = 0
+        val words = "Your earlier try was saved (+2 days). Nothing was added now. To add more, make a new adjustment."
         rule.setContent {
-            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, adjustDone = AdjustDone.PendingSync("Saved on this phone. Pending sync"))
+            PersonLeaveContent(withForm(form), onBack = {}, onMonth = {}, onReport = {}, adjustDone = AdjustDone.EarlierSaved(words), onAdjustDoneShown = { shown++ })
         }
-        rule.onNodeWithText("Saved on this phone. Pending sync").assertIsDisplayed()
+        rule.onNodeWithText(words).assertIsDisplayed()
         rule.onAllNodesWithText("Success").assertCountEquals(0)
+        assertEquals(0, shown)
+        rule.onNodeWithText("OK").performClick()
+        assertEquals(1, shown)
+    }
+
+    /** Not known yet whether it was saved: said in the open form, which may be saved again. */
+    @Test fun anAnswerThatIsNotKnownYetIsSaidInTheFormWhichStaysUsable() {
+        var saved = 0
+        val words = "It is not known yet whether this adjustment was saved. Check your connection, then press Save adjustment again: it is never added twice."
+        rule.setContent {
+            PersonLeaveContent(
+                withForm(form.copy(open = true, label = "+1 day", remaining = "Remaining becomes 21 days.", told = words)),
+                onBack = {}, onMonth = {}, onReport = {}, adjust = AdjustActions(onSave = { saved++ }), adjustReason = "Long service",
+            )
+        }
+        rule.onNodeWithTag("personLeave.page").performScrollToNode(hasTestTag("personLeave.adjust.save"))
+        rule.onNodeWithTag("personLeave.adjust.told").assertTextContains(words)
+        rule.onNodeWithTag("personLeave.adjust.save").assertIsEnabled().performClick()
+        assertEquals(1, saved)
     }
 
     /** Review M2: no answer for the preview or for whether it may be saved says "Couldn't load the rules — try again". */

@@ -471,6 +471,15 @@ class MyScheduleViewModel @Inject constructor(
     /** A row of the week with what Edit booking needs: its stored booking, who is asking, its day and place. */
     private data class EditRow(val priced: PricedBooking, val booking: EditableBooking, val access: BookingAccess, val place: String)
 
+    /**
+     * [edit] on the job its booking names, when that is another one than the row's: a move to another job (Daily Overview's
+     * Edit booking) still waits to be sent. Null: no answer.
+     */
+    private suspend fun withUnsentMove(session: Session, state: MyScheduleState.Ready, edit: EditRow): EditRow? {
+        val now = bookingEditor.jobOf(edit.booking, session.timeZone, state.jobs, state.twinSmallWorks) ?: return null
+        return if (now.job == null || now.job == edit.access.job) edit else edit.copy(access = edit.access.copy(job = now.job), place = now.place)
+    }
+
     private fun editRow(state: MyScheduleState.Ready, bookingId: String, labour: Boolean): EditRow? {
         val viewer = state.viewer ?: return null
         val priced = state.days.asSequence()
@@ -576,7 +585,13 @@ class MyScheduleViewModel @Inject constructor(
     private suspend fun open(bookingId: String, labour: Boolean) {
         val (data, state) = shown ?: return
         val session = session ?: return
-        val edit = editRow(state, bookingId, labour)?.let { it.copy(booking = bookingEditor.withUnsentEdits(session, it.booking)) } ?: return
+        val row = editRow(state, bookingId, labour) ?: return
+        val booking = bookingEditor.withUnsentEdits(session, row.booking)
+        val edit = if (booking == row.booking) row else withUnsentMove(session, state, row.copy(booking = booking))
+        if (edit == null) {
+            post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE))
+            return
+        }
         val dayKey = edit.priced.dayKey
         // No answer for the day's rules: the screen says so rather than opening an editor that would guess.
         val policy = state.policies[dayKey]

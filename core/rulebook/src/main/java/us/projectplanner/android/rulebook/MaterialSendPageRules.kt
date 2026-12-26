@@ -70,17 +70,19 @@ suspend fun RulebookEngine.materialSendLineQuantityFields(lines: List<JsonObject
     return batchInTrips(quantities.map { RuleCall("materialSendLineQuantityFields", args(it)) }).map { it.valueOrNull() as? JsonObject ?: return null }
 }
 
-/** `materialDraftSend`'s answer: [show] the banner, and the day ([dayKey]) and lines ([lineIds]) its Send list opens with. */
+/** `materialDraftSend`'s answer: [show] the banner, and the day ([dayKey]) it goes to with only its drafts ([lineIds]) ticked. */
 data class MaterialDraftSend(val show: Boolean, val dayKey: String, val lineIds: List<String>)
 
 /**
  * `materialDraftSend({ lines, selectedDayKey })` (1.169.0, P692): a job's "Draft ready to send" shows while any line of
- * the job is a draft, on any day, and opens the day on screen with that day's lines ticked. [lines] is every line of the
- * job as its reader gives it. Null without an answer. iOS: none yet (`MaterialsDraftSendBanner`, `materialsForSend`).
+ * the job is a draft, on any day. From 1.187.0 it goes to the nearest day with a draft (the earlier of two as near; the
+ * first with no day chosen) and only that day's drafts are ticked; a draft without a day is in no day's list. [lines] is
+ * every line of the job as its reader gives it. Null without an answer. iOS: none yet (`MaterialsDraftSendBanner`,
+ * `materialsForSend`).
  */
-suspend fun RulebookEngine.materialDraftSend(lines: List<JsonObject>, selectedDayKey: String): MaterialDraftSend? {
+suspend fun RulebookEngine.materialDraftSend(lines: List<JsonObject>, selectedDayKey: String?): MaterialDraftSend? {
     val rows = lines.map { line -> JsonObject(listOf("id", "dayKey", "status").associateWith { line[it] ?: JsonNull }) }
-    val input = JsonObject(mapOf("lines" to JsonArray(rows), "selectedDayKey" to JsonPrimitive(selectedDayKey)))
+    val input = JsonObject(mapOf("lines" to JsonArray(rows), "selectedDayKey" to (selectedDayKey?.let(::JsonPrimitive) ?: JsonNull)))
     val answer = call("materialDraftSend", args(input)).valueOrNull() as? JsonObject ?: return null
     return MaterialDraftSend(
         show = (answer["show"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null,
@@ -88,6 +90,9 @@ suspend fun RulebookEngine.materialDraftSend(lines: List<JsonObject>, selectedDa
         lineIds = (answer["lineIds"] as? JsonArray)?.map { it.asText() ?: return null } ?: return null,
     )
 }
+
+/** `MATERIAL_NO_DATE_TEXT` (1.187.0): "No date", the heading of the lines with no day at all, below the days. iOS: none yet. */
+suspend fun RulebookEngine.materialNoDateText(): String? = constant("MATERIAL_NO_DATE_TEXT").valueOrNull().asText()
 
 /** `materialSendRetryStep`'s answer: try again after [Retry.afterMillis], or stop (`offline`: the online-only words). */
 sealed interface MaterialSendRetryStep {

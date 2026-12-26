@@ -67,7 +67,7 @@ class BookingLeaveNoticesTest {
                     JsonObject(mapOf(
                         "id" to JsonPrimitive("N-$account".uppercase()),
                         "title" to JsonPrimitive("You've Been Booked"),
-                        "message" to JsonPrimitive("${text(i["bookedBy"])} booked you for C123 Station Rd on ${sorted.joinToString(", ")}."),
+                        "message" to JsonPrimitive("${text(i["bookedBy"])} booked you for ${text((i["place"] as? JsonObject)?.get("customLocationName")) ?: "C123 Station Rd"} on ${sorted.joinToString(", ")}."),
                         "dayKey" to (sorted.firstOrNull()?.let(::JsonPrimitive) ?: JsonNull),
                         "relatedId" to ((i["job"] as? JsonObject)?.get("id") ?: JsonNull),
                         "recipientUserId" to JsonPrimitive(account),
@@ -92,8 +92,9 @@ class BookingLeaveNoticesTest {
         "holidayRequestNotice" to { a ->
             val i = a[0].jsonObject
             val cancellation = i["cancellation"]?.jsonPrimitive?.content == "true"
+            val request = i["cancellationRequestedAtMs"]!!.jsonPrimitive.content.takeIf { it != "null" }?.let { "-$it" }.orEmpty()
             JsonObject(mapOf(
-                "id" to JsonPrimitive("L-${text(i["holidayId"])}-${text(i["approverUserId"])}-$cancellation".uppercase()),
+                "id" to JsonPrimitive("L-${text(i["holidayId"])}-${text(i["approverUserId"])}-$cancellation$request".uppercase()),
                 "title" to JsonPrimitive(if (cancellation) "Annual Leave Cancellation" else "Annual Leave Request"),
                 "message" to JsonPrimitive("${text(i["requesterName"]) ?: "Someone"} requested annual leave ${text(i["startDayKey"])} – ${text(i["endDayKey"])}. Tap to review."),
                 "dayKey" to JsonNull,
@@ -232,6 +233,16 @@ class BookingLeaveNoticesTest {
     )
 
     // MARK: - Bookings
+
+    /** 1.188.0, point 66: a manager's booking on no job names its place, and opens no job. */
+    @Test fun aManagersBookingOffAJobNamesItsPlace() = runTest {
+        val place = JsonObject(mapOf("locationType" to JsonPrimitive("custom"), "customLocationName" to JsonPrimitive("Yard")))
+        assertEquals(NoticeReport(written = 1), notices().bookingCreated(save(BookedPerson("op-bob", listOf("2026-12-14"))).copy(job = null, jobCatalogue = null, place = place)))
+        val fields = sink.sets.single().second
+        assertEquals("Sam Lee booked you for Yard on 2026-12-14.", fields["message"])
+        assertEquals("uid-bob" to null, fields["userId"] to fields["relatedId"])
+        assertFalse(fields.containsKey("catalogue"))
+    }
 
     @Test fun eachBookedPersonGetsOneRowWithTheRulebooksWordsAndNoMetadata() = runTest {
         val report = notices().bookingCreated(save(
@@ -412,6 +423,23 @@ class BookingLeaveNoticesTest {
             sink.sets.map { it.first },
         )
         assertEquals("Annual Leave Cancellation", sink.sets.last().second["title"])
+    }
+
+    /** 1.188.0, point 80: asking again to cancel the same leave is a new notice, also when it was held through a restart. */
+    @Test fun eachRequestToCancelIsANoticeOfItsOwn() = runTest {
+        notices().leaveRequested(leave(cancellation = true).copy(cancellationRequestedAtMs = 1_000), pendingSync = false)
+        notices().leaveRequested(leave(cancellation = true).copy(cancellationRequestedAtMs = 2_000), pendingSync = true)
+        assertEquals(listOf(2_000L), DeferredLeaveNoticeQueue(MemoryOutboxFile(queueFile.text)).all().map { it.cancellationRequestedAtMs })
+        notices().settled("H-1", "o1", confirmed = true)
+        testScheduler.runCurrent()
+        assertEquals(listOf("L-H-1-UID-MGR-TRUE-1000", "L-H-1-UID-MGR-TRUE-2000").map { "organizations/o1/notifications/$it" }, sink.sets.map { it.first })
+    }
+
+    /** One this phone kept before the update names no request: it still goes out. */
+    @Test fun aNoticeHeldBeforeTheUpdateIsStillRead() = runTest {
+        notices().leaveRequested(leave(cancellation = true), pendingSync = true)
+        assertFalse("cancellationRequestedAtMs" in queueFile.text!!)
+        assertEquals(listOf(leave(cancellation = true)), DeferredLeaveNoticeQueue(MemoryOutboxFile(queueFile.text)).all())
     }
 
     @Test fun heldNoticesSurviveARestart() = runTest {

@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,12 +23,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.AccountsOnEmail
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.LineManagerOptions
@@ -37,6 +40,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseUserDocument
+import us.projectplanner.android.rulebook.personAccessChange
 
 /**
  * Edit user's and Change user type's writes (parity A56, A60) against canned rulebook answers. `user-edit-canned.json`
@@ -263,6 +267,39 @@ class UserEditorTest {
         assertTrue(s.editor.save(session(), UserEdit(loaded(s.engine, operative), active = false)) is UserEditSave.Failed)
         advanceUntilIdle()
         assertEquals(emptyList<Pair<JsonObject, Int>>(), told)
+    }
+
+    /** A delete pressed again: they come off the jobs that named them then, and one that names them only now is left. */
+    @Test
+    fun somebodyDeletedComesOffTheGivenJobsAlone() = runTest {
+        var jobsRead = true
+        val listener = object : PlannedListener by Jobs(emptyMap()) {
+            private val all = Jobs(mapOf("projects" to listOf("p1", "p2").map { StoredDocument(it, json("""{"managerIds":["o1"]}""")) }))
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+                if (jobsRead) all.listen(organizationId, queries, dateFromMs) else flowOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1))
+        }
+        val engine = CannedEngine(mapOf<String, (JsonArray) -> JsonElement>(
+            "changeRemovesJobManager" to { _ -> JsonPrimitive(true) },
+            "jobManagerRemovalWrites" to { a ->
+                JsonArray(a[0].jsonObject.getValue("jobs").jsonArray.map { job ->
+                    json("""{"path":"organizations/org1/projects/${job.jsonObject["id"]!!.jsonPrimitive.content}","set":{},"remove":["managerIds"]}""")
+                })
+            },
+            "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
+            "writeMetadataFields" to { _ -> json("""{"updatedBy":"a1","updatedFrom":"android"}""") },
+        ))
+        val sink = FakeSink()
+        val editor = UserEditor(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), listener, MutableStateFlow(true), readWaitMillis = 1_000)
+        val page = loaded(Canned(canned.map { it.jsonObject }), operative)
+        val gone = personAccessChange("delete")
+        val nobody = AccountsOnEmail(emptyList(), null)
+        assertEquals(setOf("organizations/org1/projects/p1", "organizations/org1/projects/p2"), editor.naming(session(), page, gone, nobody))
+        assertTrue("only looked at", sink.batches.isEmpty())
+        assertEquals(UserEditSave.Saved(), editor.remove(session(), page, gone, nobody, only = setOf("organizations/org1/projects/p1")))
+        assertEquals(listOf(listOf("organizations/org1/projects/p1")), sink.batches.map { batch -> batch.map { it.path } })
+        assertEquals(UserEditSave.NothingToSave, editor.remove(session(), page, gone, nobody, only = emptySet()))
+        jobsRead = false
+        assertEquals("not read is not none", null, editor.naming(session(), page, gone, nobody))
     }
 
     @Test

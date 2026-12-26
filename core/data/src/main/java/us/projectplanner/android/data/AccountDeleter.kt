@@ -14,6 +14,8 @@ import us.projectplanner.android.rulebook.accountDeletionPath
 import us.projectplanner.android.rulebook.accountHandoverRequiredMessage
 import us.projectplanner.android.rulebook.organizationDeleteConfirmation
 import us.projectplanner.android.rulebook.organizationDeleteConfirmationError
+import us.projectplanner.android.rulebook.ownCompanyIsAnother
+import us.projectplanner.android.rulebook.text
 
 /** An organisation deleted with the account; its name must be typed (iOS `AccountDeletionClient.CompanyToDelete`). */
 data class CompanyToDelete(val orgId: String, val orgName: String)
@@ -23,8 +25,11 @@ sealed interface DeletionStart {
     /** Only the account is deleted: DELETE and the current password. */
     data object Delete : DeletionStart
 
-    /** `handover_required`: [message] in red and no Delete button. */
-    data class Handover(val message: String) : DeletionStart
+    /**
+     * `handover_required`: [message] in red and no Delete button. [change]: who may take over, as "Change Super Admin" offers
+     * it on Edit user; null where it does not (a second company: their own record is the other one's).
+     */
+    data class Handover(val message: String, val change: SuperAdminChange? = null) : DeletionStart
 
     /** `delete_with_company`: [message] and a company-name field for [company]. */
     data class WithCompany(val message: String, val company: CompanyToDelete) : DeletionStart
@@ -41,8 +46,8 @@ sealed interface DeletionOutcome {
     /** Red text under the form; the person may change what they typed and press again. */
     data class Refused(val message: String) : DeletionOutcome
 
-    /** The server says hand over super admin first: [message] in red, the Delete button goes. */
-    data class Handover(val message: String) : DeletionOutcome
+    /** The server says hand over super admin first, of [organizationId], called [organizationName]: [message] in red, the Delete button goes. */
+    data class Handover(val message: String, val organizationId: String? = null, val organizationName: String? = null) : DeletionOutcome
 
     /** The server names organisations deleted with the account whose name is missing: ask for each one. */
     data class CompanyNamesNeeded(val message: String, val companies: List<CompanyToDelete>) : DeletionOutcome
@@ -142,12 +147,22 @@ class AccountDeleter(
         return when (engine.accountDeletionPath(person, roster, org)) {
             null -> DeletionStart.RulesUnavailable
             AccountDeletionPath.DELETE -> DeletionStart.Delete
-            AccountDeletionPath.HANDOVER_REQUIRED ->
-                engine.accountHandoverRequiredMessage()?.let { DeletionStart.Handover(it) } ?: DeletionStart.RulesUnavailable
+            AccountDeletionPath.HANDOVER_REQUIRED -> handover(uid, viewerDocument, roster, organizationId, organization) ?: DeletionStart.RulesUnavailable
             AccountDeletionPath.DELETE_WITH_COMPANY ->
                 engine.accountDeleteWithCompanyMessage()?.let { DeletionStart.WithCompany(it, CompanyToDelete(organizationId, organizationName)) }
                     ?: DeletionStart.RulesUnavailable
         }
+    }
+
+    /** The sentence and who may take over, with Edit user's own list and checks ([superAdminOffer]). Null: no answer. */
+    private suspend fun handover(
+        uid: String, viewerDocument: JsonObject, roster: List<JsonObject>, organizationId: String, organization: JsonObject?,
+    ): DeletionStart.Handover? {
+        val message = engine.accountHandoverRequiredMessage() ?: return null
+        val me = JsonObject(viewerDocument + ("id" to JsonPrimitive(uid)))
+        if (engine.ownCompanyIsAnother(organizationId, homeOrganizationOf(me)) ?: return null) return DeletionStart.Handover(message)
+        val offer = superAdminOffer(engine, me, me, organization?.text("creatorUserId"), roster, organizationId) ?: return null
+        return DeletionStart.Handover(message, offer.change)
     }
 
     /**
@@ -213,7 +228,7 @@ class AccountDeleter(
             null -> DeletionOutcome.RulesUnavailable
             AccountDeletionAnswer.Deleted -> DeletionOutcome.Deleted
             is AccountDeletionAnswer.Error -> if (answer.ambiguous) deletedIfTheLoginIsGone(answer.message) else DeletionOutcome.Refused(answer.message)
-            is AccountDeletionAnswer.HandoverRequired -> DeletionOutcome.Handover(answer.message)
+            is AccountDeletionAnswer.HandoverRequired -> DeletionOutcome.Handover(answer.message, answer.organizationId, answer.organizationName)
             is AccountDeletionAnswer.CompanyNamesRequired ->
                 DeletionOutcome.CompanyNamesNeeded(answer.message, answer.organizations.map { CompanyToDelete(it.organizationId, it.organizationName) })
         }

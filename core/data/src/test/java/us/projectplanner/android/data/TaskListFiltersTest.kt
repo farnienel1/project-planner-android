@@ -86,8 +86,13 @@ class TaskListFiltersTest {
             "taskCopyText" -> s(args[0].jsonPrimitive.content.replace("{query}", args[1].jsonObject["query"]!!.jsonPrimitive.content))
             // The stand-in keeps a row whose title is the words typed; the real matching is checked on the emulator.
             "taskSearch" -> JsonArray(args[0].jsonArray.filter { it.jsonObject["title"] == args[1] })
-            // The stand-in drops the project once everything has loaded; the real judging is checked on the emulator.
-            "pruneTaskFilters" -> if (args[1].jsonObject["loaded"] == JsonPrimitive(true)) JsonObject(args[0].jsonObject + ("projectId" to s(""))) else args[0]
+            // The stand-in drops the project once everything has loaded, and "Assigned to" when it is given the people; the
+            // real judging is checked on the emulator.
+            "pruneTaskFilters" -> {
+                val offered = args[1].jsonObject
+                val dropped = listOf("projectId") + if ("personKeys" in offered) listOf("assigneeKey") else emptyList()
+                if (offered["loaded"] == JsonPrimitive(true)) JsonObject(args[0].jsonObject + dropped.associateWith { s("") }) else args[0]
+            }
             else -> null
         }
 
@@ -192,14 +197,15 @@ class TaskListFiltersTest {
         assertTrue(engine.argsOf("filterTasks").any { it[1].jsonObject["projectId"] == JsonPrimitive("gone") })
     }
 
-    /** RULEBOOK 1.179.0 §34 (P154), as the website: every job, and whoever assigned any task the person can see; no person keys. */
+    /** RULEBOOK 1.179.0 §34 (P154), every job, whoever assigned any task the person can see, and the people "Assigned to" may be. */
     @Test fun whatIsNoLongerOfferedIsTheRulebooksAnswer() = runTest {
         val engine = Recording()
         val stored = TaskFilterSet(projectId = "gone", creatorKey = "p:bo", assigneeKey = "p:left", due = "week")
-        assertEquals(stored.copy(projectId = ""), TaskListFilters(engine, zone).offered(board.copy(listsLoaded = true), stored))
+        assertEquals(stored.copy(projectId = "", assigneeKey = ""), TaskListFilters(engine, zone).offered(board.copy(listsLoaded = true), stored))
         val (filters, offered) = engine.argsOf("pruneTaskFilters").single().map { it.jsonObject }
         assertEquals(stored.json(), filters)
-        assertEquals(setOf("loaded", "locations", "creators"), offered.keys)
+        assertEquals(setOf("loaded", "locations", "creators", "personKeys"), offered.keys)
+        assertEquals("the board's people", JsonObject(mapOf("u-al" to JsonPrimitive("p:al"))), offered["personKeys"])
         assertEquals(JsonPrimitive(true), offered["loaded"])
         assertEquals(mapOf("j1" to "project", "s1" to "smallWorks"), offered.getValue("locations").jsonArray.associate { it.jsonObject.text("id") to it.jsonObject.text("kind") })
         assertEquals(listOf("p:bo"), offered.getValue("creators").jsonArray.map { it.jsonObject.text("value") })

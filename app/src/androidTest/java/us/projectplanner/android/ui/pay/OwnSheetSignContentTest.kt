@@ -202,6 +202,21 @@ class OwnSheetSignContentTest {
         rule.onNodeWithTag("pay.sheet.managerSigned").assertDoesNotExist()
     }
 
+    /** RULEBOOK §8 (1.189.0): days without a rate are said before the signature and never hold it back. */
+    @Test fun daysWithNoRateAreSaidBeforeSigning() {
+        val note = "Rate not set for 2 days, so the total does not include them."
+        val drawings = mutableListOf<String>()
+        var shown by mutableStateOf(page.copy(rateNote = note))
+        rule.setContent { SignTimesheetContent(shown, "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi(), onBack = {}, onSign = { drawings += it }) }
+        onPage("pay.sign.rateNote")
+        rule.onNode(hasText(note) and (hasTestTag("pay.sign.rateNote") or hasAnyAncestor(hasTestTag("pay.sign.rateNote"))), useUnmergedTree = true).assertExists()
+        draw()
+        onPage("pay.sign.confirm").assertIsEnabled().performClick()
+        assertEquals(1, drawings.size)
+        shown = page
+        rule.onNodeWithTag("pay.sign.rateNote").assertDoesNotExist()
+    }
+
     @Test fun thePageShowsWhatIsApprovedAndSignsOnlyWithADrawing() {
         val drawings = mutableListOf<String>()
         rule.setContent { SignTimesheetContent(page, "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi(), onBack = {}, onSign = { drawings += it }) }
@@ -417,14 +432,14 @@ class OwnSheetSignContentTest {
     @Test fun thePageStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val mixed = changes.copy(rows = listOf(change(1), change(2, "red", "Removed"), change(3, "green", "Added"), change(4)))
         rule.showUnderEachCondition(content = {
-            SignTimesheetContent(page.copy(changes = mixed), "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi("s", message = "Couldn't load the rules — try again"), onBack = {}, onSign = {}, held = "Loading bookings…")
+            SignTimesheetContent(page.copy(changes = mixed, rateNote = "Rate not set for 2 days, so the total does not include them."), "1–15 Dec 2026", counterSigned = true, ui = SheetSignUi("s", message = "Couldn't load the rules — try again"), onBack = {}, onSign = {}, held = "Loading bookings…")
         }) { condition ->
-            for (tag in listOf("period", "hours", "priceWork", "expenses", "total", "changes.row.0", "changes.row.1", "changes.row.2", "signingAs", "statement", "message", "held", "confirm")) {
+            for (tag in listOf("period", "hours", "priceWork", "expenses", "total", "changes.row.0", "changes.row.1", "changes.row.2", "rateNote", "signingAs", "statement", "message", "held", "confirm")) {
                 onPage("pay.sign.$tag").assertUsable()
                 rule.assertTextsNotCut("pay.sign.$tag")
             }
             onPage("pay.sign.pad").assertUsable()
-            if (condition.dark) for (tag in listOf("signingAs", "statement", "message", "held")) onPage("pay.sign.$tag").assertStandsOutInDark()
+            if (condition.dark) for (tag in listOf("rateNote", "signingAs", "statement", "message", "held")) onPage("pay.sign.$tag").assertStandsOutInDark()
         }
     }
 

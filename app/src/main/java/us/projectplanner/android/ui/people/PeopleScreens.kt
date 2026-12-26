@@ -211,7 +211,7 @@ internal fun RosterContent(
     var filtering by rememberSaveable { mutableStateOf(false) }
     // Back on the page with the sheet open: not before the list, which brings its fields, or it would say the rules gave no answer.
     if (filtering && find != null && ready != null) {
-        PeopleFilterOptions(ready.find.sheet, managers, find.field, find.text, find::filterField, find::filterText) { filtering = false }
+        PeopleFilterOptions(ready.find.sheet, managers, find.field, find.text, find::filterField, find::filterText, pending = pressed?.segment == RosterSegment.Pending.key) { filtering = false }
     }
     val loading = stringResource(if (managers) R.string.people_managers_loading else R.string.people_operatives_loading)
     PPPage(
@@ -559,15 +559,21 @@ private fun RowDeleteDialogs(binding: RowDeleteBinding, tag: String) {
 
 /**
  * What a delete left behind, or could not keep, under the title of iOS's two alerts for it, "Deleted" (`PersonDeleteStopped`,
- * `userStore.deleteNotice`). [UserDeleteNoticeHost] shows it over whatever page is open.
+ * `userStore.deleteNotice`). [UserDeleteNoticeHost] shows it over whatever page is open. While it is not known yet
+ * whether they were deleted the words stand without a title; a refusal that came late has iOS's "Could not delete".
  */
 @Composable
-internal fun ManageUsersDeleteNotice(notice: String, onShown: () -> Unit) {
+internal fun ManageUsersDeleteNotice(notice: String, end: UserDeleteNotices.End = UserDeleteNotices.End.DELETED, onShown: () -> Unit) {
     if (LocalAppLockCovering.current) return
+    val title = when (end) {
+        // iOS `.alert("Deleted", …)`.
+        UserDeleteNotices.End.DELETED -> R.string.manage_users_deleted_title
+        UserDeleteNotices.End.NOT_DELETED -> R.string.manage_users_delete_failed_title
+        UserDeleteNotices.End.UNKNOWN -> null
+    }
     AlertDialog(
         onDismissRequest = onShown,
-        // iOS `.alert("Deleted", …)`.
-        title = { Text(stringResource(R.string.manage_users_deleted_title)) },
+        title = title?.let { { Text(stringResource(it)) } },
         text = { Text(notice, modifier = Modifier.testTag("manageUsers.deleteNotice")) },
         confirmButton = {
             TextButton(onClick = onShown, modifier = Modifier.testTag("manageUsers.deleteNoticeOk")) { Text(stringResource(R.string.edit_user_ok)) }
@@ -838,7 +844,8 @@ private fun LazyListScope.accountTypeSyncItem(sync: AccountTypeSyncUi, tag: Stri
 }
 
 /**
- * iOS `usersMissingPayRateNotice`: "N self-employed people need a pay rate" with a banknote (`Payments`), the rulebook's
+ * iOS `usersMissingPayRateNotice`: "N self-employed people need a pay rate" ("N people" while nobody has chosen the type of one
+ * of them here, as web) with a banknote (`Payments`), the rulebook's
  * `PAY_RATE_REQUIRED_MESSAGE`, then the names. Nothing until the pay the people show is known (the private-pay
  * overlay read) or when nobody is missing a rate; "Couldn't load the rules — try again" when the engine had no answer.
  * Each name opens Edit user, as iOS.
@@ -846,7 +853,8 @@ private fun LazyListScope.accountTypeSyncItem(sync: AccountTypeSyncUi, tag: Stri
 private fun LazyListScope.payRateItem(pay: PayRateUi, tag: String, onOpen: (String) -> Unit) {
     when (pay) {
         is PayRateUi.Shown -> item {
-            Notice(pluralStringResource(R.plurals.people_missing_pay_rate, pay.people.size, pay.people.size), pay.message, pay.people, "$tag.usersMissingPayRate", Icons.Rounded.Payments, onOpen)
+            val title = if (pay.typeNotSet) R.plurals.people_missing_pay_rate_type_not_set else R.plurals.people_missing_pay_rate
+            Notice(pluralStringResource(title, pay.people.size, pay.people.size), pay.message, pay.people, "$tag.usersMissingPayRate", Icons.Rounded.Payments, onOpen)
         }
         PayRateUi.RulesUnavailable -> item {
             NoRulesNotice("$tag.usersMissingPayRate", Icons.Rounded.Payments)
@@ -1151,7 +1159,8 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
             ProfilePay.NotLoaded -> add(Detail(Icons.Rounded.Work, stringResource(R.string.person_employment_and_rate), stringResource(R.string.person_pay_not_loaded), "pay"))
             is ProfilePay.Shown -> {
                 // `employmentType` is the rulebook's `normalizeEmploymentType` answer ("paye" or "self_employed").
-                val employment = when (pay.employmentType) {
+                // Nobody has chosen one in this company for somebody of another: "Not set" (1.189.0).
+                val employment = pay.typeNotSet ?: when (pay.employmentType) {
                     "paye" -> stringResource(R.string.person_employment_paye)
                     else -> stringResource(R.string.person_employment_self_employed)
                 }
@@ -1160,8 +1169,7 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
                     if (pay.basis == "hourly") add(Detail(Icons.Rounded.CurrencyPound, stringResource(R.string.person_hourly_rate), stringResource(R.string.person_rate_per_hour, rate), "rate"))
                     else add(Detail(Icons.Rounded.CurrencyPound, stringResource(R.string.person_day_rate), stringResource(R.string.person_rate_per_day, rate), "rate"))
                 }
-                // Another company's rate is not shown: this says where it is changed (`homeCompanyEditRefusal`, 1.184.0, P811).
-                pay.elsewhereMessage?.let { add(Detail(Icons.Rounded.CurrencyPound, stringResource(R.string.person_pay_rate), it, "payElsewhere")) }
+                pay.rateNotSet?.let { add(Detail(Icons.Rounded.CurrencyPound, stringResource(R.string.person_pay_rate), it, "rate")) }
             }
         }
         add(Detail(Icons.Rounded.Groups, stringResource(R.string.person_line_manager), p.lineManager, "lineManager"))
@@ -1175,8 +1183,8 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(row.label, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
-                    // iOS `ManageUserDetailStaticRow`: 13 medium, at most two lines; the sentence about the pay whole.
-                    Text(row.value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = if (row.key == "payElsewhere") Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                    // iOS `ManageUserDetailStaticRow`: 13 medium, at most two lines.
+                    Text(row.value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

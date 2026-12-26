@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -20,9 +21,12 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.memberNamesCollection
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseMemberNames
+import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parsePayProfiles
+import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.payProfileReadPlan
 import us.projectplanner.android.rulebook.payRunsOverlapping
+import us.projectplanner.android.rulebook.personPayProfileIdsEach
 import us.projectplanner.android.rulebook.reportReadsCheck
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
@@ -72,8 +76,9 @@ class WeeklyReportLists(
  *
  * Every list must be the server's whole answer. One that is still the phone's copy, or was refused, stops the report
  * after [waitMs]: a report never leaves out a figure without saying so. Whose timesheets are read is
- * `weeklyReportTimesheetReads`. Whether the bookings, jobs, leave, bank holidays, pay-rate history, approved clashes,
- * people and timesheets that were read are enough is `reportReadsCheck`, which names what is missing. Somebody the server
+ * `weeklyReportTimesheetReads`. Whether the company's settings, bookings, jobs, operatives, sub contractors, leave, bank
+ * holidays, pay-rate history, approved clashes, people and timesheets that were read are enough is `reportReadsCheck`,
+ * which names what is missing (the list of people itself has no sentence: `WEEKLY_REPORT_GENERATE_FAILED_MESSAGE`). Somebody the server
  * refuses is left out and named in the report ([unreadInput], `weeklyReportUnreadNotice`). Bookings are loaded from the
  * first pay run that touches the range ([needDays]), so a signed sheet is checked against its whole run. Two reads never
  * stop it, as on web and iPhone: the names of deleted people (P621) and this company's own names for its people ([named]).
@@ -124,7 +129,9 @@ class WeeklyReportGenerator(
         val now = nowMs()
         val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
 
-        val document = whole(wait, lists.organization).items.firstOrNull() ?: notRead()
+        // Without its settings nothing else can be worked out: said at once.
+        val document = wholeOrNull(wait, lists.organization)?.items?.firstOrNull()
+            ?: throw Stop(engine.reportReadsCheck(settingsFailed = true)?.message?.let(WeeklyReportResult::Stopped) ?: WeeklyReportResult.RulesUnavailable)
         val organization = engine.weeklyReportOrganization(document, now) ?: rules()
         val invoicing = organization["invoicing"] as? JsonObject ?: rules()
         val runs = engine.payRunsOverlapping(range, invoicing, zone) ?: rules()
@@ -135,16 +142,16 @@ class WeeklyReportGenerator(
         val bookings = async { covering(wait, lists.bookings, from) }
         val managerBookings = async { covering(wait, lists.managerBookings, from) }
         val subcontractorBookings = async { covering(wait, lists.subcontractorBookings, from) }
-        val subcontractors = async { whole(wait, lists.subcontractors) }
+        val subcontractors = async { wholeOrNull(wait, lists.subcontractors) }
         val jobs = async { wholeOrNull(wait, lists.jobs) }
         val leave = async { wholeOrNull(wait, lists.leave) }
-        val operatives = async { whole(wait, lists.operatives) }
+        val operatives = async { wholeOrNull(wait, lists.operatives) }
         val users = async { stored(wait, lists.users) }
         val bankHolidays = async { bankHolidays(wait, document, range) }
         val memberNames = async { reads.collection(orgId, engine.memberNamesCollection() ?: rules()) }
         val roster = roster(users.await(), document)
         val unread = async { readUnreadPeople(reads, orgId, roster.unread) }
-        val people = named(people(wait, roster.documents, operatives.await().stored, document, viewer), memberNames.await())
+        val people = named(people(wait, roster.documents, operatives.await()?.stored.orEmpty(), document, viewer), memberNames.await())
 
         val timesheetUsers = builder.timesheetUsers(people.users) ?: rules()
         val wanted = engine.weeklyReportTimesheetReads(JsonObject(mapOf(
@@ -162,12 +169,15 @@ class WeeklyReportGenerator(
         val usersById = people.users.associateBy { it.text("id") }
         val decisions = approvals.await()
         if (decisions is ReportClashDecisions.RulesUnavailable) rules()
-        // Null: the server did not give them whole in time, so all there is of them is the phone's own copy.
+        // Null: the server did not give them whole in time, so all there is of them is the phone's own copy. Nothing worked
+        // out above without the operatives is used: the check below stops the report.
         val labour = bookings.await()
         val site = managerBookings.await()
         val firms = subcontractorBookings.await()
         val work = jobs.await()
         val off = leave.await()
+        val catalogue = operatives.await()
+        val firmNames = subcontractors.await()
         val holidays = bankHolidays.await()
         val missing = unread.await().takeIf { it.isNotEmpty() }?.let { unreadInput(it, people, memberNames.await(), formerPeople.await(), labour, site, off, range) }
         val check = engine.reportReadsCheck(
@@ -175,12 +185,14 @@ class WeeklyReportGenerator(
             payRateHistoryFailed = history.await() == null,
             clashApprovalsFailed = decisions is ReportClashDecisions.Failed,
             bookingsFailed = listOf(labour, site, firms, work).any { it == null },
+            operativesFailed = catalogue == null,
+            subcontractorsFailed = firmNames == null,
             leaveFailed = off == null,
             bankHolidaysFailed = holidays == null,
             payFailedNames = missing?.let { engine.weeklyReportUnreadNames(it) ?: rules() }.orEmpty(),
         ) ?: rules()
         if (!check.ready) throw Stop(check.message?.let(WeeklyReportResult::Stopped) ?: WeeklyReportResult.RulesUnavailable)
-        if (labour == null || site == null || firms == null || work == null || off == null || holidays == null) notRead()
+        if (labour == null || site == null || firms == null || work == null || catalogue == null || firmNames == null || off == null || holidays == null) notRead()
 
         builder.build(
             range,
@@ -192,7 +204,7 @@ class WeeklyReportGenerator(
                 managerBookings = site.items,
                 subcontractorBookings = firms.items,
                 bookingsCoverFromDayKey = listOf(labour, site).maxOf { coveredFrom(it) ?: rules() },
-                subcontractors = subcontractors.await().items,
+                subcontractors = firmNames.items,
                 jobs = work.items,
                 leave = off.items,
                 bankHolidayDayKeys = holidays,
@@ -206,9 +218,6 @@ class WeeklyReportGenerator(
             now,
         )
     }
-
-    /** The list once the server has given all of it; stops when it does not. */
-    private suspend fun whole(wait: Long, list: Flow<Live?>): Live.Rows = wholeOrNull(wait, list) ?: notRead()
 
     /** The list once the server has given all of it, or null when it does not in time. */
     private suspend fun wholeOrNull(wait: Long, list: Flow<Live?>): Live.Rows? {
@@ -305,21 +314,44 @@ class WeeklyReportGenerator(
 
     /**
      * The people with their own pay. The `privatePay` switch must be the server's answer; while it is on, every pay
-     * profile is read whole (`payProfileReadPlan` is `all` for everyone this page opens for). Anything less is "the pay
-     * could not be read", never a rate from a document without its pay.
+     * profile is read whole (`payProfileReadPlan` is `all` for everyone this page opens for). While it is off only the
+     * people whose own company is another one have theirs here on a profile (RULEBOOK §8, 1.189.0; web `companyPayProfileOf`),
+     * and only theirs are read ([visitorsPay]). Anything less is "the pay could not be read", never a rate from a document
+     * without its pay, nor "Rate not set".
      */
     private suspend fun people(
         wait: Long, users: List<StoredDocument>, operatives: List<StoredDocument>, organization: JsonObject, viewer: JsonObject,
     ): WeeklyReportPeople {
         val config = withTimeoutOrNull(wait) { platformConfig.firstOrNull { !it.failed && !it.fromCache } } ?: throw Stop(builder.payFailed(viewer))
         val privatePay = engine.securitySwitchOn(config.config, orgId, "privatePay") ?: rules()
-        val asStored = builder.people(users, operatives, null, organization, orgId) ?: rules()
-        if (!privatePay) return asStored
+        val visitors = builder.visitors(users, orgId) ?: rules()
+        suspend fun paid(profiles: Map<String, JsonObject>?) = builder.people(users, operatives, profiles, organization, orgId, visitors, privatePay) ?: rules()
+        if (!privatePay) return paid(if (visitors.isEmpty()) null else visitorsPay(users.filter { it.id in visitors }, viewer))
+        val asStored = paid(null)
         val subjects = asStored.users + (engine.catalogueOperativeSubjects(asStored.operatives, asStored.users) ?: rules())
         val plan = engine.payProfileReadPlan(viewer, subjects, asStored.users) ?: rules()
         if (plan.text("kind") != "all") throw Stop(builder.payFailed(viewer))
         val documents = reads.collection(orgId, engine.textConstant("PAY_PROFILES_COLLECTION") ?: rules()) ?: throw Stop(builder.payFailed(viewer))
-        val profiles = (engine.parsePayProfiles(documents) ?: rules()).associateBy { it.text("subjectId").orEmpty() }
-        return builder.people(users, operatives, profiles, organization, orgId) ?: rules()
+        return paid((engine.parsePayProfiles(documents) ?: rules()).associateBy { it.text("subjectId").orEmpty() })
+    }
+
+    /**
+     * This company's pay profiles of the [people] who have one, by `subjectId`: each under their own id, else under a login id
+     * they had before (`personPayProfileIds`, in its order), read one by one. One that was refused or did not arrive ends the
+     * report; a former id the server refuses holds none, as on web (`payProfileReadFailures`).
+     */
+    private suspend fun visitorsPay(people: List<StoredDocument>, viewer: JsonObject): Map<String, JsonObject> = coroutineScope {
+        val ids = engine.personPayProfileIdsEach(people.map {
+            JsonObject(mapOf("id" to JsonPrimitive(it.id), "formerUserIds" to (it.data["formerUserIds"] ?: JsonArray(emptyList()))))
+        }) ?: rules()
+        people.mapIndexed { i, person -> async { payProfileOf(person.id, ids[i], viewer) } }.awaitAll().filterNotNull().associateBy { it.text("subjectId").orEmpty() }
+    }
+
+    private suspend fun payProfileOf(own: String, ids: List<String>, viewer: JsonObject): JsonObject? {
+        for (id in ids) when (val read = reads.document(engine.payProfilePath(orgId, id) ?: rules())) {
+            is ServerRead.Found -> read.value?.let { return engine.parsePayProfileDocument(id, it) ?: rules() }
+            is ServerRead.Failed -> if (id == own || !read.refused) throw Stop(builder.payFailed(viewer))
+        }
+        return null
     }
 }

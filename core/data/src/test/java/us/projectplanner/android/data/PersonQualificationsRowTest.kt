@@ -1,5 +1,10 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -77,6 +82,12 @@ class PersonQualificationsRowTest {
         assertEquals(MyQualifications.NotLinked("No email."), answer("""{"decision":"none","rowId":null,"viewerMayCreate":true,"message":"No email."}"""))
     }
 
+    /** 1.188.0 (point 139): an operative with no entry reads the rule's own words, whom to ask, in place of the page. */
+    @Test fun anOperativeWithNoEntryIsToldWhomToAsk() = runTest {
+        val words = "Your account is not linked to an operative profile yet. Ask an admin to link it in Manage Users."
+        assertEquals(MyQualifications.NotLinked(words), answer("""{"decision":"create","rowId":"u-cal","viewerMayCreate":false,"message":"$words"}""", duplicate = null))
+    }
+
     /** 1.184.0: the entry on their email is a colleague's. It is not opened, and no second one is made beside it. */
     @Test fun aColleaguesRowIsNotOpened() = runTest {
         val words = "The entry on the Operatives list with this email belongs to somebody else. Give each person their own email, then try again."
@@ -101,6 +112,41 @@ class PersonQualificationsRowTest {
         for (accounts in listOf(users.copy(fromCache = true, serverAnswered = false), users.copy(failedSources = 1))) {
             assertEquals(MyQualifications.NotLinked("The Operatives list is still loading.", loading = true), answer(create, accounts = accounts))
         }
+    }
+
+    /** Known issue #1489: whose entry it is, the accounts say. With a signal they are waited for; without one it opens at once. */
+    @Test fun anEntryThatIsThereWaitsForTheAccountsWhileThereIsASignal() = runTest {
+        val existing = answer("""{"decision":"existing","rowId":"op1","viewerMayCreate":true,"message":null}""")!!
+        val unread = users.copy(fromCache = true, serverAnswered = false)
+        val wait = AccountsWait()
+        assertEquals(true, wait.holds(existing, unread, mayWait = true))
+        assertEquals("read", false, wait.holds(existing, users, mayWait = true))
+        assertEquals("open, it stays open", false, wait.holds(existing, unread, mayWait = true))
+        val offline = AccountsWait()
+        assertEquals("no signal", false, offline.holds(existing, unread, mayWait = false))
+        assertEquals("back: the form is not taken away", false, offline.holds(existing, unread, mayWait = true))
+        val told = AccountsWait()
+        assertEquals("what is only said has nothing to wait for", false, told.holds(MyQualifications.NotLinked("No email."), unread, mayWait = true))
+        assertEquals(true, told.holds(existing, unread, mayWait = true))
+    }
+
+    /** Wi-Fi without internet says there is a signal and brings no accounts: the page opens from the phone's copy after a while. */
+    @Test fun aSignalThatBringsNothingIsNotWaitedForEver() = runTest {
+        val existing = answer("""{"decision":"existing","rowId":"op1","viewerMayCreate":true,"message":null}""")!!
+        val unread = users.copy(fromCache = true, serverAnswered = false)
+        val wait = AccountsWait()
+        val held = mutableListOf<Boolean>()
+        backgroundScope.launch { wait.mayWait(flowOf(true)).collect { held += wait.holds(existing, unread, it) } }
+        advanceTimeBy(ComplianceData.OFFLINE_WAIT_MS)
+        assertEquals(listOf(true), held)
+        runCurrent()
+        assertEquals(listOf(true, false), held)
+        // Read again after a while in the background: the form is not taken away for it.
+        val again = mutableListOf<Boolean>()
+        backgroundScope.launch { wait.mayWait(flowOf(true)).collect { again += wait.holds(existing, unread, it) } }
+        runCurrent()
+        assertEquals(listOf(false), again)
+        assertEquals("no signal is not waited for", false, AccountsWait().mayWait(flowOf(false)).first())
     }
 
     @Test fun withoutAnAnswerNothingIsGuessed() = runTest {

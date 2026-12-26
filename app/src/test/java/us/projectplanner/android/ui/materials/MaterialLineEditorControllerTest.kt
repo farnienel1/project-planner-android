@@ -26,6 +26,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MaterialLineEditing
 import us.projectplanner.android.data.MaterialLineInput
 import us.projectplanner.android.data.MaterialLineSave
@@ -40,6 +41,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * Add material / Edit material and a line's Delete (parity A48). The units and the permission words are the rulebook's
@@ -544,6 +546,66 @@ class MaterialLineEditorControllerTest {
         assertNull(c.alert.value)
     }
 
+    /** Known issue #1341: Save or Delete, then Back, and only then the answer. The alert of a page left before its OK is said too. */
+    @Test fun aLineNotSavedOrDeletedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing()
+        val c = controller(editing)
+        val page = LeftPage(this, c.failed, c.unread, c::dismissAlert)
+        suspend fun saveGlue() {
+            c.openNew("2026-12-21")
+            advanceUntilIdle()
+            c.change(c.editor.value!!.form.copy(name = "Glue"))
+            c.save()
+        }
+        for ((late, said) in listOf(
+            MaterialLineSave.Failed("permission-denied") to LateReason.Words("permission-denied", "Glue"),
+            MaterialLineSave.RulesUnavailable to LateReason.NoRules("Glue"),
+        )) {
+            val slow = CompletableDeferred<MaterialLineSave>()
+            editing.hold = slow
+            page.open()
+            saveGlue()
+            page.leave()
+            c.cancel()
+            slow.complete(late)
+            runCurrent()
+            assertEquals(listOf<LateReason>(said), page.said)
+            assertNull("not a second time on the page", c.alert.value)
+        }
+        val slow = CompletableDeferred<MaterialLineSave>()
+        editing.hold = slow
+        page.open()
+        c.delete("line1", "Cable")
+        page.leave()
+        slow.complete(MaterialLineSave.Failed("permission-denied"))
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Cable")), page.said)
+
+        editing.hold = null
+        editing.answers += MaterialLineSave.Invalid("Enter a quantity above 0.")
+        page.open()
+        saveGlue()
+        runCurrent()
+        assertEquals("the page's own while it is open", emptyList<LateReason>(), page.said)
+        page.leave()
+        assertEquals(listOf<LateReason>(LateReason.Words("Enter a quantity above 0.", "Glue")), page.said)
+    }
+
+    /** "Duplicate material" was asked and not answered: it goes with its sheet, and is not said over the app. */
+    @Test fun aDuplicateNotAnsweredGoesWithThePage() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(FakeEditing().apply { answers += MaterialLineSave.Duplicate("Add anyway?") })
+        val page = LeftPage(this, c.failed, c.unread, c::dismissAlert)
+        c.openNew("2026-12-21")
+        advanceUntilIdle()
+        c.change(c.editor.value!!.form.copy(name = "Cable"))
+        c.save()
+        page.leave()
+        c.cancel()
+        runCurrent()
+        assertTrue(page.said.isEmpty())
+        assertNull(c.alert.value)
+    }
+
     /** Two lines' deletes on their way, one refused: the message names the line that is still there. */
     @Test fun aRefusedDeleteNamesItsLine() = runTest(UnconfinedTestDispatcher()) {
         val cable = CompletableDeferred<MaterialLineSave>()
@@ -603,6 +665,38 @@ class MaterialLineEditorControllerTest {
         assertEquals("ordered", opened.input.status)
         assertEquals("Ann", opened.editedBy)
         assertNull(opened.editedByUserId)
+    }
+
+    /** RULEBOOK §28 (1.187.0): a stored line with no day says "No date", and is saved without one unless a day is picked. */
+    @Test fun aStoredLineWithNoDayKeepsNone() = runTest(UnconfinedTestDispatcher()) {
+        val noDate = JsonObject(mapOf("function" to JsonPrimitive("MATERIAL_NO_DATE_TEXT"), "args" to JsonArray(emptyList()), "answer" to JsonPrimitive("No date")))
+        val rules = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + noDate)
+        val opened = materialLineOpened(Json.parseToJsonElement("""{"id":"line1","material":"Glue","dayKey":null,"quantity":1,"orderUnit":"Each","status":"draft","category":"Other"}""").jsonObject)
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Saved; answers += MaterialLineSave.Saved }
+        val c = controller(editing, rules)
+        c.openEdit(opened)
+        advanceUntilIdle()
+        assertEquals("No date" to "", c.editor.value!!.let { it.noDateText to it.form.dayKey })
+        c.change(c.editor.value!!.form.copy(notes = "Level 3"))
+        c.save()
+        advanceUntilIdle()
+        assertEquals("" to "", editing.updated.single().let { (it[1] as MaterialLineInput).dayKey to (it[2] as MaterialLineInput).dayKey })
+        assertEquals("the page stays where it is", emptyList<String>(), savedDays)
+
+        c.openEdit(opened)
+        advanceUntilIdle()
+        c.pickDay("2026-12-23")
+        c.save()
+        advanceUntilIdle()
+        assertEquals("2026-12-23", (editing.updated.last()[1] as MaterialLineInput).dayKey)
+        assertEquals(listOf("2026-12-23"), savedDays)
+
+        // No word for it: the rules did not load, and nothing is saved.
+        val silent = controller(FakeEditing(), engine())
+        silent.openEdit(opened)
+        advanceUntilIdle()
+        assertNull(silent.editor.value!!.units)
+        assertFalse(silent.editor.value!!.saveEnabled)
     }
 
     /** The rulebook with a search answer once [answers]. */

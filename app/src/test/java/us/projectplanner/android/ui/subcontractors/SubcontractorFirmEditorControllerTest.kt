@@ -24,6 +24,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SubcontractorFirmEditing
 import us.projectplanner.android.data.SubcontractorFirmInput
@@ -36,6 +37,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SubcontractorContactForm
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * The sub contractor firm and operative sheets' state (parity A46). The trades, positions and name parts are the packed
@@ -292,5 +294,45 @@ class SubcontractorFirmEditorControllerTest {
         answer.complete(SubcontractorFirmSave.Saved)
         runCurrent()
         assertNull(c.firm.value)
+    }
+
+    /** Known issue #1341: Save, then Back, and only then the answer. The alert of a page left before its OK is said too. */
+    @Test fun aFirmNotSavedAfterThePageWasLeftIsSaidOverTheApp() = runTest {
+        val editing = FakeEditing()
+        val c = controller(editing)
+        val page = LeftPage(this, c.failed, c.failed, c::dismissNotSaved)
+        for ((late, said) in listOf(
+            SubcontractorFirmSave.Failed("permission-denied") to LateReason.Words("permission-denied", "Acme Ltd"),
+            SubcontractorFirmSave.RulesUnavailable to LateReason.NoRules("Acme Ltd"),
+        )) {
+            val slow = CompletableDeferred<SubcontractorFirmSave>()
+            editing.hold = slow
+            page.open()
+            c.openNew()
+            runCurrent()
+            c.change(SubcontractorFirmInput(name = "Acme Ltd", trade = "Roofing"))
+            runCurrent()
+            c.saveFirm()
+            runCurrent()
+            page.leave()
+            c.cancel()
+            slow.complete(late)
+            runCurrent()
+            assertEquals(listOf<LateReason>(said), page.said)
+            assertNull("not a second time on the page", c.notSaved.value)
+        }
+        val slow = CompletableDeferred<SubcontractorFirmSave>()
+        editing.hold = slow
+        page.open()
+        c.openNew()
+        runCurrent()
+        c.change(SubcontractorFirmInput(name = "Acme Ltd", trade = "Roofing"))
+        runCurrent()
+        c.saveFirm()
+        slow.complete(SubcontractorFirmSave.Failed("permission-denied"))
+        runCurrent()
+        assertEquals("the page's own while it is open", emptyList<LateReason>(), page.said)
+        page.leave()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Acme Ltd")), page.said)
     }
 }

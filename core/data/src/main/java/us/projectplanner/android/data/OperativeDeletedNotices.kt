@@ -22,8 +22,9 @@ fun interface OperativeDeletedNotices {
 
 /**
  * [OperativeDeletedNotices] through the rulebook (RULEBOOK §11, §13 `operative_deleted`; iOS
- * `NotificationService.notifyOperativeDeleted`, web `notifyOperativeDeleted`): when it is due, its words, who gets it and each
- * row's id are `operativeDeletedNotice`'s (1.178.0, P481). Best effort: without the roster or an answer nothing is written, and
+ * `NotificationService.notifyOperativeDeleted`, web `notifyOperativeDeleted`): when it is due, its words and who gets it are
+ * `operativeDeletedNotice`'s (1.178.0, P481). Each row has a new id (1.188.0, point 81), so everyone deleted is told of, also
+ * somebody deleted before and added again. Best effort: without the roster or an answer nothing is written, and
  * nothing here undoes the delete.
  */
 class OperativeDeletedNotifier(
@@ -50,19 +51,18 @@ class OperativeDeletedNotifier(
     suspend fun send(session: Session, person: JsonObject): NoticeReport {
         val roster = rosters.roster(session.organizationId) ?: return NoticeReport(notWritten = 1)
         val actor = JsonObject(session.user + ("id" to JsonPrimitive(session.uid)))
-        // One row for each admin and deleted person, as the iPhone, until the owner says otherwise (known issue #381).
-        val answer = engine.operativeDeletedNotice(person, actor, roster, newRowEachTime = false) ?: return NoticeReport(rulesUnavailable = true)
-        val notice = answer.value?.takeIf { it.rows.isNotEmpty() } ?: return NoticeReport()
+        val answer = engine.operativeDeletedNotice(person, actor, roster) ?: return NoticeReport(rulesUnavailable = true)
+        val notice = answer.value?.takeIf { it.userIds.isNotEmpty() } ?: return NoticeReport()
         return notices.companyActivity(
-            notice.rows.map { row ->
+            notice.userIds.map { userId ->
                 JsonObject(mapOf(
-                    "id" to JsonPrimitive(row.id ?: newId()),
+                    "id" to JsonPrimitive(newId()),
                     "organizationId" to JsonPrimitive(session.organizationId),
                     "type" to JsonPrimitive(notice.type),
                     "title" to JsonPrimitive(notice.title),
                     "message" to JsonPrimitive(notice.message),
                     "relatedId" to (notice.relatedId?.let(::JsonPrimitive) ?: JsonNull),
-                    "userId" to JsonPrimitive(row.userId),
+                    "userId" to JsonPrimitive(userId),
                 ))
             },
             session.uid,

@@ -28,6 +28,7 @@ import us.projectplanner.android.data.offline.BookingSavePayload
 import us.projectplanner.android.data.offline.MemoryOutboxFile
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.data.offline.cannedBookingRules
 import us.projectplanner.android.data.offline.replaceEntry
 import us.projectplanner.android.data.offline.saveEntry
@@ -77,6 +78,21 @@ class BookingSaverTest {
                 entries.firstOrNull { it.first == key }?.second ?: error("$function was asked something the pack was not: $key")
             }
         }
+        // bookingSaveText.ts `onlineReplaceFailureMessage`.
+        answers["onlineReplaceFailureMessage"] = { a ->
+            val o = a[0].jsonObject
+            JsonPrimitive(
+                when (o.text("code")) {
+                    "permission-denied" -> when {
+                        o["mayWrite"] != JsonPrimitive(false) -> constant("BOOKING_REPLACE_REFUSED_MESSAGE")
+                        o["changesBookings"] == JsonPrimitive(false) -> "only managers"
+                        else -> "not a job you manage"
+                    }
+                    "not-found" -> constant("BOOKING_REPLACE_ALREADY_GONE_MESSAGE")
+                    else -> constant("BOOKING_REPLACE_NOT_CONFIRMED_MESSAGE")
+                },
+            )
+        }
         SAVER_CONSTANTS.forEach { (name, value) -> answers[name] = { _ -> Json.parseToJsonElement(value) } }
         // The simplified fingerprint of BookingFakes.kt: a stored booking's `fp` field.
         answers["bookingDeleteFingerprint"] = { a -> a[0].jsonObject["fp"] ?: JsonNull }
@@ -93,6 +109,9 @@ class BookingSaverTest {
     }
     private var openOrganization: String? = "o1"
     private var signedIn: String? = "u1"
+
+    /** What this phone's lists hold when the server has refused a Replace; null: they are not loaded. */
+    private var access: ReplayBookingAccess? = null
     private var clock = 1_765_700_000_000L
 
     private fun TestScope.saver(
@@ -105,7 +124,7 @@ class BookingSaverTest {
         return BookingSaver(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), store, notices, online,
             scope = backgroundScope, signedSheets = sheets, replaceFollowUps = followUps, openOrganizationId = { openOrganization },
-            now = { clock }, newId = { ids.removeFirst() }, signedInUid = { signedIn },
+            now = { clock }, newId = { ids.removeFirst() }, signedInUid = { signedIn }, accessNow = { access },
         ) to store
     }
 
@@ -192,6 +211,22 @@ class BookingSaverTest {
         assertEquals("office", fields["locationType"])
         assertNull(report.notices)
         assertTrue(told.isEmpty())
+    }
+
+    /** 1.188.0, point 66: a manager's booking tells them too, off a job with its place, on one with the job. */
+    @Test fun aManagersBookingTellsThemOfItsPlaceOrItsJob() = runTest {
+        val (saver, _) = saver(engine())
+        val booked = input("MANAGER", collection = BookingCollection.MANAGER_SCHEDULE)
+        saver.save(session, booked).notices!!.join()
+        val off = told.single()
+        assertEquals(listOf(BookedPerson("M-1", listOf("2026-12-14"))), off.people)
+        assertEquals(null to JsonObject(mapOf("locationType" to JsonPrimitive("office"))), off.job to off.place)
+
+        told.clear()
+        val job = JsonObject(mapOf("id" to JsonPrimitive("job-1")))
+        saver(engine()).first.save(session, booked.copy(notices = noticeContext.copy(job = job))).notices!!.join()
+        assertEquals(listOf("M-1"), told.single().people.map { it.bookedPersonId })
+        assertEquals("the job names the place", job to null, told.single().job to told.single().place)
     }
 
     @Test fun aReplaceWritesTheNewBookingAndTheReplacedOnesDeleteWithItsTombstoneTogether() = runTest {
@@ -366,6 +401,45 @@ class BookingSaverTest {
         assertTrue(againStore.entries.value.isEmpty())
     }
 
+    /** 1.187.0: refused, `canWriteBooking` is asked again for the booking being saved: somebody who lost the job is told that. */
+    @Test fun aRefusedReplaceSaysWhenTheJobIsNoLongerTheirs() = runTest {
+        fun viewer(manager: Boolean, operativeMode: Boolean = false) = Json.parseToJsonElement("""{"role":{"isManager":$manager,"isOperativeMode":$operativeMode},"ids":["u1"]}""").jsonObject
+        val asked = mutableListOf<JsonArray>()
+        // staffAccess.ts `isStaffAccount`.
+        val staff: (JsonArray) -> JsonElement = { a -> a[0].jsonObject.let { JsonPrimitive(it["isOperativeMode"] != JsonPrimitive(true) && it["isManager"] == JsonPrimitive(true)) } }
+        suspend fun said(viewer: JsonObject?, may: JsonElement, isStaff: (JsonArray) -> JsonElement = staff): String? {
+            stored("B-9")
+            repeat(2) { sink.transactionErrors.add(Refusal("permission-denied")) }
+            access = viewer?.let { ReplayBookingAccess(it, jobs = listOf(JsonObject(mapOf("id" to JsonPrimitive(input("CLASH_REPLACE").requests.first().locationId)))), managers = emptyList()) }
+            val (saver, store) = saver(engine(
+                "canWriteBooking" to { a -> asked += a; may },
+                "isStaffAccount" to isStaff,
+                "bookingJobId" to { a -> a[0].jsonObject["projectId"] ?: JsonNull },
+                // As the pack: what the refused one said, as the whole message.
+                "bookingSaveOutcome" to { a ->
+                    val refused = a[0].jsonObject.getValue("results").jsonArray.single().jsonObject
+                    assertEquals("refused", refused.text("status"))
+                    JsonObject(mapOf("kind" to JsonPrimitive("notSaved"), "title" to JsonPrimitive("Booking not saved"), "message" to refused.getValue("message"), "clearsSelection" to JsonPrimitive(false), "closesScreen" to JsonPrimitive(false)))
+                },
+            ))
+            val outcome = saver.save(session, input("CLASH_REPLACE")).outcome as BookingSaveOutcome.Finished
+            assertEquals(NOT_SAVED, outcome.text.kind)
+            assertTrue(store.entries.value.isEmpty())
+            return outcome.text.message
+        }
+        assertEquals("not a job you manage", said(viewer(manager = true), JsonPrimitive(false)))
+        assertEquals("only managers", said(viewer(manager = true, operativeMode = true), JsonPrimitive(false)))
+        assertEquals("only managers", said(viewer(manager = false), JsonPrimitive(false)))
+        assertEquals("the booking being saved is asked about", "bookings", asked.first()[1].jsonObject.text("collection"))
+        assertEquals("with the job it is on", input("CLASH_REPLACE").requests.first().locationId, asked.first()[2].jsonObject.text("id"))
+        val plain = constant("BOOKING_REPLACE_REFUSED_MESSAGE")
+        assertEquals("still theirs", plain, said(viewer(manager = true), JsonPrimitive(true)))
+        assertEquals("the lists are not loaded", plain, said(null, JsonPrimitive(false)))
+        assertEquals("no answer", plain, said(viewer(manager = true), JsonNull))
+        assertEquals("the rulebook says whose account changes bookings", "only managers", said(viewer(manager = true), JsonPrimitive(false)) { JsonPrimitive(false) })
+        assertEquals("no answer to that", plain, said(viewer(manager = true), JsonPrimitive(false)) { JsonNull })
+    }
+
     @Test fun anOnlineReplaceWaitsAtMostTheAckTimeAndItsFollowUpsRunWhenItCommitsLate() = runTest {
         stored("B-9")
         sink.holdTransactions = true
@@ -455,6 +529,10 @@ class BookingSaverTest {
         assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "This booking could not be saved.")
         assertEquals(listOf("organizations/o1/bookings/ID-2"), sink.sets.map { it.first })
         assertTrue(store.entries.value.isEmpty())
+        assertTrue("nobody is there to tell", report.accountChanged)
+        signedIn = "u1"
+        sink.onUpdate = null
+        assertFalse(saver(engine()).first.save(session, input("TWO_PEOPLE")).accountChanged)
     }
 
     // MARK: - One save at a time

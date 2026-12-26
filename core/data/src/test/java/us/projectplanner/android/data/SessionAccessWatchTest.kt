@@ -86,8 +86,14 @@ class SessionAccessWatchTest {
         "effectivePermissions" to { a ->
             json("materials" to (role(a) != "operative"), "wholesalersOrderHistory" to ((a[0] as JsonObject)["wholesalersOrderHistory"] == JsonPrimitive(true)))
         },
+        "isOrganizationSuperAdmin" to { a -> JsonPrimitive((a[1] as JsonObject)["creatorUserId"] == (a[0] as JsonObject)["id"]) },
         "navigationPages" to { a ->
-            JsonArray(listOf("home", "projects", "smallWorks", "annualLeave", "settings").plus(if (role(a) == "operative") emptyList() else listOf("help")).map(::JsonPrimitive))
+            val more = when {
+                (a[0] as JsonObject)["organizationSuperAdmin"] == JsonPrimitive(true) -> listOf("operatives", "managers", "wholesalers", "subContractors", "help")
+                role(a) == "operative" -> emptyList()
+                else -> listOf("help")
+            }
+            JsonArray((listOf("home", "projects", "smallWorks", "annualLeave", "settings") + more).map(::JsonPrimitive))
         },
     )
 
@@ -102,9 +108,9 @@ class SessionAccessWatchTest {
     private var engineAnswers = true
     private val engine = CannedEngine(rules + detailKeys)
 
-    private fun session(person: JsonObject, organizationId: String = "orgA", level: String? = null) = Session(
+    private fun session(person: JsonObject, organizationId: String = "orgA", level: String? = null, creator: String? = null) = Session(
         uid = "u1", email = user.email, organizationId = organizationId, organizationName = "Acme Build", timeZone = "Europe/London",
-        permissionLevel = level ?: (person["role"] as JsonPrimitive).content, user = person, userDocument = person,
+        permissionLevel = level ?: (person["role"] as JsonPrimitive).content, user = person, userDocument = person, organizationCreatorUserId = creator,
     )
 
     private val asked = mutableListOf<String?>()
@@ -129,7 +135,7 @@ class SessionAccessWatchTest {
         if ((organisation["deletion"] as? Map<*, *>)?.get("status") == "scheduled") return SessionGate.OrganizationDeleted("Acme Build", "deleted", id)
         if ((organisation["billing"] as? Map<*, *>)?.get("status") == "canceled") return SessionGate.SubscriptionLapsed("lapsed", id)
         val seen = (member?.get("role") as? String)?.let { JsonObject(person + ("role" to JsonPrimitive(it))) } ?: person
-        return SessionGate.Open(session(seen, id))
+        return SessionGate.Open(session(seen, id, creator = organisation["creatorUserId"] as? String))
     }
 
     private fun TestScope.follow(opened: SessionGate, engine: CannedEngine = this@SessionAccessWatchTest.engine): List<SessionGate> {
@@ -195,6 +201,26 @@ class SessionAccessWatchTest {
         answer(account, toggled)
         runCurrent()
         assertEquals(listOf(shown, SessionGate.Open(session(toggled))), seen)
+    }
+
+    /** 1.188.0, point 73: the creator has every page with nothing of their own changed, so the pages go when the company is handed over. */
+    @Test fun theCompanyHandedToSomebodyElseTakesItsPages() = runTest {
+        val founder = SessionGate.Open(session(manager, creator = "u1"))
+        val seen = follow(founder)
+        serverHas(organisation = JsonObject(open + ("creatorUserId" to JsonPrimitive("u1"))))
+        runCurrent()
+        assertEquals("nothing changed", listOf<SessionGate>(founder), seen)
+        answer(company, JsonObject(open + ("creatorUserId" to JsonPrimitive("u2"))))
+        runCurrent()
+        val after = SessionGate.Open(session(manager, creator = "u2"))
+        assertEquals(listOf(founder, after), seen)
+        assertEquals("taken away", true, engine.accessTakenAway(founder.session, after.session))
+        assertEquals("given", false, engine.accessTakenAway(after.session, founder.session))
+        // From one colleague to another: this person's pages are the same, so the open session stays.
+        answer(company, JsonObject(open + ("creatorUserId" to JsonPrimitive("u3"))))
+        runCurrent()
+        assertEquals(2, seen.size)
+        assertEquals(null, CannedEngine(rules - "isOrganizationSuperAdmin").accessTakenAway(founder.session, after.session))
     }
 
     /** Known issue #713: the pages a person had open are opened again only when nothing was taken away. */

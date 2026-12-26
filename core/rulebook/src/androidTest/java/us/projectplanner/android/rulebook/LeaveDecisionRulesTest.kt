@@ -5,7 +5,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -169,6 +172,29 @@ class LeaveDecisionRulesTest {
 
         assertEquals("21 Dec 2026 (AM)", engine.holidayDecisionDateText("2026-12-21", "2026-12-21", "am"))
         assertEquals("Annual Leave Declined", engine.holidayDecisionNoticeTitles()?.get(HolidayDecisionNoticeKind.DECLINED))
+    }
+
+    /** 1.188.0, point 80: the answer to each request to cancel is a notice of its own, for the requester and for the other line managers. */
+    @Test fun eachRequestToCancelIsAnsweredInItsOwnNotice() = runTest {
+        fun samples(function: String) = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.text("function") == function && "cancellationRequestedAtMs" in it.getValue("input").jsonObject }.also { assertEquals(function, 3, it.size) }
+        fun JsonObject.askedAt() = getValue("cancellationRequestedAtMs").jsonPrimitive.longOrNull
+        for (sample in samples("holidayDecisionNotice")) {
+            val input = sample.getValue("input").jsonObject
+            val answer = engine.holidayDecisionNotice(
+                input.text("kind")!!, input.text("holidayId")!!, input.text("recipientUserId")!!, objOf("""{"id":"U-PAT","firstName":"Pat","surname":"Lee"}"""),
+                input.text("startDayKey"), input.text("endDayKey"), input.text("timeSlot"), null, input.askedAt(),
+            )
+            assertEquals(sample.text("name"), Answered(sample.getValue("expected").jsonObject), answer)
+        }
+        for (sample in samples("leaveDecisionPeerNotices")) {
+            val input = sample.getValue("input").jsonObject
+            val answer = engine.leaveDecisionPeerNotices(
+                input.text("kind")!!, input.text("holidayId")!!, input.getValue("subject").jsonObject, input.text("subjectName")!!, objOf("""{"id":"${input.text("decider")}"}"""),
+                input.text("decidedByName")!!, input.text("startDayKey"), input.text("endDayKey"), input.text("timeSlot"), input.getValue("roster").jsonArray.map { it.jsonObject }, input.askedAt(),
+            )
+            assertEquals(sample.text("name"), sample.getValue("expected").jsonArray.map { it.jsonObject }, answer)
+        }
     }
 
     /** The requester is told, never the decider. */

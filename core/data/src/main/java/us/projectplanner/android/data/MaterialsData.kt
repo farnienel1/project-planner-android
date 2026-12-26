@@ -39,6 +39,7 @@ import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.formatMaterialCutOffClock
 import us.projectplanner.android.rulebook.jobIdQueryValues
+import us.projectplanner.android.rulebook.jobRecordIds
 import us.projectplanner.android.rulebook.materialCatalogueCounts
 import us.projectplanner.android.rulebook.materialOrderUnitDetails
 import us.projectplanner.android.rulebook.materialSendDeliveries
@@ -53,6 +54,7 @@ import us.projectplanner.android.rulebook.parseMaterialLines
 import us.projectplanner.android.rulebook.parseMaterialSendRecords
 import us.projectplanner.android.rulebook.parseWholesalers
 import us.projectplanner.android.rulebook.materialDraftSend
+import us.projectplanner.android.rulebook.materialNoDateText
 import us.projectplanner.android.rulebook.rankMaterialRecords
 import us.projectplanner.android.rulebook.resolveMaterialCutOffClock
 import us.projectplanner.android.rulebook.text
@@ -97,6 +99,11 @@ private fun <T> Live.Rows.ready(value: T) = ReadState.Ready(value, fromCache, fa
 /** `[collection] where projectId in jobIdQueryValues([jobId])` (iOS `JobKeys.queryValues(for:)`), as [untilAnswered]. */
 internal fun jobQueries(engine: RulebookEngine, collection: String, jobId: String): Flow<List<PlannedQuery>?> = untilAnswered {
     engine.jobIdQueryValues(listOf(jobId))?.let { listOf(PlannedQuery.Where(collection, "projectId", "in", it)) }
+}
+
+/** [jobQueries] for a job's material lines and orders: `projectId in jobRecordIds(jobId)`, so what an older iPhone filed is listed too. */
+internal fun jobRecordQueries(engine: RulebookEngine, collection: String, jobId: String): Flow<List<PlannedQuery>?> = untilAnswered {
+    engine.jobRecordIds(jobId)?.let { listOf(PlannedQuery.Where(collection, "projectId", "in", it)) }
 }
 
 /**
@@ -149,16 +156,25 @@ data class JobMaterials(
     val daysWithLines: Set<String>,
     /** The selected day's lines, newest added first (as iOS `dayMaterials`). */
     val dayLines: List<MaterialLine>,
+    /**
+     * The job's lines with no day at all (the reader's `dayKey` null: neither a day nor when it was added can be read), in the
+     * list's order. They are on no day, today least of all, and are listed under [noDateText] below the day (RULEBOOK §28).
+     */
+    val noDateLines: List<MaterialLine> = emptyList(),
+    /** "No date" (`MATERIAL_NO_DATE_TEXT`); empty while there is no such line. */
+    val noDateText: String = "",
     /** `canViewMaterialOrderHistory(role)`. */
     val canViewHistory: Boolean,
     /** The viewer's role `isOperativeMode` (`taskViewerRole`): the operative panel, else the admin/manager panel. */
     val operativeMode: Boolean,
     /**
-     * For whoever may send (`canSendMaterialOrders`), while a line of the job is a draft on any day (`materialDraftSend`):
-     * the day whose Send list "Draft ready to send" opens. It is the day on screen, with or without a line, as on web
-     * (`ProjectMaterialsSection`) and the iPhone (`materialsForSend`). Null: no banner.
+     * For whoever may send (`canSendMaterialOrders`), while a line of the job is a draft on any day (`materialDraftSend`,
+     * 1.187.0): the day "Draft ready to send" goes to and whose Send list it opens, the nearest one with a draft; the day on
+     * screen when the only drafts have no day. Null: no banner.
      */
     val draftDay: String? = null,
+    /** The drafts of [draftDay], the only lines ticked in that Send list (`materialDraftSend` `lineIds`). */
+    val draftLineIds: List<String> = emptyList(),
     /** The banner's "Cut-off 16:00 today" (`resolveMaterialCutOffClock`, `formatMaterialCutOffClock`); null leaves the line out, as iOS. */
     val cutOff: String? = null,
     /** What each line's status is called, by status (`MATERIAL_STATUS_LABELS`). */
@@ -166,7 +182,7 @@ data class JobMaterials(
 )
 
 /**
- * A job's materials, read only: `materials` where `projectId in jobIdQueryValues([jobId])` (iOS `observeMaterialItems`),
+ * A job's materials, read only: `materials` where `projectId in jobRecordIds(jobId)` (iOS `observeMaterialItems`),
  * each line through `parseMaterialLineDocument`. The week is the organisation's (`organizationWeekDayKeys`), today is
  * `dayKeyInOrganizationZone`, never the phone's.
  */
@@ -187,7 +203,7 @@ class JobMaterialsData(
 
     private val lines: Flow<Live> = listener.readRows(
         session.organizationId,
-        jobQueries(engine, "materials", jobId),
+        jobRecordQueries(engine, "materials", jobId),
         retries,
     ) { engine.parseMaterialLines(it, session.timeZone) }.shareIn(scope, sharing, 1)
 
@@ -273,9 +289,9 @@ class JobMaterialsData(
 
     private suspend fun today(): String? = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone)
 
-    private class Sources(val viewer: ViewerState, val lines: Live, val now: Long, val cutOff: String?)
+    internal class Sources(val viewer: ViewerState, val lines: Live, val now: Long, val cutOff: String?)
 
-    private suspend fun build(sources: Sources, weekOffset: Int, dayIndex: Int?): ReadState<JobMaterials> {
+    internal suspend fun build(sources: Sources, weekOffset: Int, dayIndex: Int?): ReadState<JobMaterials> {
         val unavailable = ReadState.RulesUnavailable
         val viewer = sources.viewer
         val lines = sources.lines
@@ -293,16 +309,19 @@ class JobMaterialsData(
             ?: (engine.materialTexts(lines.items) ?: return unavailable).also { textsCache = lines.items to it }
         val all = lines.items.zip(texts) { row, t -> MaterialLine(row, t) }
         val inWeek = all.filter { it.row.text("dayKey") in week }
-        val day = inWeek.filter { it.row.text("dayKey") == selected }
+        val undated = all.filter { it.row.text("dayKey").isNullOrEmpty() }
+        val noDateText = if (undated.isEmpty()) "" else engine.materialNoDateText() ?: return unavailable
+        val onDay = inWeek.filter { it.row.text("dayKey") == selected }
             .sortedByDescending { (it.row["addedAtMs"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0 }
-            .map { line ->
-                val sentMs = (line.row["lastSentAtMs"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
-                    ?: return@map line
-                val sentDay = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(sentMs.toLong()), zone) ?: return unavailable
-                val daysAgo = engine.calendarDaysBetween(sentDay, today) ?: return unavailable
-                line.copy(sentDayKey = sentDay, sentDaysAgo = daysAgo)
-            }
-        val mayManage = engine.canManageMaterialLines(session.uid, session.userDocument, session.email, day.map { it.row }) ?: return unavailable
+        val listed = (onDay + undated).map { line ->
+            val sentMs = (line.row["lastSentAtMs"] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()
+                ?: return@map line
+            val sentDay = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(sentMs.toLong()), zone) ?: return unavailable
+            val daysAgo = engine.calendarDaysBetween(sentDay, today) ?: return unavailable
+            line.copy(sentDayKey = sentDay, sentDaysAgo = daysAgo)
+        }
+        val mayManage = engine.canManageMaterialLines(session.uid, session.userDocument, session.email, listed.map { it.row }) ?: return unavailable
+        val shown = listed.zip(mayManage) { line, may -> line.copy(mayManage = may) }
         val statusLabels = engine.materialStatusLabels() ?: return unavailable
         val operativeMode = role.flag("isOperativeMode") == true
         val maySend = engine.canSendMaterialOrders(role) ?: return unavailable
@@ -315,10 +334,13 @@ class JobMaterialsData(
                 selectedDay = selected,
                 weekCount = inWeek.size,
                 daysWithLines = inWeek.mapNotNull { it.row.text("dayKey") }.toSet(),
-                dayLines = day.zip(mayManage) { line, may -> line.copy(mayManage = may) },
+                dayLines = shown.take(onDay.size),
+                noDateLines = shown.drop(onDay.size),
+                noDateText = noDateText,
                 canViewHistory = canViewHistory,
                 operativeMode = operativeMode,
                 draftDay = draftDay,
+                draftLineIds = if (draftDay == null) emptyList() else draft.lineIds,
                 cutOff = sources.cutOff.takeIf { draftDay != null },
                 statusLabels = statusLabels,
             ),
@@ -343,7 +365,7 @@ sealed interface MaterialHistory {
 }
 
 /**
- * Every quote and order sent for a job, newest first: `materialSendRecords` where `projectId in jobIdQueryValues`
+ * Every quote and order sent for a job, newest first: `materialSendRecords` where `projectId in jobRecordIds`
  * (iOS `listenMaterialSendRecords`), each through `parseMaterialSendRecordDocument`. Only listened to when the viewer's
  * role may see it (`canViewMaterialOrderHistory`, as iOS hides the history button); no answer is RulesUnavailable.
  *
@@ -363,7 +385,7 @@ class JobMaterialHistoryData(
 ) {
     private val sends: Flow<ReadState<MaterialHistory>> = listener.readRows(
         session.organizationId,
-        jobQueries(engine, "materialSendRecords", jobId),
+        jobRecordQueries(engine, "materialSendRecords", jobId),
     ) { engine.parseMaterialSendRecords(it, session.timeZone) }
         .transformLatest<Live, Live?> { live ->
             // Offline with nothing kept, the listener only ever gives this. The server's answer cancels the wait.

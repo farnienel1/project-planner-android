@@ -1,20 +1,26 @@
 package us.projectplanner.android.data.write
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import java.util.concurrent.atomic.AtomicReference
 import us.projectplanner.android.rulebook.CreateDocument
+import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.rulebook.QualificationLibraryWrite
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.ServerCopy
+import us.projectplanner.android.rulebook.ServerCopyState
 import us.projectplanner.android.rulebook.editOfMissingDocumentIsRefused
 import us.projectplanner.android.rulebook.isPushTokenPlaceholderUserId
+import us.projectplanner.android.rulebook.newRecordSaveOutcome
 import us.projectplanner.android.rulebook.syncWriteAllowed
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.writeMetadataFields
@@ -74,11 +80,11 @@ interface WriteSink {
     fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit)
 
     /**
-     * Reads the document at [path] from the server, never from the phone's copy, and calls [onRead] once: with it as
-     * rulebook JSON, or with null when it is missing, when the server did not show it (refused, no signal) or when this
-     * phone has unsent changes to it. A fake that holds no server keeps the default.
+     * Reads the document at [path] from the server, never from the phone's copy, and calls [onRead] once with what came
+     * of it ([ServerCopy]). [by]: looked for with a query instead of by its id ([LookBy]). A fake that holds no server
+     * keeps the default: no answer.
      */
-    fun readFromServer(path: String, onRead: (JsonObject?) -> Unit) = onRead(null)
+    fun serverCopy(path: String, by: LookBy? = null, onRead: (ServerCopy) -> Unit) = onRead(ServerCopy(ServerCopyState.UNREACHED))
 
     /** The Firestore error code as text (`not-found`, `permission-denied`, …), or null when [error] has none. */
     fun errorCode(error: Throwable): String?
@@ -102,6 +108,12 @@ interface WriteSink {
      */
     fun waitForPendingWrites(onComplete: (Throwable?) -> Unit) = onComplete(null)
 }
+
+/**
+ * A look at the server by a query on [field] == [value] ([WriteSink.serverCopy]): the security rules refuse a look by id at
+ * a leave adjustment or a saved report that is not there, and answer the query on the person it is about (RULEBOOK §1).
+ */
+data class LookBy(val field: String, val value: String)
 
 /** [WriteSink.arrayRemove]'s default: what a fake sink records in place of `FieldValue.arrayRemove`. */
 data class ArrayRemoveMarker(val values: List<String>)
@@ -277,6 +289,9 @@ class FirestoreWriter(
      */
     private val authUid: () -> String? = { null },
 ) {
+    /** Where the rulebook is asked about a look at the server ([savedOrRefused]): on the thread that brought its answer. */
+    private val looks = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
     /** [WriteSink.timestamp]: the SDK Timestamp of [epochMs], for a caller's [tokens]. */
     fun timestamp(epochMs: Long): Any = sink.timestamp(epochMs)
 
@@ -406,11 +421,13 @@ class FirestoreWriter(
         wait: Long? = waitMillis,
         onSettledAfterTimeout: ((Throwable?) -> Unit)? = null,
         onSending: (() -> Unit)? = null,
+        /** False: a refusal comes back as it is, for a caller that looks at the server itself ([NewRecordSaver]). */
+        looksBack: Boolean = true,
     ): WriteResult {
         return writeSet(
             path = path, fields = fields, merge = false, uid = uid, trigger = trigger, withMetadata = withMetadata,
             serverTimeFields = serverTimeFields, tokens = tokens, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout,
-            onSending = onSending, isNew = true,
+            onSending = onSending, looksBack = looksBack,
         )
     }
 
@@ -814,7 +831,7 @@ class FirestoreWriter(
         /** Called just after the sink took the write (no suspension point between them); not when the sink throws. */
         onSending: (() -> Unit)? = null,
         /** The document is new ([create]): a refusal is looked into ([savedOrRefused]). */
-        isNew: Boolean = false,
+        looksBack: Boolean = false,
     ): WriteResult {
         // A set may create the document (a merge too, when it is missing): the create guard covers every set, so no
         // new booking or leave request reaches Firestore through setMerge / setDocument either (known issue #49).
@@ -831,32 +848,50 @@ class FirestoreWriter(
         if (withMetadata && !addMetadata(out, uid)) return WriteResult.RulesUnavailable
         // A set never fails because the document is gone, so its refusal is read as a create's (iOS `isCreate`).
         return send(paths = listOf(path), isCreate = true, wait = wait, onSettledAfterTimeout = onSettledAfterTimeout) { done ->
-            sink.set(path, out, merge, if (isNew) savedOrRefused(path, out, done) else done)
+            sink.set(path, out, merge, if (looksBack) savedOrRefused(path, out, done) else done)
             onSending?.invoke()
         }
     }
 
     /**
      * What the answer to a NEW document's write tells [done]. Firestore sends a write again when its answer was lost, and
-     * where the security rules let a document be added but never changed (`annualLeaveAdjustments`, the saved reports) the
-     * second one is refused although the first was saved. So after a refusal the server is read: the new document standing
-     * there with what was [sent] was saved. Anything else, a read that fails too, stays the refusal it was.
+     * where the security rules let a document be added but never changed the second one is refused although the first was
+     * saved. So after a refusal the server is read, and `newRecordSaveOutcome` says whether what was [sent] is there.
+     * Anything else stays the refusal it was, in the caller's own words: the rulebook has words for a save that is not
+     * known only for a leave adjustment and the saved reports, which are saved with [NewRecordSaver].
      */
     private fun savedOrRefused(path: String, sent: Map<String, Any?>, done: (Throwable?) -> Unit): (Throwable?) -> Unit = { error ->
         if (error == null || sink.errorCode(error) != PERMISSION_DENIED) done(error)
-        else sink.readFromServer(path) { stored -> done(if (stored != null && holds(stored, sent)) null else error) }
-    }
-
-    /** Whether [stored] has every text, number and yes/no of [sent]; times are the server's own and are not compared. */
-    private fun holds(stored: JsonObject, sent: Map<String, Any?>): Boolean = sent.all { (key, value) ->
-        val there = stored[key] as? JsonPrimitive
-        when (value) {
-            is String -> there != null && there.isString && there.content == value
-            is Number -> there != null && !there.isString && there.doubleOrNull == value.toDouble()
-            is Boolean -> there != null && !there.isString && there.booleanOrNull == value
-            else -> true
+        else sink.serverCopy(path) { copy ->
+            looks.launch {
+                val outcome = try {
+                    engine.newRecordSaveOutcome(plain(sent), copy)
+                } catch (e: Exception) {
+                    null
+                }
+                done(if (outcome == NewRecordOutcome.SAVED) null else error)
+            }
         }
     }
+
+    /** What the SERVER has at [path] now ([WriteSink.serverCopy]). */
+    suspend fun serverCopy(path: String, by: LookBy? = null): ServerCopy {
+        val answer = CompletableDeferred<ServerCopy>()
+        sink.serverCopy(path, by) { answer.complete(it) }
+        return answer.await()
+    }
+
+    /** The texts, numbers and yes/nos of [sent] for the rulebook, which compares no others (a time is the server's own). */
+    private fun plain(sent: Map<String, Any?>): JsonObject = JsonObject(
+        sent.mapNotNull { (key, value) ->
+            when (value) {
+                is String -> key to JsonPrimitive(value)
+                is Number -> key to JsonPrimitive(value)
+                is Boolean -> key to JsonPrimitive(value)
+                else -> null
+            }
+        }.toMap(),
+    )
 
     /** `writeMetadataFields(uid, 'android')` and the server `updatedAt` into [fields]; false without an answer. */
     private suspend fun addMetadata(fields: MutableMap<String, Any?>, uid: String): Boolean {

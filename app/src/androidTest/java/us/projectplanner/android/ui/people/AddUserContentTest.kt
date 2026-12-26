@@ -18,11 +18,13 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -35,12 +37,14 @@ import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
 import us.projectplanner.android.data.LeaveDefaults
+import us.projectplanner.android.data.UnlinkedRecords
 import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.rulebook.DuplicateNameWords
 import us.projectplanner.android.rulebook.GhostWords
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.rulebook.FormerPersonOffer
 import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -121,6 +125,8 @@ class AddUserContentTest {
         override fun create(nameConfirmed: Boolean) { calls += "create $nameConfirmed" }
         override fun dismissSameName() { calls += "dismiss" }
         override fun sendEmailAgain() { calls += "send again" }
+        override fun answerFormer(link: Boolean) { calls += "link $link" }
+        override fun linkAgain() { calls += "link again" }
         val updates = mutableListOf<(AddUserForm) -> AddUserForm>()
         override fun update(change: (AddUserForm) -> AddUserForm) { updates += change }
     }
@@ -271,6 +277,41 @@ class AddUserContentTest {
         assertEquals(listOf("create true"), actions.calls)
     }
 
+    private val offer = FormerPersonOffer(
+        listOf(JsonObject(emptyMap())), "This email belonged to a former person",
+        "Jane Smith used this email before they were deleted. Link their old bookings, leave and history to this person?", "Link their old records", "Keep separate",
+    )
+
+    /** A deleted person had this email (§11, 1.59.0): the rulebook's question and both answers. */
+    @Test fun aFormerPersonsEmailIsAskedAbout() {
+        val actions = Recorder()
+        var form by mutableStateOf(filled.copy(step = 4, former = offer))
+        rule.setContent { AddUserContent(PageState.Ready(ui(form)), actions, onClose = {}) }
+        rule.onNodeWithTag("addUser.formerPerson.message").assertUsable().assertTextEquals(offer.message)
+        rule.onNodeWithText("Link their old records").assertIsDisplayed()
+        rule.onNodeWithTag("addUser.formerPerson.link").performClick()
+        rule.onNodeWithTag("addUser.formerPerson.separate").performClick()
+        assertEquals(listOf("link true", "link false"), actions.calls)
+        form = form.copy(former = null)
+        rule.onNodeWithTag("addUser.formerPerson.message").assertDoesNotExist()
+    }
+
+    @Test fun oldRecordsThatWereNotLinkedAreSaidAndLinkedAgain() {
+        val actions = Recorder()
+        var form by mutableStateOf(filled.copy(step = 4, created = AddUserResult.Created(null, notLinked = UnlinkedRecords("n1", offer, "Their old records could not be linked — link them in Settings → Data health."))))
+        rule.setContent { AddUserContent(PageState.Ready(ui(form)), actions, onClose = {}) }
+        rule.onNodeWithTag("addUser.success.notLinked").assertUsable()
+            .assertTextEquals("Their old records could not be linked — link them in Settings → Data health.")
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.success.linkAgain"))
+        rule.onNodeWithTag("addUser.success.linkAgain").assertUsable().performClick()
+        assertEquals(listOf("link again"), actions.calls)
+        form = form.copy(linking = true)
+        rule.onNodeWithTag("addUser.success.linkAgain").assertIsNotEnabled()
+        form = form.copy(linking = false, created = AddUserResult.Created(null))
+        rule.onNodeWithTag("addUser.success.notLinked").assertDoesNotExist()
+        rule.onNodeWithTag("addUser.success.linkAgain").assertDoesNotExist()
+    }
+
     @Test fun theSuccessPageSaysWhenTheEmailWasNotSent() {
         var closed = false
         rule.setContent {
@@ -344,6 +385,20 @@ class AddUserContentTest {
         rule.onNodeWithText("Request materials for their jobs.").assertIsDisplayed()
         rule.onNodeWithTag("addUser.permission.materials").performClick()
         assertEquals(listOf("toggle materials ${!state.permissionRows[0].value}"), actions.calls)
+    }
+
+    /** 1.188.0 (point 136): more days than a year has are refused under the box, before Next can be pressed. */
+    @Test fun daysOfLeaveThatAreRefusedSayWhyUnderTheBox() {
+        val words = "Enter a valid annual leave allowance (a positive number of days, up to 365)."
+        var refused by mutableStateOf(true)
+        rule.setContent {
+            val state = ui(filled.copy(step = 3, leaveDays = if (refused) "400" else "0"), canProceed = !refused)
+            AddUserContent(PageState.Ready(state.copy(leaveDaysError = words.takeIf { refused })), NoAddUserActions, onClose = {})
+        }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.leaveDaysError"))
+        rule.onNodeWithTag("addUser.leaveDaysError").performScrollTo().assertIsDisplayed().assertTextEquals(words)
+        refused = false
+        rule.onNodeWithTag("addUser.leaveDaysError").assertDoesNotExist()
     }
 
     /** iOS `stepReview`: an administrator has no Trade and no Annual leave row; the months are short. */

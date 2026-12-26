@@ -34,6 +34,7 @@ import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.personSignatureName
+import us.projectplanner.android.rulebook.number
 import us.projectplanner.android.rulebook.text
 
 /** What a manager decides on a waiting leave record (iOS `HolidayView.approveRequest` / `declineRequest`). */
@@ -297,6 +298,7 @@ class LeaveDecider(
                 endDayKey = record.text("endDayKey"),
                 timeSlot = record.text("timeSlot"),
                 reason = (decision as? LeaveDecision.Decline)?.note,
+                cancellationRequestedAtMs = askedToCancelAt(record),
             )?.value
         }
     }
@@ -324,8 +326,12 @@ class LeaveDecider(
             endDayKey = record.text("endDayKey"),
             timeSlot = record.text("timeSlot"),
             roster = basis.roster,
+            cancellationRequestedAtMs = askedToCancelAt(record),
         ) ?: none
     }
+
+    /** When the record decided on was asked to be cancelled, so the answer to each request is told (1.188.0, point 80). */
+    private fun askedToCancelAt(record: JsonObject): Long? = record.number("cancellationRequestedAt")?.toLong()
 
     companion object {
         /** `OFFLINE_ACTIONS`' id for deciding annual leave (online only). */

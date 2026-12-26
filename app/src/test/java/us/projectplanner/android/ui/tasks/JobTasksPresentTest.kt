@@ -50,6 +50,15 @@ class JobTasksPresentTest {
         assertFalse(canEdit(emptyMap()))
     }
 
+    /** RULEBOOK 1.188.0 (point 169): New task on the hub follows `taskAccess(role).canCreate`, as on a job's page. */
+    @Test fun newTaskOnTheHubFollowsTaskAccess() {
+        fun canCreate(access: Map<String, Boolean>) =
+            (TasksHubViewModel.present(TaskHubState.Ready(board(false).copy(access = access), "mine", none), null) as TasksHubUi.Ready).canCreate
+        assertTrue(canCreate(mapOf("canCreate" to true)))
+        assertFalse(canCreate(mapOf("canCreate" to false, "canEdit" to true, "canAct" to true)))
+        assertFalse(canCreate(emptyMap()))
+    }
+
     private val none = TaskSlice(mapOf("active" to 0), emptyMap())
 
     /** The tasks could not be read: the hub and the job's page say so with Retry, never "no tasks"; read, they list. */

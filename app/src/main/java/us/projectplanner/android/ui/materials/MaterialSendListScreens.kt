@@ -111,6 +111,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -207,12 +208,13 @@ class MaterialSendListViewModel @Inject constructor(private val emailSending: Ma
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
 
-    fun open(session: Session, shared: SessionDataViewModel, jobId: String, dayKey: String, kind: String? = null) {
+    /** [ticked]: the only lines ticked at first; null: every line. */
+    fun open(session: Session, shared: SessionDataViewModel, jobId: String, dayKey: String, kind: String? = null, ticked: Set<String>? = null) {
         if (data.value != null) return
         val name = session.user.text("displayName")?.trim().orEmpty()
         target = jobId to dayKey
         _controller.value = MaterialSendListController(
-            shared.engine, viewModelScope, WhatsAppSender(session.organizationName, name, session.timeZone), emailSending, session, wholesalers,
+            shared.engine, viewModelScope, WhatsAppSender(session.organizationName, name, session.timeZone), emailSending, session, wholesalers, ticked = ticked,
         )
         data.value = MaterialSendListData(shared.engine, shared.organization(session), shared.listener, session, jobId, dayKey, viewModelScope, kind = kind) to session.timeZone
     }
@@ -236,12 +238,12 @@ class MaterialSendListViewModel @Inject constructor(private val emailSending: Ma
 }
 
 @Composable
-fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewModel: MaterialSendListViewModel, jobId: String, dayKey: String, onBack: () -> Unit, kind: String? = null) {
-    LaunchedEffect(session, jobId, dayKey) { viewModel.open(session, shared, jobId, dayKey, kind) }
+fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewModel: MaterialSendListViewModel, jobId: String, dayKey: String, onBack: () -> Unit, kind: String? = null, ticked: Set<String>? = null) {
+    LaunchedEffect(session, jobId, dayKey) { viewModel.open(session, shared, jobId, dayKey, kind, ticked) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
-    // Each list the page shows ticks its lines until the person changes a tick (iOS ticks the lines on open).
+    // Each list the page shows ticks its lines (the drafts alone from "Draft ready to send") until the person changes a tick.
     LaunchedEffect(c) { viewModel.list.collect { state -> (state as? ReadState.Ready)?.let { c.listReady(it.value) } } }
     val selection by c.selection.collectAsState()
     val needsRecipient by c.needsRecipient.collectAsState()
@@ -673,6 +675,7 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
     else stringResource(R.string.materials_email_recipients_many, sent.recipientCount)
     val items = if (sent.itemCount == 1) stringResource(R.string.materials_email_items_one)
     else stringResource(R.string.materials_email_items_many, sent.itemCount)
+    DarkStatusBarIconsWhile(true)
     Column(
         Modifier.fillMaxSize().background(PPInk.Page).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
             .padding(24.dp).testTag("materialsSendConfirmation.page"),

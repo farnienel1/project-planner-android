@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -18,14 +19,20 @@ import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserContextState
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.AddUserResult
+import us.projectplanner.android.data.FormerLink
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.NewGhost
 import us.projectplanner.android.data.NewInvite
 import us.projectplanner.android.data.NewLeave
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.UnlinkedRecords
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserAdding
 import us.projectplanner.android.rulebook.DuplicateNameWords
+import us.projectplanner.android.rulebook.FormerPersonOffer
 import us.projectplanner.android.rulebook.GhostWords
+import us.projectplanner.android.rulebook.LeaveDaysCheck
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
@@ -34,7 +41,7 @@ import us.projectplanner.android.rulebook.SameNamePerson
 import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.rulebook.TypedAmount
 import us.projectplanner.android.rulebook.addUserDefaultLineManagers
-import us.projectplanner.android.rulebook.addUserLeaveDays
+import us.projectplanner.android.rulebook.addUserLeaveDaysCheck
 import us.projectplanner.android.rulebook.addUserPermissionDefaults
 import us.projectplanner.android.rulebook.annualLeaveAllowanceCopy
 import us.projectplanner.android.rulebook.canChangeLineManager
@@ -111,10 +118,14 @@ data class AddUserForm(
     val rateFieldError: String? = null,
     /** The duplicate-name warning's people (`usersWithSameName`). */
     val sameName: List<SameNamePerson>? = null,
+    /** A deleted person had this email: whether their old records go to the new person is being asked. */
+    val former: FormerPersonOffer? = null,
     /** Saved: the success page. */
     val created: AddUserResult.Created? = null,
     /** The success page is sending the set-up email again. */
     val resending: Boolean = false,
+    /** The success page is linking the old records again. */
+    val linking: Boolean = false,
 ) {
     companion object {
         const val SELF_EMPLOYED = "self_employed"
@@ -167,8 +178,10 @@ data class AddUserUi(
      * trade is chosen, its chip in the header on every step (iOS `headerChips`); null: neither.
      */
     val tradeReview: String? = null,
-    /** The Review step's days a year (`addUserLeaveDays`: a blank box is the organisation's figure, as iOS `parseAnnualLeaveDaysForInvite`). */
+    /** The Review step's days a year (`addUserLeaveDaysCheck`: a blank box is the organisation's figure, as iOS `parseAnnualLeaveDaysForInvite`). */
     val leaveDaysReview: String = "",
+    /** Why the days a year typed are refused (`addUserLeaveDaysCheck`: below 0 or over 365), said under the box while typing; null: they are not, or the person has no allowance. */
+    val leaveDaysError: String? = null,
     /** The adder may set this person's pay (`canChangePersonPay`); the rate field shows only then. */
     val maySetPay: Boolean,
     /** The rate field is required (`payRateRequiredError` with no rate, and the adder may set pay). */
@@ -214,6 +227,12 @@ interface AddUserActions {
     fun dismissSameName()
     /** The success page's "Send the email again", after a set-up email that did not go. */
     fun sendEmailAgain() = Unit
+    /** The answer about a deleted person who had this email: [link] their old records, or keep them separate; both save. */
+    fun answerFormer(link: Boolean) = Unit
+    /** Back to the form, nothing saved. */
+    fun dismissFormer() = Unit
+    /** The success page's button, after a link that did not finish. */
+    fun linkAgain() = Unit
 }
 
 object NoAddUserActions : AddUserActions {
@@ -237,7 +256,7 @@ object NoAddUserActions : AddUserActions {
  * `lineManagerOptions`, `lineManagerSummary`, `lineManagerRequiredError`, `lineManagerSelectionAfterLevelChange`,
  * `canChangeLineManager`, `ghostCreateError`, `payRateRequiredError`, `leaveYearEndMonth`, `usersWithSameName`,
  * `sameNamePersonContactLabel`; 1.128.0: `inviteDetailsError`, `STAFF_TRADE_TYPES`, `staffTradeComplete`,
- * `addUserLeaveDays`, `addUserDefaultLineManagers`); the writes are [UserAdder]'s.
+ * `addUserLeaveDaysCheck`, `addUserDefaultLineManagers`); the writes are [UserAdder]'s.
  *
  * @param operativeOnly opened from Operatives (iOS `AddUserMode.managerAddingOperative`); also whenever the viewer is not an admin.
  * @param startAsGhost opened with the Ghost account toggle on (iOS Home "new operative").
@@ -255,6 +274,9 @@ class AddUserController(
     private val invitesOn: Boolean = UserAdder.INVITES_ON,
     /** For how long the page listens and asks: the app's until it closes (`whileOpen`). Adding runs in [scope], whatever this says. */
     sharing: SharingStarted = SharingStarted.Eagerly,
+    /** Whether the page is still open; once it has closed, old records that were not linked are [late]'s to tell ([LateRefusals]). */
+    private val pageOpen: () -> Boolean = { true },
+    private val late: (LateReason) -> Unit = {},
 ) : AddUserActions {
     private val startGhost = startAsGhost || !invitesOn
     private val form = MutableStateFlow(
@@ -347,7 +369,9 @@ class AddUserController(
         // A ghost's rate is read at every key: a text that cannot be read is said as that, never as a missing rate (P778).
         val ghostRate = if (ghostMode) (typedRate(f, c, ghost = true) ?: return null) else TypedAmount.Nothing
         val rateUnclear = (ghostRate as? TypedAmount.Refused)?.message
-        val ghost = if (ghostMode) (ghostOf(f, ghostRate) ?: return null) else null
+        val leaveDays = leaveDays(f, c) ?: return null
+        val leaveDaysError = (leaveDays as? LeaveDaysCheck.Refused)?.message
+        val ghost = if (ghostMode) ghostOf(f, ghostRate, leaveOf(f, leaveDays)) else null
         val ghostError = if (ghost != null) {
             (engine.ghostCreateError(UserAdder.ghostDraft(ghost), c.roster) ?: return null).value.let { if (rateUnclear != null && it == ghostWords.rateRequired) rateUnclear else it }
         } else {
@@ -366,6 +390,7 @@ class AddUserController(
         val canProceed = when {
             nothingToAdd -> false
             f.step == 2 -> if (ghostMode) ghostError == null else detailsError == null && inviteLineManagerError == null
+            f.step == ACCESS_STEP -> leaveDaysError == null
             else -> true
         }
         val sameNameLines = mutableListOf<String>()
@@ -384,6 +409,7 @@ class AddUserController(
             nothingToAdd -> UserAdder.INVITES_OFF_MESSAGE
             canProceed || f.step == AddUserForm.STEPS -> null
             lineManagerMessage != null -> lineManagerMessage
+            f.step == ACCESS_STEP && leaveDaysError != null -> leaveDaysError
             ghostMode && f.step == 2 && ghostError != null -> ghostError
             // Everything is filled in and something in it is not right (a misspelled email, no trade): the rulebook's own
             // sentence, as on the web. The iPhone says "Fill in the required fields" here too.
@@ -410,7 +436,8 @@ class AddUserController(
             tradeShown = tradeShown,
             tradeCustomShown = tradeCustomShown,
             tradeReview = if (tradeShown && (f.step == AddUserForm.STEPS || f.tradePreset.isNotBlank())) engine.staffTradeLabel(f.tradePreset.ifBlank { null }, f.tradeCustom.ifBlank { null }) ?: return null else null,
-            leaveDaysReview = if (f.step == AddUserForm.STEPS) engine.leaveAllowanceDaysText(engine.addUserLeaveDays(f.leaveDays, c.leaveDefaults.daysPerYear) ?: return null) ?: return null else "",
+            leaveDaysReview = if (f.step == AddUserForm.STEPS && leaveDays is LeaveDaysCheck.Days) engine.leaveAllowanceDaysText(leaveDays.days) ?: return null else "",
+            leaveDaysError = leaveDaysError,
             lineManagerRequired = required,
             lineManagerMessage = lineManagerMessage,
             maySetPay = maySetPay,
@@ -537,6 +564,36 @@ class AddUserController(
         form.update { it.copy(sameName = null) }
     }
 
+    override fun answerFormer(link: Boolean) {
+        val offer = form.value.former ?: return
+        // The question comes after the name was checked, as web's.
+        save(nameConfirmed = true, former = if (link) FormerLink.Link(offer) else FormerLink.KeepSeparate)
+    }
+
+    override fun dismissFormer() {
+        form.update { it.copy(former = null) }
+    }
+
+    override fun linkAgain() {
+        val f = form.value
+        val unlinked = f.created?.notLinked ?: return
+        if (f.linking) return
+        form.value = f.copy(linking = true)
+        scope.launch {
+            val still = adding.linkOldRecords(session, unlinked)
+            Feedback.saved(still == null)
+            tellIfLeft(still, f)
+            form.update { now -> now.copy(linking = false, created = now.created?.copy(notLinked = still)) }
+        }
+    }
+
+    /** The last page says it itself while it is there. [f]: who was added. */
+    private fun tellIfLeft(notLinked: UnlinkedRecords?, f: AddUserForm) {
+        if (notLinked == null || scope.isActive && pageOpen()) return
+        val name = "${f.firstName} ${f.surname}".trim()
+        late(if (notLinked.why == RULES) LateReason.NoRules(name) else LateReason.Words(notLinked.why, name))
+    }
+
     override fun sendEmailAgain() {
         val f = form.value
         val unsent = f.created?.unsent ?: return
@@ -551,27 +608,33 @@ class AddUserController(
         }
     }
 
-    override fun create(nameConfirmed: Boolean) {
+    override fun create(nameConfirmed: Boolean) = save(nameConfirmed, former = null)
+
+    private fun save(nameConfirmed: Boolean, former: FormerLink?) {
         val c = context ?: return
         val f = form.value
         // [AddUserForm.created]: the person is made; a tap before the page has changed would make them again.
         if (f.saving || f.created != null) return
         val ui = (ui.value as? PageState.Ready)?.value ?: return
-        form.value = f.copy(saving = true, errorMessage = null, rateFieldError = null, sameName = null)
+        form.value = f.copy(saving = true, errorMessage = null, rateFieldError = null, sameName = null, former = null)
         scope.launch {
             val rate = typedRate(f, c, ui.ghostMode)
+            val leaveDays = leaveDays(f, c)
             val result = when {
-                rate == null -> AddUserResult.RulesUnavailable
+                rate == null || leaveDays == null -> AddUserResult.RulesUnavailable
                 rate is TypedAmount.Refused -> AddUserResult.Refused(rate.message, rateField = true)
-                ui.ghostMode -> ghostOf(f, rate)?.let { adding.createGhost(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
-                else -> inviteOf(f, c, ui.tradeShown, rate)?.let { adding.invite(session, c, it, nameConfirmed) } ?: AddUserResult.RulesUnavailable
+                leaveDays is LeaveDaysCheck.Refused -> AddUserResult.Refused(leaveDays.message)
+                ui.ghostMode -> adding.createGhost(session, c, ghostOf(f, rate, leaveOf(f, leaveDays)), nameConfirmed)
+                else -> adding.invite(session, c, inviteOf(f, c, ui.tradeShown, rate, leaveOf(f, leaveDays)), nameConfirmed, former)
             }
             Feedback.saved(FeedbackOutcomes.addUser(result))
+            tellIfLeft((result as? AddUserResult.Created)?.notLinked, f)
             form.update { now ->
                 val done = now.copy(saving = false)
                 when (result) {
                     is AddUserResult.Created -> done.copy(created = result)
                     is AddUserResult.SameName -> done.copy(sameName = result.people)
+                    is AddUserResult.FormerPerson -> done.copy(former = result.offer)
                     is AddUserResult.Refused -> done.copy(errorMessage = result.message, rateFieldError = if (result.rateField) result.message else null)
                     is AddUserResult.Failed -> done.copy(errorMessage = result.message)
                     AddUserResult.Offline -> done.copy(errorMessage = ui.onlineOnlyMessage)
@@ -596,9 +659,9 @@ class AddUserController(
 
     /**
      * [tradeShown]: the picker showed (`inviteNeedsTrade`); a trade picked for a level that needs none is not sent. [rate]: read
-     * by [typedRate]; [create] stops before this for a refused one.
+     * by [typedRate]; [create] stops before this for a refused one, or refused days.
      */
-    private suspend fun inviteOf(f: AddUserForm, c: AddUserContext, tradeShown: Boolean, rate: TypedAmount): NewInvite? {
+    private fun inviteOf(f: AddUserForm, c: AddUserContext, tradeShown: Boolean, rate: TypedAmount, leave: NewLeave): NewInvite {
         return NewInvite(
             firstName = f.firstName.trim(),
             surname = f.surname.trim(),
@@ -611,7 +674,7 @@ class AddUserController(
             hasNoLineManager = f.hasNoLineManager,
             payBasis = f.payBasis,
             rate = (rate as? TypedAmount.Amount)?.value,
-            leave = leaveOf(f, c) ?: return null,
+            leave = leave,
             vatNumber = if (c.canEnterTaxIds) f.vat else "",
             utrNumber = if (c.canEnterTaxIds) f.utr else "",
             tradeTypePreset = if (tradeShown) f.tradePreset else "",
@@ -619,24 +682,29 @@ class AddUserController(
         )
     }
 
-    private suspend fun ghostOf(f: AddUserForm, rate: TypedAmount): NewGhost? = NewGhost(
+    private fun ghostOf(f: AddUserForm, rate: TypedAmount, leave: NewLeave): NewGhost = NewGhost(
         firstName = f.firstName.trim(),
         surname = f.surname.trim(),
         payBasis = f.payBasis,
         rate = (rate as? TypedAmount.Amount)?.value,
         lineManagerIds = f.lineManagerIds,
-        leave = leaveOf(f, context ?: return null) ?: return null,
+        leave = leave,
         tradeTypePreset = f.tradePreset,
         tradeTypeCustom = f.tradeCustom,
     )
 
     /**
-     * The leave fields as typed, the days from `addUserLeaveDays(typed, orgDefaults)` (1.128.0, P231: blank, 0 or words
-     * are the organisation's default; at most 366), for an invite and a ghost alike (iOS `parseAnnualLeaveDaysForInvite`).
+     * `addUserLeaveDaysCheck(typed, orgDefaults)` (1.188.0, point 136: blank or words are the organisation's days, 0 is
+     * allowed, below 0 and over 365 are refused), for an invite and a ghost alike (iOS `parseAnnualLeaveDaysForInvite`).
+     * With the allowance off its box is not on the page, so what was typed there does not count.
      */
-    private suspend fun leaveOf(f: AddUserForm, c: AddUserContext): NewLeave? = NewLeave(
+    private suspend fun leaveDays(f: AddUserForm, c: AddUserContext): LeaveDaysCheck? =
+        engine.addUserLeaveDaysCheck(if (f.leaveEnabled) f.leaveDays else "", c.leaveDefaults.daysPerYear)
+
+    /** The leave fields as typed, with the days of [leaveDays]' answer; none while they are refused, which no save goes on with. */
+    private fun leaveOf(f: AddUserForm, days: LeaveDaysCheck): NewLeave = NewLeave(
         enabled = f.leaveEnabled,
-        daysPerYear = engine.addUserLeaveDays(f.leaveDays, c.leaveDefaults.daysPerYear) ?: return null,
+        daysPerYear = (days as? LeaveDaysCheck.Days)?.days,
         startMonth = f.leaveStart,
         endMonth = f.leaveEnd,
         carriesOver = f.leaveCarries,
@@ -647,6 +715,9 @@ class AddUserController(
         const val ADD = "add"
         const val SUMMARY = "summary"
         const val DAY = "day"
+
+        /** Permissions and leave: where the days a year are typed. */
+        private const val ACCESS_STEP = 3
 
         // iOS wording.
         const val FILL_IN = "Fill in the required fields to continue"

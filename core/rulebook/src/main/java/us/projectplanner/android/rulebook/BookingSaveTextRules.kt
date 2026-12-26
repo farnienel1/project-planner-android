@@ -169,18 +169,12 @@ suspend fun RulebookEngine.pendingSyncMessage(): String? = textConstant("PENDING
 
 /**
  * The online Replace's refusals and a save's own refusals (1.125.0, P189 b), read in one go; a Replace its transaction
- * stops has its words from `onlineReplaceDecision`. iOS: `BookingReplaceMessages`
+ * stops has its words from `onlineReplaceDecision`, one the server refuses from [onlineReplaceFailureMessage]. iOS: `BookingReplaceMessages`
  * (Rulebook+BookingReplace.swift), `BookingStore.organizationChangedMessage`, `BookingPersonResolution.unresolvedMessage`.
  */
 data class BookingRefusalWords(
-    /** `BOOKING_REPLACE_REFUSED_MESSAGE`. */
-    val replaceRefused: String,
-    /** `BOOKING_REPLACE_ALREADY_GONE_MESSAGE`. */
-    val replaceAlreadyGone: String,
     /** `BOOKING_REPLACE_NOT_SAVED_MESSAGE`. */
     val replaceNotSaved: String,
-    /** `BOOKING_REPLACE_NOT_CONFIRMED_MESSAGE`. */
-    val replaceNotConfirmed: String,
     /** `BOOKING_REPLACE_NOT_SHOWN_MESSAGE`. */
     val replaceNotShown: String,
     /** `BOOKING_ORGANIZATION_CHANGED_MESSAGE`. */
@@ -189,13 +183,39 @@ data class BookingRefusalWords(
     val personUnresolved: String,
 )
 
+/**
+ * `onlineReplaceFailureMessage({ code, mayWrite, changesBookings })` (1.187.0, #152): what an online Replace that was not saved
+ * says. [code] is the server's (null: no answer in time). [mayWrite] is `canWriteBooking` asked again after a refusal and
+ * [changesBookings] whether the account's role changes bookings at all ([isStaffAccount]); both null when that cannot be
+ * asked. iOS: `CanonicalBusinessEngine.onlineReplaceFailureMessage`.
+ */
+suspend fun RulebookEngine.onlineReplaceFailureMessage(code: String?, mayWrite: Boolean? = null, changesBookings: Boolean? = null): String? =
+    call("onlineReplaceFailureMessage", args(JsonObject(buildMap {
+        if (code != null) put("code", JsonPrimitive(code))
+        if (mayWrite != null) put("mayWrite", JsonPrimitive(mayWrite))
+        if (changesBookings != null) put("changesBookings", JsonPrimitive(changesBookings))
+    }))).valueOrNull().str()
+
+/**
+ * `isStaffAccount(role)` (§16): a Super Admin, admin or manager who is not in operative mode, the accounts that change bookings.
+ * [role]: a `StaffAccountRole` ([staffAccountRoleOf]), as a `JobAccessViewer` holds it. Null when the engine had no answer. iOS:
+ * `CanonicalBusinessEngine.isStaffAccount`.
+ */
+suspend fun RulebookEngine.isStaffAccount(role: JsonElement?): Boolean? = call("isStaffAccount", args(role ?: JsonNull)).valueOrNull().bool()
+
+/**
+ * Why [viewer] may not change a booking (`canWriteBooking` said no): `BOOKING_JOB_NOT_MANAGED_MESSAGE` to an account that
+ * changes bookings ([isStaffAccount]), else `BOOKING_ADMINS_AND_MANAGERS_ONLY_MESSAGE` (1.187.0, #152); null when either has no answer. iOS: `JobAccessContext.bookingWriteRefusal`.
+ */
+suspend fun RulebookEngine.bookingNotAllowedMessage(viewer: JsonObject): String? =
+    isStaffAccount(viewer["role"])?.let { textConstant(if (it) "BOOKING_JOB_NOT_MANAGED_MESSAGE" else "BOOKING_ADMINS_AND_MANAGERS_ONLY_MESSAGE") }
+
 /** The words of [BookingRefusalWords]; null when any is missing. */
 suspend fun RulebookEngine.bookingRefusalWords(): BookingRefusalWords? {
     val names = listOf(
-        "BOOKING_REPLACE_REFUSED_MESSAGE", "BOOKING_REPLACE_ALREADY_GONE_MESSAGE", "BOOKING_REPLACE_NOT_SAVED_MESSAGE",
-        "BOOKING_REPLACE_NOT_CONFIRMED_MESSAGE", "BOOKING_REPLACE_NOT_SHOWN_MESSAGE",
+        "BOOKING_REPLACE_NOT_SAVED_MESSAGE", "BOOKING_REPLACE_NOT_SHOWN_MESSAGE",
         "BOOKING_ORGANIZATION_CHANGED_MESSAGE", "BOOKING_PERSON_UNRESOLVED_MESSAGE",
     )
     val words = batch(names.map { RuleCall(it, JsonArray(emptyList()), constant = true) }).map { it.valueOrNull().str() ?: return null }
-    return BookingRefusalWords(words[0], words[1], words[2], words[3], words[4], words[5], words[6])
+    return BookingRefusalWords(words[0], words[1], words[2], words[3])
 }

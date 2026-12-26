@@ -2,14 +2,19 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -24,6 +29,8 @@ import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.FormerPersonOffer
 import us.projectplanner.android.rulebook.InvitePlaceholder
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -35,8 +42,13 @@ import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
 import us.projectplanner.android.rulebook.currencySymbol
+import us.projectplanner.android.rulebook.formerPeopleForEmail
+import us.projectplanner.android.rulebook.formerPersonLinkFailedNote
+import us.projectplanner.android.rulebook.formerPersonLinkWriteFields
+import us.projectplanner.android.rulebook.formerPersonOffer
 import us.projectplanner.android.rulebook.ghostUpgradeRefusalMessage
 import us.projectplanner.android.rulebook.ghostUpgradeWrites
+import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.resolveOrganizationCurrency
 import us.projectplanner.android.rulebook.defaultTimesheetsEnabled
 import us.projectplanner.android.rulebook.ghostAccountsEnabled
@@ -53,6 +65,7 @@ import us.projectplanner.android.rulebook.leaveYearEndMonth
 import us.projectplanner.android.rulebook.operativeCreatedNotices
 import us.projectplanner.android.rulebook.lineManagerRequiredError
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
+import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseUserEmailClaim
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.payProfileWriteFieldsFromProfileWrite
@@ -214,7 +227,7 @@ suspend fun RulebookEngine.organizationCurrencySymbolOrBlank(organization: JsonO
 /** The leave year typed on Add user (iOS `annualLeaveInvitationSection`). */
 data class NewLeave(
     val enabled: Boolean,
-    /** `addUserLeaveDays(typed, orgDefaults)`: the days to store (1.128.0, P231). */
+    /** `addUserLeaveDaysCheck(typed, orgDefaults)`: the days to store (1.188.0, point 136). */
     val daysPerYear: Double?,
     val startMonth: Int,
     val endMonth: Int,
@@ -274,17 +287,36 @@ sealed interface AddUserResult {
      * Saved. [emailProblem]: why the set-up email was not sent (iOS `lastInviteEmailProblem`); null when sent or a ghost.
      * [notSaved]: the person was added, but their pay details or tax ids were not saved (the save's own words).
      * [unsent]: the invitation whose set-up email was not sent, for [UserAdding.resendSetupEmail].
+     * [notLinked]: their old records were to be linked and were not, for [UserAdding.linkOldRecords].
      */
-    data class Created(val emailProblem: String?, val notSaved: String? = null, val unsent: UnsentInvite? = null) : AddUserResult
+    data class Created(
+        val emailProblem: String?, val notSaved: String? = null, val unsent: UnsentInvite? = null, val notLinked: UnlinkedRecords? = null,
+    ) : AddUserResult
     data object Offline : AddUserResult
     data object RulesUnavailable : AddUserResult
     /** `usersWithSameName` found people: the warning; Add anyway saves with `nameConfirmed`. */
     data class SameName(val people: List<SameNamePerson>) : AddUserResult
+    /** A deleted person had this email: the question, before anything is written. The answer is a [FormerLink]. */
+    data class FormerPerson(val offer: FormerPersonOffer) : AddUserResult
     /** Refused before anything was written. [rateField]: the message belongs under the rate field too. */
     data class Refused(val message: String, val rateField: Boolean = false) : AddUserResult
     /** A write failed. [partly]: something was already written (the invitation exists). */
     data class Failed(val message: String, val partly: Boolean) : AddUserResult
 }
+
+/** What the admin chose when somebody is invited on a deleted person's email ([AddUserResult.FormerPerson]). */
+sealed interface FormerLink {
+    /** The old records of the people in [offer] go to the new person. */
+    data class Link(val offer: FormerPersonOffer) : FormerLink
+    data object KeepSeparate : FormerLink
+}
+
+/**
+ * The old records of [offer]'s people, not linked to the person just added ([userId]). [why]: what to say of it, the rulebook's
+ * `FORMER_PERSON_LINK_FAILED_NOTE`; [UserAdder.NOT_CONFIRMED_MESSAGE] while the write may still arrive; [UserAdder.RULES_MESSAGE]
+ * when the rulebook did not even give its note.
+ */
+data class UnlinkedRecords(val userId: String, val offer: FormerPersonOffer, val why: String)
 
 /** An invitation just written whose set-up email did not go. */
 data class UnsentInvite(val organizationId: String, val email: String, val invitationId: String)
@@ -297,7 +329,8 @@ fun interface InviteEmailSender {
 
 interface UserAdding {
     val connection: StateFlow<Boolean>
-    suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult
+    /** [former]: the answer to [AddUserResult.FormerPerson]; null while nobody was asked. */
+    suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean, former: FormerLink? = null): AddUserResult
     suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult
 
     /**
@@ -305,6 +338,9 @@ interface UserAdding {
      * (web `resendInvitationEmail`). Null when sent; else why not.
      */
     suspend fun resendSetupEmail(invite: UnsentInvite): String?
+
+    /** The link of [unlinked] once more: ids already on the list are not added twice. Null when saved; else why not, now. */
+    suspend fun linkOldRecords(session: Session, unlinked: UnlinkedRecords): UnlinkedRecords? = unlinked
 }
 
 /** What "Give app access" came to. */
@@ -338,6 +374,13 @@ interface AppAccessGiving {
  * and the tax ids follow, then the set-up email. The placeholder is the rulebook's whole document
  * (`invitePlaceholderUserCreateFields(invitation, { userId })`, 1.128.0 P229), so web, iOS and Android write the same
  * person. Adding an operative, by invite or as a ghost, tells the admins (`operativeCreatedNotices`, P231; best effort).
+ *
+ * An admin who invites somebody on the email of a deleted person is asked first whether their old records go to the new
+ * person (§11, 1.59.0, web's Add User): `formerPeopleForEmail` over `deletedPeople`, `formerPersonLinkOfferMessage`. The link is
+ * one write on the new person's own document, `formerPersonLinkWriteFields`: no booking is changed, the old ids are added to
+ * the logins they go by. An id a colleague goes by since is not (1.187.0): the company's people are read whole from the server
+ * for it, and when they could not be nothing is linked. As web's, the link follows the invitation, and one that fails is told
+ * with the success, never instead of it (`FORMER_PERSON_LINK_FAILED_NOTE`).
  */
 class UserAdder(
     private val engine: RulebookEngine,
@@ -345,6 +388,8 @@ class UserAdder(
     private val listener: PlannedListener,
     override val connection: StateFlow<Boolean>,
     private val email: InviteEmailSender,
+    /** The company's people as stored now, for a link of old records. */
+    private val reads: UserDeleteReads,
     private val newId: () -> String,
     private val readWaitMillis: Long = READ_WAIT_MILLIS,
     /** Invites by email ([INVITES_ON]); a test may switch them off to check the off path. */
@@ -353,7 +398,7 @@ class UserAdder(
     private val notices: CompanyActivityNotices = CompanyActivityNotices { _, _ -> NoticeReport() },
 ) : UserAdding, AppAccessGiving {
 
-    override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean): AddUserResult {
+    override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean, former: FormerLink?): AddUserResult {
         if (!invitesOn) return AddUserResult.Refused(INVITES_OFF_MESSAGE)
         if (!connection.value) return AddUserResult.Offline
         val rules = AddUserResult.RulesUnavailable
@@ -402,6 +447,20 @@ class UserAdder(
 
         // 4. Same name (owner decision 10 Nov): a warning; no answer saves nothing.
         sameName(context, invite.firstName, invite.surname, nameConfirmed)?.let { return it }
+
+        // 4b. A deleted person had this email (§11, 1.59.0): ask before anything is written. Admins only, as web: the security
+        // rules let nobody else change the logins a person goes by.
+        val linking: FormerPersonOffer? = when (former) {
+            null -> {
+                val offer = if (context.viewerIsAdmin) formerPeopleOf(session.organizationId, invite.email, context.roster) ?: return rules else Answered(null)
+                offer.value?.let { return AddUserResult.FormerPerson(it) }
+                null
+            }
+            FormerLink.KeepSeparate -> null
+            // Only who still matches the email as it is now, and has an id nobody took meanwhile.
+            is FormerLink.Link -> (engine.formerPeopleForEmail(invite.email, former.offer.people, context.roster) ?: return rules)
+                .takeIf { it.isNotEmpty() && context.viewerIsAdmin }?.let { former.offer.copy(people = it) }
+        }
 
         // 5. The invitation, then the checks iOS and web make on it before writing.
         val (organizationId, emailLower) = engine.inviteEmailOrgLookup(session.organizationId, invite.email) ?: return rules
@@ -480,32 +539,97 @@ class UserAdder(
             BatchWrite.SetDocument(plan.path, shared, withMetadata = plan.withWriteMetadata, serverTimeFields = plan.serverTimeFields),
             BatchWrite.SetDocument(claimed.path, JsonObject(mapOf("userId" to JsonPrimitive(userId))), withMetadata = false),
         )
-        failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)?.let { return it }
-        // From here the person is added: a failed pay or tax write is reported with the success, never instead of it,
-        // and the set-up email is still sent.
-        var notSaved: String? = null
-        if (payPath != null) {
-            val op = BatchWrite.SetDocument(payPath, payFields!!.value!!, withMetadata = true, merge = true)
-            notSaved = (failure(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), partly = true) as? AddUserResult.Failed)?.message
-        }
-        if (tax != null) {
-            val result = writer.setDocument(tax.first, tax.second, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
-            notSaved = notSaved ?: (failure(result, partly = true) as? AddUserResult.Failed)?.message
-        }
+        // From here to the end whatever becomes of the page, or of the company it was opened in: a person half added, or their old
+        // records left unlinked, would be told nowhere.
+        return withContext(NonCancellable) {
+            failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)?.let { return@withContext it }
+            // From here the person is added: a failed pay or tax write is reported with the success, never instead of it,
+            // and the set-up email is still sent.
+            var notSaved: String? = null
+            if (payPath != null) {
+                val op = BatchWrite.SetDocument(payPath, payFields!!.value!!, withMetadata = true, merge = true)
+                notSaved = (failure(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), partly = true) as? AddUserResult.Failed)?.message
+            }
+            if (tax != null) {
+                val result = writer.setDocument(tax.first, tax.second, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
+                notSaved = notSaved ?: (failure(result, partly = true) as? AddUserResult.Failed)?.message
+            }
+            val notLinked = linking?.let { link(session, userId, it) }
 
-        // 9. The set-up email. The invitation stands either way; a failed send is shown, with Send again ([resendSetupEmail]).
-        val emailProblem = email.send(organizationId, emailLower, invitationId)
-        // 10. "Operative added" to the admins (iOS `notifyOperativeInvited`, web `notifyOperativeCreated`): only for an
-        // operative-only invitation, the rulebook's `invitationIsOperativeOnly` (iOS: operative mode, no manager or admin access).
-        if (engine.invitationIsOperativeOnly(invitation) == true) {
-            tellAdmins(session, organizationId, context, JsonObject(mapOf(
-                "id" to JsonPrimitive(userId),
-                "firstName" to JsonPrimitive(invite.firstName),
-                "surname" to JsonPrimitive(invite.surname),
-                "email" to JsonPrimitive(emailLower),
-            )))
+            // 9. The set-up email. The invitation stands either way; a failed send is shown, with Send again ([resendSetupEmail]).
+            val emailProblem = email.send(organizationId, emailLower, invitationId)
+            // 10. "Operative added" to the admins (iOS `notifyOperativeInvited`, web `notifyOperativeCreated`): only for an
+            // operative-only invitation, the rulebook's `invitationIsOperativeOnly` (iOS: operative mode, no manager or admin access).
+            if (engine.invitationIsOperativeOnly(invitation) == true) {
+                tellAdmins(session, organizationId, context, JsonObject(mapOf(
+                    "id" to JsonPrimitive(userId),
+                    "firstName" to JsonPrimitive(invite.firstName),
+                    "surname" to JsonPrimitive(invite.surname),
+                    "email" to JsonPrimitive(emailLower),
+                )))
+            }
+            AddUserResult.Created(emailProblem, notSaved, if (emailProblem == null) null else UnsentInvite(organizationId, emailLower, invitationId), notLinked)
         }
-        return AddUserResult.Created(emailProblem, notSaved, if (emailProblem == null) null else UnsentInvite(organizationId, emailLower, invitationId))
+    }
+
+    /**
+     * The offer about the deleted people of [organizationId] who had [email]; `Answered(null)`: nobody to ask about, or their list
+     * could not be read, which never holds up an invitation (web `loadFormerPeople`; Data health still names them). Null: no answer.
+     */
+    private suspend fun formerPeopleOf(organizationId: String, email: String, roster: List<JsonObject>): Answered<FormerPersonOffer>? {
+        val collection = engine.textConstant("DELETED_PEOPLE_COLLECTION") ?: return null
+        val rows = withTimeoutOrNull(readWaitMillis) {
+            listener.listen(organizationId, listOf(PlannedQuery.All(collection))).firstOrNull { !it.fromCache || it.failedSources > 0 }
+        }?.takeIf { it.failedSources == 0 } ?: return Answered(null)
+        if (rows.documents.isEmpty()) return Answered(null)
+        val people = engine.formerPeopleForEmail(email, engine.parseFormerPeople(rows.documents) ?: return null, roster) ?: return null
+        return Answered(if (people.isEmpty()) null else engine.formerPersonOffer(people) ?: return null)
+    }
+
+    override suspend fun linkOldRecords(session: Session, unlinked: UnlinkedRecords): UnlinkedRecords? =
+        if (!connection.value) unlinked else withContext(NonCancellable) { link(session, unlinked.userId, unlinked.offer) }
+
+    /** `formerPersonLinkWriteFields` onto the person's own document. Null when saved, or when there is nothing to add. */
+    private suspend fun link(session: Session, userId: String, offer: FormerPersonOffer): UnlinkedRecords? {
+        suspend fun notLinked() = UnlinkedRecords(userId, offer, engine.formerPersonLinkFailedNote() ?: RULES_MESSAGE)
+        // Without an answer from the rules the note is said too: "Couldn't load the rules" alone reads as if nobody was added.
+        val roster = wholeRoster(session) ?: return notLinked()
+        val built = engine.formerPersonLinkWriteFields(userId, offer.people, roster.value, session.uid) ?: return notLinked()
+        val write = built.value ?: return if (roster.value == null) notLinked() else null
+        val tokens = write.arrayUnion.entries.associate { (field, ids) -> "$ARRAY_UNION_TOKEN$field" to writer.arrayUnion(ids) }
+        val set = JsonObject(write.set + write.arrayUnion.keys.associateWith { JsonPrimitive("$ARRAY_UNION_TOKEN$it") })
+        // The builder's `set` already carries `writeMetadataFields(uid, 'android')`.
+        val result = writer.update("$USERS/$userId", RulebookWrite(set), session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, tokens = tokens, serverTimeFields = listOf(UPDATED_AT))
+        return when (result) {
+            WriteResult.Saved, WriteResult.NothingToWrite -> null
+            // The phone still holds it and may yet send it: not "could not be linked".
+            WriteResult.PendingSync -> UnlinkedRecords(userId, offer, NOT_CONFIRMED_MESSAGE)
+            else -> notLinked()
+        }
+    }
+
+    /**
+     * Every account of the company, each its own row, as the server has them now: its own list, and who it names whose document
+     * names another company ([AnchoredPeople]). `Answered(null)`: not read whole, also when the server refused one person's
+     * document, as on web: the other ids they go by are not known then, and one of them could be linked away. One it says is not
+     * there is nobody's. Null: no answer from the rulebook.
+     */
+    private suspend fun wholeRoster(session: Session): Answered<List<JsonObject>?>? = coroutineScope {
+        val organizationId = session.organizationId
+        val list = async { reads.query(USERS, equals = listOf("organizationId" to organizationId)) }
+        val company = async { reads.document("organizations/$organizationId") }
+        val listed = (list.await() as? ServerRead.Found)?.value
+        val organization = (company.await() as? ServerRead.Found)?.value
+        if (listed == null || organization == null) return@coroutineScope Answered(null)
+        val rows = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
+        val others = AnchoredPeople(engine, reads, organizationId).readEach(rows, organization, session.uid) ?: return@coroutineScope null
+        if (others.unread.isNotEmpty()) return@coroutineScope Answered(null)
+        val everyone = listed + others.documents
+        val people = engine.parseUsers(everyone, null, session.timeZone) ?: return@coroutineScope null
+        // A document its reader turned down is somebody whose ids are not known.
+        if (people.size != everyone.size) return@coroutineScope Answered(null)
+        // The second logins linked to somebody are ids they go by too, and the reader leaves them out.
+        Answered(people.zip(everyone) { person, stored -> (stored.data[SAME_EMAIL_IDS] as? JsonArray)?.let { JsonObject(person + (SAME_EMAIL_IDS to it)) } ?: person })
     }
 
     override suspend fun resendSetupEmail(invite: UnsentInvite): String? = email.send(invite.organizationId, invite.email, invite.invitationId)
@@ -726,9 +850,11 @@ class UserAdder(
 
         private const val ALLOW = "allow"
         private const val USERS = "users"
+        private const val SAME_EMAIL_IDS = "sameEmailUserIds"
         private const val INVITATIONS = "invitations"
         private const val CREATED_AT = "createdAt"
         private const val UPDATED_AT = "updatedAt"
+        private const val ARRAY_UNION_TOKEN = "\u0000former-person-union:"
 
         // iOS and web wording.
         const val MISSING_LEVEL_MESSAGE = "Choose a user level (admin, manager or operative) before inviting this person."

@@ -35,9 +35,10 @@ interface ObjectStore {
 /**
  * One file to upload: the bytes on disk ([file]), the name the person sees or the picker gave ([fileName], whose
  * extension `uploadFileExtension` reads), the type the picker claimed ([declaredType], null for a camera photo) and
- * whether it is a photo ([photo]: also checked against `photoPrepareRefusal`).
+ * whether it is a photo ([photo]: also checked against `photoPrepareRefusal`). [takenAtMs]: when this phone's camera took
+ * it, for the stamp of a proof photo; null for a file picked from the phone and for a photo stamped already.
  */
-data class UploadSource(val file: File, val fileName: String, val declaredType: String?, val photo: Boolean)
+data class UploadSource(val file: File, val fileName: String, val declaredType: String?, val photo: Boolean, val takenAtMs: Long? = null)
 
 /** What a pick-time check came to ([StorageUploader.check]). */
 sealed interface UploadCheckResult {

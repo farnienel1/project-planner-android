@@ -55,14 +55,15 @@ class UserEditorHomeCompanyTest {
     private fun accountOrMembership(home: JsonElement?, account: String, membership: String) =
         if (home == JsonPrimitive("org1")) account else membership
 
-    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedAccountRules + mapOf(
         "homeCompanyEditRefusal" to { a ->
             asked += a[0].jsonObject
             cannedWriteRules.getValue("homeCompanyEditRefusal")(a)
         },
         "lineManagerRequiredError" to { _ -> JsonNull },
         "editUserTradeError" to { _ -> JsonNull },
-        "addUserLeaveDays" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.toDouble()) },
+        "addUserLeaveDaysCheck" to { a -> JsonObject(mapOf("days" to JsonPrimitive(a[0].jsonPrimitive.content.toDouble()), "message" to JsonNull)) },
+        "parseAnnualLeaveDefaults" to { _ -> JsonObject(mapOf("daysPerYear" to JsonPrimitive(25))) },
         "permissionsWriteMap" to { a -> JsonObject(mapOf("materials" to (a[0].jsonObject["materials"] ?: JsonPrimitive(false)))) },
         // What is given and differs is set; null takes a stored field off.
         "userProfileWriteFields" to { a ->
@@ -248,6 +249,16 @@ class UserEditorHomeCompanyTest {
         assertEquals(UserEditSave.Saved(), editor().save(session.copy(uid = "U1"), UserEdit(loaded(sessionCopy, isSelf = true), mobile = "07700 900123")))
         assertEquals(JsonPrimitive(true), asked.last()["isSelf"])
         assertEquals("07700 900123", sink.written.single().also { assertEquals("users/U1", it.first) }.second["mobileNumber"])
+    }
+
+    /** 1.187.0: the email too. The page asks before it is typed, and the save asks again of what it would write. */
+    @Test fun theEmailOfAnotherCompanysPersonIsNotTypedHere() = runTest {
+        val rules = CannedEngine(answers)
+        assertEquals(Answered("Change this in Sam's own company."), emailRefusal(rules, session, away, "Sam"))
+        assertEquals(listOf(JsonPrimitive("email")), asked.last().getValue("changedFields").jsonArray.toList())
+        assertEquals("theirs to change here", Answered(null), emailRefusal(rules, session, home, "Sam"))
+        assertEquals("no company named", Answered(null), emailRefusal(rules, session, noCompany, "Sam"))
+        assertEquals("no answer is not a yes", null, emailRefusal(CannedEngine(answers - "homeCompanyEditRefusal"), session, away, "Sam"))
     }
 
     private class Rows : LinkedRowReads {

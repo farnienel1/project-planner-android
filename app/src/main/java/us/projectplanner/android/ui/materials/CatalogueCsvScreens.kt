@@ -65,6 +65,7 @@ import us.projectplanner.android.data.CatalogueUploadOutcome
 import us.projectplanner.android.data.CatalogueUploadPhase
 import us.projectplanner.android.data.CatalogueUploadProgress
 import us.projectplanner.android.data.CatalogueUploadRunner
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
@@ -168,8 +169,8 @@ fun CatalogueCsvScreen(session: Session, shared: SessionDataViewModel, viewModel
         busy = busy,
         manage = manage,
         limit = limit,
-        // The app's one upload, shown only on its own organisation's page.
-        upload = run?.takeIf { it.organizationId == session.organizationId },
+        // The app's one upload, shown only to who started it, in that company.
+        upload = run?.takeIf { it.isOf(session) },
         alert = alert,
         onBack = onBack,
         onDownload = c::askDownload,
@@ -432,25 +433,39 @@ private fun ProgressOverlay(progress: CatalogueUploadProgress, onLeave: () -> Un
     }
 }
 
+/** Why an upload stopped part way and how far it came, on the page and over the app; [text]: a string of the app's. */
+internal inline fun CatalogueUploadOutcome.Stopped.words(text: (Int, Array<Any>) -> String): String = listOf(
+    message ?: text(
+        when (reason) {
+            CatalogueStopReason.RulesUnavailable -> R.string.engine_failed
+            CatalogueStopReason.NotConfirmed -> R.string.catalogue_csv_not_confirmed
+            CatalogueStopReason.Refused, CatalogueStopReason.NotAllowed -> R.string.catalogue_csv_retry
+        },
+        emptyArray(),
+    ),
+    text(R.string.catalogue_csv_stopped_detail, arrayOf(written, total, total - written)),
+).joinToString("\n\n")
+
+/**
+ * What the page says of an upload that did not go through, for the app to say; null: it did. Under the page's "Import error",
+ * as part of it can have been saved; without the rules, which have no title there, under the [page]'s name.
+ */
+internal inline fun CatalogueUploadOutcome.lateReason(page: String, text: (Int, Array<Any>) -> String): LateReason? = when (this) {
+    is CatalogueUploadOutcome.Done -> null
+    is CatalogueUploadOutcome.Stopped -> LateReason.Warning(R.string.catalogue_csv_import_error, words(text))
+    is CatalogueUploadOutcome.NothingWritten -> LateReason.Warning(R.string.catalogue_csv_import_error, message)
+    is CatalogueUploadOutcome.OnlineOnly -> LateReason.Warning(R.string.catalogue_csv_import_error, message)
+    is CatalogueUploadOutcome.NotAllowed -> LateReason.Warning(R.string.catalogue_csv_import_error, message)
+    CatalogueUploadOutcome.RulesUnavailable -> LateReason.NoRules(page)
+}
+
 /** What a finished upload came to: iOS's summary overlay, or "Import error" with the reason. */
 @Composable
 private fun UploadResult(outcome: CatalogueUploadOutcome, onClose: () -> Unit, onRetry: () -> Unit, onDone: () -> Unit) {
     if (LocalAppLockCovering.current) return
     when (outcome) {
         is CatalogueUploadOutcome.Done -> Summary(outcome.counts, onDone)
-        is CatalogueUploadOutcome.Stopped -> ImportError(
-            listOf(
-                outcome.message ?: stringResource(
-                    when (outcome.reason) {
-                        CatalogueStopReason.RulesUnavailable -> R.string.engine_failed
-                        CatalogueStopReason.NotConfirmed -> R.string.catalogue_csv_not_confirmed
-                        CatalogueStopReason.Refused, CatalogueStopReason.NotAllowed -> R.string.catalogue_csv_retry
-                    },
-                ),
-                stringResource(R.string.catalogue_csv_stopped_detail, outcome.written, outcome.total, outcome.total - outcome.written),
-            ).joinToString("\n\n"),
-            onClose,
-        )
+        is CatalogueUploadOutcome.Stopped -> ImportError(outcome.words { id, args -> stringResource(id, *args) }, onClose)
         is CatalogueUploadOutcome.NothingWritten -> ImportError(outcome.message, onClose)
         is CatalogueUploadOutcome.OnlineOnly -> ImportError(outcome.message, onClose)
         is CatalogueUploadOutcome.NotAllowed -> ImportError(outcome.message, onClose)

@@ -96,7 +96,6 @@ import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.rememberFilledForm
 import us.projectplanner.android.ui.files.rememberPhonePicker
-import us.projectplanner.android.ui.pay.claims.stripPhotoLocation
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
@@ -135,8 +134,8 @@ class PersonalSiteAuditCreateViewModel @Inject constructor(
         opened = key
         return PersonalAuditFormController(
             engine, editor, session, viewModelScope,
-            stripLocation = { file, type -> withContext(Dispatchers.IO) { stripPhotoLocation(file, type) } },
-            locationRefused = context.getString(R.string.pay_claims_location_not_removed),
+            redraw = { file, spec, stamp -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec, stamp) } },
+            unreadable = context.getString(R.string.pay_claims_file_unreadable),
         ).also { form = it }
     }
 

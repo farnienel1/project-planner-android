@@ -94,17 +94,25 @@ class ChangeAfterLeavingTest {
     @Before fun main() = Dispatchers.setMain(UnconfinedTestDispatcher())
     @After fun reset() = Dispatchers.resetMain()
 
-    /** Whether the person may change the booking is answered ([may]) only once [slow] is completed. */
-    private class Engine(private val may: Boolean) : RulebookEngine {
+    /** Whether the person may change the booking is answered ([may]) only once [slow] is completed. [silent]: what has no answer. */
+    private class Engine(private val may: Boolean, private val silent: Set<String>) : RulebookEngine {
         val slow = CompletableDeferred<Unit>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = RuleAnswer.Value(when (function) {
+            in silent -> return RuleAnswer.NoAnswer("silent: $function")
             "parseBookingDocument" -> JsonObject(mapOf("ok" to JsonPrimitive(true), "booking" to JsonObject(mapOf("id" to JsonPrimitive("b1"), "dateMs" to JsonPrimitive(1_796_774_400_000L)))))
             "parseSubcontractorBookingDocument" -> JsonObject(mapOf("id" to JsonPrimitive("s1")))
             "bookingJobId" -> JsonPrimitive("j1")
             "canWriteBooking", "canDeleteBooking", "canViewStaffWarnings" -> { slow.await(); JsonPrimitive(may) }
+            // staffAccess.ts `isStaffAccount`, and what the rulebook says to an account that changes bookings, on other jobs.
+            "isStaffAccount" -> (args[0] as JsonObject).let { role ->
+                fun on(name: String) = role.getValue(name) == JsonPrimitive(true)
+                JsonPrimitive(!on("isOperativeMode") && (on("isSuperAdmin") || on("isAdmin") || on("isManager")))
+            }
+            "BOOKING_JOB_NOT_MANAGED_MESSAGE" -> JsonPrimitive(NOT_MANAGED)
+            "BOOKING_ADMINS_AND_MANAGERS_ONLY_MESSAGE" -> JsonPrimitive("Only admins and the job's managers can change bookings.")
             "taskViewerRole" -> JsonObject(emptyMap())
             // A delete that waits on this phone, on a day of a signed timesheet.
             "bookingDeleteOfflineAction" -> JsonPrimitive("booking.delete")
@@ -112,8 +120,10 @@ class ChangeAfterLeavingTest {
             "bookingDeleteFingerprint" -> JsonPrimitive("bookings|b1")
             "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-09")
             "bookingDeleteSignedTimesheetWarning" -> JsonPrimitive("This day is on a signed timesheet.")
+            // bookingSaveText.ts: the refused one's own message, else the plain one.
             "bookingSaveOutcome" -> JsonObject(mapOf<String, JsonElement>(
-                "kind" to JsonPrimitive(BookingSaveOutcomeText.NOT_SAVED), "title" to JsonPrimitive("Booking not saved"), "message" to JsonPrimitive("Not saved."),
+                "kind" to JsonPrimitive(BookingSaveOutcomeText.NOT_SAVED), "title" to JsonPrimitive("Booking not saved"),
+                "message" to (((args[0] as JsonObject).getValue("results") as JsonArray).firstNotNullOfOrNull { (it as JsonObject)["message"] } ?: JsonPrimitive("Not saved.")),
                 "clearsSelection" to JsonPrimitive(false), "closesScreen" to JsonPrimitive(false),
             ))
             else -> return RuleAnswer.NoAnswer("not canned: $function")
@@ -148,9 +158,14 @@ class ChangeAfterLeavingTest {
         permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
 
+    /** A manager, on a job somebody else manages. */
+    private val access = BookingAccess(
+        JsonObject(mapOf("role" to JsonObject(listOf("isSuperAdmin", "isAdmin", "isManager", "isOperativeMode").associateWith { JsonPrimitive(it == "isManager") }))), null, emptyList(),
+    )
+
     private fun target(collection: String = BookingCollection.LABOUR) = BookingEditTarget(
         booking = EditableBooking(collection, "b1", JsonObject(emptyMap())),
-        access = BookingAccess(JsonObject(emptyMap()), null, emptyList()),
+        access = access,
         dayKey = "2026-12-09", personName = "Sam Lee", initials = "SL", subtitle = "", place = "J100 High St",
         policy = JsonObject(emptyMap()), organization = JsonObject(emptyMap()), canDelete = true, dayLabel = "Wed 9 Dec",
     )
@@ -161,8 +176,8 @@ class ChangeAfterLeavingTest {
         SyncSummaryBooking(dayKey = "2026-12-09", place = "", startTime = null, endTime = null, timeSlot = "FULL DAY"),
     )
 
-    private inner class Rig(test: TestScope, may: Boolean = false, onLine: Boolean = true) {
-        val engine = Engine(may)
+    private inner class Rig(test: TestScope, may: Boolean = false, onLine: Boolean = true, silent: Set<String> = emptySet()) {
+        val engine = Engine(may, silent)
         private val online = object : Connectivity { override val isOnline = MutableStateFlow(onLine) }
         private val outbox = OutboxStore(engine, NoFile, Dispatchers.Unconfined)
         private val writer = FirestoreWriter(engine, NoSink, PendingWrites())
@@ -195,8 +210,8 @@ class ChangeAfterLeavingTest {
 
     // MARK: - A job's Scheduling grid
 
-    private fun TestScope.onTheGrid(then: Then, change: JobSchedulingViewModel.() -> Unit): Rig {
-        val rig = Rig(this)
+    private fun TestScope.onTheGrid(then: Then, silent: Set<String> = emptySet(), change: JobSchedulingViewModel.() -> Unit): Rig {
+        val rig = Rig(this, silent = silent)
         val open = MutableStateFlow(true)
         rig.grid.startVisit(session, "1", open)
         rig.grid.change()
@@ -216,7 +231,7 @@ class ChangeAfterLeavingTest {
         for (then in Then.entries) {
             val rig = onTheGrid(then) { change(session, target(), save) }
             val here = then == Then.STAYS
-            assertEquals("$then", if (here) emptyList() else listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec")), rig.said)
+            assertEquals("$then", if (here) emptyList() else listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec")), rig.said)
             assertEquals("$then: the grid's own alert, as before", if (here) "Booking not saved" else null, rig.grid.notice.value?.words?.title)
         }
     }
@@ -225,8 +240,8 @@ class ChangeAfterLeavingTest {
         for (then in Then.entries) {
             val rig = onTheGrid(then) { change(session, target(), BookingEditRequest.Delete) }
             val here = then == Then.STAYS
-            assertEquals("$then", if (here) emptyList() else listOf<LateReason>(LateReason.Own(R.string.booking_not_deleted_fallback, "Sam Lee, Wed 9 Dec")), rig.said)
-            assertEquals("$then", if (here) GridEditRouting.Outcome.Deleted(Outcome.NotDeleted(null)) else null, rig.grid.notice.value?.outcome)
+            assertEquals("$then", if (here) emptyList() else listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec")), rig.said)
+            assertEquals("$then", if (here) GridEditRouting.Outcome.Deleted(Outcome.NotDeleted(NOT_MANAGED)) else null, rig.grid.notice.value?.outcome)
         }
     }
 
@@ -234,14 +249,14 @@ class ChangeAfterLeavingTest {
     @Test fun aFirmsBookingNotDeletedOnTheGridIsSaidOverTheAppOnceItsPageIsLeft() = runTest {
         for (then in Then.entries) {
             val rig = onTheGrid(then) { backgroundScope.launch(Dispatchers.Main) { deleteFirmBooking(session, target(BookingCollection.SUBCONTRACTOR)) } }
-            assertEquals("$then", if (then == Then.STAYS) emptyList() else listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec")), rig.said)
+            assertEquals("$then", if (then == Then.STAYS) emptyList() else listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec")), rig.said)
             assertNull("$then", rig.grid.notice.value)
         }
     }
 
     /** A notification opened over the grid's alert closes its page, or opens it afresh: nobody had read it. */
     @Test fun anAlertOfTheGridLeftUnreadIsSaidOverTheApp() = runTest {
-        val refused = listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec"))
+        val refused = listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec"))
         for (then in listOf(Then.CLOSES, Then.OPENS_AGAIN)) for (read in listOf(false, true)) {
             val rig = Rig(this)
             val open = MutableStateFlow(true)
@@ -253,6 +268,19 @@ class ChangeAfterLeavingTest {
             if (then == Then.CLOSES) open.value = false else rig.grid.startVisit(session, "2", MutableStateFlow(true))
             assertEquals("$then, read $read", if (read) emptyList() else refused, rig.said)
             assertNull("$then, read $read", rig.grid.notice.value)
+        }
+    }
+
+    /** The answer is no and only its words are missing: refused, in Android's own words, never "Couldn't load the rules". */
+    @Test fun aRefusalWithoutTheRulebooksWordsIsStillARefusal() = runTest {
+        for (silent in listOf("isStaffAccount", "BOOKING_JOB_NOT_MANAGED_MESSAGE")) {
+            val about = "Sam Lee, Wed 9 Dec"
+            assertEquals(silent, listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, about)), onTheGrid(Then.CLOSES, setOf(silent)) { change(session, target(), save) }.said)
+            assertEquals(silent, listOf<LateReason>(LateReason.Own(R.string.booking_not_deleted_fallback, about)), onTheGrid(Then.CLOSES, setOf(silent)) { change(session, target(), BookingEditRequest.Delete) }.said)
+            val open = onTheGrid(Then.STAYS, setOf(silent)) { change(session, target(), BookingEditRequest.Delete) }
+            assertEquals(silent, GridEditRouting.Outcome.Deleted(Outcome.NotDeleted(null)), open.grid.notice.value?.outcome)
+            val rig = Rig(this, silent = setOf(silent))
+            assertEquals(silent, listOf<LateReason>(LateReason.Own(R.string.booking_not_deleted_fallback, "Pat Lee, Tue 17 Nov")), said(rig, rig.warnings, Routes.WARNINGS, Then.CLOSES) { rig.warnings.deleteClashBooking() })
         }
     }
 
@@ -282,9 +310,9 @@ class ChangeAfterLeavingTest {
     private val Then.isLate get() = this == Then.CLOSES || this == Then.CLEARED
 
     @Test fun aSaveRefusedOnMyScheduleOrDailyOverviewIsSaidOverTheAppOnceItsPageIsLeft() = runTest {
-        val refused = Outcome.NotSaved("Sam Lee, Wed 9 Dec", Outcome.Message(MessageKind.NOT_ALLOWED))
+        val refused = Outcome.NotSaved("Sam Lee, Wed 9 Dec", Outcome.Message(MessageKind.TEXT, NOT_MANAGED))
         for (then in Then.entries) {
-            val late = if (then.isLate) listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec")) else emptyList()
+            val late = if (then.isLate) listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec")) else emptyList()
             val onPage = refused.takeIf { !then.isLate }
             Rig(this).let { rig ->
                 assertEquals("My Schedule, $then", late, said(rig, rig.mine, Routes.MY_SCHEDULE, then) { rig.mine.change(session, target(), save) })
@@ -298,7 +326,7 @@ class ChangeAfterLeavingTest {
     }
 
     @Test fun aDeleteRefusedOnMyScheduleOrDailyOverviewIsSaidOverTheAppOnceItsPageIsLeft() = runTest {
-        val words = listOf<LateReason>(LateReason.Own(R.string.booking_not_deleted_fallback, "Sam Lee, Wed 9 Dec"))
+        val words = listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec"))
         for (then in Then.entries) {
             val late = if (then.isLate) words else emptyList()
             Rig(this).let { rig ->
@@ -310,14 +338,14 @@ class ChangeAfterLeavingTest {
                 })
             }
             Rig(this).let { rig ->
-                val firm = if (then.isLate) listOf<LateReason>(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec")) else emptyList()
+                val firm = if (then.isLate) listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec")) else emptyList()
                 assertEquals("a firm's booking, $then", firm, said(rig, rig.overview, Routes.DAILY_OVERVIEW, then) {
                     backgroundScope.launch(Dispatchers.Main) { rig.overview.deleteFirmBooking(session, target(BookingCollection.SUBCONTRACTOR)) { then != Then.OPENS_AGAIN } }
                 })
                 // Opened again, its editor has gone with the last visit: the page says it, where an open editor says it itself.
                 val onPage = when (then) {
-                    Then.STAYS -> Outcome.NotDeletedInEditor(Outcome.Message(MessageKind.NOT_ALLOWED))
-                    Then.OPENS_AGAIN -> Outcome.NotDeleted(null)
+                    Then.STAYS -> Outcome.NotDeletedInEditor(Outcome.Message(MessageKind.TEXT, NOT_MANAGED))
+                    Then.OPENS_AGAIN -> Outcome.NotDeleted(NOT_MANAGED)
                     else -> null
                 }
                 assertEquals("a firm's booking, $then", onPage, rig.overview.notice.value?.outcome)
@@ -338,7 +366,7 @@ class ChangeAfterLeavingTest {
         assertEquals(emptyList<LateReason>(), rig.said)
         pages.now(emptyList())
         runCurrent()
-        assertEquals(listOf("Sam Lee, Wed 9 Dec", "Ann Ay, Wed 9 Dec").map { LateReason.Own(R.string.booking_not_allowed, it) }, rig.said)
+        assertEquals(listOf("Sam Lee, Wed 9 Dec", "Ann Ay, Wed 9 Dec").map { LateReason.Words(NOT_MANAGED, it) }, rig.said)
         assertNull(rig.mine.notice.value)
     }
 
@@ -357,7 +385,7 @@ class ChangeAfterLeavingTest {
             assertEquals(name, listOf(why), rig.said)
         }
         val overview = Rig(this)
-        unread("Daily Overview", overview, overview.overview, Routes.DAILY_OVERVIEW, LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec")) { overview.overview.change(session, target(), save, historic = false) }
+        unread("Daily Overview", overview, overview.overview, Routes.DAILY_OVERVIEW, LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec")) { overview.overview.change(session, target(), save, historic = false) }
         val warnings = Rig(this)
         unread("Warnings", warnings, warnings.warnings, Routes.WARNINGS, LateReason.Own(R.string.warnings_approve_refused, "Pat Lee, Tue 17 Nov")) { warnings.warnings.approve(session, clash, 0) }
     }
@@ -386,7 +414,7 @@ class ChangeAfterLeavingTest {
     )
 
     private fun WarningsViewModel.deleteClashBooking(id: String = "b1") = deleteBooking(
-        this@ChangeAfterLeavingTest.session, clash, EditableBooking(BookingCollection.LABOUR, id, JsonObject(emptyMap())), BookingAccess(JsonObject(emptyMap()), null, emptyList()),
+        this@ChangeAfterLeavingTest.session, clash, EditableBooking(BookingCollection.LABOUR, id, JsonObject(emptyMap())), access,
         "J100 High St", FeedbackEvent.BOOKING_DELETED,
     ) { listOf(JsonObject(emptyMap())) }
 
@@ -395,7 +423,7 @@ class ChangeAfterLeavingTest {
         val changes = listOf<Triple<String, WarningsViewModel.() -> Unit, LateReason>>(
             Triple("approve", { approve(this@ChangeAfterLeavingTest.session, clash, 0) }, LateReason.Own(R.string.warnings_approve_refused, about)),
             Triple("un-approve", { unapprove(this@ChangeAfterLeavingTest.session, clash, decisions) }, LateReason.Own(R.string.warnings_unapprove_refused, about)),
-            Triple("the trash", { deleteClashBooking() }, LateReason.Own(R.string.booking_not_deleted_fallback, about)),
+            Triple("the trash", { deleteClashBooking() }, LateReason.Words(NOT_MANAGED, about)),
             Triple("dismiss", { dismissModel.press(list, clash.cardId); confirmDismiss() }, LateReason.Words(copy.failed, ask.detail)),
         )
         for ((name, change, why) in changes) for (then in Then.entries) {
@@ -496,5 +524,10 @@ class ChangeAfterLeavingTest {
         runCurrent()
         assertEquals(listOf(LateReason.Own(R.string.booking_not_allowed, "Sam Lee, Wed 9 Dec"), LateReason.Words("Only admins.", "Ann Ay, Thu 10 Dec")), said)
         assertNull(notices.shown.value)
+    }
+
+    private companion object {
+        /** `BOOKING_JOB_NOT_MANAGED_MESSAGE`. */
+        const val NOT_MANAGED = "You can only change bookings on jobs you manage."
     }
 }

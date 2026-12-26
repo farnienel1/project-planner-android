@@ -59,6 +59,7 @@ class OwnPayTypeTest {
     private val profiles = types.mapValues { (_, type) -> json("""{"employmentType":"$type"}""") }
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        *otherCompanyAnswers,
         "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0], "employmentType" to JsonPrimitive("self_employed")) + a[1].jsonObject) },
         "securitySwitchOn" to { a -> JsonPrimitive(((a[0] as? JsonObject)?.get(a[2].jsonPrimitive.content) as? JsonPrimitive)?.content == "true") },
         "operativeOwnLeaveEnabled" to { JsonPrimitive(false) },
@@ -159,8 +160,9 @@ class OwnPayTypeTest {
 
     /**
      * The organisation's documents, answered as [FirestorePlannedListener] answers. [refused]: the server says no, which a
-     * plan's document read reports as answered and not listed, and a single document's read as failed. [cached]: only the
-     * phone answers, with its copy unless it is [gone]. [silent]: nothing answers yet. [organization] and the people can change.
+     * plan's document read reports as answered and not listed (only [PlannedRows.sources] says why), and a single document's
+     * read as failed. [cached]: only the phone answers, with its copy unless it is [gone]. [silent]: nothing answers yet.
+     * [organization] and the people can change.
      */
     private inner class Store(
         val privatePay: Boolean, var refused: Set<String> = emptySet(), var cached: Set<String> = emptySet(), var silent: Set<String> = emptySet(),
@@ -180,6 +182,8 @@ class OwnPayTypeTest {
             return flowOf(PlannedRows(
                 ids.filterNot { it in refused || it in gone }.mapNotNull { id -> profiles[id]?.let { StoredDocument(id, it) } },
                 fromCache = ids.any { it in cached || (single && it in refused) }, failedSources = if (single) ids.count(refused::contains) else 0,
+                refused = single && ids.any(refused::contains),
+                sources = ids.map { if (it in refused) SourceAnswer.Refused else if (it in cached) SourceAnswer.Waiting else SourceAnswer.Server },
             ))
         }
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {

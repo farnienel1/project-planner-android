@@ -109,7 +109,9 @@ class BookingEditRoutingTest {
         assertEquals(Outcome.Message(MessageKind.TEXT, "Bad rate."), BookingEditRouting.saveOutcome(BookingEditResult.Invalid("Bad rate.")))
         assertEquals(Outcome.Message(MessageKind.TEXT, "Denied"), BookingEditRouting.saveOutcome(BookingEditResult.Failed("Denied", "permission-denied")))
         assertEquals(Outcome.Message(MessageKind.NOT_SAVED), BookingEditRouting.saveOutcome(BookingEditResult.Failed("")))
-        assertEquals(Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.saveOutcome(BookingEditResult.NotAllowed))
+        assertEquals("the rulebook's own words", Outcome.Message(MessageKind.TEXT, "Not yours."), BookingEditRouting.saveOutcome(BookingEditResult.NotAllowed("Not yours.")))
+        assertEquals("refused, and only the words had no answer: never \"Couldn't load the rules\"", Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.saveOutcome(BookingEditResult.NotAllowed(null)))
+        assertEquals(Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.saveOutcome(BookingEditResult.AccountChanged))
         assertEquals(Outcome.Message(MessageKind.UNREADABLE), BookingEditRouting.saveOutcome(BookingEditResult.Unreadable))
         assertEquals(Outcome.Message(MessageKind.RULES_UNAVAILABLE), BookingEditRouting.saveOutcome(BookingEditResult.RulesUnavailable))
         assertEquals(Outcome.Message(MessageKind.NOT_SAVED), BookingEditRouting.saveOutcome(BookingEditResult.CallerError("x")))
@@ -120,11 +122,14 @@ class BookingEditRoutingTest {
         assertEquals(Outcome.Message(MessageKind.DELETED), BookingEditRouting.deleteOutcome(BookingEditResult.DroppedLocal, labour = true))
         assertEquals(Outcome.Message(MessageKind.PENDING_SYNC), BookingEditRouting.deleteOutcome(BookingEditResult.Queued, labour = true))
         assertEquals(Outcome.NotDeleted("Denied"), BookingEditRouting.deleteOutcome(BookingEditResult.Failed("Denied", "permission-denied"), labour = true))
-        assertEquals(Outcome.NotDeleted(null), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed, labour = true))
+        assertEquals(Outcome.NotDeleted("Not yours."), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed("Not yours."), labour = true))
+        assertEquals(Outcome.NotDeleted(null), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed(null), labour = true))
+        assertEquals(Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed(null), labour = false))
+        assertEquals("no words: Android's own", Outcome.NotDeleted(null), BookingEditRouting.deleteOutcome(BookingEditResult.CallerError("x"), labour = true))
         assertEquals(Outcome.Message(MessageKind.RULES_UNAVAILABLE), BookingEditRouting.deleteOutcome(BookingEditResult.RulesUnavailable, labour = true))
         // A manager schedule delete is feedback only on iOS: a message, not the alert.
         assertEquals(Outcome.Message(MessageKind.TEXT, "Denied"), BookingEditRouting.deleteOutcome(BookingEditResult.Failed("Denied"), labour = false))
-        assertEquals(Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed, labour = false))
+        assertEquals(Outcome.Message(MessageKind.TEXT, "Not yours."), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed("Not yours."), labour = false))
     }
 
     /**
@@ -136,7 +141,7 @@ class BookingEditRoutingTest {
             Outcome.Message(MessageKind.TEXT, "Denied"),
             BookingEditRouting.deleteOutcome(BookingEditResult.Failed("Denied", "permission-denied"), labour = true, reportsRefusal = false),
         )
-        assertEquals(Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed, labour = true, reportsRefusal = false))
+        assertEquals(Outcome.Message(MessageKind.TEXT, "Not yours."), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed("Not yours."), labour = true, reportsRefusal = false))
     }
 
     /**
@@ -155,8 +160,8 @@ class BookingEditRoutingTest {
             Outcome.NotSaved(about, Outcome.Message(MessageKind.TEXT, "Missing or insufficient permissions.")),
             BookingEditRouting.editOutcome(BookingEditResult.Refused("Missing or insufficient permissions."), target),
         )
-        assertEquals(Outcome.NotSaved(about, Outcome.Message(MessageKind.NOT_ALLOWED)), BookingEditRouting.editOutcome(BookingEditResult.NotAllowed, target))
-        assertEquals(Outcome.NotSaved("Sam Lee", Outcome.Message(MessageKind.NOT_ALLOWED)), BookingEditRouting.editOutcome(BookingEditResult.NotAllowed, target.copy(dayLabel = "")))
+        assertEquals(Outcome.NotSaved(about, Outcome.Message(MessageKind.TEXT, "Not yours.")), BookingEditRouting.editOutcome(BookingEditResult.NotAllowed("Not yours."), target))
+        assertEquals(Outcome.NotSaved("Sam Lee", Outcome.Message(MessageKind.TEXT, "Not yours.")), BookingEditRouting.editOutcome(BookingEditResult.NotAllowed("Not yours."), target.copy(dayLabel = "")))
         assertEquals(Outcome.Message(MessageKind.SAVED), BookingEditRouting.editOutcome(BookingEditResult.Confirmed, target))
         assertEquals(Outcome.Message(MessageKind.PENDING_SYNC), BookingEditRouting.editOutcome(BookingEditResult.Queued, target))
         assertEquals(Outcome.Silent, BookingEditRouting.editOutcome(BookingEditResult.NothingToSave, target))

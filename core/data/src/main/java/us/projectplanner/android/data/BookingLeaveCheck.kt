@@ -29,21 +29,25 @@ data class LeavePeople(
     val leave: List<JsonObject>,
     val users: List<JsonObject>,
     val operatives: List<JsonObject>,
+    /** What a booking moved to another job is checked against; null where no job is offered. */
+    val booked: BookedAlready? = null,
 )
 
-/** One purple row on "Check these days" (iOS `BookingConflictItem.leave`). */
+/** One row on "Check these days": purple for leave (iOS `BookingConflictItem.leave`), orange for a booking ([booked]). */
 data class LeaveClashRow(
-    /** `personKey|dayKey|annual_leave` (iOS / web `conflictRowKey`). */
+    /** `personKey|dayKey|annual_leave` or `…|double_booking` (iOS / web `conflictRowKey`). */
     val id: String,
     val personName: String,
     /** "Wed 9 Dec" (`timesheetChangeDayLabel`). */
     val dayLabel: String,
-    /** `ANNUAL_LEAVE_BOOKED_LABEL` / `ANNUAL_LEAVE_REQUESTED_LABEL`. */
+    /** `ANNUAL_LEAVE_BOOKED_LABEL` / `ANNUAL_LEAVE_REQUESTED_LABEL`; a booking's row: `bookingClashRowText`'s whole line. */
     val label: String,
-    /** `FULL DAY`, `AM` or `PM`, as the rulebook gave it. */
+    /** `FULL DAY`, `AM` or `PM`, as the rulebook gave it; empty on a booking's row. */
     val leaveSlot: String,
     /** Pending leave is shown softer. */
     val pending: Boolean,
+    /** The person is booked at that time already. */
+    val booked: Boolean = false,
 )
 
 /** What the leave check came to for one save. */
@@ -82,6 +86,8 @@ class BookingLeaveCheck(private val engine: RulebookEngine) {
      *   when it will store none).
      * @param policy the working hours in effect on [dayKey] (`dailyOverviewSettings.payrollPolicy`), as Edit booking holds them.
      * @param timeZone the organisation's IANA zone (`organizationTimeZone`), never the phone's.
+     * @param booked the booking moves to another job: the person's other bookings are asked about first, as web does before
+     *   every move ([clashesOfMove]). Null: leave only (iOS).
      */
     suspend fun check(
         booking: EditableBooking,
@@ -93,6 +99,7 @@ class BookingLeaveCheck(private val engine: RulebookEngine) {
         policy: JsonElement,
         people: LeavePeople,
         timeZone: String,
+        booked: BookedAlready? = null,
     ): LeaveCheck {
         // A firm's booking is never checked; nothing is asked of the engine for it.
         if (booking.collection != BookingCollection.LABOUR && booking.collection != BookingCollection.MANAGER_SCHEDULE) {
@@ -113,17 +120,24 @@ class BookingLeaveCheck(private val engine: RulebookEngine) {
             "workStartTime" to text(workStartTime),
             "workEndTime" to text(workEndTime),
         ))
+        val clash = if (booked == null) null else {
+            val request = JsonObject(mapOf(
+                "dayKey" to JsonPrimitive(dayKey), "timeSlot" to text(timeSlot), "workStartTime" to text(workStartTime), "workEndTime" to text(workEndTime),
+            ))
+            (engine.clashesOfMove(booking, person, bookingPersonInputFromRoster(roster, people.operatives), request, booked, timeZone) ?: return LeaveCheck.RulesUnavailable).value
+        }
         val conflicts = engine.bookingLeaveConflicts(input) ?: return LeaveCheck.RulesUnavailable
-        if (conflicts.isEmpty()) return LeaveCheck.Clear
+        if (conflicts.isEmpty() && clash == null) return LeaveCheck.Clear
         val heading = engine.bookingConflictsHeading() ?: return LeaveCheck.RulesUnavailable
         // The legend's "Already booked" (`BOOKING_ALREADY_BOOKED_LABEL`, 1.125.0 P186).
         val bookedLabel = engine.bookingAlreadyBookedLabel() ?: return LeaveCheck.RulesUnavailable
         val labels = HashMap<String, String>()
-        val rows = conflicts.map { row ->
-            val label = labels[row.dayKey] ?: (engine.timesheetChangeDayLabel(row.dayKey) ?: return LeaveCheck.RulesUnavailable)
-                .also { labels[row.dayKey] = it }
-            clashRow(row, personName, label)
+        suspend fun labelOf(day: String): String? = labels[day] ?: engine.timesheetChangeDayLabel(day)?.also { labels[day] = it }
+        // The booking first, then the leave (web `checkFor`).
+        val doubled = clash?.let { detail ->
+            LeaveClashRow("${person.text("id")}|$dayKey|$DOUBLE_BOOKING_KIND", personName, labelOf(dayKey) ?: return LeaveCheck.RulesUnavailable, detail, leaveSlot = "", pending = false, booked = true)
         }
+        val rows = listOfNotNull(doubled) + conflicts.map { row -> clashRow(row, personName, labelOf(row.dayKey) ?: return LeaveCheck.RulesUnavailable) }
         return LeaveCheck.Ask(heading, rows, bookedLabel)
     }
 
@@ -170,5 +184,8 @@ class BookingLeaveCheck(private val engine: RulebookEngine) {
 
         /** The rulebook's `kind` for a leave row (`bookingLeaveConflicts`), as iOS keys the row. */
         const val ANNUAL_LEAVE_KIND = "annual_leave"
+
+        /** The kind web keys a double-booking row with (`conflictRowKey`). */
+        const val DOUBLE_BOOKING_KIND = "double_booking"
     }
 }

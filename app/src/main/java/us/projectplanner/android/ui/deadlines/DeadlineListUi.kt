@@ -64,7 +64,10 @@ data class DeadlineTimelineUi(val days: Int, val todayAt: Float, val weeks: List
 data class DeadlineFiltersUi(
     val choices: DeadlineListChoices,
     val none: DeadlineListChoices,
+    /** Each trade once, whatever its capitals. */
     val trades: List<String>,
+    /** The trade in use, as it is spelled in [trades]. */
+    val tradeValue: String,
     val locations: List<String>,
     /** Value to label. */
     val responsible: List<Pair<String, String>>,
@@ -80,7 +83,7 @@ data class DeadlineFiltersUi(
 
     /** How many of the sheet's filters are not on their "all" choice: the number beside Filter. */
     val count: Int
-        get() = listOf(choices.trade != none.trade, choices.location != none.location, responsibleValue != none.responsible, choices.criticalOnly != none.criticalOnly).count { it }
+        get() = listOf(tradeValue != none.trade, choices.location != none.location, responsibleValue != none.responsible, choices.criticalOnly != none.criticalOnly).count { it }
 }
 
 /** The whole answer. */
@@ -110,6 +113,7 @@ data class DeadlineListUi(
                     choices = choices,
                     none = words.noFilters,
                     trades = answer.words("tradeOptions"),
+                    tradeValue = answer.word("tradeValue"),
                     locations = answer.words("locationOptions"),
                     responsible = answer.rows("responsibleOptions").map { it.word("value") to it.word("label") },
                     responsibleValue = answer.word("responsibleValue"),

@@ -44,6 +44,10 @@ import us.projectplanner.android.data.write.Refusal
  * (core/rulebook BookingEditRulesTest, BookingOfflineRulesTest).
  */
 
+/** The rulebook's words for a booking that is not this person's to change (1.187.0). */
+private const val NOT_MANAGED = "You can only change bookings on jobs you manage."
+private const val ONLY_MANAGERS = "Only admins and the job's managers can change bookings."
+
 private fun JsonElement?.txt(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private val slotGroup = listOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved")
@@ -101,6 +105,13 @@ internal val cannedEditRules: Map<String, (JsonArray) -> JsonElement> = cannedBo
             ?: JsonObject(mapOf("ok" to JsonPrimitive(false)))
     },
     "parseSubcontractorBookingDocument" to { a -> parsed(a[0], a[1].jsonObject, listOf("projectId", "timeSlot", "workStartTime", "workEndTime")) ?: JsonNull },
+    "BOOKING_JOB_NOT_MANAGED_MESSAGE" to { _ -> JsonPrimitive(NOT_MANAGED) },
+    "BOOKING_ADMINS_AND_MANAGERS_ONLY_MESSAGE" to { _ -> JsonPrimitive(ONLY_MANAGERS) },
+    // staffAccess.ts `isStaffAccount`.
+    "isStaffAccount" to { a ->
+        fun on(name: String) = a[0].jsonObject.getValue(name).jsonPrimitive.booleanOrNull == true
+        JsonPrimitive(!on("isOperativeMode") && (on("isSuperAdmin") || on("isAdmin") || on("isManager")))
+    },
     "canWriteBooking" to { a -> may(a) },
     "canDeleteBooking" to { a -> may(a) },
     "bookingRemoveAction" to { a -> JsonPrimitive(if ((may(a) as JsonPrimitive).booleanOrNull == true) "delete" else "none") },
@@ -112,6 +123,7 @@ internal val cannedEditRules: Map<String, (JsonArray) -> JsonElement> = cannedBo
     "managerSiteBookingUpdateWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
     "subcontractorBookingWriteFields" to { a -> diff(a[0], a[1].jsonObject) },
     "BOOKING_SLOT_WRITE_GROUP" to { _ -> JsonArray(slotGroup.map(::JsonPrimitive)) },
+    "MANAGER_SITE_BOOKING_LOCATION_WRITE_GROUP" to { _ -> JsonArray(listOf("locationType", "locationId", "customLocationName", "jobCollection").map(::JsonPrimitive)) },
     // As web payeOvertime.ts: null → the organisation's rate (removed when one is stored); the same rate → nothing.
     "overtimeMultiplierWriteFields" to { a ->
         val stored = (a[0] as? JsonPrimitive)?.doubleOrNull
@@ -214,12 +226,28 @@ class BookingEditorTest {
 
     // MARK: - Who may
 
+    /** 1.187.0: a manager is told the job is not theirs, anybody else that only admins and the job's managers may; without the words it is still a refusal. */
+    @Test fun aRefusedChangeSaysWhy() = runTest {
+        assertEquals("You can only change bookings on jobs you manage.", (editor().saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times) as BookingEditResult.NotAllowed).message)
+        val silent = editor(CannedEngine(cannedEditRules - "BOOKING_JOB_NOT_MANAGED_MESSAGE"))
+        assertEquals(BookingEditResult.NotAllowed(null), silent.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
+        assertEquals(BookingEditResult.NotAllowed(null), silent.delete(session, BookingAccess(manager, otherJob, emptyList()), labour()))
+        // Whose account changes bookings is the rulebook's answer (`isStaffAccount`), never read off the role here.
+        val asked = mutableListOf<JsonArray>()
+        val told = editor(CannedEngine(cannedEditRules + ("isStaffAccount" to { a: JsonArray -> asked.add(a); JsonPrimitive(false) })))
+        assertEquals(BookingEditResult.NotAllowed(ONLY_MANAGERS), told.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
+        assertEquals(listOf(JsonArray(listOf(manager.getValue("role")))), asked)
+        val unanswered = editor(CannedEngine(cannedEditRules - "isStaffAccount"))
+        assertEquals(BookingEditResult.NotAllowed(null), unanswered.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
+        assertTrue(sink.written.isEmpty() && store.entries.value.isEmpty())
+    }
+
     @Test fun aRefusedEditWritesAndQueuesNothing() = runTest {
         val e = editor()
-        assertEquals(BookingEditResult.NotAllowed, e.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
-        assertEquals(BookingEditResult.NotAllowed, e.saveEdit(session, BookingAccess(operative, myJob, emptyList()), labour(), times))
+        assertEquals(BookingEditResult.NotAllowed(NOT_MANAGED), e.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
+        assertEquals(BookingEditResult.NotAllowed(ONLY_MANAGERS), e.saveEdit(session, BookingAccess(operative, myJob, emptyList()), labour(), times))
         online.value = false
-        assertEquals(BookingEditResult.NotAllowed, e.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
+        assertEquals(BookingEditResult.NotAllowed(NOT_MANAGED), e.saveEdit(session, BookingAccess(manager, otherJob, emptyList()), labour(), times))
         assertTrue(sink.written.isEmpty())
         assertTrue(store.entries.value.isEmpty())
     }
@@ -227,7 +255,7 @@ class BookingEditorTest {
     @Test fun anEditMovingTheBookingToAJobTheViewerDoesNotManageIsRefused() = runTest {
         val move = obj("projectId" to "job2")
         assertEquals(
-            BookingEditResult.NotAllowed,
+            BookingEditResult.NotAllowed(NOT_MANAGED),
             editor().saveEdit(session, BookingAccess(manager, myJob, emptyList(), movedToJob = otherJob), labour(), move),
         )
         assertTrue(sink.written.isEmpty())
@@ -244,9 +272,9 @@ class BookingEditorTest {
 
     @Test fun aRefusedDeleteWritesAndQueuesNothing() = runTest {
         val e = editor()
-        assertEquals(BookingEditResult.NotAllowed, e.delete(session, BookingAccess(manager, otherJob, emptyList()), labour()))
+        assertEquals(BookingEditResult.NotAllowed(NOT_MANAGED), e.delete(session, BookingAccess(manager, otherJob, emptyList()), labour()))
         online.value = false
-        assertEquals(BookingEditResult.NotAllowed, e.delete(session, BookingAccess(manager, otherJob, emptyList()), labour()))
+        assertEquals(BookingEditResult.NotAllowed(NOT_MANAGED), e.delete(session, BookingAccess(manager, otherJob, emptyList()), labour()))
         assertTrue(sink.committed.isEmpty())
         assertTrue(store.entries.value.isEmpty())
     }
@@ -258,8 +286,8 @@ class BookingEditorTest {
         for (now in listOf("m2", null)) for (connected in listOf(true, false)) {
             signedIn = now
             online.value = connected
-            assertEquals(BookingEditResult.NotAllowed, e.saveEdit(session, mine, labour(), times))
-            assertEquals(BookingEditResult.NotAllowed, e.delete(session, mine, labour()))
+            assertEquals(BookingEditResult.AccountChanged, e.saveEdit(session, mine, labour(), times))
+            assertEquals(BookingEditResult.AccountChanged, e.delete(session, mine, labour()))
         }
         assertTrue(sink.written.isEmpty() && sink.committed.isEmpty())
         assertTrue(store.entries.value.isEmpty())
@@ -446,6 +474,53 @@ class BookingEditorTest {
         assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, access, own, times))
         assertEquals("organizations/o1/managerSiteBookings/s1", sink.written.single().first)
         assertTrue(editor().saveEdit(session, access, own, obj("locationType" to "home")) is BookingEditResult.WaitsForUpdate)
+        assertEquals(1, sink.written.size)
+    }
+
+    // MARK: - Moved to another job
+
+    private val nextJob = obj("managerIds" to listOf("m1"), "id" to "job2")
+
+    @Test fun aLabourBookingMovesToAJobTheViewerMayBookOnly() = runTest {
+        val move = obj("projectId" to "job2", "jobCollection" to "projects")
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, mine.copy(movedToJob = nextJob), labour(), move))
+        val written = sink.written.single()
+        assertEquals("organizations/o1/bookings/b1", written.first)
+        assertEquals("job2" to "projects", written.second["projectId"] to written.second["jobCollection"])
+        // Only the job changed: the stored times are left alone.
+        assertFalse(written.second.containsKey("workStartTime"))
+        assertTrue(editor().saveEdit(session, mine.copy(movedToJob = otherJob), labour(), move) == BookingEditResult.NotAllowed(NOT_MANAGED))
+        assertEquals(1, sink.written.size)
+    }
+
+    /** A move that still waits to be sent: the booking is on the new job for this phone, and picking the old one again writes it. */
+    @Test fun aMoveStillWaitingCanBeUndone() = runTest {
+        online.value = false
+        val first = obj("managerIds" to listOf("m1"), "id" to "job1", "jobNumber" to "J100", "siteName" to "High St")
+        val second = obj("managerIds" to listOf("m1"), "id" to "job2", "jobNumber" to "J200", "siteName" to "Low Rd")
+        fun to(id: String) = obj("projectId" to id, "jobCollection" to "projects")
+        suspend fun now() = editor().jobOf(editor().withUnsentEdits(session, labour()), "Europe/London", listOf(first, second), emptyList())!!
+        assertEquals(BookingJob("job1", first), now())
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine.copy(movedToJob = second), labour(), to("job2")))
+        assertEquals(second to "J200 Low Rd", now().let { it.job to it.place })
+        assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine.copy(job = second, movedToJob = first), labour(), to("job1")))
+        assertEquals(JsonPrimitive("job1"), store.entries.value.single().savePayload().set["projectId"])
+        assertEquals(first, now().job)
+    }
+
+    @Test fun aManagerBookingMovesWithItsPlaceAndCollection() = runTest {
+        val own = EditableBooking("managerSiteBookings", "s1", obj(
+            "userId" to "m1", "locationType" to "other", "customLocationName" to "Depot", "date" to obj("seconds" to 1795478400L, "nanoseconds" to 0),
+            "timeSlot" to "CUSTOM_HOURS", "workStartTime" to "07:30", "workEndTime" to "16:00", "isBreakRemoved" to false,
+        ))
+        val move = obj("jobCollection" to "projects", "locationType" to "project", "customLocationName" to null, "locationId" to "job2")
+        val access = BookingAccess(manager, null, emptyList())
+        assertEquals(BookingEditResult.Confirmed, editor().saveEdit(session, access.copy(movedToJob = nextJob), own, move))
+        val written = sink.written.single().second
+        assertEquals(listOf("project", "job2", "projects", "DELETE"), listOf("locationType", "locationId", "jobCollection", "customLocationName").map { written[it] })
+        // The place is never written without the job it moves to, nor on a job that isn't the viewer's.
+        assertTrue(editor().saveEdit(session, access, own, move) is BookingEditResult.WaitsForUpdate)
+        assertTrue(editor().saveEdit(session, access.copy(movedToJob = otherJob), own, move) == BookingEditResult.NotAllowed(NOT_MANAGED))
         assertEquals(1, sink.written.size)
     }
 

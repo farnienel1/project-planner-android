@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseTimesheetRevisionDocId
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import us.projectplanner.android.rulebook.timesheetRevisionCancelOutcome
 import us.projectplanner.android.rulebook.timesheetRevisionCreateFields
 import us.projectplanner.android.rulebook.timesheetRevisionDraftSendWriteFields
@@ -89,7 +90,13 @@ class TimesheetRevisions(
         var created = false
         val result = writer.transaction<Step>(session.uid, SyncWriteTrigger.USER_ACTION) {
             val previous = read(path(session, request.documentId)) ?: return@transaction Step.Gone
-            val made = (engine.timesheetRevisionCreateFields(request.documentId, previous, session.uid, lines) ?: noAnswer()).value ?: return@transaction Step.NotNow
+            // A decision is kept on a day as the exported version shows it: a person of another company's stays at what they
+            // signed (RULEBOOK §8, 1.189.0; web passes the lines of the page, `payrollAsSigned`). Nobody else's is read for this.
+            val asSigned = if (!request.inputs.otherCompanyPerson) lines else {
+                val sheet = engine.timesheetLoadedSheet(previous, request.documentId, session.timeZone, request.ownerUserIds, System.currentTimeMillis()) ?: noAnswer()
+                engine.linesAsSigned(request.inputs, lines, sheet) ?: noAnswer()
+            }
+            val made = (engine.timesheetRevisionCreateFields(request.documentId, previous, session.uid, asSigned) ?: noAnswer()).value ?: return@transaction Step.NotNow
             val target = path(session, made.documentId)
             // Made meanwhile, by another reviewer or by this press when its answer was lost: that one is opened.
             if (read(target) == null) {

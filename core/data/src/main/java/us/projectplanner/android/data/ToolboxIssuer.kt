@@ -137,7 +137,8 @@ sealed interface ToolboxIssueOutcome {
  * - **More people** (`toolboxTalkAddRecipientsWrite`) are added on the copy of the document that holds the talk: the
  *   shared one, else the older one (`missingIssue` on a copy: the next is asked).
  * - **A RAMS** ([askToSign], P710; iOS `issueRams`) goes out through `ramsSignatureWrite` in the same way. It has one request:
- *   the first press makes it, a later one adds people. Nobody gets a notice, as on the iPhone and the website.
+ *   the first press makes it, a later one adds people. Whoever is newly asked gets its notice, never the sender (1.188.0,
+ *   point 69); a press tried again after a lost answer gives the notices of its first try (`earlierTry`).
  * - **Notices** are the rulebook's rows, one per person, written only once the server has the save. Their ids are fixed,
  *   and neither [BookingLeaveNotices] nor the security rules let a stored row be written over.
  *
@@ -257,6 +258,7 @@ class ToolboxIssuer(
                 "ramsDocument" to JsonObject(mapOf("id" to JsonPrimitive(request.ramsId))),
                 "recipientUserIds" to texts(request.recipientUserIds),
                 "sender" to session.user,
+                "earlierTry" to earlierTry(press.earlierAdds),
             ))) ?: noAnswer()
             when (plan.action) {
                 ToolboxWriteAction.REFUSED -> {
@@ -267,14 +269,17 @@ class ToolboxIssuer(
                     // Everybody picked is on it: by this very press when its answer was lost, else by somebody's before.
                     val row = ramsRequest(stored, request.ramsId)
                     val landed = press.landed(people(row))
-                    return@run Step(if (landed.isEmpty()) ToolboxIssueOutcome.NobodyNew else ToolboxIssueOutcome.Saved(row?.text("id") ?: request.issueId))
+                    // Its notices are those of a press that landed before, so they may have been sent already.
+                    return@run Step(if (landed.isEmpty()) ToolboxIssueOutcome.NobodyNew else ToolboxIssueOutcome.Saved(row?.text("id") ?: request.issueId), late = plan.notices)
                 }
                 else -> {
                     val row = ramsRequest(plan.plan["update"] as? JsonObject, request.ramsId) ?: noAnswer()
                     val added = plan.addedUserIds ?: recipientIds(row)
-                    press.open = press.before + Added(ids(added), added, at)
+                    press.open = press.before + Added(ids(added), added, press.earlierAdds.firstOrNull()?.firstTryMs ?: at)
                     write(path, plan)
-                    return@run Step(ToolboxIssueOutcome.Saved(row.text("id") ?: request.issueId))
+                    // Whoever this very write does not add was asked by a press that landed before.
+                    val (fresh, late) = plan.notices.partition { it.text("userId") in added }
+                    return@run Step(ToolboxIssueOutcome.Saved(row.text("id") ?: request.issueId), fresh, late)
                 }
             }
         }

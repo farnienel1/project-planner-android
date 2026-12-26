@@ -101,13 +101,24 @@ class DeadlineRulesEmulatorTest {
         }
 
         /** This person opens the job's Deadlines: its reminder lines have been written (or refused) by the time this returns. */
-        suspend fun openPage() {
+        suspend fun openPage() = withLines { it.write(session, DeadlineReminderJob(job.name, read().map { d -> d.item }, rig().roster(), emptyList())) }
+
+        /** [work] on an app of this person's just started; its reminder lines have been seen to by the time this returns. */
+        private suspend fun <T> withLines(work: suspend (DeadlineReminderRows) -> T): T {
             val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
             val logged = mutableListOf<String>()
-            DeadlineReminderRows(engine, rig().writer(who.db), MutableStateFlow(true), scope, { who.uid }) { logged += it }
-                .write(session, DeadlineReminderJob(job.name, read().map { it.item }, rig().roster()!!, emptyList()))
+            val people = DeadlineReminderPeople({ rig().roster() }, { emptyList() }, FirestoreUserDeleteReads(engine, who.db))
+            val rows = DeadlineReminderRows(engine, rig().writer(who.db), MutableStateFlow(true), scope, people, { who.uid }) { logged += it }
+            val result = work(rows)
             scope.coroutineContext.job.children.toList().joinAll()
             assertEquals("${who.key}: nothing is left over", emptyList<String>(), logged)
+            return result
+        }
+
+        /** A save as the app makes it, with the reminder lines that follow it. */
+        suspend fun withReminders(work: suspend (DeadlineEditor) -> DeadlineSave): DeadlineSave = withLines { lines ->
+            val editing = CoroutineScope(Dispatchers.Default + SupervisorJob())
+            work(DeadlineEditor(engine, rig().writer(who.db), MutableStateFlow(true), editing, notices = { _, _, _, _ -> }, reminders = lines)).also { editing.cancel() }
         }
 
         /** The job's deadlines as another phone would read them now. */
@@ -216,8 +227,14 @@ class DeadlineRulesEmulatorTest {
         assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.progress(site.session, site.job, undated, 25))
         val still = site.read().single()
         assertEquals(JsonNull, still.item["dueMs"])
-        assertEquals(DeadlineSave.Refused("Choose a due date."), site.editor.edit(site.session, site.job, still, draft("Undated").copy(dueDayKey = null, people = emptyList())))
-        assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.reschedule(site.session, site.job, still, "2027-01-15", "Weather", ""))
+        // Since rulebook 1.187.0 the form saves it without one; a new deadline still needs one.
+        val undatedForm = draft("Still undated").copy(dueDayKey = null, people = emptyList())
+        assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.edit(site.session, site.job, still, undatedForm))
+        val edited = site.read().single()
+        assertEquals("Still undated", edited.item.text("title"))
+        assertEquals(JsonNull, edited.item["dueMs"])
+        assertEquals(DeadlineSave.Refused("Choose a due date."), site.editor.create(site.session, site.job, newId(), undatedForm))
+        assertEquals(DeadlineSave.Saved("OLD-1"), site.editor.reschedule(site.session, site.job, edited, "2027-01-15", "Weather", ""))
         val moved = site.read().single()
         assertEquals("2027-01-15", moved.item.text("dueDayKey"))
         val stored = moved.raw as JsonObject
@@ -300,6 +317,26 @@ class DeadlineRulesEmulatorTest {
         assertEquals(DeadlineSave.Saved(handedOver), site.editor.complete(site.session, site.job, site.read().last()))
         site.openPage()
         assertEquals(written, lines())
+    }
+
+    /**
+     * 1.188.0, point 67: moved to another day, a deadline's lines are for the new one. An admin's phone takes the old ones
+     * back; a line manager, whom the security rules let read or delete none of somebody else's, puts the new ones beside them.
+     */
+    @Test fun theLinesFollowAMovedDeadline() = eachWriter { site ->
+        val by = site.who.key
+        val id = newId()
+        suspend fun due() = noticesOn(site.job, "deadline_due").map { (_, line) -> line.getValue("createdAt").toString() to line.text("userId") }
+        assertEquals(by, DeadlineSave.Saved(id), site.withReminders { it.create(site.session, site.job, id, draft()) })
+        val before = due().single()
+        assertEquals(by, operative.uid, before.second)
+        assertEquals(by, DeadlineSave.Saved(id), site.withReminders { it.reschedule(site.session, site.job, site.read().single(), "2027-01-15", "Weather", "") })
+        val after = due()
+        assertEquals("$by: the old line", site.who == manager, before in after)
+        assertEquals("$by: one for the new day", listOf(operative.uid), (after - before).map { it.second })
+        // Opened again, by either: no line more, and none back.
+        site.openPage()
+        assertEquals(by, after.toSet(), due().toSet())
     }
 
     /** The deadline notices of [type] naming [job], by id, read as the admin, who may read them all. */

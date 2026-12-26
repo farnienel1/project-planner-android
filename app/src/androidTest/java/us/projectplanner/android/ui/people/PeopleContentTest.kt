@@ -371,6 +371,16 @@ class PeopleContentTest {
         rule.onNodeWithText("1 self-employed person needs a pay rate").assertIsDisplayed()
     }
 
+    /** Web's title while nobody has chosen the type of one of them here: they are not called self-employed. */
+    @Test fun somebodyWhoseTypeIsNotChosenIsNotCalledSelfEmployed() {
+        var people by mutableStateOf(listOf(NoticePerson("vi", "Vi Visitor")))
+        rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = PayRateUi.Shown(payMessage, people, typeNotSet = true))), {}, {}, {}, {}) }
+        rule.onNodeWithText("1 person needs a pay rate").assertIsDisplayed()
+        people = people + NoticePerson("sam", "Sam Self")
+        rule.waitForIdle()
+        rule.onNodeWithText("2 people need a pay rate").assertIsDisplayed()
+    }
+
     @Test fun noRulesForThePayRateNoticeSaysSo() {
         rule.setContent { ManageUsersContent(PageState.Ready(manage().copy(payRate = PayRateUi.RulesUnavailable)), {}, {}, {}, {}) }
         rule.onNodeWithTag("manageUsers.usersMissingPayRate.rulesUnavailable").assertIsDisplayed()
@@ -467,14 +477,17 @@ class PeopleContentTest {
         rule.onNodeWithTag("userProfile.detail.employment").assertDoesNotExist()
     }
 
-    /** 1.184.0 (P811): a rate that is another company's is not shown; the page says where it is changed, whole on every phone. */
-    @Test fun aRateOfAnotherCompanyIsNotShownAndThePageSaysWhereItIsChanged() {
-        val words = "Change this in Christopher's own company."
-        rule.showUnderEachCondition(content = { PersonContent(PageState.Ready(profile(ProfilePay.Shown("self_employed", "day", null, words))), {}) }) {
-            rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.payElsewhere"))
-            rule.onNodeWithText("Pay rate").assertIsDisplayed()
-            rule.onNodeWithText(words).assertTextNotCut()
-            rule.onNodeWithTag("userProfile.detail.rate").assertDoesNotExist()
+    /** 1.189.0: this company has chosen no type and set no rate for somebody of another one. Both are said, whole on every phone. */
+    @Test fun payThisCompanyHasNotSetSaysSo() {
+        rule.showUnderEachCondition(content = {
+            PersonContent(PageState.Ready(profile(ProfilePay.Shown("self_employed", "day", null, typeNotSet = "Not set", rateNotSet = "Rate not set"))), {})
+        }) {
+            rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.employment"))
+            rule.onNodeWithText("Not set").assertTextNotCut()
+            rule.onNodeWithText("Self-Employed").assertDoesNotExist()
+            rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.rate"))
+            rule.onNodeWithText("Pay rate").assertExists()
+            rule.onNodeWithText("Rate not set").assertTextNotCut()
         }
     }
 
@@ -632,6 +645,28 @@ class PeopleContentTest {
         rule.onNodeWithTag("manageUsers.deleteError").assertTextEquals("Cannot delete: they still line manage Sam Smith.")
         rule.onNodeWithTag("manageUsers.deleteErrorOk").performClick()
         rule.onNodeWithTag("manageUsers.deleteError").assertDoesNotExist()
+    }
+
+    /** Rulebook 1.186.0: it is not known yet whether they were deleted. The words stand alone, never under "Could not delete" or "Deleted". */
+    @Test fun aDeleteNobodyKnowsTheEndOfIsNotCalledFailed() {
+        val words = "It is not known yet whether Ollie Op was deleted. Check your connection, then press Delete again: it carries on where it stopped."
+        var read = 0
+        rule.showUnderEachCondition(content = { ManageUsersDeleteNotice(words, UserDeleteNotices.End.UNKNOWN) { read++ } }) { _ ->
+            rule.onNodeWithTag("manageUsers.deleteNotice").assertTextEquals(words).assertUsable().assertTextNotCut()
+            for (title in listOf("Could not delete", "Deleted")) rule.onNodeWithText(title).assertDoesNotExist()
+            rule.onNodeWithTag("manageUsers.deleteNoticeOk").assertUsable().performClick()
+        }
+        assertEquals(PhoneCondition.entries.size, read)
+    }
+
+    /** The server refused it once the page had closed: iOS's "Could not delete", with who it was about. */
+    @Test fun aLateRefusalIsTitledCouldNotDelete() {
+        val words = "Ollie Op\nMissing or insufficient permissions."
+        rule.showUnderEachCondition(content = { ManageUsersDeleteNotice(words, UserDeleteNotices.End.NOT_DELETED) {} }) { _ ->
+            rule.onNodeWithText("Could not delete").assertIsDisplayed()
+            rule.onNodeWithTag("manageUsers.deleteNotice").assertTextEquals(words).assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("manageUsers.deleteNoticeOk").assertUsable()
+        }
     }
 
     /** The question while offline: Delete is greyed out, as iOS `.disabled(!smartCache.isOnline)`. */
@@ -866,6 +901,29 @@ class PeopleContentTest {
         assertEquals("op" to 0, text to closed)
         rule.onNodeWithTag("operativeFilterOptions.row.dayRate").performScrollTo().performClick()
         assertEquals(listOf("dayRate") to 1, chosen to closed)
+    }
+
+    /**
+     * The Pending tab offers no start date, qualifications or rate (`pendingFields`, 1.188.0, point 116). A rate typed on
+     * Active leaves everybody in there, so the sheet starts on its first field with nothing typed, and typing filters by that.
+     */
+    @Test fun pendingOffersOnlyWhatAnInvitationHolds() {
+        val find = PeopleFindState().apply { open("operatives", searches = true); filterField("dayRate"); filterText("150") }
+        val sheet = operativeSheet.copy(pendingFields = operativeSheet.fields.take(3))
+        rule.setContent { RosterContent(operatives(PeopleFindUi(sheet = sheet)), "operatives", {}, find::showSegment, {}, find = find) }
+        rule.onNodeWithTag("operatives.filter").performClick()
+        rule.onNodeWithTag("operativeFilterOptions.row.dayRate").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("operativeFilterOptions.filterBy").performScrollTo().assertTextEquals("150")
+        rule.onNodeWithTag("operativeFilterOptions.done").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("operatives.segment.pending").performClick()
+        rule.onNodeWithTag("operatives.filter").performClick()
+        listOf("startDate", "qualifications", "dayRate").forEach { rule.onNodeWithTag("operativeFilterOptions.row.$it").assertDoesNotExist() }
+        rule.onNodeWithTag("operativeFilterOptions.row.firstName").performScrollTo().assertIsSelected()
+        rule.onNodeWithTag("operativeFilterOptions.filterBy").performScrollTo().performTextInput("pa")
+        assertEquals("firstName" to "pa", find.field to find.text)
+        rule.onNodeWithTag("operativeFilterOptions.row.email").performScrollTo().performClick()
+        assertEquals("a field offered here keeps what was typed", "email" to "pa", find.field to find.text)
     }
 
     /** iOS `ManagerFilterOptionsView`: the field is a picker, and choosing one leaves the sheet open. */

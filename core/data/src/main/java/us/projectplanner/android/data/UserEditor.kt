@@ -17,11 +17,13 @@ import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.JobManagerRemoval
 import us.projectplanner.android.rulebook.AccountTypeChange
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SensitiveProfileWrite
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.AccountsOnEmail
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.accountTypeChangeWrites
 import us.projectplanner.android.rulebook.changeRemovesJobManager
@@ -165,7 +167,7 @@ interface UserEditing {
  *    A changed name, email or mobile asks `personIdentityWrites` ([identitySave]; 1.182.0, P776), which reads the other
  *    accounts and rows on their address first: one that cannot be read saves nothing.
  *    Last, `homeCompanyEditRefusal` on the fields step 3 would write on `users/{uid}`: a toggle, the trade, a leave
- *    setting, the mobile number or, while `privatePay` is off here, the pay of a person whose own company is another one
+ *    setting or the mobile number of a person whose own company is another one
  *    refuses the whole save, before step 2 (RULEBOOK §11).
  * 2. A partly saved user type is finished (`accountTypeSyncState` repair → `accountTypeChangeWrites`), one batch.
  * 3. The profile, one batch: `userProfileWriteFields(stored, next)` on `users/{uid}` with the write metadata, where
@@ -178,8 +180,9 @@ interface UserEditing {
  *    A changed employment type or rate goes in the same batch ([payFields], [payWrites]: the users document, the pay
  *    profile, the new history rows and, for a rate, the pay copy `operativeProfiles/{uid}`), and so do a changed
  *    name, email and mobile: `account` on `users/{uid}` and every other document `personIdentityWrites` names (4b copies them
- *    onto their own roster row). While `privatePay` is on the pay leaves nothing for `users/{uid}`, which is then not written at all,
- *    not even with the write metadata: the account of somebody of another company is not this company's to write.
+ *    onto their own roster row). While `privatePay` is on, and always for somebody whose own company is another one (1.189.0,
+ *    `payKeptInCompanyProfile`), the pay leaves nothing for `users/{uid}`, which is then not written at all, not even with the
+ *    write metadata: the account of somebody of another company is not this company's to write.
  * 4. Active: `lineManagerChangeBlock` first (deactivate), then `userActiveWrites` (users documents; the membership
  *    update by admins only, as web); the jobs the person stops managing (`jobManagerRemovalWrites`) come after 4b.
  * 4b. After every save that wrote the profile or Active (and on [UserEdit.retryRow]), the person's own roster row
@@ -208,19 +211,24 @@ class UserEditor(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /** Tells the admins when a person came off their jobs, from [lateScope] (web does not wait for it either). */
     private val removed: ManagerRemovedTelling? = null,
-    /** The server's accounts and rows on an address ([identitySave]); null: a changed name, email or mobile is not saved. */
+    /** The server's accounts and rows ([identitySave]); null: a changed name, email or mobile is not saved. */
     private val reads: UserDeleteReads? = null,
 ) : UserEditing, ManagedJobsRemoval {
     private val taxIds = TaxIdsSave(engine, writer, lateScope)
 
     /** A deleted person's jobs ([UserDeleter] step 4): `jobManagerRemovalWrites`, as after a deactivation. */
-    override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave =
-        removeFromJobs(session, loaded, change)
+    override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail, only: Set<String>?): UserEditSave =
+        removeFromJobs(session, loaded, change, onEmail, only)
+
+    override suspend fun naming(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail): Set<String>? =
+        (jobRemovals(session, loaded, change, onEmail) as? JobRemovals.Writes)?.writes?.mapTo(HashSet()) { it.path }
 
     override suspend fun save(session: Session, edit: UserEdit): UserEditSave {
         if (!edit.hasChanges) return UserEditSave.NothingToSave
         if (!connection.value) return UserEditSave.Offline
         val loaded = edit.loaded
+        // What this company pays them is not known: nothing of the page is worked out on it, or saved (1.189.0).
+        loaded.payNotRead?.let { return UserEditSave.Refused(it) }
         // The line manager fields as the rulebook writes them (`memberLineManagerWriteFields`), for the checks and the save.
         val lineManagerRecord = edit.lineManagers?.let { pick ->
             engine.memberLineManagerWriteFields(pick.ids, pick.none, session.uid) ?: return UserEditSave.RulesUnavailable
@@ -264,7 +272,7 @@ class UserEditor(
         }
         val leaveFields = edit.leave?.let { change ->
             val current = loaded.entitlement ?: return UserEditSave.RulesUnavailable
-            when (val fields = leaveEntitlementFields(engine, current, change)) {
+            when (val fields = leaveEntitlementFields(engine, current, change, loaded.leaveDefaults)) {
                 null -> return UserEditSave.RulesUnavailable
                 is LeaveEntitlementFields.Refused -> return UserEditSave.Refused(fields.message)
                 is LeaveEntitlementFields.Fields -> fields.next
@@ -276,7 +284,7 @@ class UserEditor(
             if (block.blocked) return UserEditSave.Refused(blockMessage(block.message, block.reports))
         }
 
-        // Their name, email and mobile: who else is on the address is read before anything is written, never taken as nobody.
+        // Their name, email and mobile: who else is on the address is read before anything is written; unread, the rule is told so.
         val identity = if (edit.name == null && edit.email == null && edit.mobile == null) null
         else when (val plan = identitySave(engine, writer, reads, session, edit, nowMs())) {
             null -> return UserEditSave.RulesUnavailable
@@ -520,8 +528,8 @@ class UserEditor(
         pay?.let { next.putAll(it.next) }
         val own = identity?.account ?: NO_WRITE
         if (next.isNotEmpty() || !own.isEmpty) {
-            // A pay change is compared with the record the page started from (the pay profile laid over while `privatePay`
-            // is on, §8 `payEditorStartingValues`); it differs from the stored document in the pay fields and in naming their own company.
+            // A pay change is compared with the record the page started from (this company's pay profile laid over where the pay
+            // is kept on it, §8 `payEditorStartingValues`); it differs from the stored document in the pay fields and in naming their own company.
             val before = if (pay != null) loaded.pay?.record ?: return null else loaded.stored
             val change = if (next.isEmpty()) NO_WRITE else RulebookWrite.fromAnswer(engine.userProfileWriteFields(before, JsonObject(next)) ?: return null) ?: return null
             // With what `personIdentityWrites` changes on it: one update of the document.
@@ -574,23 +582,16 @@ class UserEditor(
     /**
      * `jobManagerRemovalWrites` over every job of the organisation, read from the server (web `removeFromManagedJobs`,
      * iOS `UserStore.removeFromManagedJobs`), as one batch. [UserEditSave.NothingToSave] when the person manages none.
-     * Once the server has it, the admins get the `job_manager_removed` notice ([ManagerRemovedNotices]).
+     * Once the server has it, the admins get the `job_manager_removed` notice ([ManagerRemovedNotices]). [onEmail], after a
+     * delete: somebody else on the same email keeps their jobs. [only]: no other job than these paths.
      */
-    private suspend fun removeFromJobs(session: Session, loaded: EditUserState.Ready, change: JsonObject): UserEditSave {
-        val removes = engine.changeRemovesJobManager(loaded.stored, change) ?: return failedRules(true)
-        if (!removes) return UserEditSave.NothingToSave
-        val org = session.organizationId
-        suspend fun read(collection: String): List<StoredDocument>? =
-            withTimeoutOrNull(readWaitMillis) {
-                listener.listen(org, listOf(PlannedQuery.All(collection))).first { !it.fromCache || it.failedSources > 0 }
-            }?.takeIf { it.failedSources == 0 }?.documents
-        val projects = read(PROJECTS) ?: return UserEditSave.Failed(JOBS_UNREAD, partly = true)
-        val smallWorks = read(SMALL_WORKS) ?: return UserEditSave.Failed(JOBS_UNREAD, partly = true)
-        val managers = read(MANAGERS).orEmpty()
-        val jobs = projects.map { job(it, PROJECTS) } + smallWorks.map { job(it, SMALL_WORKS) }
-        val roster = loaded.storedRoster
-        val rows = managers.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "email" to (it.data["email"] ?: JsonNull))) }
-        val writes = engine.jobManagerRemovalWrites(org, loaded.stored, change, jobs, roster, rows) ?: return failedRules(true)
+    private suspend fun removeFromJobs(
+        session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail? = null, only: Set<String>? = null,
+    ): UserEditSave {
+        val writes = when (val found = jobRemovals(session, loaded, change, onEmail)) {
+            is JobRemovals.Stopped -> return found.save
+            is JobRemovals.Writes -> found.writes.filter { only == null || it.path in only }
+        }
         if (writes.isEmpty()) return UserEditSave.NothingToSave
         val ops = writes.map { BatchWrite.UpdateDocument(it.path, RulebookWrite(it.set, it.remove), withMetadata = true) }
         val out = outcome(writer.batchInChunks(ops, session.uid, SyncWriteTrigger.USER_ACTION).let { run ->
@@ -598,6 +599,31 @@ class UserEditor(
         }, partly = true)
         if (out is UserEditSave.Saved) removed?.let { lateScope.launch { it.tell(session, loaded.stored, writes.size) } }
         return out
+    }
+
+    private sealed interface JobRemovals {
+        class Writes(val writes: List<JobManagerRemoval>) : JobRemovals
+        class Stopped(val save: UserEditSave) : JobRemovals
+    }
+
+    private suspend fun jobRemovals(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail?): JobRemovals {
+        val noRules = JobRemovals.Stopped(failedRules(true))
+        val unread = JobRemovals.Stopped(UserEditSave.Failed(JOBS_UNREAD, partly = true))
+        val removes = engine.changeRemovesJobManager(loaded.stored, change) ?: return noRules
+        if (!removes) return JobRemovals.Writes(emptyList())
+        val org = session.organizationId
+        suspend fun read(collection: String): List<StoredDocument>? =
+            withTimeoutOrNull(readWaitMillis) {
+                listener.listen(org, listOf(PlannedQuery.All(collection))).first { !it.fromCache || it.failedSources > 0 }
+            }?.takeIf { it.failedSources == 0 }?.documents
+        val projects = read(PROJECTS) ?: return unread
+        val smallWorks = read(SMALL_WORKS) ?: return unread
+        val managers = read(MANAGERS).orEmpty()
+        val jobs = projects.map { job(it, PROJECTS) } + smallWorks.map { job(it, SMALL_WORKS) }
+        val roster = loaded.storedRoster
+        val rows = managers.map { deleteRow(engine, it) ?: return noRules }
+        val writes = engine.jobManagerRemovalWrites(org, loaded.stored, change, jobs, roster, rows, onEmail) ?: return noRules
+        return JobRemovals.Writes(writes)
     }
 
     private fun job(doc: StoredDocument, collection: String) = JsonObject(buildMap {

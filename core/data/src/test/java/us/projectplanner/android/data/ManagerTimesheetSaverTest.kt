@@ -81,6 +81,7 @@ class ManagerTimesheetSaverTest {
 
     private fun answers(vararg changes: Pair<String, JsonElement>): Map<String, (JsonArray) -> JsonElement> {
         val stand = mapOf<String, (JsonArray) -> JsonElement>(
+            *otherCompanyAnswers,
             "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
             "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
             "TIMESHEET_PAY_INPUTS_LOADING_MESSAGE" to { _ -> JsonPrimitive("Loading pay settings…") },
@@ -212,6 +213,29 @@ class ManagerTimesheetSaverTest {
         assertEquals(listOf("TIMESTAMP($now)", "TIMESTAMP($now)", "bmV3", "m1", "SERVER_TIME", "m1", "android"),
             listOf("managerSignedAt", "approvedAt", "managerSignatureImageBase64", "managerSignedByUserId", "updatedAt", "updatedBy", "updatedFrom").map(fields::get))
         assertEquals(listOf(told), r.told.sheets)
+    }
+
+    /**
+     * RULEBOOK §8 (1.189.0): Sam's own company is another one and he signed at £250, before this company had a rate for him. The
+     * copy stored with the counter-signature has his signed amount, `timesheetLinesAsSigned` of the sheet as it is now, while
+     * what changed is asked of today's lines. Failed before: the copy held today's.
+     */
+    @Test fun theStoredCopyOfSomebodyOfAnotherCompanyHasWhatTheySigned() = runTest {
+        val signedAt = list("""[{"id":"op-b9-normal","amount":250}]""")
+        val rules = answers("timesheetLinesAsSigned" to signedAt)
+        assertEquals(ManagerSaveOutcome.Saved, rig(rules).save(sign, request(inputs = inputs.copy(otherCompanyPerson = true))))
+        assertEquals(JsonPrimitive(true), input("timesheetPayrollLines")["otherCompanyPerson"])
+        assertEquals(JsonPrimitive(true), input("signedTimesheetChangeForPeriod")["otherCompanyPerson"])
+        for (call in asked.getValue("timesheetLinesAsSigned")) assertEquals("today's lines", lines, call[0].jsonObject["lines"])
+        assertEquals(signedAt, input("timesheetSignedSnapshot")["lines"])
+
+        assertEquals("somebody of this company: never asked", ManagerSaveOutcome.Saved, rig(rules).save(sign))
+        assertFalse("timesheetLinesAsSigned" in asked)
+        assertEquals(lines, input("timesheetSignedSnapshot")["lines"])
+
+        val silent = rig(answers() - "timesheetLinesAsSigned")
+        assertEquals("no rule, no signature", ManagerSaveOutcome.RulesUnavailable, silent.save(sign, request(inputs = inputs.copy(otherCompanyPerson = true))))
+        silent.nothingHappened()
     }
 
     private val everyAction = listOf(

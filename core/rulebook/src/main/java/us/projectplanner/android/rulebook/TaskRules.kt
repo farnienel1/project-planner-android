@@ -257,6 +257,33 @@ data class TaskFilterSet(
 /** `TaskFilterOption`: `{ value, label, count }`. iOS: `TaskFilterChoice`. */
 data class TaskFilterChoice(val value: String, val label: String, val count: Int)
 
+/** One job New task offers on the Tasks page. [collection]: where it is stored, `projects` or `smallWorks`. [label]: its row, "Project · C123 Station Rd". */
+data class NewTaskJob(val id: String, val collection: String, val label: String)
+
+/**
+ * `newTaskJobs({ projects, smallWorks })` (1.188.0, point 169): the jobs New task offers on the Tasks page, of those loaded:
+ * every live one, the projects first, in the order given. Each job as `parseJobDocument` read it. iOS has New task on a job's
+ * page only. Null: no answer.
+ */
+suspend fun RulebookEngine.newTaskJobs(projects: List<JsonObject>, smallWorks: List<JsonObject>): List<NewTaskJob>? {
+    fun rows(jobs: List<JsonObject>) = JsonArray(jobs.map { job -> JsonObject(job.filterKeys { it in NEW_TASK_JOB_KEYS }) })
+    val offered = call("newTaskJobs", args(JsonObject(mapOf("projects" to rows(projects), "smallWorks" to rows(smallWorks))))).valueOrNull() as? JsonArray ?: return null
+    return offered.map {
+        val row = it as? JsonObject ?: return null
+        NewTaskJob(
+            id = row["id"].asText() ?: return null,
+            collection = when (row["kind"].asText()) {
+                "project" -> "projects"
+                "smallWorks" -> "smallWorks"
+                else -> return null
+            },
+            label = row["label"].asText() ?: return null,
+        )
+    }
+}
+
+private val NEW_TASK_JOB_KEYS = setOf("id", "jobNumber", "siteName", "isLive")
+
 /** `taskFilterOptions` → `{ projects, smallWorks, creators }`. */
 data class TaskFilterOptions(
     val projects: List<TaskFilterChoice>,
@@ -278,8 +305,8 @@ suspend fun RulebookEngine.parseTaskFilters(raw: JsonElement?): TaskFilterSet? =
  * `pruneTaskFilters(filters, { loaded, locations, creators, personKeys })` (1.179.0, P154): [filters] without the jobs and the
  * "Assigned by" that are no longer offered; priority and due stay. [loaded]: the tasks, the jobs, the Managers and Operatives
  * rows and the roster have all come from the server; before that nothing is dropped. [locations] is every job, [creators]
- * [taskFilterOptions]'s. With [personKeys] "Assigned to" is judged too, as on the iPhone; without, it stays, as on the
- * website. iOS: `TaskViewingRulebook.pruned` (still in Swift). Null: no answer.
+ * [taskFilterOptions]'s. With [personKeys] "Assigned to" is judged too, as on the iPhone and here; without, it stays, as on
+ * the website. iOS: `TaskViewingRulebook.pruned` (still in Swift). Null: no answer.
  */
 suspend fun RulebookEngine.pruneTaskFilters(
     filters: TaskFilterSet,

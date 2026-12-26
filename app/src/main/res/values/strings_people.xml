@@ -60,6 +60,11 @@
         <item quantity="one">1 self-employed person needs a pay rate</item>
         <item quantity="other">%d self-employed people need a pay rate</item>
     </plurals>
+    <!-- Web ManageUsersScreen, while nobody has chosen the employment type of one of them in this company. -->
+    <plurals name="people_missing_pay_rate_type_not_set">
+        <item quantity="one">1 person needs a pay rate</item>
+        <item quantity="other">%d people need a pay rate</item>
+    </plurals>
     <plurals name="people_missing_level">
         <item quantity="one">1 person has no user level</item>
         <item quantity="other">%d people have no user level</item>
@@ -85,7 +90,7 @@
     <string name="person_employment_and_rate">Employment and rate</string>
     <!-- Their private pay could not be read (web `PAY_DETAILS_NOT_LOADED_LABEL`). -->
     <string name="person_pay_not_loaded">Pay details not loaded</string>
-    <!-- Beside the rulebook's sentence that says whose the rate is to change (web's words for the row). -->
+    <!-- Beside "Rate not set": a person of another company this one has no rate for, so by the day or the hour is not known. -->
     <string name="person_pay_rate">Pay rate</string>
     <string name="person_day_rate">Day rate</string>
     <string name="person_hourly_rate">Hourly rate</string>

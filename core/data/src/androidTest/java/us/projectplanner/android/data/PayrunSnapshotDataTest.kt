@@ -87,6 +87,8 @@ class PayrunSnapshotDataTest {
         private val cached: Set<String> = emptySet(),
         /** True while there is no signal: every list a query gives becomes the phone's copy. */
         private val phone: Flow<Boolean> = flowOf(false),
+        /** The company's document as the server answers it, slowly or not for long; null: at once, from [stored]. */
+        private val organization: Flow<PlannedRows>? = null,
     ) : PlannedListener {
         val asked = mutableListOf<PlannedQuery>()
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
@@ -103,7 +105,7 @@ class PayrunSnapshotDataTest {
             return phone.map { lost -> PlannedRows(rows, saved || lost, 0, serverAnswered = !saved, signalLost = lost && !saved) }
         }
         override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), fromCache, 0))
-        override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache, 0))
+        override fun listenOrganization(organizationId: String) = organization ?: flowOf(PlannedRows(stored["organization"].orEmpty(), fromCache, 0))
         override fun listenDocument(path: String) =
             flowOf(PlannedRows(stored["settings"].orEmpty().filter { path.endsWith("/settings/${it.id}") }, fromCache, 0))
     }
@@ -239,19 +241,21 @@ class PayrunSnapshotDataTest {
 
     /**
      * RULEBOOK §1 "Anchored people" (known issue #594): Vi is in this company's `members` but opened their other company,
-     * where they are an admin, last. They are on the Snapshot as this company's operative, with this company's pay profile;
-     * without one, or with privatePay off, as their document says (as web and iPhone, P622). One whose account is gone, or
-     * whom the server refuses, is left out; any other failed read stops it.
+     * where they are an admin on PAYE, last. They are on the Snapshot as this company's operative, with this company's pay
+     * profile, with privatePay off as well (1.189.0); without one nobody chose their type here, which reads "Not set", never the
+     * other company's PAYE nor self-employed (owner, 26 Dec 2026). One whose
+     * account is gone, or whom the server refuses, is left out; any other failed read stops it.
      */
     @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsOnTheSnapshot() = runTest(timeout = 120.seconds) {
         val organization = stored.getValue("organization").single()
         val members = JsonObject(mapOf("ada" to s("admin"), "ollie" to s("operative"), "vi" to s("operative"), "gone" to s("operative")))
         val vi = doc("vi", "organizationId" to s("orgB"), "email" to s("vi@example.test"), "role" to s("admin"), "adminAccess" to JsonPrimitive(true),
-            "firstName" to s("Vi"), "surname" to s("Visitor"), "passwordSet" to JsonPrimitive(true), "employmentType" to s("self_employed"))
+            "firstName" to s("Vi"), "surname" to s("Visitor"), "passwordSet" to JsonPrimitive(true), "employmentType" to s("paye"))
         val docs = stored + mapOf(
             "organization" to listOf(StoredDocument(organization.id, JsonObject(organization.data + ("members" to members)))),
             "elsewhere" to listOf(vi),
             "payProfiles" to listOf(doc("vi", "userId" to s("vi"), "employmentType" to s("paye"))),
+            "memberNames" to listOf(doc("vi", "firstName" to s("Violet"), "surname" to s("Vane"))),
         )
         val privatePay = JsonObject(mapOf("privatePay" to JsonPrimitive(true)))
         val server = Server(docs)
@@ -260,16 +264,26 @@ class PayrunSnapshotDataTest {
         val row = rows.single { it.row.personId == "vi" }.row
         assertEquals("Operative", row.levelLabel)
         assertEquals("paye", row.employment)
+        assertEquals("as this company names them", "Violet Vane", row.name)
         assertTrue(rows.none { it.row.personId == "gone" })
         assertEquals(listOf("users/gone", "users/vi"), server.asked.filter { it.startsWith("users/") }.sorted())
         assertTrue("settings/vi" in server.asked)
 
-        for ((docsThen, config) in listOf(docs - "payProfiles" to privatePay, docs to null)) {
-            val stored = snapshot("ada", Listener(docsThen), config)
-            val asStored = stored.builder.rows(ready(stored).snapshot.input, lastWeek)!!.single { it.row.personId == "vi" }.row
-            assertEquals("Operative", asStored.levelLabel)
-            assertEquals("selfEmployed", asStored.employment)
+        for (config in listOf(privatePay, null)) {
+            val none = snapshot("ada", Listener(docs - "payProfiles"), config)
+            val noTypeHere = none.builder.rows(ready(none).snapshot.input, lastWeek)!!.associateBy { it.row.personId }
+            val visitor = noTypeHere.getValue("vi").row
+            assertEquals("Operative", visitor.levelLabel)
+            assertEquals("$config", "Not set", visitor.employmentLabel)
+            assertEquals("$config", listOf("Not set", "Not set", "Not set"), cells(noTypeHere.getValue("vi")).drop(1).map { it[1] })
+            assertTrue("$config: somebody of this company", noTypeHere.getValue("ollie").row.employmentLabel != "Not set")
         }
+        // The switch off: this company's own profile of theirs is read all the same, and only theirs.
+        val off = Listener(docs)
+        val switchedOff = snapshot("ada", off, null)
+        val paidHere = switchedOff.builder.rows(ready(switchedOff).snapshot.input, lastWeek)!!.single { it.row.personId == "vi" }.row
+        assertEquals("paye", paidHere.employment)
+        assertEquals(setOf("vi"), off.asked.filterIsInstance<PlannedQuery.Documents>().filter { it.collection == "payProfiles" }.flatMap { it.ids }.toSet())
 
         // An admin away from their home company is refused both, on every try.
         for (id in listOf("vi", "gone")) server.documentFailures["users/$id"] = "permission-denied"
@@ -423,12 +437,46 @@ class PayrunSnapshotDataTest {
      * and when it does not answer the page stops in the rulebook's words, never a row worked out from them.
      */
     @Test fun bookingsOrJobsOnlyFromThePhonesCopyStopThePage() = runTest(timeout = 120.seconds) {
-        for (collections in listOf(setOf("projects"), setOf("bookings"))) {
+        for ((collections, what) in listOf(setOf("projects") to "bookings and jobs", setOf("bookings") to "bookings and jobs", setOf("operatives") to "the operatives list")) {
             val data = snapshot("ada", Listener(stored, cached = collections), waitMs = slowServerMs)
             assertEquals("$collections", false, ready(data).snapshot.bookingsAnswered)
             val stopped = first(data) { it is PayrunSnapshotLoad.Stopped } as PayrunSnapshotLoad.Stopped
-            assertEquals("$collections", "Could not load bookings and jobs, so this report cannot be built yet. Try again.", stopped.message)
+            assertEquals("$collections", "Could not load $what, so this report cannot be built yet. Try again.", stopped.message)
         }
+    }
+
+    /** The company's settings (1.186.0): the payruns come from them, so without them the page names them and stops. */
+    @Test fun withoutTheCompanysSettingsThePageStops() = runTest(timeout = 120.seconds) {
+        val load = first(snapshot("ada", Listener(stored - "organization"))) { it !is PayrunSnapshotLoad.Loading }
+        assertEquals(PayrunSnapshotLoad.Stopped("Could not load company settings, so this report cannot be built yet. Try again."), load)
+    }
+
+    /**
+     * Settings this phone remembers are not the company's (RULEBOOK §7): they fill the period buttons, and no row is worked out
+     * from them. The server's answer, however slow, shows the rows; none in time, or a refusal after a good read, which keeps
+     * the last document in the list, stops the page.
+     */
+    @Test fun rememberedSettingsMakeNoFigures() = runTest(timeout = 120.seconds) {
+        val rows = stored.getValue("organization")
+        val copy = PlannedRows(rows, fromCache = true, failedSources = 0)
+        val settings = MutableStateFlow(copy)
+        val said = PayrunSnapshotLoad.Stopped("Could not load company settings, so this report cannot be built yet. Try again.")
+
+        val data = snapshot("ada", Listener(stored, organization = settings), waitMs = slowServerMs)
+        val waiting = ready(data).snapshot
+        assertEquals("the phone's copy", false, waiting.bookingsAnswered)
+        assertEquals("its payment runs fill the buttons", "2026-12-07", waiting.periods.paymentRun?.start)
+        assertEquals("no answer", said, first(data) { it is PayrunSnapshotLoad.Stopped })
+
+        settings.value = copy
+        val slow = snapshot("ada", Listener(stored, organization = settings), waitMs = slowServerMs)
+        assertEquals(false, ready(slow).snapshot.bookingsAnswered)
+        settings.value = PlannedRows(rows, fromCache = false, failedSources = 0)
+        val answered = first(slow) { it is PayrunSnapshotLoad.Stopped || it is PayrunSnapshotLoad.Ready && it.snapshot.bookingsAnswered }
+        assertTrue("a slow answer that comes: $answered", answered is PayrunSnapshotLoad.Ready)
+
+        settings.value = PlannedRows(rows, fromCache = true, failedSources = 1, serverAnswered = true, refused = true)
+        assertEquals("refused after a good read", said, first(slow) { it is PayrunSnapshotLoad.Stopped })
     }
 
     /**

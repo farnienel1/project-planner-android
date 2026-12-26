@@ -24,13 +24,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.BookingMove
+import us.projectplanner.android.data.BookingMoveChoices
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.ReadRetries
+import us.projectplanner.android.data.SiteAuditJob
+import us.projectplanner.android.data.SiteAuditJobChoice
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.components.PageState
 
 /**
  * Edit booking's controller against canned rulebook answers. Every answer in `booking-editor-canned.json` was produced by
@@ -85,7 +90,7 @@ class BookingEditorControllerTest {
                 // `onSite`; checked against the engine by core:rulebook `BookingWizardHoursRulesTest`).
                 "bookingWheelTimes" -> byKey("wheel", "${text(args[0])}|${text(args[1])}")
                 "bookingOnSiteHours" -> byKey("onSite", "${text(args[0])}|${text(args[1])}")
-                "editSlotChoices", "editSlotSave", "editHoursOnlySave" -> EditSlotAnswers.answer(function, args)!!
+                "editSlotChoices", "editSlotSave", "editSlotBreakWarningHours", "editHoursOnlySave" -> EditSlotAnswers.answer(function, args)!!
                 "payrollHoursResult" -> section("result")
                 "payrollMultipliedHours" -> section("multiplied")
                 "bookingHoursCountText" -> section("count")
@@ -124,11 +129,12 @@ class BookingEditorControllerTest {
         noAnswer: Set<String> = emptySet(),
         deleteInPlace: (suspend () -> BookingEditResult)? = null,
         retries: ReadRetries? = null,
+        job: JsonObject? = null,
     ): BookingEditorController {
         val stored = byKey("docs", doc).jsonObject
         val target = BookingEditTarget(
             booking = EditableBooking(BookingCollection.LABOUR, "b-$doc", stored),
-            access = BookingAccess(JsonObject(emptyMap()), null, emptyList()),
+            access = BookingAccess(JsonObject(emptyMap()), job, emptyList()),
             dayKey = dayKey,
             personName = "Ollie Op",
             initials = "OO",
@@ -137,6 +143,7 @@ class BookingEditorControllerTest {
             policy = section("policy").jsonObject,
             organization = JsonObject(mapOf("payrollTimePolicy" to JsonObject(emptyMap()))),
             canDelete = canDelete,
+            dayLabel = "Wed 9 Dec",
         )
         // On the test's scheduler, so `advanceUntilIdle` runs the editor's work (a `backgroundScope` would not be run).
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
@@ -153,6 +160,69 @@ class BookingEditorControllerTest {
         val save = requests.single() as BookingEditRequest.Save
         assertEquals(JsonObject(emptyMap()), save.next)
         assertEquals(null, save.rate)
+    }
+
+    // MARK: - Another job (web's Daily Overview booking sheet)
+
+    private val ownJob = JsonObject(mapOf("id" to JsonPrimitive("p1")))
+    private val newJob = JsonObject(mapOf("id" to JsonPrimitive("p2")))
+    private val offered = listOf(SiteAuditJob("p1", "projects", "J100", "High St", null), SiteAuditJob("p2", "projects", "J200", "Low Rd", null))
+    private val moveFields = JsonObject(mapOf("projectId" to JsonPrimitive("p2"), "jobCollection" to JsonPrimitive("projects")))
+    private val choices = PageState.Ready(BookingMoveChoices(
+        projects = SiteAuditJobChoice(allowed = true, jobs = offered),
+        moves = mapOf(
+            ("projects" to "p1") to BookingMove(ownJob, JsonObject(emptyMap()), "J100 High St"),
+            ("projects" to "p2") to BookingMove(newJob, moveFields, "J200 Low Rd"),
+        ),
+    ))
+
+    @Test fun aPickedJobIsSavedAndNamedAndNothingElseChanges() = runTest {
+        val c = editor("am", job = ownJob)
+        c.offerJobs(choices)
+        advanceUntilIdle()
+        assertEquals(EditorJob("J100 High St", moved = false, choices), c.ui.value.job)
+        c.pickJob(offered[1])
+        advanceUntilIdle()
+        assertEquals("J200 Low Rd", c.ui.value.job?.place)
+        assertEquals("Wed 9 Dec · J200 Low Rd", c.ui.value.subtitle)
+        c.save()
+        advanceUntilIdle()
+        val save = requests.single() as BookingEditRequest.Save
+        assertEquals(moveFields, save.next)
+        assertEquals(newJob, save.movedTo)
+        assertEquals("J200 Low Rd", save.summary.place)
+    }
+
+    /** The booking's own job picked again: no move. */
+    @Test fun pickingTheSameJobIsNoMove() = runTest {
+        val c = editor("am", job = ownJob)
+        c.offerJobs(choices)
+        c.pickJob(offered[1])
+        c.pickJob(offered[0])
+        c.save()
+        advanceUntilIdle()
+        val save = requests.single() as BookingEditRequest.Save
+        assertEquals(JsonObject(emptyMap()), save.next)
+        assertNull(save.movedTo)
+    }
+
+    /** A move is a change: a stored 09:10–17:20 with the break on is asked about lunch, as web does before a move. */
+    @Test fun aMoveOfABookingOverLunchIsAskedAboutFirst() = runTest {
+        val c = editor("custom", job = ownJob)
+        c.offerJobs(choices)
+        advanceUntilIdle()
+        c.pickJob(offered[1])
+        c.save()
+        advanceUntilIdle()
+        assertTrue(c.ui.value.breakWarning != null)
+        assertEquals(emptyList<BookingEditRequest?>(), requests)
+    }
+
+    /** No job offered (Schedule, My Schedule, a firm's booking): no row. */
+    @Test fun noJobRowWhereNoneIsOffered() = runTest {
+        val c = editor("am", job = ownJob)
+        advanceUntilIdle()
+        assertNull(c.ui.value.job)
     }
 
     /** 09:10–17:20 with the break on covers lunch; untouched, `customHoursBreakWarning` is not asked. */

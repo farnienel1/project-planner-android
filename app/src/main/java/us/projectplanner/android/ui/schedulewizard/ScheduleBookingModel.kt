@@ -902,7 +902,7 @@ class ScheduleBookingModel(
                     snap?.let { inputOn(it, d) }
                 }
             }
-            Feedback.play(FeedbackDecision.bookingSave(report.outcome))
+            Feedback.play(FeedbackDecision.bookingSave(report))
             // This visit is over, or its page has closed: a page opened since is left alone, and what was not saved is said
             // over the app, with the reason, and so is a Replace's signed-timesheet warning.
             if (!left && isActive && pageOpen()) return@launch finished(report, d)

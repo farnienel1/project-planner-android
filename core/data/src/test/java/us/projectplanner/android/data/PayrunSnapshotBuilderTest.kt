@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -112,6 +113,7 @@ private fun snapshotRows(start: String, end: String) = JsonArray(listOf(
 private fun reader(kind: String): (JsonArray) -> JsonElement = { a -> JsonObject(a[1].jsonObject + mapOf("id" to a[0], "read" to s(kind))) }
 
 private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    *otherCompanyAnswers,
     "rosterPeople" to { a ->
         obj("people" to JsonArray((a[0] as JsonArray).map { JsonObject(it.jsonObject + ("sameEmailUserIds" to strs())) }))
     },
@@ -388,6 +390,31 @@ class PayrunSnapshotBuilderTest {
         assertEquals("timesheet_ollie_1795996800_rev1", rows.single().timesheetDocumentId)
         assertTrue(rows.single().row.timesheet.link!!.opensOwnPage)
         assertTrue(engine.calls.none { it.first == "timesheetDocumentId" })
+    }
+
+    /** Known issue #1494: the cell names no sheet that ends on another day than the pay run; an older build's is still the one to open. */
+    @Test fun aSheetAnOlderBuildFiledUnderAnotherIdIsOpenedNotANewOne() = runTest {
+        val finds = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "timesheetVersionsForPeriod" to { a -> JsonArray((a[0] as JsonArray).map { JsonArray(listOf(it)) }) },
+            "timesheetLatestVersion" to { a -> a[0].jsonArray[0].jsonObject.let { obj("documentId" to it["documentId"]!!, "baseDocumentId" to it["documentId"]!!, "data" to it["data"]!!) } },
+            "timesheetSheetHasActivity" to { a -> JsonPrimitive("operativeSignedAt" in a[0].jsonObject) },
+            "pickTimesheetRowForPeriod" to { a -> JsonPrimitive((a[0] as JsonArray).indexOfFirst { it.jsonObject["hasActivity"] == JsonPrimitive(true) }) },
+        )
+        fun sheet(id: String, person: String = "ollie", start: String = "2026-12-07") = obj("documentId" to s(id), "userId" to s(person), "startDayKey" to s(start), "endDayKey" to s("2026-12-20"))
+        val signed = "operativeSignedAt" to JsonPrimitive(1)
+        val held = listOf(doc("timesheet_old_empty"), doc("timesheet_old", signed), doc("timesheet_pat", signed), doc("timesheet_before", signed))
+        val input = obj(
+            "roster" to JsonArray(emptyList()),
+            "sheets" to JsonArray(listOf(sheet("timesheet_old_empty"), sheet("timesheet_old"), sheet("timesheet_pat", person = "pat"), sheet("timesheet_before", start = "2026-11-30"))),
+        )
+        val period = PayrunPeriod("paymentRun", "2026-12-07", "2026-12-13", "Payment run")
+        suspend fun opens(rules: Map<String, (JsonArray) -> JsonElement>, held: List<StoredDocument>, from: JsonObject = input) =
+            PayrunSnapshotBuilder(Canned(rules), zone).rows(from, period, held = held)?.first()?.timesheetDocumentId
+        assertEquals("timesheet_old", opens(finds, held))
+        val todays = "timesheet_ollie_1796601600"
+        assertEquals("nothing of theirs from that day", todays, opens(finds, held.takeLast(2)))
+        assertEquals("today's id goes first", todays, opens(finds, held + doc(todays), obj("roster" to JsonArray(emptyList()), "sheets" to JsonArray(input["sheets"]!!.jsonArray + sheet(todays)))))
+        for (missing in listOf("timesheetVersionsForPeriod", "timesheetSheetHasActivity", "pickTimesheetRowForPeriod")) assertNull(missing, opens(finds - missing, held))
     }
 
     @Test fun theOrganisationIsReadWithItsParsedInvoicingAndPayePayday() {

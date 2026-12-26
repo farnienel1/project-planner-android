@@ -90,7 +90,7 @@ class DeadlineEditControllerTest {
         user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
     private var shown: DeadlinesState.Ready? = page.state
-    private var choices: DeadlineFormChoices? = DeadlineFormChoices(listOf("General", "Joinery"), listOf(DeadlinePerson("u-olly", "Olly Operative"), DeadlinePerson("u-max", "Max Manager")))
+    private var choices: DeadlineFormChoices? = DeadlineFormChoices(listOf(DeadlinePerson("u-olly", "Olly Operative"), DeadlinePerson("u-max", "Max Manager")))
 
     private fun TestScope.controller() = DeadlineEditController(
         engine, editing, CoroutineScope(backgroundScope.coroutineContext), session, current = { shown }, formChoices = { choices }, newId = { "NEW-1" }, nowMs = { page.nowMs + 123 },
@@ -349,6 +349,7 @@ class DeadlineEditControllerTest {
         assertEquals(DeadlineJob("job-1", false, "High Street · P-104"), open.job)
         assertEquals(DeadlineFormFields(trade = "General", hasStart = true, startDayKey = "2026-12-24", dueDayKey = "2026-12-24", reminder = true), open.fields)
         assertEquals("Thu 24 Dec 2026", open.dueText)
+        assertEquals("the rulebook's trades, as the website offers them", page.trades(null), open.trades)
         c.change(open.fields.copy(title = "Second fix", floors = listOf("Roof"), customFloor = true, customFloors = "Plant deck, Lift 2", dueDayKey = "2027-01-08", people = listOf("u-max")))
         runCurrent()
         assertEquals("Fri 8 Jan 2027", c.form.value!!.dueText)
@@ -455,6 +456,8 @@ class DeadlineEditControllerTest {
         val ui = c.form.value!!
         assertEquals("D-1", ui.id)
         assertEquals("First fix" to "Sockets", ui.fields.title to ui.fields.detail)
+        assertEquals("its own trade first, as it is spelled", page.trades("Joinery") to "Joinery", ui.trades to ui.trades.first())
+        assertEquals("then those of a new one", page.trades(null), ui.trades.drop(1))
         assertEquals("the chips, then the rest under Custom", listOf("Ground Floor") to "Plant deck, Lift 2", ui.fields.floors to ui.fields.customFloors)
         assertTrue(ui.fields.customFloor)
         assertEquals("2026-12-01" to "2027-01-08", ui.fields.startDayKey to ui.fields.dueDayKey)
@@ -478,7 +481,15 @@ class DeadlineEditControllerTest {
         assertNull(ui.draft.dueDayKey)
         assertEquals("" to "", ui.dueText to ui.startText)
         assertFalse(ui.fields.hasStart || ui.fields.reminder)
-        c.closeForm()
+        // Something else is changed and saved: it goes without a day (rulebook 1.187.0).
+        c.change(ui.fields.copy(title = "Undated, level 2"))
+        runCurrent()
+        assertEquals("" to null, c.form.value!!.let { it.dueText to it.hold })
+        editing.answers += DeadlineSave.Saved("D-2")
+        c.saveForm()
+        runCurrent()
+        assertNull(c.form.value)
+        assertEquals("Undated, level 2" to null, editing.drafts.single().let { it.title to it.dueDayKey })
         c.openReschedule("D-2")
         runCurrent()
         val move = c.reschedule.value!!
@@ -554,6 +565,7 @@ class DeadlineEditControllerTest {
             val ui = c.form.value!!
             assertEquals("still said once the alert is closed", listOf(said, null, false), listOf(ui.said, ui.overtaken, ui.busy))
             assertEquals("typed stays, the rest is theirs", listOf("First fix, level 2", "Plumbing", "2027-01-15", "Fri 15 Jan 2027"), listOf(ui.fields.title, ui.fields.trade, ui.fields.dueDayKey, ui.dueText))
+            assertEquals("their trade can be picked", page.trades("Plumbing"), ui.trades)
             assertEquals(listOf("Roof") to "Plant deck", ui.fields.floors to ui.fields.customFloors)
             assertEquals(listOf(DeadlinePerson("u-max", "Max Manager")), ui.draft.people)
             assertEquals("the linked audit stays", DeadlineAudit("A-1", "Snagging"), ui.draft.siteAudit)
@@ -882,6 +894,17 @@ class DeadlineEditControllerTest {
         runCurrent()
         assertNotNull(c.form.value)
         c.closeForm()
+        // The trades have no answer: no list of Kotlin's own, for a new one or a stored one.
+        engine.without += "deadlineFormTrades"
+        for (open in listOf({ c.openNew() }, { c.openEdit("D-1") })) {
+            c.dismissAlert()
+            open()
+            runCurrent()
+            assertNull(c.form.value)
+            assertTrue(c.alert.value is DeadlineAlert.RulesUnavailable)
+        }
+        engine.without.clear()
+        c.dismissAlert()
         choices = null
         c.openEdit("D-1")
         runCurrent()

@@ -56,11 +56,6 @@ class MenuRowsTest {
         )
     }
 
-    /** iOS Home's tile and web's menu say "Add operative" to them; an administrator adds anybody, and an operative nobody. */
-    @Test fun whoAddsOperativesOnly() {
-        assertEquals(listOf(true, false, false), listOf(operativesManager, admin, operative).map { MenuCatalog.addsOperativesOnly(it.tiles) })
-    }
-
     @Test fun anOperativesRows() {
         assertEquals(
             listOf("projects", "smallWorks", "annualLeave", "siteAudit", "timesheets", "myQualifications", "settings", "resetPassword"),

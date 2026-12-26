@@ -293,7 +293,8 @@ class ManagerTimesheetSaver(
                 // Built since the page was drawn, by another device or by an earlier run whose answer was lost; or exported.
                 val built = if (runs.sent > 0) Step.Written(null) else Step.Unchanged
                 val frozen = stored["weeklyReportOverride"] as? JsonObject ?: return built
-                if (!(engine.signedCopyNeedsRebuild(stored, frozen, prepared.lines.lines) ?: noAnswer())) return built
+                val lines = engine.linesAsSigned(request.inputs, prepared.lines.lines, sheet) ?: noAnswer()
+                if (!(engine.signedCopyNeedsRebuild(stored, frozen, lines) ?: noAnswer())) return built
                 shown
             }
         }
@@ -384,9 +385,11 @@ class ManagerTimesheetSaver(
         val step = engine.timesheetSnapshotStep(
             next, if (signing) TimesheetSnapshotActions.COUNTER_SIGN else TimesheetSnapshotActions.SAVE, signing && standing.bookingsReopened, selfSigned,
         ) ?: noAnswer()
+        // The counter-signature freezes what the person signed, never another rate (RULEBOOK §8, 1.189.0).
+        val lines = if (step.collectLines) engine.linesAsSigned(request.inputs, prepared.lines.lines, next) ?: noAnswer() else JsonArray(emptyList())
         val snapshot = engine.timesheetSignedSnapshot(JsonObject(mapOf(
             "sheet" to next,
-            "lines" to if (step.collectLines) prepared.lines.lines else JsonArray(emptyList()),
+            "lines" to lines,
             "approver" to JsonObject(mapOf("userId" to JsonPrimitive(session.uid), "name" to JsonPrimitive(prepared.signerName.ifBlank { session.uid }))),
             "person" to JsonObject(mapOf("id" to JsonPrimitive(request.personId), "name" to JsonPrimitive(prepared.personName.ifBlank { request.personId }))),
             "approvedAtMs" to JsonPrimitive(prepared.at),

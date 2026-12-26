@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.jobRecordIds
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
@@ -184,6 +185,9 @@ class MaterialsDataTest {
         val m = ready(data.state(0, 2))
         assertEquals(setOf("2026-12-09"), m.daysWithLines)
         assertEquals("one with no date at all is on no day", listOf("m-added"), m.dayLines.map { it.row.text("id") })
+        assertEquals("it is under No date, and an admin may change it", listOf("m-none" to true), m.noDateLines.map { it.row.text("id") to it.mayManage })
+        assertEquals("No date", m.noDateText)
+        assertEquals("on today least of all", emptyList<MaterialLine>(), ready(data.state(0, 1)).dayLines)
         assertEquals("the list opens on it", MaterialDayPlace(0, 2), data.nearestDay(null))
     }
 
@@ -271,15 +275,15 @@ class MaterialsDataTest {
 
     /**
      * "Draft ready to send" (iOS `MaterialsDraftSendBanner`): for staff while a line of the job is not sent on any day,
-     * opening the Send list of the day on screen, as web and the iPhone; with the company's cut-off once it is read.
+     * going to the nearest day with a draft with only its drafts ticked (1.187.0), as web; with the company's cut-off once it is read.
      */
     @Test fun theDraftBannerAndTheDayItOpens() = runTest(timeout = 120.seconds) {
-        materials("ada").let { assertEquals("2026-12-08", it.draftDay); assertNull("no company settings read", it.cutOff) }
+        materials("ada").let { assertEquals("2026-12-08" to listOf("m-today-old"), it.draftDay to it.draftLineIds); assertNull("no company settings read", it.cutOff) }
         materials("ada", dayIndex = 0).let {
-            assertEquals("a day with nothing opens its own list", "2026-12-07", it.draftDay)
+            assertEquals("a day with nothing goes to the nearest one with a draft", "2026-12-08" to listOf("m-today-old"), it.draftDay to it.draftLineIds)
             assertEquals(emptyList<String>(), it.dayLines.map { line -> line.row.text("id") })
         }
-        assertEquals("2026-12-15", materials("ada", weekOffset = 1, dayIndex = 1).draftDay)
+        assertEquals("2026-12-15" to listOf("m-next-week"), materials("ada", weekOffset = 1, dayIndex = 1).let { it.draftDay to it.draftLineIds })
         assertNull("not in operative mode", materials("ollie").draftDay)
 
         val session = session("ada")
@@ -398,7 +402,8 @@ class MaterialsDataTest {
             doc("job1", "organizationId" to "orgA", "jobNumber" to "J-1", "siteName" to "Mill", "status" to "live", "createdAt" to at("2026-11-02T09:00:00Z")),
         )
         val sends = Listener(stored + ("users" to people) + ("projects" to works) + ("materialSendRecords" to listOf(
-            send("s-order", "job1", "Order", "2026-12-05T09:00:00Z", mapOf("name" to "Al", "email" to "AL@acme.test"), "materialsDate" to at("2026-12-07T12:00:00Z")),
+            // Filed by an older iPhone under the id it worked out for job1 (point 138): still that job's.
+            send("s-order", engine.jobRecordIds("job1")!!.last(), "Order", "2026-12-05T09:00:00Z", mapOf("name" to "Al", "email" to "AL@acme.test"), "materialsDate" to at("2026-12-07T12:00:00Z")),
             send("s-quote", "job2", "Quote", "2026-12-07T09:00:00Z", mapOf("name" to "Someone", "email" to "x@y.test", "wholesalerName" to "Acme Electrical")),
             send("s-zeta", "job1", "Order", "2026-12-08T09:00:00Z", mapOf("name" to "Zoe", "email" to "zoe@zeta.test")),
         )))
@@ -411,6 +416,7 @@ class MaterialsDataTest {
         val shown = (ready(ada.state) as WholesalerSendsAccess.Allowed).sends
         assertEquals(listOf("s-quote", "s-order"), shown.history.map { it.record.text("id") })
         assertEquals(shown.history, shown.recent)
+        assertEquals(listOf("J-2 · Yard", "J-1 · Mill"), shown.history.map { it.job })
         assertEquals(1, shown.totalOrders)
         assertEquals("2026-12-05" to 3, shown.lastOrder?.let { it.dayKey to it.daysAgo })
         assertEquals("Order · 1 item", shown.history.last().title)

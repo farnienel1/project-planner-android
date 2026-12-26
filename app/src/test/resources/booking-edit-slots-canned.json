@@ -1,5 +1,5 @@
 {
-  "_about": "Answers from the packed canonical-business.js 1.161.0 with node (default working hours of booking-editor-canned.json, Europe/London, Wednesday 2026-12-09 and Saturday 2026-12-12), read by EditSlotAnswers.kt. choices: editSlotChoices by slot|start|end|day. save: editSlotSave by collection|stored slot|start|end|break|chip|start|end|break|full day break|opened start|opened end. hoursOnly: editHoursOnlySave by stored slot|start|end|break|opened start|opened end|start|end.",
+  "_about": "Answers from the packed canonical-business.js 1.161.0 with node (save: 1.188.0; breakWarningHours: 1.188.0) (default working hours of booking-editor-canned.json, Europe/London, Wednesday 2026-12-09 and Saturday 2026-12-12), read by EditSlotAnswers.kt. choices: editSlotChoices by slot|start|end|day. save: editSlotSave by collection|stored slot|start|end|break|chip|start|end|break|full day break|opened start|opened end. hoursOnly: editHoursOnlySave by stored slot|start|end|break|opened start|opened end|start|end. breakWarningHours: editSlotBreakWarningHours by chip|hours changed|slot|start|end|break.",
   "docs": {
     "fullDay": {"date":"2026-12-09","operativeId":"op1","projectId":"job-1","status":"confirmed","isBreakRemoved":false,"timeSlot":"FULL DAY"},
     "fullDayTimes": {"date":"2026-12-09","operativeId":"op1","projectId":"job-1","status":"confirmed","isBreakRemoved":false,"timeSlot":"FULL DAY","workStartTime":"07:00","workEndTime":"15:00"},
@@ -134,7 +134,7 @@
     "bookings|Evening|18:00|22:00|false|FULL DAY|07:30|16:00|false|false|18:00|22:00": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":true},
     "bookings|Evening|18:00|22:00|false|FULL DAY|07:30|16:00|true|true|18:00|22:00": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":true,"hoursChanged":true},
     "bookings|Evening|18:00|22:00|false|CUSTOM|18:00|22:00|false|false|18:00|22:00": {"timeSlot":"Evening","workStartTime":"18:00","workEndTime":"22:00","isBreakRemoved":false,"hoursChanged":false},
-    "bookings|Evening|18:00|22:00|false|CUSTOM|18:00|22:00|true|true|18:00|22:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"18:00","workEndTime":"22:00","isBreakRemoved":true,"hoursChanged":true},
+    "bookings|Evening|18:00|22:00|false|CUSTOM|18:00|22:00|true|true|18:00|22:00": {"timeSlot":"Evening","workStartTime":"18:00","workEndTime":"22:00","isBreakRemoved":true,"hoursChanged":true},
     "bookings|Evening|18:00|22:00|false|CUSTOM|18:00|23:00|false|false|18:00|22:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"18:00","workEndTime":"23:00","isBreakRemoved":false,"hoursChanged":true},
     "bookings|Evening|18:00|22:00|false|CUSTOM|18:00|23:00|true|true|18:00|22:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"18:00","workEndTime":"23:00","isBreakRemoved":true,"hoursChanged":true},
     "bookings|Evening|18:00|22:00|false|CUSTOM|07:30|16:00|false|false|18:00|22:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","isBreakRemoved":false,"hoursChanged":true},
@@ -237,5 +237,35 @@
     "FULL DAY|-|-|false|07:30|16:00|07:30|16:00": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":false},
     "FULL DAY|-|-|false|07:30|16:00|07:30|17:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":true,"hoursChanged":true},
     "FULL DAY|-|-|true|07:30|16:00|07:30|17:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":true,"hoursChanged":true}
+  },
+  "breakWarningHours": {
+    "CUSTOM|false|CUSTOM_HOURS|09:10|17:20|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"09:10","workEndTime":"17:20","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|09:10|17:20|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"09:10","workEndTime":"17:20","isBreakRemoved":true},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|17:20|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:20","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|17:20|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:20","isBreakRemoved":true},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|16:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|16:00|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","isBreakRemoved":true},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|12:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"12:00","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|12:00|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"12:00","isBreakRemoved":true},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|13:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"13:00","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|13:00|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"13:00","isBreakRemoved":true},
+    "CUSTOM|false|CUSTOM_HOURS|08:00|16:30|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"08:00","workEndTime":"16:30","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|08:00|16:30|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"08:00","workEndTime":"16:30","isBreakRemoved":true},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|16:30|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:30","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|16:30|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:30","isBreakRemoved":true},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|17:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|07:30|17:00|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":true},
+    "CUSTOM|true|CUSTOM_HOURS|07:00|15:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:00","workEndTime":"15:00","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|07:00|15:00|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:00","workEndTime":"15:00","isBreakRemoved":true},
+    "CUSTOM|false|Evening|18:00|22:00|false": {"timeSlot":"Evening","workStartTime":"18:00","workEndTime":"22:00","isBreakRemoved":false},
+    "CUSTOM|true|Evening|18:00|22:00|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"18:00","workEndTime":"22:00","isBreakRemoved":true},
+    "CUSTOM|true|CUSTOM_HOURS|18:00|23:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"18:00","workEndTime":"23:00","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|18:00|23:00|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"18:00","workEndTime":"23:00","isBreakRemoved":true},
+    "CUSTOM|false|CUSTOM_HOURS|22:00|06:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"22:00","workEndTime":"06:00","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|22:00|06:00|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"22:00","workEndTime":"06:00","isBreakRemoved":true},
+    "CUSTOM|false|CUSTOM_HOURS|16:00|24:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"16:00","workEndTime":"24:00","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|16:00|22:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"16:00","workEndTime":"22:00","isBreakRemoved":false},
+    "CUSTOM|true|CUSTOM_HOURS|15:00|24:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"15:00","workEndTime":"24:00","isBreakRemoved":false},
+    "CUSTOM|false|FULL DAY|-|-|false": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false}
   }
 }

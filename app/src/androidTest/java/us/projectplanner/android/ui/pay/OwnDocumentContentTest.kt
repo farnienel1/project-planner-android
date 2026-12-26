@@ -65,7 +65,7 @@ class OwnDocumentContentTest {
         "Sam Self", decided = true,
     )
     private val ready = OwnDocumentOffer.Ready(request, "Include UTR and VAT numbers", counterSigned = true)
-    private val words = OwnDocumentWords("Generate Timesheet", "Timesheet generated successfully", "Share timesheet")
+    private val words = OwnDocumentWords("Generate Timesheet", "Timesheet generated successfully", "Share timesheet", "The rulebook's blank UTR words.")
     private val changed = "Timesheet pending manager signature — Generate Timesheet unlocks after your line manager counter-signs again."
     private val toSign = "Add any expenses or price work, then sign your timesheet. Your line manager will counter-sign before you can generate it."
 
@@ -115,7 +115,7 @@ class OwnDocumentContentTest {
             ))
         }
         rule.onNodeWithText("Before you generate your timesheet").assertExists()
-        rule.onNodeWithTag("pay.sheet.document.utr").assertTextEquals("Your UTR number is currently blank. Please fill this in via My Profile in Settings to ensure prompt payment.")
+        rule.onNodeWithTag("pay.sheet.document.utr").assertTextEquals("The rulebook's blank UTR words.")
         rule.onNodeWithTag("pay.sheet.document.utr.back").performClick()
         assertEquals("nothing is made" to 1, "nothing is made".takeIf { presses.isEmpty() } to closed)
         rule.onNodeWithTag("pay.sheet.document.utr.accept").performClick()

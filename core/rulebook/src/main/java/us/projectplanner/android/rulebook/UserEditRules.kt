@@ -184,14 +184,45 @@ suspend fun RulebookEngine.canChangeSuperAdmin(viewer: JsonObject, target: JsonO
 /**
  * `superAdminSuccessors(roster, currentUserId, { organizationId })` (1.170.0, P695): who may take over, in the order shown.
  * [roster] is the folded roster (`rosterPeople`), as `parseUserDocument` reads it; [organizationId] the open company, so that
- * nobody whose own company is another one is among them (1.179.0, P796). iOS: `EditUserView.superAdminTransferCandidates`
- * in Swift.
+ * nobody whose own company is another one is among them (1.179.0, P796). Since 1.188.0 (point 129) by name, somebody
+ * without one by their email, so the rows keep their `firstName` and `surname`. iOS:
+ * `EditUserView.superAdminTransferCandidates` in Swift.
  */
 suspend fun RulebookEngine.superAdminSuccessors(roster: List<JsonObject>, currentUserId: String, organizationId: String): List<JsonObject>? =
     answer("superAdminSuccessors", JsonArray(roster), JsonPrimitive(currentUserId), JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId)))).asObjects()
 
+/** `SUPER_ADMIN_CHANGE_SUBTITLE` (1.187.0, #156): the line under "Change Super Admin". */
+suspend fun RulebookEngine.superAdminChangeSubtitle(): String? = textConstant("SUPER_ADMIN_CHANGE_SUBTITLE")
+
+/**
+ * `superAdminChangedText({ firstName, surname, email })` (1.187.0, #156): what is said once it has passed to [person], as
+ * `parseUserDocument` reads them. iOS: `CanonicalBusinessEngine.superAdminChangedText`.
+ */
+suspend fun RulebookEngine.superAdminChangedText(person: JsonObject): String? =
+    answer("superAdminChangedText", JsonObject(listOf("firstName", "surname", "email").associateWith { person[it] ?: JsonNull })).asText()
+
 /** `SUPER_ADMIN_SUCCESSOR_EMPTY`: what the list says when nobody may take over. */
 suspend fun RulebookEngine.superAdminSuccessorEmptyMessage(): String? = textConstant("SUPER_ADMIN_SUCCESSOR_EMPTY")
+
+/** What is asked before something that cannot be undone, as the rulebook words it. */
+data class SuperAdminQuestion(val title: String, val message: String, val cancel: String, val confirm: String)
+
+/**
+ * `superAdminChangeQuestion(person)` (1.188.0, point 130) for each of [people], as [superAdminSuccessors] answers them: what
+ * is asked before Super Admin passes to them. Its `makeAdmin` (somebody made an administrator by the same press) is not
+ * passed: whom Android offers is one already. Null: no answer. iOS has no wrapper yet
+ * (`EditUserView.pendingSuperAdminConfirmationMessage`).
+ */
+suspend fun RulebookEngine.superAdminChangeQuestions(people: List<JsonObject>): List<SuperAdminQuestion>? {
+    if (people.isEmpty()) return emptyList()
+    return batch(people.map { RuleCall("superAdminChangeQuestion", JsonArray(listOf(it))) }).map { answer ->
+        val words = answer.valueOrNull() as? JsonObject ?: return null
+        SuperAdminQuestion(
+            title = words["title"].asText() ?: return null, message = words["message"].asText() ?: return null,
+            cancel = words["cancel"].asText() ?: return null, confirm = words["confirm"].asText() ?: return null,
+        )
+    }
+}
 
 /**
  * `superAdminTransferWrites({ organizationId, fromUserId, toUserId, previousCreatorUserId, roster })`: Super Admin passed
@@ -316,8 +347,8 @@ suspend fun RulebookEngine.ownCompanyIsAnother(organizationId: String, homeOrgan
  * [changedFields], the `users/{uid}` fields it would write, because one of them belongs to the person's own company and
  * another is open: "Change this in Sam's own company."; `Answered(null)` when the save may go on. A toggle, the trade,
  * Timesheets on or off and an annual leave setting always do; the pay does unless [privatePay] is on for the open company
- * (null: not known, taken as off); the mobile number and the photo do unless [isSelf], the signed-in person changing their
- * own. Null: no answer, and nothing is written. iOS: `CanonicalBusinessEngine.homeCompanyEditRefusal`
+ * (null: not known, taken as off); the mobile number, the photo and (1.187.0) `email` do unless [isSelf], the signed-in
+ * person changing their own. Null: no answer, and nothing is written. iOS: `CanonicalBusinessEngine.homeCompanyEditRefusal`
  * (`Rulebook+OrgLineManagers.swift`).
  */
 suspend fun RulebookEngine.homeCompanyEditRefusal(
@@ -403,7 +434,9 @@ data class JobManagerRemoval(val path: String, val set: JsonObject, val remove: 
  * `jobManagerRemovalWrites({ organizationId, person, change, jobs, roster, managers })`: when [change] takes the person
  * off the jobs they manage (made an operative, deactivated), every job naming any of their ids loses them. [jobs] are
  * `{ id, collection, managerId, managerIds, managerUserIds, assignedManagerUserIds }` as stored; [managers] the
- * `managers` rows (`id`, `email`). iOS: `CanonicalBusinessEngine.jobManagerRemovalWrites` (`UserStore.removeFromManagedJobs`).
+ * `managers` rows (`id`, `email`, the names, and in `userId` the account the row names, [personRosterRowLink]). [onEmail], after
+ * a delete: somebody else on the same email keeps their jobs (1.186.0). iOS: `CanonicalBusinessEngine.jobManagerRemovalWrites`
+ * (`UserStore.removeFromManagedJobs`).
  */
 suspend fun RulebookEngine.jobManagerRemovalWrites(
     organizationId: String,
@@ -412,6 +445,7 @@ suspend fun RulebookEngine.jobManagerRemovalWrites(
     jobs: List<JsonObject>,
     roster: List<JsonObject>,
     managers: List<JsonObject>,
+    onEmail: AccountsOnEmail? = null,
 ): List<JobManagerRemoval>? =
     answer(
         "jobManagerRemovalWrites",
@@ -422,7 +456,7 @@ suspend fun RulebookEngine.jobManagerRemovalWrites(
             "jobs" to JsonArray(jobs),
             "roster" to JsonArray(roster),
             "managers" to JsonArray(managers),
-        )),
+        ) + onEmail?.input().orEmpty()),
     ).asObjects()?.map { w ->
         JobManagerRemoval(w["path"].asText() ?: return null, w["set"] as? JsonObject ?: return null, w["remove"].asTexts() ?: return null)
     }

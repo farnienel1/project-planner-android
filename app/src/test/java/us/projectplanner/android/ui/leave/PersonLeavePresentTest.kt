@@ -11,6 +11,7 @@ import us.projectplanner.android.data.LeaveAdjustResult
 import us.projectplanner.android.data.LeaveAdjustWords
 import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentCopy
 import us.projectplanner.android.rulebook.AnnualLeaveAdjustmentSteps
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.LeaveAdjustmentRow
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
 import us.projectplanner.android.rulebook.LeavePageList
@@ -23,6 +24,7 @@ import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.data.LeaveRecordRow
 import us.projectplanner.android.data.LeaveRecordWords
 import us.projectplanner.android.data.PersonLeaveState
+import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.SaveFeedback
@@ -291,19 +293,29 @@ class PersonLeavePresentTest {
 
     /** Review L9: a confirmed save resets and closes the form and says the rulebook's "Annual leave adjusted for {name}.", with the success haptic. */
     @Test fun aSaveResetsTheFormAndSaysSuccess() {
-        val result = LeaveAdjustResult.Saved(pendingSync = false, successMessage = "Annual leave adjusted for Ollie Op.")
+        val result = LeaveAdjustResult.Answer(NewRecordOutcome.SAVED, successMessage = "Annual leave adjusted for Ollie Op.")
         assertEquals(
             AdjustDraft() to AdjustDone.Adjusted("Success", "Annual leave adjusted for Ollie Op."),
-            PersonLeaveViewModel.afterSave(result, saving, "Success"),
+            PersonLeaveViewModel.afterSave(result, saving, "Success", words = Answered(null)),
         )
         assertEquals(SaveFeedback.SavedHaptic, PersonLeaveViewModel.feedbackFor(result))
     }
 
-    /** Review M1 / L9: a save held for sync shows the rulebook's `PENDING_SYNC_MESSAGE` in place of "Success". */
-    @Test fun aHeldSaveShowsThePendingMessage() {
-        val result = LeaveAdjustResult.Saved(pendingSync = true, pendingMessage = "Saved on this phone. Pending sync")
-        assertEquals(AdjustDraft() to AdjustDone.PendingSync("Saved on this phone. Pending sync"), PersonLeaveViewModel.afterSave(result, saving, "Success"))
-        assertEquals(SaveFeedback.Event(FeedbackEvent.SAVED_OFFLINE), PersonLeaveViewModel.feedbackFor(result))
+    /**
+     * RULEBOOK §1 "A save whose answer was lost" (1.186.0; it replaces "Pending sync" here): an earlier try that was saved
+     * says so in place of "Success"; not known yet keeps the form, with no error and no feedback; not saved is the error.
+     */
+    @Test fun aLostAnswerSaysTheRulebooksWords() {
+        val kept = saving.copy(saving = false)
+        fun after(outcome: NewRecordOutcome, typed: Boolean = false, now: Boolean = false) =
+            LeaveAdjustResult.Answer(outcome, kept = now).let { PersonLeaveViewModel.afterSave(it, saving, "Success", Answered("words"), typed) to PersonLeaveViewModel.feedbackFor(it) }
+        assertEquals(AdjustDraft() to AdjustDone.EarlierSaved("words") to null, after(NewRecordOutcome.OTHER_SAVED))
+        assertEquals("the same days, and this press added nothing", AdjustDraft() to AdjustDone.EarlierSaved("words") to null, after(NewRecordOutcome.SAVED, now = true))
+        assertEquals("something else is typed: the form stays", kept.copy(told = "words") to null to null, after(NewRecordOutcome.OTHER_SAVED, typed = true))
+        assertEquals(kept.copy(told = "words") to null to null, after(NewRecordOutcome.UNKNOWN))
+        assertEquals(kept.copy(error = AdjustError.Text("words")) to null to SaveFeedback.Event(FeedbackEvent.ACTION_REFUSED), after(NewRecordOutcome.NOT_SAVED))
+        // No words from the rulebook: never a guess at what became of it.
+        assertEquals(kept.copy(error = AdjustError.RulesUnavailable) to null, PersonLeaveViewModel.afterSave(LeaveAdjustResult.Answer(NewRecordOutcome.UNKNOWN), saving, "Success"))
     }
 
     /** Review L5 / L9: a validation refusal keeps the form with the rulebook's words and plays nothing, as iOS. */

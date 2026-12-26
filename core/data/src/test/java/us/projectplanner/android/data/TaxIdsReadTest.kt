@@ -53,6 +53,9 @@ class TaxIdsReadTest {
         "parseOrganizationName" to { JsonPrimitive("Acme") },
         "displayOrganizationName" to { a -> a[0] },
         "securitySwitchOn" to { JsonPrimitive(false) },
+        // Ollie's own company is this one.
+        "payKeptInCompanyProfile" to { JsonPrimitive(false) },
+        "ownCompanyIsAnother" to { JsonPrimitive(false) },
         "operativeOwnLeaveEnabled" to { JsonPrimitive(false) },
         "taskViewerRole" to { json("{}") },
         "effectivePermissions" to { json("{}") },

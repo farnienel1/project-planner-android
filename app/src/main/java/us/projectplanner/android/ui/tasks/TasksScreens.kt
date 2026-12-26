@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Construction
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Image
@@ -100,6 +101,7 @@ import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OwnQualificationReminders
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredLink
+import us.projectplanner.android.rulebook.NewTaskJob
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.AttachedRow
@@ -111,12 +113,14 @@ import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.HeaderChip
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
+import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.nameInitials
@@ -601,7 +605,7 @@ fun TasksHubScreen(
     val c = viewModel.controller.collectAsStateWithLifecycle().value
     val completing = c?.complete?.collectAsStateWithLifecycle()?.value
     val writes = c?.cardWrites?.collectAsStateWithLifecycle()?.value ?: TaskCardWrites()
-    // As [TaskDetailScreen]: the complete step that was open when Android closed the app.
+    // As [TaskDetailScreen]: New task or the complete step that was open when Android closed the app.
     val filled = rememberFilledForm { viewModel.filled() }
     LaunchedEffect(ui is TasksHubUi.Ready) { if (ui is TasksHubUi.Ready) filled.take()?.let(viewModel::reopen) }
     // The list keeps its place while the complete step covers it, as under the iPhone's sheet.
@@ -614,6 +618,17 @@ fun TasksHubScreen(
     if (c != null && completing != null) {
         BackHandler(onBack = c::closeComplete)
         TaskCompleteHost(c, completing, hero = (ui as? TasksHubUi.Ready)?.tasks?.firstOrNull { it.id == completing.taskId }?.let { it.title to it.jobLine })
+        return
+    }
+    val form = c?.form?.collectAsStateWithLifecycle()?.value
+    if (c != null && form != null) {
+        BackHandler(onBack = c::cancelForm)
+        TaskFormHost(c, form)
+        return
+    }
+    viewModel.newTaskJobs.collectAsStateWithLifecycle().value?.let { jobs ->
+        BackHandler(onBack = viewModel::closeJobs)
+        NewTaskJobsContent((ui as? TasksHubUi.Ready)?.search?.newTask.orEmpty(), jobs, onBack = viewModel::closeJobs, onPick = viewModel::pickJob, onRetry = viewModel::retryActions)
         return
     }
     list.SaveableStateProvider("tasks") {
@@ -631,10 +646,34 @@ fun TasksHubScreen(
                 reminders = reminders,
                 search = search,
                 onSearch = viewModel::search,
+                onNewTask = viewModel::newTask,
             )
         }
     }
     decisions?.let { LeaveDecisionDialogs(it.controller) }
+}
+
+/** The jobs New task offers ([TasksHubViewModel.newTaskJobs]), each row in the rulebook's words and order. */
+@Composable
+internal fun NewTaskJobsContent(title: String, jobs: PageState<List<NewTaskJob>>, onBack: () -> Unit, onPick: (NewTaskJob) -> Unit, onRetry: () -> Unit = {}) {
+    PPPage(title = title, tag = "newTaskJobs", onBack = onBack, subtitle = stringResource(R.string.tasks_new_task_job)) {
+        if (jobs == PageState.RulesUnavailable) {
+            item { RulesUnavailableRow("newTaskJobs", onRetry = onRetry) }
+            return@PPPage
+        }
+        stateItems(jobs, "newTaskJobs") { offered ->
+            if (offered.isEmpty()) item { UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.tasks_new_task_no_jobs), "newTaskJobs.empty") }
+            items(offered, key = { "${it.collection}/${it.id}" }) { job ->
+                val small = job.collection == "smallWorks"
+                PPCard {
+                    MenuRow(
+                        job.label, if (small) Icons.Rounded.Construction else Icons.Rounded.Folder, "newTaskJobs.row.${job.id}", onClick = { onPick(job) },
+                        family = if (small) PPFamily.Trade else PPFamily.Sites, titleWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -658,6 +697,7 @@ internal fun TasksHubContent(
     /** The words typed in the search box, as they are typed (the list follows with the rulebook's answer). */
     search: String = "",
     onSearch: (String) -> Unit = {},
+    onNewTask: () -> Unit = {},
 ) {
     val ready = ui as? TasksHubUi.Ready
     var showingFilters by rememberSaveable { mutableStateOf(false) }
@@ -667,6 +707,8 @@ internal fun TasksHubContent(
         tag = "tasks",
         onBack = onBack,
         refresh = refresh,
+        // Web's Tasks page (RULEBOOK 1.188.0 §21); the iPhone has New task on a job's page only.
+        actions = { if (ready?.canCreate == true) NewTaskButton(ready.search?.newTask.orEmpty(), "tasks.newTask", onNewTask) },
         header = {
             if (ready != null) {
                 // iOS `tasksNavyHeader` (TasksDetailView.swift:317–327): overdue in amber while there is any.
@@ -792,7 +834,7 @@ internal fun JobTasksContent(
         tag = "jobTasks",
         onBack = onBack,
         // iOS `ProjectDetailView` tasks "+" (AddProjectTaskView), where `taskAccess.canCreate` (parity A42).
-        actions = { if (ready?.canCreate == true) NewTaskButton(ready.search?.newTask.orEmpty(), onNewTask) },
+        actions = { if (ready?.canCreate == true) NewTaskButton(ready.search?.newTask.orEmpty(), onClick = onNewTask) },
         header = {
             if (ready != null) {
                 EqualOrStacked(8.dp, Modifier.fillMaxWidth().padding(top = 16.dp)) {

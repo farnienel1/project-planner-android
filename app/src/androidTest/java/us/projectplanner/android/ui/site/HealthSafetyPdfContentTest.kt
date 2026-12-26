@@ -17,6 +17,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -25,7 +27,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
-import us.projectplanner.android.data.HsTalkFacts
+import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
@@ -46,12 +48,12 @@ class HealthSafetyPdfContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val asked = mutableListOf<Pair<ToolboxTalkDocument, String?>>()
-    private val facts = HsTalkFacts("2", "approved")
+    private val pdf = HsTalkPdf(JsonObject(mapOf("id" to JsonPrimitive("TBT-GEN-001"), "title" to JsonPrimitive("Ladders"))))
     private val sam = HsSignerView("u1", "Sam Site", "Electrician", true, "1 Dec 2026, 14:05", signedAtMs = 1_000)
     private val jo = HsSignerView("u2", "Jo Bloggs", "Plumber", false, null)
     private val talk = HsIssueView(
         "I1", "Ladders", "TBT-GEN-001", "General", false, "2026-12-21", null, "21 Dec 2026", null, "awaiting", 2, purpose = "Use ladders safely.",
-        keyPoints = listOf("Three points of contact"), signers = listOf(sam, jo), talkFacts = facts,
+        keyPoints = listOf("Three points of contact"), signers = listOf(sam, jo), talkPdf = pdf.copy(projectLabel = "C123"),
     )
     private val uploaded = talk.copy(id = "I2", title = "Hot works", customTalk = true)
 
@@ -100,11 +102,11 @@ class HealthSafetyPdfContentTest {
     }
 
     @Test fun aLibraryTalkIsDownloadedAndAnUploadedOneIsItsOwnFile() {
-        val page = ToolboxTalkPage(ToolboxPickerTalk("TBT-GEN-001", "TBT-GEN-001", "Ladders", ""), "General", "Why", listOf("One"), uploaded = false, fileUrl = null, facts = facts)
+        val page = ToolboxTalkPage(ToolboxPickerTalk("TBT-GEN-001", "TBT-GEN-001", "Ladders", ""), "General", "Why", listOf("One"), uploaded = false, fileUrl = null, pdf = pdf)
         var shown by mutableIntStateOf(0)
         rule.setContent { Asking { LibraryTalkContent(PageState.Ready(if (shown == 0) page else page.copy(uploaded = true)), {}, {}, {}, {}) } }
         press("toolboxTalk", "toolboxTalk.download")
-        assertEquals(listOf(ToolboxTalkDocument("Ladders", "TBT-GEN-001", "General", facts, "Why", listOf("One")) to null), asked)
+        assertEquals(listOf(ToolboxTalkDocument("Ladders", "TBT-GEN-001", "General", "Why", pdf) to null), asked)
         rule.runOnIdle { shown = 1 }
         rule.onNodeWithTag("toolboxTalk.download").assertDoesNotExist()
     }
@@ -114,13 +116,13 @@ class HealthSafetyPdfContentTest {
         val library = HsLibraryTab(PageState.Ready(ToolboxLibraryPage(ToolboxTalkPicker("0 talks", emptyList(), emptyList(), "Search talks", "No talks found"), incomplete = false)))
         rule.setContent { Asking { HealthSafetyContent(PageState.Ready(page), "projects", "library", onTab = {}, onBack = {}, onOpenFile = {}, library = library) } }
         press("healthSafety", "healthSafety.library.blank")
-        assertEquals("TBT-BLANK" to "Draft", asked.single().first.let { it.reference to it.facts.status })
+        assertEquals("TBT-BLANK" to "Draft", asked.single().first.let { it.reference to (it.pdf.talk["status"] as JsonPrimitive).content })
     }
 
     @Test fun theTalkReadBeforeSigningIsSharedAsAPdf() {
         rule.setContent { Asking { ToolboxTalkPageContent(talk, onClose = {}) } }
         press("hsTalkPage", "hsTalkPage.share")
-        assertEquals("the talk alone, as the iPhone", ToolboxTalkDocument("Ladders", "TBT-GEN-001", "General", facts, "Use ladders safely.", listOf("Three points of contact")) to null, asked.single())
+        assertEquals("the talk alone, as the iPhone", ToolboxTalkDocument("Ladders", "TBT-GEN-001", "General", "Use ladders safely.", pdf) to null, asked.single())
     }
 
     @Test fun aPdfThatCouldNotBeMadeSaysSo() {

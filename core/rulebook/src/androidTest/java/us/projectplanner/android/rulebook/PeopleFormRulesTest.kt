@@ -96,10 +96,13 @@ class PeopleFormRulesTest {
 
     private fun JsonObject.textOrNull(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-    /** 1.146.0 (P303): every contract case of `editUserAccess` gives its `sections.trade` through the wrapper. */
-    @Test fun theTradeSectionIsTheContracts() = runTest {
+    /**
+     * Every contract case of `editUserAccess`, its whole answer through the wrapper: `sections.trade` (1.146.0, P303), and with
+     * `organizationId` no VAT and UTR of somebody whose own company is another one (`sections.sensitive`, 1.187.0).
+     */
+    @Test fun whoMayEditWhomAndEverySectionIsTheContracts() = runTest {
         val cases = ruleCalls("editUserAccess")
-        assertTrue(cases.size >= 7)
+        assertTrue("with a company open", cases.count { it.getValue("args").jsonArray[2].jsonObject.textOrNull("organizationId") != null } >= 3)
         var checked = 0
         for (case in cases) {
             val args = case.getValue("args").jsonArray
@@ -108,10 +111,20 @@ class PeopleFormRulesTest {
             val (viewer, target, options) = args.map { it.jsonObject }
             checked++
             val access = answered(engine.editUserAccess(viewer, target, options.textOrNull("creatorUserId"), options.textOrNull("organizationId")))
-            val sections = case.getValue("expected").jsonObject.getValue("sections").jsonObject
-            assertEquals(case.getValue("name").jsonPrimitive.content, sections.getValue("trade").jsonPrimitive.boolean, access.sections.trade)
+            val expected = case.getValue("expected").jsonObject
+            val sections = expected.getValue("sections").jsonObject
+            fun section(key: String) = sections.getValue(key).jsonPrimitive.boolean
+            val want = EditUserAccess(
+                canEdit = expected.getValue("canEdit").jsonPrimitive.boolean,
+                sections = EditUserSections(
+                    lineManagers = section("lineManagers"), allowance = section("allowance"), sensitive = section("sensitive"), permissions = section("permissions"),
+                    changeUserType = section("changeUserType"), activeAction = section("activeAction"), adminMembershipWrite = section("adminMembershipWrite"), trade = section("trade"),
+                ),
+                targetIsSuperAdmin = expected.getValue("targetIsSuperAdmin").jsonPrimitive.boolean,
+            )
+            assertEquals(case.getValue("name").jsonPrimitive.content, want, access)
         }
-        assertTrue("checked $checked", checked >= 7)
+        assertTrue("checked $checked", checked >= 12)
     }
 
     /** 1.146.0 (P303): `editUserTradeError` through the wrapper, for every contract case. */
@@ -158,11 +171,12 @@ class PeopleFormRulesTest {
     }
 
     @Test fun leaveDaysAndTheStartingLineManager() = runTest {
-        assertEquals(25.0, answered(engine.addUserLeaveDays("", 25.0)), 0.0)
-        assertEquals(25.0, answered(engine.addUserLeaveDays("0", 25.0)), 0.0)
-        assertEquals(40.0, answered(engine.addUserLeaveDays("40", 25.0)), 0.0)
-        assertEquals(366.0, answered(engine.addUserLeaveDays("400", 25.0)), 0.0)
-        assertEquals(2.5, answered(engine.addUserLeaveDays("2,5", 25.0)), 0.0)
+        // 1.188.0 (point 136): 0 is allowed and more than 365 is refused; before, 0 gave the company's days and 400 was cut to 366.
+        assertEquals(LeaveDaysCheck.Days(25.0), engine.addUserLeaveDaysCheck("", 25.0))
+        assertEquals(LeaveDaysCheck.Days(0.0), engine.addUserLeaveDaysCheck("0", 25.0))
+        assertEquals(LeaveDaysCheck.Days(40.0), engine.addUserLeaveDaysCheck("40", 25.0))
+        assertEquals(LeaveDaysCheck.Refused("Enter a valid annual leave allowance (a positive number of days, up to 365)."), engine.addUserLeaveDaysCheck("400", 25.0))
+        assertEquals(LeaveDaysCheck.Days(2.5), engine.addUserLeaveDaysCheck("2,5", 25.0))
         assertEquals(listOf("m1"), engine.addUserDefaultLineManagers(operativesManager, "operative", ghost = false))
         assertEquals(listOf("m1"), engine.addUserDefaultLineManagers(operativesManager, "manager", ghost = true))
         // 1.132.0 (owner decisions 20 Dec, web / iPhone alignment row 1): an admin adding an operative starts as its line manager too.

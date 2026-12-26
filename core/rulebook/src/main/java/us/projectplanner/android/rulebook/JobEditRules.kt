@@ -110,7 +110,8 @@ suspend fun RulebookEngine.jobManagerRequiredError(managerIds: List<String>): An
 /**
  * `jobManagerUserIds(job, managers, accounts)`: the `managerUserIds` written beside `managerIds` (§16). [job] carries
  * `managerIds` / `managerId`; [managers] the catalogue rows (`{ id, email }`); [accounts] the users documents
- * (`{ id, email, isActive }`).
+ * (`{ id, email, isActive }`). For a notice they keep their `formerUserIds` (1.188.0, point 78), so a manager stored under an
+ * old login is told; never for a save, as the stored ids may change the job.
  */
 suspend fun RulebookEngine.jobManagerUserIds(job: JsonObject, managers: List<JsonObject>, accounts: List<JsonObject>): List<String>? =
     call("jobManagerUserIds", args(job, JsonArray(managers), JsonArray(accounts))).valueOrNull().asTexts()

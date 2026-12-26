@@ -73,6 +73,19 @@ class BookingLeaveGateContentTest {
         rule.onNodeWithTag("leaveGate.book").assertIsNotEnabled()
     }
 
+    /** A booking moved to another job: the other booking is an orange row in the rulebook's words, with ✓ and ✕ only. */
+    @Test fun anotherBookingIsARowOfItsOwn() {
+        val booked = LeaveClashRow("op-1|2026-12-09|double_booking", "Ollie Op", "Wed 9 Dec", "Already booked · 11:00–14:00 · J200 Low Rd", "", pending = false, booked = true)
+        val gate = show(listOf(booked, approved))
+        rule.onNodeWithTag("leaveGate.row.${booked.id}.detail").assertTextEquals("Already booked · 11:00–14:00 · J200 Low Rd")
+        rule.onNodeWithTag("leaveGate.row.${booked.id}.replace").assertDoesNotExist()
+        rule.onNodeWithTag("leaveGate.row.${booked.id}.confirm").performClick()
+        rule.onNodeWithTag("leaveGate.row.${approved.id}.confirm").performClick()
+        rule.onNodeWithTag("leaveGate.book").assertIsEnabled().performClick()
+        assertNull(gate.ui.value)
+        assertEquals(1, saves)
+    }
+
     @Test fun bookIsEnabledOnlyWhenEveryRowIsAnswered() {
         show(listOf(approved, pending))
         rule.onNodeWithTag("leaveGate.row.${approved.id}.confirm").performClick()

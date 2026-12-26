@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.approvedWarningKeys
 import us.projectplanner.android.rulebook.bookingHoursLabel
 import us.projectplanner.android.rulebook.bookingJobId
+import us.projectplanner.android.rulebook.bookingStandardDayOn
 import us.projectplanner.android.rulebook.dailyOverviewSettingsBatch
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.formatClockMinutes
@@ -267,7 +268,7 @@ class ScheduleSources(
 
     /**
      * The booking priced under [policy] (the working hours on its day): `payrollHoursResult`, `bookingHoursLabel`,
-     * `payrollMultipliedHours`, and its times (`slotInterval`, `formatClockMinutes`). iOS: `PayrollHoursEngine`,
+     * `payrollMultipliedHours`, and its times (`slotInterval` on `bookingStandardDayOn`, `formatClockMinutes`). iOS: `PayrollHoursEngine`,
      * `managerBookingClockSubtitle`, `managerBookingOtChipText`.
      */
     suspend fun price(booking: JsonObject, dayKey: String, policy: JsonElement): PricedBooking? {
@@ -287,7 +288,8 @@ class ScheduleSources(
             storedStart to storedEnd
         } else {
             // A JSON null is the rulebook's own answer (no times for this slot that day), not a missing answer.
-            val interval = (engine.slotInterval(input, policy) ?: return null).value
+            val ownDay = engine.bookingStandardDayOn(policy, dayKey) ?: return null
+            val interval = (engine.slotInterval(input, ownDay) ?: return null).value
             if (interval == null) {
                 null to null
             } else {

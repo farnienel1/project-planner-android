@@ -60,6 +60,8 @@ class DeadlineEditorTest {
     private val online = MutableStateFlow(true)
     private var made = 0
     private val told = mutableListOf<Pair<String?, List<String>>>()
+    /** The due day of each deadline its reminder lines were to follow, and the one it had. */
+    private val reminded = mutableListOf<Pair<String?, String?>>()
     private fun engine(changes: Map<String, (JsonArray) -> JsonElement> = emptyMap(), without: Set<String> = emptySet()) = CannedEngine(answers + changes - without)
     private fun TestScope.editor(engine: CannedEngine = engine(), over: WriteSink = sink, signedIn: String? = "u-mia") = DeadlineEditor(
         engine, FirestoreWriter(engine, over, PendingWrites()), online, scope = backgroundScope, signedIn = { signedIn },
@@ -68,6 +70,10 @@ class DeadlineEditorTest {
             told += deadline.text("id") to before
         },
         newId = { "N-${++made}" }, nowMs = { canned.getValue("nowMs").jsonPrimitive.long },
+        reminders = { _, on, deadline, before ->
+            assertTrue("after the server has the save", sink.committedMerges.isNotEmpty() && on == job)
+            reminded += deadline.text("dueDayKey") to before?.text("dueDayKey")
+        },
     )
     private fun session(level: String = "manager") = Session(
         uid = "u-mia", email = null, organizationId = "org1", organizationName = "Test", timeZone = "Europe/London", permissionLevel = level,
@@ -125,6 +131,7 @@ class DeadlineEditorTest {
         // Olly was on the job's deadlines already: that document is left alone.
         assertTrue(sink.committedUpdates.isEmpty() && sink.committed.all { it.isEmpty() })
         assertEquals(listOf("NEW-1" to emptyList<String>()), told)
+        assertEquals("a new one had no day before", listOf<Pair<String?, String?>>("2027-01-22" to null), reminded)
     }
 
     /** The first deadline of a job, in a company with none: both documents are made. */
@@ -186,6 +193,8 @@ class DeadlineEditorTest {
         val line = (first["history"] as List<*>)[0] as Map<*, *>
         assertEquals(listOf("rescheduled", "Weather — Road closed", ms("2027-01-08T00:00:00Z"), ms("2027-01-15T00:00:00Z"), "Mia Manager"), listOf("type", "reason", "from", "to", "author").map { line[it] })
         assertTrue("only the form tells anybody", told.isEmpty())
+        // 1.188.0, point 67: its reminder lines follow it to the new day.
+        assertEquals(listOf<Pair<String?, String?>>("2027-01-15" to "2027-01-08"), reminded)
     }
 
     @Test fun progressCompleteAndReopenAreSaved() = runTest {
@@ -201,6 +210,7 @@ class DeadlineEditorTest {
         assertEquals(DeadlineSave.Saved("D-1"), editor().reopen(session(), job, opened("completed")))
         assertEquals(listOf("inProgress", null, "0.5"), writtenItems()[0].let { listOf(it["status"], it["completedAt"], it["progress"].toString()) })
         assertTrue(told.isEmpty())
+        assertEquals("a finished one has no reminder any more, and a reopened one has it again", 3, reminded.size)
     }
 
     /** A deadline with no due date keeps having none: no day is ever filled in for it. */
@@ -212,9 +222,12 @@ class DeadlineEditorTest {
         assertEquals("D-2", undated["id"])
         assertTrue("due" in undated && undated["due"] == null)
         made = 0
-        // Nor does the form choose one: saving it asks for a day.
-        val unchosen = DeadlineDraft(title = "Undated", floors = listOf("Ground Floor"), trade = "General", reminder = true)
-        assertEquals(DeadlineSave.Refused("Choose a due date."), editor().edit(session(), job, opened(at = 1), unchosen))
+        // Nor does the form choose one: the rest is saved and it stays without a day (1.187.0; only a new one needs a day).
+        store("two")
+        val unchosen = DeadlineDraft(title = "Undated, level 2", floors = listOf("Ground Floor"), trade = "General", reminder = true)
+        assertEquals(DeadlineSave.Saved("D-2"), editor().edit(session(), job, opened(at = 1), unchosen))
+        val renamed = writtenItems()[1]
+        assertEquals(listOf("D-2", "Undated, level 2", null), listOf("id", "title", "due").map { renamed[it] })
         made = 0
         // Reschedule sets the first one: what it had before stays empty, on the deadline and in its history.
         store("two")
@@ -474,6 +487,7 @@ class DeadlineEditorTest {
             assertEquals(then, listOf("D-1" to listOf("u-olly")), told)
             assertEquals("$then: theirs is left as it is", 1, listWrites())
         }
+        assertTrue("their save sees to the reminders", reminded.isEmpty())
         // The same found by the next press.
         store("two"); made = 0; told.clear(); sink.committedMerges.clear()
         val editor = editor(over = Lossy("afterEditTheirs", "saved, no answer"))

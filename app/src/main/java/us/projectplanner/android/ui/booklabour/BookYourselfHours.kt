@@ -12,6 +12,7 @@ import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.CustomHoursFields
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.bookingHoursBreakdownDays
+import us.projectplanner.android.rulebook.bookingStandardDayOn
 import us.projectplanner.android.rulebook.bookingWheelTimes
 import us.projectplanner.android.rulebook.customHoursBookingFields
 import us.projectplanner.android.rulebook.customHoursBreakWarning
@@ -116,7 +117,7 @@ internal class BookYourselfHours(
         if (snap.dayKeys.any { policyOn(snap, it) == null }) return null
         val day = snap.dayKeys.firstOrNull() ?: return null
         val policy = policyOn(snap, day) ?: return null
-        val presets = (source.slots(snap) ?: return null).filter { it != WizardSlot.CUSTOM }.map { preset(it, policy) ?: return null }
+        val presets = (source.slots(snap) ?: return null).filter { it != WizardSlot.CUSTOM }.map { preset(it, policy, day) ?: return null }
         val chosen = set?.slot?.let { slot -> presets.firstOrNull { it.slot == slot } }
         val shown = when {
             set != null && set.slot == null -> set
@@ -178,8 +179,9 @@ internal class BookYourselfHours(
     }
 
     /** iOS `defaultTimes(for:)`: the slot's own times under the day's working hours. */
-    private suspend fun preset(slot: String, policy: JsonObject): BookYourselfPreset? {
-        val times = (engine.slotInterval(JsonObject(mapOf("timeSlot" to JsonPrimitive(slot))), policy) ?: return null).value ?: return null
+    private suspend fun preset(slot: String, policy: JsonObject, dayKey: String): BookYourselfPreset? {
+        val ownDay = engine.bookingStandardDayOn(policy, dayKey) ?: return null
+        val times = (engine.slotInterval(JsonObject(mapOf("timeSlot" to JsonPrimitive(slot))), ownDay) ?: return null).value ?: return null
         val start = engine.formatClockMinutes(times.whole("start") ?: return null) ?: return null
         val end = engine.formatClockMinutes(times.whole("end") ?: return null) ?: return null
         return BookYourselfPreset(slot, start, end)

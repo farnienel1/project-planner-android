@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.BookingSaveReport
+import us.projectplanner.android.data.SubcontractorSaveReport
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.BookingSaveOutcome
@@ -83,8 +85,9 @@ class FeedbackDecisionTest {
         assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackDecision.booking(BookingEditResult.PendingSync, e))
         assertEquals(FeedbackEvent.SAVED_OFFLINE, FeedbackDecision.booking(BookingEditResult.Queued, e))
         assertNull(FeedbackDecision.booking(BookingEditResult.NothingToSave, e))
+        assertNull("the account that asked is gone: no sound for the one signed in now", FeedbackDecision.booking(BookingEditResult.AccountChanged, e))
         listOf(
-            BookingEditResult.NotAllowed,
+            BookingEditResult.NotAllowed("not yours"),
             BookingEditResult.RulesUnavailable,
             BookingEditResult.Refused("no"),
             BookingEditResult.OnlineOnly("offline"),
@@ -205,6 +208,8 @@ class FeedbackDecisionTest {
         assertEquals(savedHaptic, FeedbackOutcomes.fileReport(FileReportOutcome.Sent))
         assertEquals(offline, FeedbackOutcomes.fileReport(FileReportOutcome.PendingSync))
         assertEquals(refused, FeedbackOutcomes.fileReport(FileReportOutcome.NotSent(null)))
+        assertNull("nobody can tell yet", FeedbackOutcomes.fileReport(FileReportOutcome.Unknown))
+        assertNull(FeedbackOutcomes.overtime(OvertimeWriteResult.Unknown("x"), FeedbackEvent.TIMESHEET_SAVED))
         assertEquals(savedHaptic, FeedbackOutcomes.orgSettings(SettingsSave.Saved))
         assertNull(FeedbackOutcomes.orgSettings(SettingsSave.NothingToSave))
         assertEquals(refused, FeedbackOutcomes.orgSettings(SettingsSave.Invalid("x")))
@@ -352,5 +357,11 @@ class FeedbackDecisionTest {
         ).forEach { assertEquals(it.toString(), FeedbackEvent.ACTION_REFUSED, FeedbackDecision.bookingSave(it)) }
         assertNull(FeedbackDecision.bookingSave(finished(BookingSaveOutcomeText.NOTHING_TO_SAVE)))
         assertNull(FeedbackDecision.bookingSave(BookingSaveOutcome.Unworded))
+        val stopped = BookingSaveReport(finished(BookingSaveOutcomeText.NOT_SAVED))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackDecision.bookingSave(stopped))
+        assertNull("the account that asked is gone", FeedbackDecision.bookingSave(stopped.copy(accountChanged = true)))
+        val firm = SubcontractorSaveReport(finished(BookingSaveOutcomeText.NOT_SAVED))
+        assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackDecision.bookingSave(firm))
+        assertNull("a sub contractor's booking too", FeedbackDecision.bookingSave(firm.copy(accountChanged = true)))
     }
 }

@@ -37,8 +37,9 @@ data class DeadlineListWords(
 )
 
 /**
- * `deadlineList(input)`: `{ tabs, summary, tradeOptions, locationOptions, responsibleOptions, responsibleValue,
- * filtersActive, groups, timeline, empty }`. [items] are the deadlines this person sees (`scopedDeadlines`) in any
+ * `deadlineList(input)`: `{ tabs, summary, tradeOptions, tradeValue, locationOptions, responsibleOptions, responsibleValue,
+ * filtersActive, groups, timeline, empty }`. `tradeOptions` has each trade once whatever its capitals and `tradeValue` is the
+ * chosen one as it is spelled there (1.187.0). [items] are the deadlines this person sees (`scopedDeadlines`) in any
  * order, never sorted here: the list puts them in its own. [canManage]: whether they may add and change them. Null: no answer.
  */
 suspend fun RulebookEngine.deadlineList(
@@ -66,6 +67,14 @@ suspend fun RulebookEngine.deadlineList(
         "nowMs" to JsonPrimitive(nowMs),
         "timeZone" to JsonPrimitive(timeZone),
     ))))).valueOrNull() as? JsonObject
+
+/**
+ * `deadlineFormTrades(current)` (1.187.0): the trades the New / Edit deadline form offers: "General", then the trades staff
+ * are given; [current], the deadline's own, first when it is spelled like none of them, so saving something else never
+ * changes it. Null for a new one. iOS: a list of its own in Swift (`DLScreens`). Null: no answer.
+ */
+suspend fun RulebookEngine.deadlineFormTrades(current: String?): List<String>? =
+    (call("deadlineFormTrades", JsonArray(listOf(str(current)))).valueOrNull() as? JsonArray)?.map { it.asText() ?: return null }?.takeIf { it.isNotEmpty() }
 
 /** The list screen's words and choices in one trip. Null when any is missing. */
 suspend fun RulebookEngine.deadlineListWords(): DeadlineListWords? {

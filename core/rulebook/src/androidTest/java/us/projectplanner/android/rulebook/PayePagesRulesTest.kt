@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -29,6 +30,14 @@ class PayePagesRulesTest {
         )
         assertEquals("26 Oct – 25 Nov", engine.payeRangeText("2026-10-26", "2026-11-25"))
         assertEquals("Paid 25 Nov", engine.payePayrunPaidText("2026-11-25"))
+    }
+
+    /** The button under Custom date range (1.188.0, point 148): every sample of the contract. */
+    @Test fun theCustomRangeButtonSaysWhatItOpens() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"]?.jsonPrimitive?.content == "payeRangeButtonLabel" }
+        assertEquals(3, samples.size)
+        for (sample in samples) assertEquals(sample.getValue("expected").jsonPrimitive.content, engine.payeRangeButtonLabel(sample.getValue("input").jsonPrimitive.content))
     }
 
     /** Newest first; a report whose server time is not back yet is last (P276). */
@@ -68,10 +77,19 @@ class PayePagesRulesTest {
         assertEquals(
             listOf(
                 "Tue 4 Nov · 07:30–18:00 · day 07:30–16:00", "Tue 4 Nov · 07:30–18:00 (asked 07:30–17:00) · day 07:30–16:00",
-                "Tue 4 Nov · 07:30–18:00", "Tue 4 Nov · FULL DAY · day 07:30–16:00",
+                "Tue 4 Nov · 07:30–18:00", "Tue 4 Nov · Full day · day 07:30–16:00",
             ),
             engine.overtimeLineDetailTexts(listOf(line(), line(asked = shorter), line(window = null), line(start = "", end = ""))),
         )
+    }
+
+    /** What a line with no times says in place of them: the shift's words, every sample of the contract. */
+    @Test fun aShiftIsSaidInWordsAsTheContract() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"]?.jsonPrimitive?.content == "bookingShiftLabel" }
+        assertTrue("samples: ${samples.size}", samples.size >= 11)
+        assertEquals(samples.map { it.getValue("expected").jsonPrimitive.content }, engine.bookingShiftLabels(samples.map { it.getValue("input").jsonPrimitive.contentOrNull }))
+        assertEquals(emptyList<String>(), engine.bookingShiftLabels(emptyList()))
     }
 
     /**

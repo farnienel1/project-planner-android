@@ -29,12 +29,16 @@ import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.data.offline.SessionListsReplayReads
 import us.projectplanner.android.data.write.BatchWrite
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.formerPersonOffer
 import us.projectplanner.android.rulebook.ghostUpgradeWrites
+import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.payeClaimReviewWrites
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
@@ -186,7 +190,7 @@ class PeopleOvertimeRulesEmulatorTest {
         val next = ids.iterator()
         return UserAdder(
             engine, writer, listener, MutableStateFlow(true), { org, email, invitation -> emails += Triple(org, email, invitation); null },
-            newId = { next.next() }, notices = { rows, actor -> notices.companyActivity(rows, actor).also { told += it } },
+            FirestoreUserDeleteReads(engine, who.db), newId = { next.next() }, notices = { rows, actor -> notices.companyActivity(rows, actor).also { told += it } },
         )
     }
 
@@ -218,6 +222,34 @@ class PeopleOvertimeRulesEmulatorTest {
             assertEquals(user, stored("organizations/${session.organizationId}/userEmails/$email")!!.text("userId"))
             assertEquals(Triple(session.organizationId, email, invitation), emails.last())
             if (level == "operative") assertTrue("$told", told.single().let { it.written > 0 && it.notWritten == 0 }) else assertTrue(told.isEmpty())
+        }
+    }
+
+    /**
+     * The old ids of a deleted person go onto the new person's own document (§11, 1.59.0), less one a colleague goes by since
+     * (1.187.0), and pressed again nothing more is added. The company's people are read by its admin through the rules.
+     */
+    @Test fun anAdminLinksADeletedPersonsOldRecordsToWhoIsInvited() = runBlocking<Unit> {
+        rig()
+        signedIn(admin) {
+            val user = id("back")
+            val old = id("old")
+            val taken = id("taken")
+            val email = "$user@example.test"
+            val colleague = id("cal")
+            rig().seed("users", colleague, rigObj(
+                "firstName" to "Cal", "surname" to "League", "email" to "$colleague@example.test", "role" to "operative", "operativeMode" to true,
+                "organizationId" to session.organizationId, "isActive" to true, "formerUserIds" to listOf(taken),
+            ))
+            val jane = engine.parseFormerPeople(listOf(StoredDocument(old, rigObj("displayName" to "Jane Gone", "email" to email, "personIds" to listOf(old, taken)))))!!
+            val offer = engine.formerPersonOffer(jane)!!
+            val adder = adder(user, id("invitation"))
+            val invite = newInvite(email, "operative", listOf(max.uid))
+            assertEquals(AddUserResult.Created(null, null, null), adder.invite(session, addContext(), invite, nameConfirmed = true, former = FormerLink.Link(offer)))
+            assertNull(adder.linkOldRecords(session, UnlinkedRecords(user, offer, "")))
+            val person = stored("users/$user")!!
+            assertEquals(JsonArray(listOf(JsonPrimitive(old))), person["formerUserIds"])
+            assertEquals(admin.uid, person.text("updatedBy"))
         }
     }
 
@@ -380,6 +412,7 @@ class PeopleOvertimeRulesEmulatorTest {
             val page = edit(vic.uid) { it.active }
             assertEquals(who.key, listOf(true, true, true, false, false), listOf(page.canEdit, page.canChangePhoto, page.canChangeMobile, page.canDelete, page.deleteAllowed))
             assertFalse("their email is to read: only an admin of their own company may change it", page.canChangeEmail)
+            assertEquals("Change this in ${page.person.text("firstName")}'s own company.", page.emailElsewhereMessage)
             assertEquals(SensitiveFields.OtherCompanys, page.sensitive)
             assertEquals(who.key, UserEditSave.Saved(), editor().save(session, UserEdit(page, lineManagers = pick, name = NameEdit("Vicky", who.key), active = false)))
             assertEquals(JsonPrimitive(false), stored(membership)!!["accountActive"])
@@ -567,8 +600,10 @@ class PeopleOvertimeRulesEmulatorTest {
         }
 
     private val removed = mutableListOf<CancelledBooking>()
+    private fun App.records() = NewRecordSaver(engine, writer, CoroutineScope(Dispatchers.IO))
+
     private fun App.overtimeActions() = OvertimeActions(
-        engine, session, writer, OfflineGate(engine), MutableStateFlow(true),
+        engine, session, writer, records(), OfflineGate(engine), MutableStateFlow(true),
         cancelled = object : BookingCancelledNotices { override fun bookingCancelled(removed: CancelledBooking) { this@PeopleOvertimeRulesEmulatorTest.removed += removed } },
     )
 
@@ -670,7 +705,7 @@ class PeopleOvertimeRulesEmulatorTest {
     }
 
     private fun App.claimEditor() =
-        PayeClaimEditor(engine, writer, reader, StorageUploader(engine, NoStore), OfflineGate(engine), MutableStateFlow(true), signedInUid = { who.uid })
+        PayeClaimEditor(engine, writer, records(), reader, StorageUploader(engine, NoStore), OfflineGate(engine), MutableStateFlow(true), signedInUid = { who.uid })
 
     private suspend fun App.claims(person: WriterRulesRig.Person, kind: String, rows: Int): PayeClaims =
         found("$kind claims of ${person.key}", pay.claims(person.uid, kind, monday.toString(), sunday.toString())) { load ->

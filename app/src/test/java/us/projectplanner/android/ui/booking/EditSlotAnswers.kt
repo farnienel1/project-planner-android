@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
 /**
- * The packed rulebook 1.161.0's own answers for `editSlotChoices`, `editSlotSave` and `editHoursOnlySave`
+ * The packed rulebook's own answers for `editSlotChoices`, `editSlotSave`, `editSlotBreakWarningHours` and `editHoursOnlySave`
  * (`booking-edit-slots-canned.json`, produced with node), looked up by what was asked. A question that was not produced fails the test: nothing here works
  * an answer out. The real engine is tested on the emulator (`BookingEditSlotRulesTest`).
  */
@@ -23,7 +23,7 @@ internal object EditSlotAnswers {
     private fun find(section: String, key: String): JsonElement =
         canned[section]!!.jsonObject[key] ?: error("$section was not asked of the packed script for $key")
 
-    /** The answer when [function] is one of the three, else null. */
+    /** The answer when [function] is one of the four, else null. */
     fun answer(function: String, args: JsonArray): JsonElement? = when (function) {
         "editSlotChoices" -> find("choices", args[0].jsonObject.key("storedTimeSlot", "workStartTime", "workEndTime", "dayKey"))
         "editSlotSave" -> {
@@ -39,6 +39,10 @@ internal object EditSlotAnswers {
                     input["openedTimes"]!!.jsonObject.key("start", "end"),
                 ).joinToString("|"),
             )
+        }
+        "editSlotBreakWarningHours" -> {
+            val input = args[0].jsonObject
+            find("breakWarningHours", input.key("chip", "hoursChanged") + "|" + input["hours"]!!.jsonObject.key("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved"))
         }
         "editHoursOnlySave" -> {
             val input = args[0].jsonObject

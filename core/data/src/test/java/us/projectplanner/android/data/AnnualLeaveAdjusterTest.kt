@@ -22,10 +22,13 @@ import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LookBy
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.RulebookStamp
 
@@ -75,6 +78,13 @@ class AnnualLeaveAdjusterTest {
                 "text" to JsonPrimitive("Remaining becomes $after days."),
             ))
         },
+        // lostAnswer.ts (1.186.0) for the cases here, in short.
+        "annualLeaveAdjustmentSaveMessage" to { a ->
+            val i = a[0].jsonObject
+            val parts = listOfNotNull(text(i["outcome"]), i["storedDays"]?.let { "days ${it.jsonPrimitive.content}" }, "kept".takeIf { i[it] == JsonPrimitive(true) }, "typedSince".takeIf { i[it] == JsonPrimitive(true) })
+            if (parts.first() == "saved" && parts.size == 2) JsonNull else JsonPrimitive(parts.joinToString(", "))
+        },
+        "parseAnnualLeaveAdjustmentDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
         "annualLeaveAdjustmentSuccessMessage" to { a -> JsonPrimitive("Annual leave adjusted for ${text(a[0])}.") },
         "annualLeaveAdjustmentTitle" to { a -> JsonPrimitive("Adjust ${text(a[0])}'s leave") },
         "ANNUAL_LEAVE_ADJUSTMENT_COPY" to { _ ->
@@ -96,9 +106,13 @@ class AnnualLeaveAdjusterTest {
      * work, so a notice launched in `backgroundScope` never ran and the held-write test failed on CI (17b2eab2).
      */
     private fun TestScope.adjuster() = AnnualLeaveAdjuster(
-        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, this, newId = { "ADJ-1" },
-        lateRefusal = { lateRefusals++ },
+        engine, NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites()), this, newId = { "ADJ-${++ids}" }, waitMillis = 1_000),
+        online, notices, this, lateRefusal = { lateRefusals++ },
     )
+
+    private fun TestScope.records(engine: RulebookEngine) = NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites()), this)
+
+    private var ids = 0
 
     private val basis = LeaveAdjustBasis(
         organizationId = "o1",
@@ -113,9 +127,10 @@ class AnnualLeaveAdjusterTest {
 
     @Test fun aSaveWritesTheRulebooksFieldsAndTellsTheAdmins() = runTest {
         assertEquals(
-            LeaveAdjustResult.Saved(pendingSync = false, successMessage = "Annual leave adjusted for Sam Lee."),
+            LeaveAdjustResult.Answer(NewRecordOutcome.SAVED, JsonPrimitive(-1.0), successMessage = "Annual leave adjusted for Sam Lee."),
             adjuster().save(basis, "Sam Lee", -1.0, " Sold back "),
         )
+        advanceUntilIdle()
         val (path, fields, merge) = sink.sets.single()
         assertEquals("organizations/o1/annualLeaveAdjustments/ADJ-1", path)
         assertEquals(false, merge)
@@ -154,7 +169,7 @@ class AnnualLeaveAdjusterTest {
         val engine = object : RulebookEngine by canned {
             override val state: StateFlow<EngineState> = engineState
         }
-        val adjuster = AnnualLeaveAdjuster(engine, FirestoreWriter(engine, sink, PendingWrites()), online, notices, backgroundScope)
+        val adjuster = AnnualLeaveAdjuster(engine, records(engine), online, notices, backgroundScope)
         val seen = mutableListOf<Boolean?>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { adjuster.maySave.collect { seen += it } }
         assertEquals(listOf<Boolean?>(null), seen)
@@ -165,17 +180,14 @@ class AnnualLeaveAdjusterTest {
 
     @Test fun withoutAnAnswerNothingIsWritten() = runTest {
         val bare = CannedEngine(cannedWriteRules)
-        val adjuster = AnnualLeaveAdjuster(bare, FirestoreWriter(bare, sink, PendingWrites()), online, notices, backgroundScope)
+        val adjuster = AnnualLeaveAdjuster(bare, records(bare), online, notices, backgroundScope)
         assertEquals(LeaveAdjustResult.RulesUnavailable, adjuster.save(basis, "Sam Lee", 1.0, "x"))
         assertTrue(sink.written.isEmpty())
     }
 
     @Test fun aHeldWriteTellsTheAdminsOnceTheServerConfirms() = runTest {
         sink.answerAtOnce = null
-        assertEquals(
-            LeaveAdjustResult.Saved(pendingSync = true, pendingMessage = "Saved on this phone. Pending sync"),
-            adjuster().save(basis, "Sam Lee", 1.0, "x"),
-        )
+        assertEquals(LeaveAdjustResult.Answer(NewRecordOutcome.UNKNOWN), adjuster().save(basis, "Sam Lee", 1.0, "x"))
         assertTrue(told.isEmpty())
         sink.finish!!.invoke(null)
         advanceUntilIdle()
@@ -186,11 +198,56 @@ class AnnualLeaveAdjusterTest {
     /** Review M1: a held write the server later refuses raises the app's "Change not saved" alert and tells nobody. */
     @Test fun aLateRefusalIsReportedAndTellsNobody() = runTest {
         sink.answerAtOnce = null
-        assertEquals(true, (adjuster().save(basis, "Sam Lee", 1.0, "x") as LeaveAdjustResult.Saved).pendingSync)
+        assertEquals(NewRecordOutcome.UNKNOWN, (adjuster().save(basis, "Sam Lee", 1.0, "x") as LeaveAdjustResult.Answer).outcome)
         sink.finish!!.invoke(Refusal("permission-denied"))
         advanceUntilIdle()
         assertEquals(1, lateRefusals)
         assertTrue(told.isEmpty())
+    }
+
+    /** A late refusal the open form said itself is not said again by the app-wide alert. */
+    @Test fun aLateRefusalTheFormSaidIsNotSaidTwice() = runTest {
+        sink.answerAtOnce = null
+        val heard = mutableListOf<NewRecordOutcome>()
+        adjuster().save(basis, "Sam Lee", 1.0, "x") { heard += it.outcome; true }
+        sink.finish!!.invoke(Refusal("permission-denied"))
+        advanceUntilIdle()
+        assertEquals(listOf(NewRecordOutcome.NOT_SAVED) to 0, heard to lateRefusals)
+    }
+
+    /**
+     * The form was closed before the answer came. The next press for the same person and year adds nothing: it is told the
+     * days that were saved, and the admins were told of those days, not of what this press asks for.
+     */
+    @Test fun theNextPressGetsTheAnswerNobodySawAndAddsNothing() = runTest {
+        val adjuster = adjuster()
+        sink.answerAtOnce = null
+        adjuster.save(basis, "Sam Lee", 1.0, "Bought")
+        sink.finish!!.invoke(null)
+        advanceUntilIdle()
+        val answer = adjuster.save(basis, "Sam Lee", 3.0, "Bought more") as LeaveAdjustResult.Answer
+        assertEquals(LeaveAdjustResult.Answer(NewRecordOutcome.OTHER_SAVED, JsonPrimitive(1.0), kept = true, successMessage = answer.successMessage), answer)
+        assertEquals("otherSaved, days 1.0, kept", adjuster.message(answer, typedSince = false)?.value)
+        assertEquals("otherSaved, days 1.0, kept, typedSince", adjuster.message(answer, typedSince = true)?.value)
+        assertEquals(1, sink.sets.size)
+        assertEquals(listOf(1.0 to "Bought"), told.map { it.days to it.reason })
+        // Seen now: the next press is a new adjustment.
+        answer.seen()
+        sink.answerAtOnce = Result.success(Unit)
+        assertEquals(false, (adjuster.save(basis, "Sam Lee", 3.0, "Bought more") as LeaveAdjustResult.Answer).kept)
+        assertEquals("organizations/o1/annualLeaveAdjustments/ADJ-2", sink.sets.last().first)
+    }
+
+    /** Refused because it was already saved (the lost answer): saved, and looked for by the person it is about. */
+    @Test fun aRefusalOfWhatIsSavedIsSaved() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        sink.onServer["organizations/o1/annualLeaveAdjustments/ADJ-1"] =
+            JsonObject(mapOf("userId" to JsonPrimitive("sam"), "days" to JsonPrimitive(1), "reason" to JsonPrimitive("x"), "yearKey" to JsonPrimitive("2026-01-01"), "createdBy" to JsonPrimitive("lee")))
+        val answer = adjuster().save(basis, "Sam Lee", 1.0, "x") as LeaveAdjustResult.Answer
+        assertEquals(NewRecordOutcome.SAVED, answer.outcome)
+        assertEquals(LookBy("userId", "sam"), sink.looked.single().second)
+        advanceUntilIdle()
+        assertEquals(1, told.size)
     }
 
     /**
@@ -202,7 +259,7 @@ class AnnualLeaveAdjusterTest {
         assertEquals(1, balanceAdjustments!!.size)
         assertEquals(LeaveAdjustPreview("\u22121 day", "Remaining becomes -1.0 days.", true), adjuster().preview(basis, -4.0))
         val silent = AnnualLeaveAdjuster(
-            CannedEngine(rules - "annualLeaveAdjustmentPreview"), FirestoreWriter(engine, sink, PendingWrites()), online, notices, this,
+            CannedEngine(rules - "annualLeaveAdjustmentPreview"), records(engine), online, notices, this,
         )
         assertEquals(null, silent.preview(basis, -1.0))
     }
@@ -215,7 +272,7 @@ class AnnualLeaveAdjusterTest {
         assertEquals(0.5, words.steps.step, 0.0)
         assertEquals(365.0, words.steps.max, 0.0)
         val silent = AnnualLeaveAdjuster(
-            CannedEngine(rules - "ANNUAL_LEAVE_ADJUSTMENT_COPY"), FirestoreWriter(engine, sink, PendingWrites()), online, notices, this,
+            CannedEngine(rules - "ANNUAL_LEAVE_ADJUSTMENT_COPY"), records(engine), online, notices, this,
         )
         assertEquals(null, silent.words("Sam Lee"))
     }

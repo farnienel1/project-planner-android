@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -21,12 +22,16 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.ServerCopy
+import us.projectplanner.android.rulebook.ServerCopyState
 
 /**
  * "Report a problem with this file" (parity A24 / D1, iOS `FirebaseBackend.submitFileReport`) against canned rulebook
@@ -49,6 +54,8 @@ class FileReporterTest {
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             asked += function
             if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
+            // Its answer depends on the server's copy: the writer tests' stand-in (LostAnswerRulesTest runs the real one).
+            if (function == "newRecordSaveOutcome") return RuleAnswer.Value(cannedWriteRules.getValue(function)(args))
             val hit = calls.firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }
                 ?: return RuleAnswer.NoAnswer("not canned: $function $args")
             return RuleAnswer.Value(hit["answer"]!!)
@@ -57,13 +64,13 @@ class FileReporterTest {
 
     private class Setup(val engine: RulebookEngine, val sink: FakeSink, val online: MutableStateFlow<Boolean>, val reporter: FileReporter)
 
-    private fun setup(silent: Set<String> = emptySet(), online: Boolean = true, waitMillis: Long = 1_000): Setup {
+    private fun TestScope.setup(silent: Set<String> = emptySet(), online: Boolean = true, waitMillis: Long = 1_000): Setup {
         val engine = Canned(silent)
         val sink = FakeSink()
         val flow = MutableStateFlow(online)
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = waitMillis)
         var n = 0
-        return Setup(engine, sink, flow, FileReporter(engine, writer, OfflineGate(engine), flow, newId = { "report-${++n}" }))
+        return Setup(engine, sink, flow, FileReporter(engine, NewRecordSaver(engine, writer, backgroundScope, newId = { "report-${++n}" }), OfflineGate(engine), flow))
     }
 
     private val taskFile get() = FileReportTarget("task_attachment", "task1", refs.getValue("taskFile"), "quote.pdf")
@@ -89,8 +96,8 @@ class FileReporterTest {
         assertNull(setup(silent = setOf("fileReportStoragePath")).reporter.linkLabel(taskFile))
     }
 
-    /** iOS leaves the menu off evidence the person uploaded, and off My Qualifications (P80, `fileReportAllowed`). */
-    @Test fun noLinkForTheViewersOwnFile() = runTest {
+    /** Off evidence the person uploaded (P80); on their own certificate too since 1.187.0 (`fileReportAllowed`). */
+    @Test fun noLinkForTheViewersOwnEvidenceButOnTheirOwnCertificate() = runTest {
         val reporter = setup().reporter
         val label = "Report a problem with this file"
         val evidence = taskFile.copy(surface = "variation_evidence")
@@ -98,7 +105,7 @@ class FileReporterTest {
         assertEquals(label, reporter.linkLabel(evidence, FileReportPeople("u1", uploadedByUserId = "u2")))
         assertEquals("nobody stored as the uploader", label, reporter.linkLabel(evidence, FileReportPeople("u1", uploadedByUserId = "")))
         val certificate = taskFile.copy(surface = "qualification_certificate")
-        assertNull(reporter.linkLabel(certificate, FileReportPeople("u1", ownerUserId = "u1")))
+        assertEquals("their own", label, reporter.linkLabel(certificate, FileReportPeople("u1", ownerUserId = "u1")))
         assertEquals(label, reporter.linkLabel(certificate, FileReportPeople("u1", ownerUserId = "u2")))
         assertNull("whose it is is not known", reporter.linkLabel(certificate))
     }
@@ -113,10 +120,12 @@ class FileReporterTest {
         assertEquals(1000, form.detailsMax)
         assertEquals("Thanks — an admin will review this.", form.sentCopy)
         assertEquals("Pending sync", form.pendingLabel)
+        assertEquals("The report could not be sent. Try again.", form.notSentMessage)
+        assertEquals("It is not known whether your report was sent. You can send it again: the same report is never made twice.", form.unknownMessage)
     }
 
     @Test fun anyMissingAnswerMeansNoForm() = runTest {
-        for (name in listOf("FILE_REPORT_REASONS", "fileReportReasonCopy", "FILE_REPORT_DETAILS_MAX", "FILE_REPORT_SENT_COPY", "OFFLINE_PENDING_SYNC_LABEL")) {
+        for (name in listOf("FILE_REPORT_REASONS", "fileReportReasonCopy", "FILE_REPORT_DETAILS_MAX", "FILE_REPORT_SENT_COPY", "OFFLINE_PENDING_SYNC_LABEL", "FILE_REPORT_NOT_SENT_MESSAGE", "FILE_REPORT_UNKNOWN_MESSAGE")) {
             assertNull(name, setup(silent = setOf(name)).reporter.form())
         }
     }
@@ -181,37 +190,63 @@ class FileReporterTest {
         assertTrue(s.sink.written.isEmpty())
     }
 
-    @Test fun aServerRefusalIsNotSentWithItsCode() = runTest {
+    private suspend fun Setup.send(details: String = "  Not this job  ") = reporter.send("org1", "u1", taskFile, "wrong_file", details)
+
+    /** Refused, and the server says it is not there. Looked for by its id: these reports have no query a person may run. */
+    @Test fun aServerRefusalOfAReportThatIsNotThereIsNotSent() = runTest {
         val s = setup()
         s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        assertEquals(FileReportOutcome.NotSent("permission-denied"), s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  "))
+        assertEquals(FileReportOutcome.NotSent(null), s.send())
+        assertEquals(listOf("organizations/org1/fileReports/report-1" to null), s.sink.looked)
+    }
+
+    /**
+     * RULEBOOK §1 "A save whose answer was lost": only admins may read these reports, so for anybody else nobody can tell.
+     * Sending the same report again is the same document.
+     */
+    @Test fun aRefusedReportNobodyMayReadIsNotKnownAndSentAgainAsTheSameDocument() = runTest {
+        val s = setup()
+        s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        s.sink.serverSays = ServerCopy(ServerCopyState.REFUSED)
+        assertEquals(FileReportOutcome.Unknown, s.send())
+        s.sink.answerAtOnce = Result.success(Unit)
+        assertEquals(FileReportOutcome.Sent, s.send())
+        assertEquals(listOf("report-1", "report-1"), s.sink.sets.map { it.first.substringAfterLast('/') })
+        // Sent, and seen: the same words again are a new report.
+        assertEquals(FileReportOutcome.Sent, s.send())
+        assertEquals("report-2", s.sink.sets.last().first.substringAfterLast('/'))
     }
 
     @Test fun itWaitsForTheServerSoALateRefusalIsNotSent() = runTest {
         // The writer's own wait is short here; the report ignores it and waits for the server, as iOS's setData.
         val s = setup(waitMillis = 50)
         s.sink.answerAtOnce = null
-        val sending = async { s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") }
+        val sending = async { s.send() }
         advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS - 1)
         runCurrent()
         assertFalse(sending.isCompleted)
         assertEquals(1, s.sink.sets.size)
         s.sink.finish!!(Refusal("permission-denied"))
-        assertEquals(FileReportOutcome.NotSent("permission-denied"), sending.await())
+        assertEquals(FileReportOutcome.NotSent(null), sending.await())
     }
 
-    /** Known issue #128: no answer in 15 s is "waiting for the server", then sent or not sent as the server says. */
-    @Test fun aReportTheServerDoesNotAnswerWaitsForItsLateAnswer() = runTest {
+    /** No answer in 15 s is "not known"; a late yes nobody saw is given to the next press, which writes nothing. */
+    @Test fun aLateAnswerGoesToTheNextPressOfTheSameReport() = runTest {
         val s = setup(waitMillis = 50)
         s.sink.answerAtOnce = null
-        val waiting = s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") as FileReportOutcome.WaitingForServer
+        assertEquals(FileReportOutcome.Unknown, s.send())
         assertEquals(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, testScheduler.currentTime)
         s.sink.finish!!(null)
-        assertEquals(FileReportOutcome.Sent, waiting.confirmation.outcome())
-        val refused = s.reporter.send("org1", "u1", taskFile, "wrong_file", "  Not this job  ") as FileReportOutcome.WaitingForServer
+        runCurrent()
+        assertEquals(FileReportOutcome.Sent, s.send())
+        assertEquals(1, s.sink.sets.size)
+        // A late "not sent" keeps nothing: the next press is a new report.
+        assertEquals(FileReportOutcome.Unknown, s.send())
         s.sink.finish!!(Refusal("permission-denied"))
-        assertTrue(refused.confirmation.outcome() is FileReportOutcome.NotSent)
-        assertEquals(2, s.sink.sets.size)
+        runCurrent()
+        s.sink.answerAtOnce = Result.success(Unit)
+        assertEquals(FileReportOutcome.Sent, s.send())
+        assertEquals(listOf("report-1", "report-2", "report-3"), s.sink.sets.map { it.first.substringAfterLast('/') })
     }
 
     @Test fun aLateSaveIsSent() = runTest {

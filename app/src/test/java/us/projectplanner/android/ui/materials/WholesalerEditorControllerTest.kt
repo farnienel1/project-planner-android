@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
@@ -19,6 +20,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerContactInput
 import us.projectplanner.android.data.WholesalerEditing
@@ -26,6 +28,7 @@ import us.projectplanner.android.data.WholesalerInput
 import us.projectplanner.android.data.WholesalerOpened
 import us.projectplanner.android.data.WholesalerSave
 import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.ui.nav.LeftPage
 
 /**
  * The wholesaler editor sheet and Delete (parity A51). The writes are a fake [WholesalerEditing] answering each outcome
@@ -91,7 +94,7 @@ class WholesalerEditorControllerTest {
         }
         override suspend fun delete(session: Session, id: String): WholesalerSave {
             deleted += id
-            return hold?.await() ?: answers.removeFirst()
+            return (hold?.await() ?: answers.removeFirst()).also { finished++ }
         }
         override suspend fun primaryContactId(contacts: List<WholesalerContactInput>): String? = primary(contacts)
     }
@@ -374,6 +377,40 @@ class WholesalerEditorControllerTest {
         assertNull(c.editor.value)
     }
 
+    /** Known issue #1341: Save or Delete, then Back, and only then the answer. The alert of a page left before its OK is said too. */
+    @Test fun aFirmNotSavedOrDeletedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing()
+        val c = controller(editing)
+        val page = LeftPage(this, c.failed, c.failed, c::dismissAlert)
+        for ((late, said) in listOf(
+            WholesalerSave.Failed("permission-denied") to LateReason.Words("permission-denied", "Bolt Trade"),
+            WholesalerSave.RulesUnavailable to LateReason.NoRules("Bolt Trade"),
+        )) {
+            val slow = CompletableDeferred<WholesalerSave>()
+            editing.hold = slow
+            page.open()
+            c.openEdit(bolt)
+            c.change(c.ui().input.copy(trade = "Electrical"))
+            c.save()
+            page.leave()
+            c.cancel()
+            slow.complete(late)
+            runCurrent()
+            assertEquals(listOf<LateReason>(said), page.said)
+            assertNull("not a second time on the page", c.alert.value)
+        }
+        editing.hold = null
+        editing.answers += WholesalerSave.Failed("permission-denied")
+        page.open()
+        c.openEdit(bolt)
+        c.askDelete()
+        c.delete()
+        runCurrent()
+        assertEquals("the page's own while it is open", emptyList<LateReason>(), page.said)
+        page.leave()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Bolt Trade")), page.said)
+    }
+
     @Test fun aLateNoRulesAnswerAfterCancelDuringASaveOffersNoRetry() = runTest(UnconfinedTestDispatcher()) {
         val slow = CompletableDeferred<WholesalerSave>()
         val editing = FakeEditing().apply { hold = slow }
@@ -419,6 +456,21 @@ class WholesalerEditorControllerTest {
         c.cancel()
         page.cancel()
         assertEquals(0, editing.finished)
+        slow.complete(WholesalerSave.Saved)
+        assertEquals(1, editing.finished)
+    }
+
+    /** The same for Delete: a changed access or another company takes the page with it. */
+    @Test fun aDeleteFinishesWhenThePageGoesMeanwhile() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<WholesalerSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val page = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = WholesalerEditorController(editing, page, session)
+        c.openEdit(bolt)
+        c.askDelete()
+        c.delete()
+        page.cancel()
+        assertEquals(listOf(bolt.id) to 0, editing.deleted to editing.finished)
         slow.complete(WholesalerSave.Saved)
         assertEquals(1, editing.finished)
     }

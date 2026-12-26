@@ -125,6 +125,8 @@ class UserDeleteRulesTest {
             )
         }
         assertTrue(engine.textConstant("USER_DELETE_EMAIL_UNREAD_MESSAGE").orEmpty().startsWith("Nothing was deleted"))
+        // 1.188.0, point 81: when their Operatives or Managers rows could not be read.
+        assertTrue(!engine.textConstant("USER_DELETE_ROWS_UNREAD_MESSAGE").isNullOrBlank())
     }
 
     @Test fun formerPersonRecords() = runTest {
@@ -173,10 +175,54 @@ class UserDeleteRulesTest {
         }
         for (call in contract("personRosterRowBelongs")) {
             val (candidate, person) = call.getValue("args").jsonArray
-            assertEquals("${call["name"]}", call["expected"], JsonPrimitive(engine.personRosterRowBelongs(row(candidate), texts(person.jsonObject["ids"]), person.jsonObject.text("email")!!)))
+            val onEmail = (person.jsonObject["accounts"] as? JsonArray)?.let { accounts ->
+                AccountsOnEmail(accounts.map { it.jsonObject }, person.jsonObject.text("emailClaimUserId"))
+            }
+            val own = person.jsonObject["ownAccountDelete"] == JsonPrimitive(true)
+            val answer = engine.personRosterRowBelongs(row(candidate), texts(person.jsonObject["ids"]), person.jsonObject.text("email")!!, onEmail, own)
+            assertEquals("${call["name"]}", call["expected"], JsonPrimitive(answer))
         }
         for (call in contract("personRosterRowLink")) {
             assertEquals("${call["name"]}", call["expected"], JsonPrimitive(engine.personRosterRowLink(row(call.getValue("input")))))
+        }
+    }
+
+    private fun write(value: JsonElement) = value.jsonObject.let { w ->
+        UserDeleteWrite(
+            w.text("op")!!, w.text("path")!!, w["fields"] as? JsonObject ?: JsonObject(emptyMap()), texts(w["serverTimestampFields"] ?: JsonArray(emptyList())),
+            texts(w["deleteFields"] ?: JsonArray(emptyList())), optional = w["optional"] == JsonPrimitive(true),
+        )
+    }
+
+    /** 1.186.0: a step whose answer was lost: what is looked at, what it came to, and what is said. Every contract sample through the wrappers. */
+    @Test fun aLostAnswerIsTheContracts() = runTest {
+        for (call in contract("userDeleteLookBack")) {
+            val looks = engine.userDeleteLookBack(call.getValue("input").jsonArray.map(::write))
+            assertEquals("${call["name"]}", call.getValue("expected").jsonArray.map(::write), looks)
+        }
+        val outcomes = mutableSetOf<UserDeleteStepOutcome>()
+        for (call in contract("userDeleteStepOutcome")) {
+            val looked = call.getValue("input").jsonArray.map { it.jsonObject }.map { look ->
+                val read = look.getValue("read").jsonObject
+                UserDeleteLook(write(look.getValue("write")), UserDeleteLook.State.entries.single { it.token == read.text("state") }, read["fields"] as? JsonObject, unsent = read["unsent"] == JsonPrimitive(true))
+            }
+            val outcome = answered(engine.userDeleteStepOutcome(looked))
+            assertEquals("${call["name"]}", call.text("expected"), outcome.token)
+            outcomes += outcome
+        }
+        assertEquals("each of the three", UserDeleteStepOutcome.entries.toSet(), outcomes)
+        // This phone's own delete, not sent yet, reads as gone: nobody knows.
+        val gone = UserDeleteLook(UserDeleteWrite(UserDeleteWrite.DELETE, "users/o1"), UserDeleteLook.State.MISSING)
+        assertEquals(UserDeleteStepOutcome.DONE, engine.userDeleteStepOutcome(listOf(gone)))
+        assertEquals(UserDeleteStepOutcome.UNKNOWN, engine.userDeleteStepOutcome(listOf(gone.copy(unsent = true))))
+        assertEquals(UserDeleteStepOutcome.UNKNOWN, engine.userDeleteStepOutcome(listOf(gone.copy(state = UserDeleteLook.State.UNREACHED, unsent = true))))
+        for (call in contract("userDeleteLeftMessage")) {
+            val input = call.getValue("input").jsonObject
+            val said = engine.userDeleteLeftMessage(
+                input.text("name")!!, input["gone"] == JsonPrimitive(true), texts(input["left"]), UserDeleteStepOutcome.entries.single { it.token == input.text("outcome") },
+                input.text("reason"), input["canPressAgain"] == JsonPrimitive(true),
+            )
+            assertEquals("${call["name"]}", Answered(call.getValue("expected").jsonPrimitive.contentOrNull), said)
         }
     }
 
@@ -193,12 +239,14 @@ class UserDeleteRulesTest {
             val input = call.getValue("input").jsonObject
             val answer = answered(engine.operativeDeletedNotice(
                 input.getValue("person").jsonObject, input.getValue("actor").jsonObject, input.getValue("roster").jsonArray.map { it.jsonObject },
-                newRowEachTime = input["newRowEachTime"] == JsonPrimitive(true),
             )).value
             val expected = (call["expected"] as? JsonObject)?.let { e ->
                 OperativeDeletedNotice(
                     e.text("type")!!, e.text("title")!!, e.text("message")!!, e.text("relatedId"),
-                    e.getValue("rows").jsonArray.map { OperativeDeletedNotice.Row(it.jsonObject.text("userId")!!, it.jsonObject.text("id")) },
+                    e.getValue("rows").jsonArray.map {
+                        assertEquals("${call["name"]}: every deletion is a new notice (1.188.0)", JsonNull, it.jsonObject["id"])
+                        it.jsonObject.text("userId")!!
+                    },
                 )
             }
             assertEquals("${call["name"]}", expected, answer)

@@ -24,39 +24,38 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
 import us.projectplanner.android.data.SuperAdminChange
+import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 
-/** The list of who may take over, then "Change Super Admin?" (iOS `changeSuperAdminPicker` and its alert). */
+/**
+ * The list of who may take over while [picking], then the rulebook's question about [next] (`superAdminChangeQuestion`,
+ * 1.188.0; iOS `changeSuperAdminPicker` and its alert), on Edit user and on Delete my account.
+ */
 @Composable
-internal fun SuperAdminDialogs(ui: AccountActionsUi, actions: AccountActions, tag: String) {
-    val change = ui.superAdmin ?: return
-    if (ui.pickingSuperAdmin) SuperAdminPicker(change, actions, "$tag.superAdminPicker")
-    ui.nextSuperAdmin?.let { next ->
+internal fun SuperAdminDialogs(change: SuperAdminChange?, picking: Boolean, next: SuperAdminSuccessor?, enabled: Boolean, actions: SuperAdminChoosing, tag: String) {
+    if (change == null) return
+    if (picking) SuperAdminPicker(change, actions, "$tag.superAdminPicker")
+    next?.question?.let { question ->
         AlertDialog(
             onDismissRequest = actions::cancelSuperAdminChange,
-            title = { Text(stringResource(R.string.super_admin_question)) },
-            text = {
-                Text(
-                    stringResource(R.string.super_admin_question_message, next.shownName),
-                    modifier = Modifier.testTag("$tag.changeSuperAdmin.message"),
-                )
-            },
+            title = { Text(question.title) },
+            text = { Text(question.message, modifier = Modifier.testTag("$tag.changeSuperAdmin.message")) },
             confirmButton = {
-                TextButton(onClick = actions::changeSuperAdmin, enabled = ui.online && !ui.busy, modifier = Modifier.testTag("$tag.changeSuperAdmin")) {
-                    Text(stringResource(R.string.super_admin_change))
+                TextButton(onClick = actions::changeSuperAdmin, enabled = enabled, modifier = Modifier.testTag("$tag.changeSuperAdmin")) {
+                    Text(question.confirm)
                 }
             },
             dismissButton = {
-                TextButton(onClick = actions::cancelSuperAdminChange, modifier = Modifier.testTag("$tag.changeSuperAdmin.cancel")) { Text(stringResource(R.string.account_actions_cancel)) }
+                TextButton(onClick = actions::cancelSuperAdminChange, modifier = Modifier.testTag("$tag.changeSuperAdmin.cancel")) { Text(question.cancel) }
             },
         )
     }
 }
 
 @Composable
-private fun SuperAdminPicker(change: SuperAdminChange, actions: AccountActions, tag: String) {
+private fun SuperAdminPicker(change: SuperAdminChange, actions: SuperAdminChoosing, tag: String) {
     Dialog(onDismissRequest = actions::closeSuperAdminPicker, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(PPInk.Page)) {
             PPPage(

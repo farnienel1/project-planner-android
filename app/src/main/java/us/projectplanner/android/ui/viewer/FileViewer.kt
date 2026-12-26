@@ -104,6 +104,7 @@ import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.ui.applock.AppLockMainWindowCover
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -192,6 +193,7 @@ fun FileViewerContent(
 ) {
     val document = request.style == ViewerStyle.Document
     val more = rememberFileReportMenu(request.report)
+    DarkStatusBarIconsWhile(true)
     // The viewer has a window of its own, which the lock's window alone would not cover while it is being replaced.
     AppLockMainWindowCover(LocalAppLockCovering.current) {
         Surface(Modifier.fillMaxSize().testTag("fileViewer"), color = MaterialTheme.colorScheme.surface) {

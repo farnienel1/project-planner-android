@@ -47,6 +47,9 @@
 
     <!-- Tasks hub (TasksDetailView) -->
     <string name="tasks_title">Tasks</string>
+    <!-- New task on the Tasks page: web's words (the iPhone has it on a job's page only) -->
+    <string name="tasks_new_task_job">Choose a project or small works</string>
+    <string name="tasks_new_task_no_jobs">No projects or small works</string>
     <string name="tasks_loading">Loading tasks…</string>
     <!-- iOS `TaskStoreAnswers.failedMessage` and its Retry: the tasks could not be read. -->
     <string name="tasks_load_failed">Tasks did not finish loading. Check the connection and try again.</string>

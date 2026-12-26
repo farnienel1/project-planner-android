@@ -21,11 +21,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.R
 import us.projectplanner.android.data.CatalogueItem
 import us.projectplanner.android.data.CatalogueEditing
 import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.data.CatalogueSave
 import us.projectplanner.android.data.CatalogueUploadRunner
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MaterialCatalogueCsv
 import us.projectplanner.android.data.MaterialCatalogueEditor
 import us.projectplanner.android.data.JobMaterialHistoryData
@@ -57,6 +59,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.clients.CataloguePage
 import us.projectplanner.android.ui.clients.mayOpen
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import java.time.Instant
@@ -161,15 +164,20 @@ data class JobMaterialsUi(
     val lines: List<MaterialLineUi>,
     val canViewHistory: Boolean,
     val operativeMode: Boolean,
-    /** The day whose Send list "Draft ready to send" opens; null for no banner ([JobMaterials.draftDay]). */
+    /** The lines with no day at all, under [noDateText] ("No date") below the day; none: no heading ([JobMaterials.noDateLines]). */
+    val noDateLines: List<MaterialLineUi> = emptyList(),
+    val noDateText: String = "",
+    /** The day "Draft ready to send" goes to, whose Send list it opens; null for no banner ([JobMaterials.draftDay]). */
     val draftDay: String? = null,
+    /** The only lines ticked in that Send list ([JobMaterials.draftLineIds]). */
+    val draftLineIds: List<String> = emptyList(),
     /** "16:00", for the banner's "Cut-off 16:00 today". */
     val cutOff: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLineEditor) : ViewModel(), StartsAgain {
+class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLineEditor) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<JobMaterialsData?>(null)
     private val weekOffset = MutableStateFlow(0)
     private val dayIndex = MutableStateFlow<Int?>(null)
@@ -182,6 +190,14 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
     private val _controller = MutableStateFlow<MaterialLineEditorController?>(null)
     /** Add material, Edit material and Delete, once the page is open. */
     val controller: StateFlow<MaterialLineEditorController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+    override val unread: Flow<LateReason?> get() = _controller.flatMapLatest { it?.unread ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.dismissAlert()
+    }
 
     val ui: StateFlow<PageState<JobMaterialsUi>> = combine(data, weekOffset, dayIndex) { d, w, i -> Triple(d, w, i) }
         .flatMapLatest { (d, w, i) -> d?.state(w, i) ?: flowOf(ReadState.Loading) }
@@ -244,8 +260,8 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
         dayIndex.value = place.dayIndex
     }
 
-    /** iOS "reloadMaterials": the page goes to the day of the line just saved. */
-    private fun show(dayKey: String) {
+    /** iOS "reloadMaterials": the page goes to the day of the line just saved, and to the drafts' with "Draft ready to send". */
+    fun show(dayKey: String) {
         viewModelScope.launch { data.value?.place(dayKey)?.let(::show) }
     }
 
@@ -306,7 +322,10 @@ class JobMaterialsViewModel @Inject constructor(private val editing: MaterialLin
                     lines = m.dayLines.map { line(it, m.statusLabels, now) },
                     canViewHistory = m.canViewHistory,
                     operativeMode = m.operativeMode,
+                    noDateLines = m.noDateLines.map { line(it, m.statusLabels, now) },
+                    noDateText = m.noDateText,
                     draftDay = m.draftDay,
+                    draftLineIds = m.draftLineIds,
                     cutOff = m.cutOff,
                 ),
                 offline = state.failedSources > 0,
@@ -493,7 +512,7 @@ private fun ViewModel.catalogueFor(controller: CatalogueEditorController, catalo
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class MaterialCatalogueViewModel @Inject constructor(private val editing: MaterialCatalogueEditor) : ViewModel(), StartsAgain {
+class MaterialCatalogueViewModel @Inject constructor(private val editing: MaterialCatalogueEditor) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<MaterialCatalogueData?>(null)
     val query = MutableStateFlow("")
     private val session = MutableStateFlow<Session?>(null)
@@ -502,6 +521,14 @@ class MaterialCatalogueViewModel @Inject constructor(private val editing: Materi
     private val _controller = MutableStateFlow<CatalogueEditorController?>(null)
     /** The editor sheet (Add item), once the page is open. */
     val controller: StateFlow<CatalogueEditorController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+    override val unread: Flow<LateReason?> get() = _controller.flatMapLatest { it?.unread ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.failedTold()
+    }
 
     val manage: StateFlow<CatalogueManage> = session
         .flatMapLatest { s -> s?.let { catalogueManage(editing, it, retries) } ?: flowOf(CatalogueManage.Loading) }
@@ -558,7 +585,7 @@ class MaterialCatalogueViewModel @Inject constructor(private val editing: Materi
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class CatalogueItemViewModel @Inject constructor(private val editing: MaterialCatalogueEditor) : ViewModel() {
+class CatalogueItemViewModel @Inject constructor(private val editing: MaterialCatalogueEditor) : ViewModel(), SaysWhatFailed {
     private val data = MutableStateFlow<Pair<MaterialCatalogueData, String>?>(null)
     private val session = MutableStateFlow<Session?>(null)
     private val retries = MutableStateFlow(0)
@@ -566,6 +593,14 @@ class CatalogueItemViewModel @Inject constructor(private val editing: MaterialCa
     private val _controller = MutableStateFlow<CatalogueEditorController?>(null)
     /** Edit and Remove, once the page is open. */
     val controller: StateFlow<CatalogueEditorController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+    override val unread: Flow<LateReason?> get() = _controller.flatMapLatest { it?.unread ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.failedTold()
+    }
 
     val manage: StateFlow<CatalogueManage> = session
         .flatMapLatest { s -> s?.let { catalogueManage(editing, it, retries) } ?: flowOf(CatalogueManage.Loading) }
@@ -606,8 +641,8 @@ class CatalogueCsvViewModel @Inject constructor(
     private val csv: MaterialCatalogueCsv,
     private val editing: MaterialCatalogueEditor,
     runner: CatalogueUploadRunner,
-    @ApplicationContext app: Context,
-) : ViewModel(), StartsAgain {
+    @ApplicationContext private val app: Context,
+) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<MaterialCatalogueData?>(null)
     private val session = MutableStateFlow<Session?>(null)
     private val retries = MutableStateFlow(0)
@@ -632,6 +667,14 @@ class CatalogueCsvViewModel @Inject constructor(
     val controller = CatalogueCsvController(
         csv, viewModelScope, Dispatchers.IO, CatalogueFiles(app), runner, session = { session.value }, items = { catalogue.value },
     )
+
+    /** An upload of theirs that stopped, said over the app when that comes, or was not read, once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?>
+        get() = outcomeFor(session, controller.upload).map { outcome -> outcome?.lateReason(app.getString(R.string.catalogue_csv_title)) { id, args -> app.getString(id, *args) } }
+
+    override val unread: Flow<LateReason?> get() = failed
+
+    override fun failedTold() = controller.closeResult()
 
     /** iOS `MaterialCatalogueBulkImportView`: a question left open goes with the page. An upload runs in the app and goes on. */
     override fun startAgain() = controller.dropQuestion()
@@ -709,7 +752,7 @@ internal fun wholesalerManage(editing: WholesalerEditing, session: Session, retr
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class WholesalersViewModel @Inject constructor(private val editing: WholesalerEditor) : ViewModel(), StartsAgain {
+class WholesalersViewModel @Inject constructor(private val editing: WholesalerEditor) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<WholesalersData?>(null)
     private val session = MutableStateFlow<Session?>(null)
     private val retries = MutableStateFlow(0)
@@ -717,6 +760,14 @@ class WholesalersViewModel @Inject constructor(private val editing: WholesalerEd
     private val _controller = MutableStateFlow<WholesalerEditorController?>(null)
     /** "+" (Add Wholesaler), once the page is open. */
     val controller: StateFlow<WholesalerEditorController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+    override val unread: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.dismissAlert()
+    }
 
     val manage: StateFlow<WholesalerManage> = session
         .flatMapLatest { s -> s?.let { wholesalerManage(editing, it, retries) } ?: flowOf(WholesalerManage.Loading) }
@@ -777,7 +828,7 @@ class WholesalersViewModel @Inject constructor(private val editing: WholesalerEd
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class WholesalerViewModel @Inject constructor(private val editing: WholesalerEditor) : ViewModel() {
+class WholesalerViewModel @Inject constructor(private val editing: WholesalerEditor) : ViewModel(), SaysWhatFailed {
     private val data = MutableStateFlow<Pair<WholesalersData, String>?>(null)
     private val session = MutableStateFlow<Session?>(null)
     private val retries = MutableStateFlow(0)
@@ -785,6 +836,14 @@ class WholesalerViewModel @Inject constructor(private val editing: WholesalerEdi
     private val _controller = MutableStateFlow<WholesalerEditorController?>(null)
     /** Edit and Delete Wholesaler, once the page is open. */
     val controller: StateFlow<WholesalerEditorController?> = _controller
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]). */
+    override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+    override val unread: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+
+    override fun failedTold() {
+        _controller.value?.dismissAlert()
+    }
 
     val manage: StateFlow<WholesalerManage> = session
         .flatMapLatest { s -> s?.let { wholesalerManage(editing, it, retries) } ?: flowOf(WholesalerManage.Loading) }

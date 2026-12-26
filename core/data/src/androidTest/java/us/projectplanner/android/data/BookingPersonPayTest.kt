@@ -70,7 +70,7 @@ class BookingPersonPayTest {
         val offline = DocumentRead.Failed(FirebaseFirestoreException("no", FirebaseFirestoreException.Code.UNAVAILABLE))
         config = found("privatePayOrganizationIds" to listOf("orgA"))
         val ann = engine.parseUsers(stored, null, zone)!!.first { it.text("id") == "ann" }
-        suspend fun pay() = storedPay(engine, reader, "orgA", ann)
+        suspend fun pay() = storedPay(engine, reader, "orgA", ann, homeOrganizationOf(ann))
 
         profiles["old-ann"] = refused
         assertEquals("none under either login", StoredPay.OnTheirRow, pay())
@@ -111,6 +111,29 @@ class BookingPersonPayTest {
         // No profile: the users row, as `overlayPayProfile` leaves it.
         profiles.clear()
         assertEquals(false, ask(booking("cy")))
+    }
+
+    /**
+     * Somebody whose own company is another one (RULEBOOK §8, 1.189.0): this company keeps their pay on its own profile, with private
+     * pay off as well, and with no type there nobody has chosen one, so no note is shown. Their row's type is the other company's.
+     */
+    @Test fun somebodyOfAnotherCompanyIsPayeOnlyWhenThisCompanySaysSo() = runTest(timeout = 60.seconds) {
+        val vi = StoredDocument("vi", FirestoreJson.document(mapOf("organizationId" to "orgB", "email" to "vi@site.test", "role" to "operative", "passwordSet" to true, "employmentType" to "paye")))
+        suspend fun paye(): Boolean? {
+            val users = engine.parseUsers(stored + vi, null, zone)!!
+            return BookingPersonPay(engine, reader).isPaye("orgA", users.first { it.text("id") == "ada" }, booking("vi"), "2026-11-17", users, operatives, zone)
+        }
+        for (private in listOf(false, true)) {
+            config = found("privatePay" to private)
+            profiles.clear()
+            assertNull("no profile here, private pay $private", paye())
+            profiles["vi"] = found("subjectId" to "vi", "dayRate" to 200)
+            assertNull("a rate and no type, private pay $private", paye())
+            profiles["vi"] = found("subjectId" to "vi", "employmentType" to "paye")
+            assertEquals(true, paye())
+            profiles["vi"] = found("subjectId" to "vi", "employmentType" to "self_employed")
+            assertEquals(false, paye())
+        }
     }
 
     @Test fun aPayTypeThatCannotBeReadIsNotKnown() = runTest(timeout = 60.seconds) {

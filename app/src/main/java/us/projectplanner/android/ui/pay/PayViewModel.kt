@@ -67,6 +67,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TimesheetAmountEditLists
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.payeCustomRange
+import us.projectplanner.android.rulebook.payeRangeButtonLabel
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.nav.OpenPages
 import us.projectplanner.android.ui.nav.StartsAgain
@@ -325,6 +326,9 @@ class PayViewModel @Inject constructor(
     /** A day of Custom date range in the rulebook's words, "17 Dec 2026" (`englishDayKeyText` `dayShortMonthYear`); null with no answer. */
     suspend fun dayText(dayKey: String): String? = engine?.englishDayKeyText(dayKey, "dayShortMonthYear")?.takeIf(String::isNotBlank)
 
+    /** The words on Custom date range's button, "View Price work" (`payeRangeButtonLabel`); null with no answer. */
+    suspend fun rangeButtonLabel(kind: String): String? = engine?.payeRangeButtonLabel(kind)?.takeIf(String::isNotBlank)
+
     /** The rulebook's claim words for [kind]; null when the engine had no answer. */
     suspend fun claimWords(kind: String): ClaimWords? = engine?.let { ClaimWords.load(it, kind) }
 
@@ -541,7 +545,8 @@ class PayViewModel @Inject constructor(
     fun editHours(request: ManagerSheetRequest, line: ManagerLabourLine) {
         val session = session ?: return
         val engine = engine ?: return
-        if (reviewSaves.busy(request.documentId) || hoursState.value != null) return
+        // One of another sheet, not saved once its page had closed, gives way to this one.
+        if (reviewSaves.busy(request.documentId) || hoursState.value?.let { it.documentId == request.documentId || it.saving } == true) return
         val key = lineKey(line)
         reviewState.value = SheetReviewUi(documentId = request.documentId, busy = key)
         val visit = visits
@@ -671,22 +676,23 @@ class PayViewModel @Inject constructor(
         visits++
         val closed = shown.closed(open = openPages?.visits().orEmpty())
         claimForms.forEach { (key, held) -> if (key in closed && held.second.ui.value?.saving == null) held.second.close() }
-        if (entryFormState.value?.form?.ui?.value?.saving == null) closeEntryForm()
         entryForms.pageClosed(closed)
         // What a save said was read on the page, as on the iPhone; not where it asks whether the save was made ([SheetSignUi.opened]).
         signState.value.documentId?.takeIf { it in closed }?.let(::signOpened)
         reviewState.value.documentId?.takeIf { it in closed }?.let(::reviewOpened)
         correctionState.update { if (it.busy || it.documentId !in closed) it else SheetCorrectionUi() }
         claimControllers.startAgain(closed)
-        if (hoursState.value?.sheet?.ui?.value?.review?.saving != true) hoursState.value = null
+        hoursState.update { it?.afterClosing(closed) }
         // The question, not what an answer said: that is still to be read.
         if (reviewState.value.busy == null && removalState.value.notice == null) closeRemoval()
     }
 
-    /** Closes the form; a save still uploading is cancelled and what it uploaded deleted ([ClaimFormController.close]). */
-    fun closeEntryForm() {
-        entryFormState.value?.form?.close()
-        entryFormState.value = null
+    /** [OwnEntryForms.close]. */
+    fun closeEntryForm() = entryForms.close()
+
+    /** The saved claim reports on Past PAYE payruns start again once that page has closed ([startAgain] is the timesheets' and claims'). */
+    val savedReports = object : StartsAgain {
+        override fun startAgain() = claimControllers.startAgain(claimControllers.keys.filterTo(HashSet()) { it.startsWith(SAVED_CLAIM_REPORTS) })
     }
 
     /** Deletes one entry of the person's own sheet, once they confirmed ([OwnTimesheetEntriesSaver.delete]). */
@@ -753,7 +759,15 @@ fun <T> PayLoad<T>.page(): PageState<T> = when (this) {
 data class VersionToOpen(val visit: String, val documentId: String)
 
 /** The Edit Hours sheet open over the sheet [documentId]. */
-class LineHoursSheet(val documentId: String, val sheet: WizardHoursSheet)
+class LineHoursSheet(val documentId: String, val sheet: WizardHoursSheet) {
+    val saving: Boolean get() = sheet.ui.value.review?.saving == true
+
+    /** What is left once the pages of the sheets [closed] have closed: one being saved, and one whose save failed after its own page had, with what was chosen. */
+    internal fun afterClosing(closed: Set<String>): LineHoursSheet? = takeIf { documentId !in closed || saving }
+}
+
+/** The start of the key ([PayViewModel.claims]) of the saved claim reports on Past PAYE payruns. */
+internal const val SAVED_CLAIM_REPORTS = "claimReports|"
 
 /** ✕ on a labour line of the sheet [documentId]: the question that is open ([removal]), or what to tell the reviewer ([notice]). */
 data class BookingRemovalUi(

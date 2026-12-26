@@ -114,10 +114,19 @@ class OpenPages {
     private fun sayUnless(isOpen: Flow<Boolean>, model: SaysWhatFailed, scope: CoroutineScope, late: (LateReason) -> Unit) {
         if (!saying.add(model)) return
         scope.launch {
+            // What the page said itself, first to last: a line that stays on it comes back here once a later failure is over.
+            val onPage = mutableListOf<LateReason>()
             model.failed.distinctUntilChanged().collect { why ->
-                if (why == null || isOpen.first()) return@collect
-                late(why)
-                model.failedTold()
+                when {
+                    why == null -> onPage.clear()
+                    // Back to that line: what came after it was read, so the same words again are a new failure.
+                    why in onPage -> onPage.subList(onPage.indexOf(why) + 1, onPage.size).clear()
+                    isOpen.first() -> onPage += why
+                    else -> {
+                        late(why)
+                        model.failedTold()
+                    }
+                }
             }
         }
         scope.launch {

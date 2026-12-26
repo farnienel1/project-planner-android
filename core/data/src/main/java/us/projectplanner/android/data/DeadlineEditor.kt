@@ -219,7 +219,9 @@ suspend fun mayManageDeadlines(engine: RulebookEngine, session: Session): Boolea
  *   "Not confirmed".
  *   Who is newly assigned is worked out from the copy before the change, never a later read.
  *   The save runs in [scope] (the app's), so leaving the page meanwhile loses neither it nor its notice.
- * - **Notices** go out after the server has the save, for the form only: `deadlineAssignedNotices` ([DeadlineNotices]).
+ * - **Notices** go out after the server has the save, for the form only: `deadlineAssignedNotices` ([DeadlineNotices]). After
+ *   every change the deadline's reminder lines follow it ([DeadlineReminderSaving], 1.188.0 point 67), unless somebody else has
+ *   changed it since: their save sees to it.
  * - The attached file is uploaded first, by the form ([AttachmentUploads]): a deadline never names a file that is not up.
  */
 class DeadlineEditor(
@@ -232,6 +234,7 @@ class DeadlineEditor(
     private val signedIn: () -> String? = { null },
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     private val nowMs: () -> Long = System::currentTimeMillis,
+    private val reminders: DeadlineReminderSaving = DeadlineReminderSaving.None,
 ) : DeadlineEditing {
     override val connection: StateFlow<Boolean> get() = online
 
@@ -410,12 +413,13 @@ class DeadlineEditor(
     private suspend fun read(attempt: Attempt, row: JsonObject): DeadlineCopy? =
         engine.parseDeadlineItems(listOf(row), attempt.job.id, attempt.session.timeZone)?.singleOrNull()
 
-    /** The server has [attempt]: the next change is made on it, and whoever it put on the deadline is told. The deadline as it left it. */
+    /** The server has [attempt]: the next change is made on it, whoever it put on the deadline is told, and its reminders follow. The deadline as it left it. */
     private suspend fun confirmed(attempt: Attempt, laid: Laid.Saved): DeadlineCopy? {
         // Changed since by somebody else: nothing is kept, so a change still open here meets theirs instead of replacing it.
         val now = laid.row?.let { read(attempt, it) }
         if (now != null && attempt.from != null && now.item != attempt.from.item) synchronized(saved) { saved[attempt.path to attempt.from.item] = now }
         if (attempt.tell) notices.assigned(attempt.session, attempt.job, attempt.changed, attempt.from?.item?.texts("assigneeUserIds").orEmpty())
+        if (now != null) reminders.saved(attempt.session, attempt.job, now.item, attempt.from?.item)
         return now
     }
 

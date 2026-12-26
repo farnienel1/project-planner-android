@@ -57,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.theme.PPColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -898,7 +899,8 @@ private fun ChoiceRow(
             // A menu's value is a word or two and stays whole: on a small phone the title wraps beside it.
             Column(Modifier.weight(1f)) {
                 if (titleShown) Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-                if (stacked) MenuValue(value, valueColor, enabled)
+                // Without its title the row says both itself.
+                if (stacked) MenuValue(value, valueColor, enabled, if (titleShown) Modifier else Modifier.spokenByItsRow())
             }
             if (!stacked) {
                 Spacer(Modifier.width(12.dp))
@@ -918,10 +920,10 @@ private const val LONG_MENU_VALUE = 20
 
 /** What a menu row has chosen, with the menu's up and down arrows: [color], or grey while it cannot be opened. */
 @Composable
-private fun MenuValue(value: String, color: Color, enabled: Boolean) {
+private fun MenuValue(value: String, color: Color, enabled: Boolean, modifier: Modifier = Modifier) {
     val shown = if (enabled) color else PPInk.Ink2
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = shown, modifier = Modifier.weight(1f, fill = false))
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = shown, modifier = modifier.weight(1f, fill = false))
         Icon(Icons.Rounded.UnfoldMore, contentDescription = null, tint = shown, modifier = Modifier.padding(start = 6.dp).size(18.dp))
     }
 }

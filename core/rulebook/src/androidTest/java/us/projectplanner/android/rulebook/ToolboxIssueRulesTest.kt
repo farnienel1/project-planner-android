@@ -102,12 +102,14 @@ class ToolboxIssueRulesTest {
 
     // MARK: A RAMS to be signed (1.184.0, P710)
 
-    @Test fun everyRamsWriteSampleAnswersAsTheContractAndTellsNobody() = runTest {
-        samples("ramsSignatureWrite").forEach { sample ->
+    /** 1.188.0, point 69: whoever is newly asked is told, as for a talk; never the sender, nobody twice. */
+    @Test fun everyRamsWriteSampleAnswersAsTheContractAndTellsThoseNewlyAsked() = runTest {
+        val told = samples("ramsSignatureWrite").flatMap { sample ->
             val answer = engine.ramsSignatureWrite(sample.args()[0].jsonObject)
             assertWrite(sample, answer)
-            assertEquals(sample.name(), emptyList<JsonObject>(), answer!!.notices)
+            answer!!.notices.map { it.text("title") to it.text("userId") }
         }
+        assertEquals(listOf("RAMS to sign" to "u-bob", "RAMS to sign" to "u-ann"), told)
     }
 
     @Test fun theRequestOfARamsIsTheContracts() = runTest {

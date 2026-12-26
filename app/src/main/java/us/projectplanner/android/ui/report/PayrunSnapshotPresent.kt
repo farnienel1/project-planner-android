@@ -107,7 +107,7 @@ internal object PayrunSnapshotPresent {
             PayrunSnapshotBuilder.Bookings.Coming -> true
             PayrunSnapshotBuilder.Bookings.Here, null -> false
         }
-        val rows = if (period == null || waits) emptyList() else builder.rows(snapshot.input, period, snapshot.unreadPersonIds)
+        val rows = if (period == null || waits) emptyList() else builder.rows(snapshot.input, period, snapshot.unreadPersonIds, snapshot.sheets)
         // RULEBOOK §7: "when the rows themselves fail the page says" this. A rulebook that cannot say it is not there at all.
         val failed = if (rows == null) engine.textConstant("PAYRUN_SNAPSHOT_ROWS_FAILED_MESSAGE") ?: return null else null
         fun title(id: String) = texts.periodLabels[id].orEmpty()

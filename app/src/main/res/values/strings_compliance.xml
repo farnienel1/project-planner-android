@@ -17,7 +17,6 @@
     <!-- Share links: iOS shareAndZipBar and linksBlock (Swift). A link's line and the words of its card are the rulebook's. -->
     <string name="compliance_create_link">Create share link</string>
     <string name="compliance_active_links_unread">Active share links</string>
-    <string name="compliance_active_links">Active share links · %1$d</string>
     <string name="compliance_turn_off">Turn off</string>
     <string name="compliance_select">Select %1$s</string>
     <string name="compliance_actions">Actions for %1$s</string>

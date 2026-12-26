@@ -1,11 +1,55 @@
 package us.projectplanner.android.ui.components
 
 import android.app.Activity
+import android.view.View
+import android.view.Window
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import java.util.WeakHashMap
 import us.projectplanner.android.ui.theme.PPAppearance
+import us.projectplanner.android.ui.theme.PPColor
+
+/** The test tag of [StatusBarNavy]. */
+const val STATUS_BAR_NAVY = "statusBar.navy"
+
+/**
+ * The navy behind the phone's clock while a page scrolls under it: iOS `.ppNavyNavigationBar()` keeps the bar navy and its icons
+ * white at every scroll position. Here the header scrolls away with the list, so without this the white icons stood on the pale
+ * page. A page whose navy header scrolls starts under it ([BelowStatusBarNavy]). Nothing where something above the page has
+ * taken the status bar (an offline banner).
+ */
+@Composable
+fun StatusBarNavy(modifier: Modifier = Modifier) =
+    Spacer(modifier.fillMaxWidth().testTag(STATUS_BAR_NAVY).background(PPColor.Navy).statusBarsPadding())
+
+/**
+ * [StatusBarNavy] and under it a page that scrolls. The page starts below the navy, never behind it, so a row that is scrolled
+ * to (a search, TalkBack, the keyboard) is always in sight. The page's header then leaves no room for the clock itself.
+ */
+@Composable
+fun BelowStatusBarNavy(modifier: Modifier = Modifier, page: @Composable BoxScope.() -> Unit) = Column(modifier) {
+    StatusBarNavy()
+    Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars), content = page)
+}
 
 /**
  * The app's status bar icons are white for the navy headers (`MainActivity`, `SystemBarStyle.dark`). While [active] and
@@ -13,26 +57,49 @@ import us.projectplanner.android.ui.theme.PPAppearance
  * legal terms page, an offline banner), they turn dark, as iOS's status bar adapts; in dark mode they stay white.
  *
  * Several callers can ask at once (a banner over a pale page): the icons stay dark until the last one lets go, so one
- * leaving never turns them white over a pale bar.
+ * leaving never turns them white over a pale bar. Each window has icons of its own: a page in a dialog asks for the dialog's.
  */
 @Composable
 fun DarkStatusBarIconsWhile(active: Boolean) {
     val view = LocalView.current
     val dark = PPAppearance.isDark
+    val active = active && !LocalUnderAnotherPage.current
     DisposableEffect(view, active, dark) {
-        val window = (view.context as? Activity)?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val window = view.itsWindow() ?: return@DisposableEffect onDispose {}
+        val controller = WindowCompat.getInsetsController(window, view)
         val asks = active && !dark
-        if (asks) StatusBarRequests.count++
-        controller?.isAppearanceLightStatusBars = !dark && StatusBarRequests.count > 0
+        if (asks) StatusBarRequests.add(window, 1)
+        controller.isAppearanceLightStatusBars = !dark && StatusBarRequests.asked(window)
         onDispose {
-            if (asks) StatusBarRequests.count = (StatusBarRequests.count - 1).coerceAtLeast(0)
-            controller?.isAppearanceLightStatusBars = !PPAppearance.isDark && StatusBarRequests.count > 0
+            if (asks) StatusBarRequests.add(window, -1)
+            controller.isAppearanceLightStatusBars = !PPAppearance.isDark && StatusBarRequests.asked(window)
         }
     }
 }
 
-/** How many [DarkStatusBarIconsWhile] callers want dark icons now. Main thread only (composition and its effects). */
-internal object StatusBarRequests {
-    var count = 0
+/** Whether another page lies over this one in the same window: that page is then under the status bar ([UnderAnotherPage]). */
+private val LocalUnderAnotherPage = compositionLocalOf { false }
+
+/**
+ * [page], which stays drawn while another page, such as Edit booking, lies over it ([covered]): TalkBack then finds nothing of it,
+ * and a pale one no longer asks for dark status bar icons ([DarkStatusBarIconsWhile]), which would stand on the navy above it.
+ */
+@Composable
+fun UnderAnotherPage(covered: Boolean, page: @Composable () -> Unit) =
+    Box(if (covered) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalUnderAnotherPage provides covered, page)
+    }
+
+/** The dialog's window for what is drawn in one, else the activity's. */
+internal fun View.itsWindow(): Window? = (parent as? DialogWindowProvider)?.window ?: (context as? Activity)?.window
+
+/** How many [DarkStatusBarIconsWhile] callers want dark icons now, by window. Main thread only (composition and its effects). */
+private object StatusBarRequests {
+    private val counts = WeakHashMap<Window, Int>()
+
+    fun add(window: Window, by: Int) {
+        counts[window] = ((counts[window] ?: 0) + by).coerceAtLeast(0)
+    }
+
+    fun asked(window: Window): Boolean = (counts[window] ?: 0) > 0
 }

@@ -173,6 +173,9 @@ class SiteDataTest {
         unreadIsNotEmpty("Projects", jobs) { w ->
             (WorksListData(engine, w.org, w.listener, w.session, "projects", w.scope, nowMs = now).list.first { it !is WorksListState.Loading } as WorksListState.Ready).unread
         }
+        unreadIsNotEmpty("New task's jobs", jobs) { w ->
+            (TasksData(engine, w.org, w.session, w.scope, nowMs = now).board.first { it !is TaskBoardState.Loading } as TaskBoardState.Ready).jobsUnread
+        }
         unreadIsNotEmpty("Site audits' jobs", jobs) { unread(hub(it).browse) }
         unreadIsNotEmpty("Notifications", { it == "notifications" }) { w ->
             (AccountData(engine, w.org, w.listener, w.session, MutableStateFlow(null), w.scope, nowMs = now).inbox.first { it !is AccountLoad.Loading } as AccountLoad.Ready).unread
@@ -590,7 +593,11 @@ class SiteDataTest {
         // The signed talk's PDF: its day and time on the organisation's clock, the signature, the talk's version and status.
         val signed = page.issues.single().signers.single { it.userId == "a" }
         assertEquals(listOf("8 Dec 2026, 14:05", "aW5r", 1_796_738_700_000), listOf(signed.signedText, signed.imageBase64, signed.signedAtMs))
-        assertEquals("1", page.issues.single().talkFacts?.version)
+        val pdf = page.issues.single().talkPdf!!
+        assertEquals(listOf("T1", "Ladders", "approved"), listOf("id", "title", "status").map { pdf.talk.text(it) })
+        assertEquals(1L, pdf.talk.siteLong("version"))
+        assertEquals(mapOf("S1" to "aW5r", "S2" to null), pdf.signatures.associate { it.row.text("id") to it.imageBase64 })
+        assertEquals(1_796_738_700_000, pdf.signatures.single { it.row.text("id") == "S1" }.row.siteLong("signedAtMs"))
         assertEquals(listOf("R1"), page.rams.map { it.id })
         assertEquals("https://files.test/rams.pdf", page.rams.single().url)
         assertEquals(listOf("COSHH"), page.others.map { it.title })
@@ -620,8 +627,7 @@ class SiteDataTest {
         val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
         assertEquals(listOf("I1"), page.issues.map { it.id })
         assertEquals(1, page.stats.awaitingSignatures)
-        // The rulebook's banner counts the scheduled one too, as the iPhone's (§39, an open owner question).
-        assertEquals(1, page.pendingMine)
+        assertEquals("a talk still scheduled is not one to sign yet", 0, page.pendingMine)
         assertEquals(1, page.stats.signatureCount)
         assertEquals("one talk out, one still scheduled", 1 to 1, page.stats.talksIssued to page.stats.scheduledTalks)
         assertEquals("Open to sign", page.signerCopy.openToSign)

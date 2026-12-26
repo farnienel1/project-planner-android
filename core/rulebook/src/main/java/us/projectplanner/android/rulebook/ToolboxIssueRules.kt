@@ -481,8 +481,9 @@ suspend fun RulebookEngine.ramsSignatureRequest(issues: List<JsonObject>, ramsDo
 /**
  * `ramsSignatureWrite(input)` (1.184.0, P710): one press of "Send for signatures". `input` is `{ stored (as for
  * [toolboxTalkIssueWrite]), issueId (one per opened sheet), ramsDocument: { id }, recipientUserIds, sender, jobId,
- * jobCollection, siteName, roster, nowMs }`. The first press makes the RAMS's one request, a later one adds the people it does
- * not hold ([ToolboxTalkWrite.addedUserIds]). Its `notices` are always empty. iOS: `issueRams` (no wrapper yet).
+ * jobCollection, siteName, roster, nowMs, earlierTry }`. The first press makes the RAMS's one request, a later one adds the
+ * people it does not hold ([ToolboxTalkWrite.addedUserIds]). 1.188.0 (point 69): whoever is newly asked gets a notice ("RAMS to
+ * sign"); `earlierTry` is as for [toolboxTalkAddRecipientsWrite]. iOS: `issueRams` (no wrapper yet).
  */
 suspend fun RulebookEngine.ramsSignatureWrite(input: JsonObject): ToolboxTalkWrite? =
     call("ramsSignatureWrite", args(input)).valueOrNull().asToolboxTalkWrite()

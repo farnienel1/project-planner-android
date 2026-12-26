@@ -1,11 +1,14 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -15,6 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.rulebook.StoredDocument
@@ -111,7 +115,7 @@ class WeeklyReportGeneratorTest {
         world.generate()
         val ollie = world.engine.input("weeklyReportFigures").getValue("users").jsonArray[0].jsonObject
         assertEquals(JsonPrimitive(240), ollie["dayRate"])
-        // With the switch off nobody's pay is read, and the document's own stands.
+        // With the switch off nobody's pay is read here, as nobody is of another company, and the document's own stands.
         val off = ReportWorld()
         off.engine.answers["securitySwitchOn"] = { JsonPrimitive(false) }
         off.reads.failing += "${ReportWorld.ORG}/payProfiles"
@@ -180,6 +184,82 @@ class WeeklyReportGeneratorTest {
         assertEquals(listOf(JsonPrimitive("org-1")), asked.map { it["organizationId"] }.distinct())
         assertEquals(listOf("inv-ollie", null, "vi"), asked.map { ((it["payProfile"] as? JsonObject)?.get("subjectId") as? JsonPrimitive)?.content })
         assertEquals(JsonPrimitive("org-2"), asked[2].getValue("person").jsonObject["organizationId"])
+    }
+
+    private val vis = "${ReportWorld.ORG}/payProfiles/vi"
+
+    /** [withVi] with private pay off; the profiles read whole would stop the report, so a test that passes never read them. */
+    private fun withViOff(change: ReportWorld.() -> Unit = {}) = withVi().apply {
+        engine.answers["securitySwitchOn"] = { JsonPrimitive(false) }
+        reads.failing += "${ReportWorld.ORG}/payProfiles"
+        change()
+    }
+
+    private suspend fun ReportWorld.paidPeople(): List<JsonObject> {
+        assertTrue(generate() is WeeklyReportResult.Ready)
+        return engine.input("weeklyReportFigures").getValue("users").jsonArray.map { it.jsonObject }
+    }
+
+    /**
+     * RULEBOOK §8 1.189.0: with private pay off this company still keeps Vi's pay on its own profile (web
+     * `companyPayProfileOf`). Failed before: nothing was read, and Vi, with a rate here, printed "Rate not set".
+     */
+    @Test fun withPrivatePayOffAVisitorIsPaidWhatThisCompanyKeeps() = runTest {
+        val world = withViOff { reads.documents[vis] = figuresObj("dayRate" to 300) }
+        val users = world.paidPeople()
+        assertEquals(JsonPrimitive(300), users[2]["dayRate"])
+        assertEquals("nobody else's pay is on a profile", JsonPrimitive(1), users[0]["dayRate"])
+        assertEquals("one document, theirs", listOf(vis), world.reads.asked.filter { "payProfiles" in it })
+
+        // Filed under a login id from before; one the server refuses holds none, as on web.
+        val moved = JsonObject(world.reads.documents.getValue("users/vi") + ("formerUserIds" to strings("inv-1", "inv-2")))
+        val former = withViOff {
+            reads.documents["users/vi"] = moved
+            reads.documentFailures["${ReportWorld.ORG}/payProfiles/inv-1"] = "permission-denied"
+            reads.documents["${ReportWorld.ORG}/payProfiles/inv-2"] = figuresObj("dayRate" to 280)
+        }
+        assertEquals(JsonPrimitive(280), former.paidPeople()[2]["dayRate"])
+
+        // An Operatives row keeps its own rate: it is nobody's profile that counts here.
+        val row = withViOff {
+            reads.documents[vis] = figuresObj("dayRate" to 300)
+            operatives.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0, stored = listOf(StoredDocument("vi", figuresObj("dayRate" to 90))))
+        }
+        row.paidPeople()
+        assertEquals(JsonPrimitive(90), row.engine.input("weeklyReportFigures").getValue("operatives").jsonArray.single().jsonObject["dayRate"])
+    }
+
+    /** Refused or not read is never "Rate not set": there is no report. */
+    @Test fun aVisitorsPayThatWasNotReadStopsTheReport() = runTest {
+        val words = (ReportContract.answer("weeklyReportGenerateCheck", "the pay could not be read").jsonObject.getValue("message") as JsonPrimitive).content
+        for (code in listOf("permission-denied", "unavailable", null)) {
+            val broken = withViOff { reads.documentFailures[vis] = code }
+            assertEquals("$code", WeeklyReportResult.Stopped(words), broken.generate())
+            assertTrue("$code", broken.engine.called("weeklyReportFigures").isEmpty())
+        }
+        val former = withViOff {
+            reads.documents["users/vi"] = JsonObject(reads.documents.getValue("users/vi") + ("formerUserIds" to strings("inv-1")))
+            reads.documentFailures["${ReportWorld.ORG}/payProfiles/inv-1"] = "unavailable"
+        }
+        assertEquals("their pay may be under it", WeeklyReportResult.Stopped(words), former.generate())
+        for (function in listOf("payProfilePath", "parsePayProfileDocument", "personPayProfileIds", "employmentTypeNotChosen")) {
+            val silent = withViOff { reads.documents[vis] = figuresObj("dayRate" to 300); engine.answers -= function }
+            assertEquals(function, WeeklyReportResult.RulesUnavailable, silent.generate())
+        }
+    }
+
+    /** The reader says self-employed where nothing is stored; nobody chose that for Vi here (web `withTypeAsStored`). */
+    @Test fun aTypeNobodyChoseHereStaysMissing() = runTest {
+        val reader: ReportWorld.() -> Unit = {
+            val read = engine.answers.getValue("parseUserDocument")
+            engine.answers["parseUserDocument"] = { args -> JsonObject(mapOf("employmentType" to JsonPrimitive("self_employed")) + read(args).jsonObject) }
+        }
+        fun List<JsonObject>.types() = map { it["employmentType"] }
+        val self = JsonPrimitive("self_employed")
+        assertEquals("private pay on", listOf(self, self, JsonNull), withVi().apply(reader).paidPeople().types())
+        assertEquals("private pay off", listOf(self, self, JsonNull), withViOff { reader(); reads.documents[vis] = figuresObj("dayRate" to 300) }.paidPeople().types())
+        val paye = withViOff { reader(); reads.documents[vis] = figuresObj("dayRate" to 300, "employmentType" to "paye") }
+        assertEquals("chosen here", listOf(self, self, JsonPrimitive("paye")), paye.paidPeople().types())
     }
 
     private fun JsonObject.namesOf(key: String) =
@@ -456,13 +536,9 @@ class WeeklyReportGeneratorTest {
     /** A list still the phone's copy, refused in part, or not covering the pay run is not the whole answer. */
     @Test fun aListThatIsNotWholeStopsTheReport() = runTest {
         val cached = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
-        val refused = Live.Rows(emptyList(), fromCache = false, failedSources = 1)
         val breaks: List<Pair<String, ReportWorld.() -> Unit>> = listOf(
-            "organisation" to { organization.value = cached },
             "users" to { users.value = PlannedRows(listOf(ollie), fromCache = true, failedSources = 0) },
             "users refused" to { users.value = PlannedRows(listOf(ollie), fromCache = false, failedSources = 1) },
-            "operatives" to { operatives.value = refused },
-            "subcontractors" to { subcontractors.value = refused },
         )
         for ((name, breaking) in breaks) {
             val broken = ReportWorld().apply(breaking)
@@ -499,6 +575,56 @@ class WeeklyReportGeneratorTest {
         assertEquals(WeeklyReportResult.Stopped("generate failed"), through.generate())
         world.generate()
         assertEquals(JsonPrimitive(false), world.engine.input("reportReadsCheck")["bookingsFailed"])
+    }
+
+    /**
+     * The company's settings, the operatives or the sub contractor names (1.186.0): `reportReadsCheck` is told which, and
+     * its sentence is shown. These said only that something failed before.
+     */
+    @Test fun settingsOperativesAndFirmNamesThatDidNotLoadAreNamedByTheRulebook() = runTest {
+        val cached = Live.Rows(listOf(figuresObj("id" to "x1")), fromCache = true, failedSources = 0)
+        val refused = Live.Rows(emptyList(), fromCache = false, failedSources = 1)
+        // Refused after a good read: the last rows stay in the list ([PlannedSourceStates.failed]).
+        fun MutableStateFlow<Live>.refusedSince() { value = (value as Live.Rows).copy(fromCache = true, failedSources = 1, serverAnswered = true) }
+        val breaks: List<Pair<String, ReportWorld.() -> Unit>> = listOf(
+            "settingsFailed" to { organization.refusedSince() },
+            "operativesFailed" to { operatives.refusedSince() },
+            "settingsFailed" to { organization.value = cached },
+            "settingsFailed" to { organization.value = refused },
+            "settingsFailed" to { organization.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0) },
+            "operativesFailed" to { operatives.value = refused },
+            "operativesFailed" to { operatives.value = cached },
+            "subcontractorsFailed" to { subcontractors.value = refused },
+            "subcontractorsFailed" to { subcontractors.value = cached },
+        )
+        for ((name, breaking) in breaks) {
+            val broken = ReportWorld().apply(breaking)
+            val result = broken.generate()
+            assertTrue("$name: $result", (result as WeeklyReportResult.Stopped).message.startsWith("Could not load:"))
+            val check = broken.engine.input("reportReadsCheck")
+            assertEquals(name, setOf(name), check.filterValues { it == JsonPrimitive(true) }.keys)
+            assertTrue(name, broken.engine.called("weeklyReportFigures").isEmpty())
+        }
+        // A slow answer that comes is an answer: the report is made.
+        val slow = ReportWorld()
+        val answer = slow.organization.value as Live.Rows
+        slow.organization.value = answer.copy(fromCache = true, serverAnswered = false)
+        val made = async { slow.generate() }
+        advanceTimeBy(1_000)
+        assertFalse("waits for the server", made.isCompleted)
+        slow.organization.value = answer
+        assertTrue("${made.await()}", made.await() is WeeklyReportResult.Ready)
+        // Several at once are one message.
+        val both = ReportWorld().apply { operatives.value = refused; subcontractors.value = refused; jobs.value = cached }
+        both.generate()
+        assertEquals(
+            setOf("operativesFailed", "subcontractorsFailed", "bookingsFailed"),
+            both.engine.input("reportReadsCheck").filterValues { it == JsonPrimitive(true) }.keys,
+        )
+        // The rulebook would let it through: still never a report without the firms' names.
+        val through = ReportWorld().apply { subcontractors.value = cached }
+        through.engine.answers["reportReadsCheck"] = { figuresObj("ready" to true, "failedNames" to JsonArray(emptyList()), "message" to null) }
+        assertEquals(WeeklyReportResult.Stopped("generate failed"), through.generate())
     }
 
     /** Leave the server did not give whole (1.176.0): the report said only that something failed. */
@@ -569,7 +695,7 @@ class WeeklyReportGeneratorTest {
     @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {
         for (function in listOf(
             "weeklyReportOrganization", "payRunsOverlapping", "rosterMembersForOrganization", "parseUserDocument", "rosterPeople", "timesheetSelfSigned", "weeklyReportTimesheetReads",
-            "reportReadsCheck", "resolvedWarningKeys", "securitySwitchOn", "personPayProfile", "overlayPayProfile", "organizationPayPerson", "parsePayRateHistoryDocuments",
+            "reportReadsCheck", "resolvedWarningKeys", "securitySwitchOn", "payKeptInCompanyProfile", "personPayProfile", "overlayPayProfile", "organizationPayPerson", "parsePayRateHistoryDocuments",
             "parseFormerPersonDocument", "weeklyReportGenerateCheck", "weeklyReportSheetRows", "weeklyReportGeneratedLabel", "weeklyReportFileName",
             "WEEKLY_REPORT_PDF_FAILED_MESSAGE",
         )) {

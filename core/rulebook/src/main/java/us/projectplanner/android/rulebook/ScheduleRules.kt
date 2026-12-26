@@ -169,8 +169,16 @@ suspend fun RulebookEngine.payrollMultipliedHoursEach(results: List<JsonObject>)
 }
 
 /**
- * `slotInterval(booking, standardDay)`: `{ start, end }` minutes of the booking's times. iOS:
- * `CanonicalBusinessEngine.slotInterval`. [Maybe.value] null is the rulebook's own "no times" (an EVENING or OVERTIME
+ * `bookingStandardDayOn(policy, dayKey)` (RULEBOOK §4.3, §5): the day a named slot is measured against on [dayKey], for
+ * [slotInterval]. On a Saturday or Sunday that day's own window and break, never the Monday to Friday day. [policy]: the
+ * whole policy in effect that day, or the working-hours state. iOS: `CanonicalBusinessEngine.bookingStandardDayOn`.
+ */
+suspend fun RulebookEngine.bookingStandardDayOn(policy: JsonElement, dayKey: String): JsonElement? =
+    call("bookingStandardDayOn", args(policy, JsonPrimitive(dayKey)), memo = true).valueOrNull()
+
+/**
+ * `slotInterval(booking, standardDay)`: `{ start, end }` minutes of the booking's times, [standardDay] being the booking's
+ * own day ([bookingStandardDayOn]). iOS: `CanonicalBusinessEngine.slotInterval`. [Maybe.value] null is the rulebook's own "no times" (an EVENING or OVERTIME
  * slot when the day ends too late for one); the wrapper's null is no answer.
  */
 suspend fun RulebookEngine.slotInterval(booking: JsonObject, standardDay: JsonElement): Maybe<JsonObject>? {

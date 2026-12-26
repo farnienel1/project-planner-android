@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -82,6 +83,41 @@ class ProfilePhotoCropContentTest {
             val middle = drawn.getPixel(100, 100)
             assertTrue("the blue half", Color.blue(middle) > 200 && Color.red(middle) < 60)
         } finally {
+            file.delete()
+        }
+    }
+
+    /**
+     * A zoomed square of a large photo is cut from the photo as it was picked, at most 512 px: with 512 px of the whole photo
+     * first, a fifth of it would be 77 px. [turned] is a phone's upright photo, stored on its side.
+     */
+    @Test fun aZoomedSquareOfALargePhotoStaysSharp() {
+        val folder = ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir
+        val numbers = OTHER_PHOTO_REDRAW.copy(maxLongEdge = 512)
+        val file = File(folder, "crop-large.jpg")
+        // Red, but for the last tenth of its width and height: blue, in the corner that is bottom right as stored.
+        val large = Bitmap.createBitmap(3000, 4000, Bitmap.Config.ARGB_8888).also {
+            Canvas(it).apply { drawColor(Color.RED); drawRect(2400f, 3400f, 3000f, 4000f, Paint().apply { color = Color.BLUE }) }
+        }
+        try {
+            for (turned in listOf(false, true)) {
+                file.outputStream().use { large.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                if (turned) ExifInterface(file.path).apply { setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString()); saveAttributes() }
+                // The stored bottom right corner is the bottom left one of a photo turned 90 degrees.
+                val square = if (turned) PhotoSquare(0f, 0.8f, 0.2f) else PhotoSquare(0.8f, 0.85f, 0.2f)
+                val sent = ProfilePhotoJpeg.prepare(file, maxBytes = 2_000_000, numbers = numbers, square = square) as ProfilePhotoFit.Result.Fits
+                val drawn = BitmapFactory.decodeByteArray(sent.bytes, 0, sent.bytes.size)
+                assertEquals("turned: $turned", 512 to 512, drawn.width to drawn.height)
+                val middle = drawn.getPixel(256, 256)
+                assertTrue("the corner chosen, turned: $turned", Color.blue(middle) > 200 && Color.red(middle) < 60)
+            }
+            // A square smaller than that is not enlarged, and the whole of a large photo is 512 px on its long edge.
+            val small = ProfilePhotoJpeg.prepare(file, 2_000_000, numbers.copy(maxLongEdge = 1000), PhotoSquare(0f, 0.8f, 0.2f)) as ProfilePhotoFit.Result.Fits
+            assertEquals(600, BitmapFactory.decodeByteArray(small.bytes, 0, small.bytes.size).width)
+            val whole = ProfilePhotoJpeg.redraw(file, 512)!!
+            assertEquals(512 to 384, whole.width to whole.height)
+        } finally {
+            large.recycle()
             file.delete()
         }
     }

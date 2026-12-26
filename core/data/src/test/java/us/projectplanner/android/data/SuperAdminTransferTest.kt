@@ -18,9 +18,8 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
-import us.projectplanner.android.rulebook.EditUserSections
-import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.SuperAdminQuestion
 import us.projectplanner.android.rulebook.text
 
 /**
@@ -55,15 +54,20 @@ class SuperAdminTransferTest {
             {"path":"users/b1/orgMemberships/org1","kind":"membership","fields":{"role":"admin","isSuperAdmin":true,"permissions.adminAccess":true}}]""",
     )
 
+    /** A stand-in question about [name]. */
+    private fun asking(name: JsonElement) = JsonObject(mapOf("title" to JsonPrimitive("TITLE"), "message" to name, "cancel" to JsonPrimitive("NO"), "confirm" to JsonPrimitive("YES")))
+
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "parseUserDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
         "rosterPeople" to { a -> JsonObject(mapOf("people" to a[0], "aliasToCanonicalId" to JsonObject(emptyMap()))) },
         "canChangeSuperAdmin" to { a -> JsonPrimitive(a[2].jsonObject["creatorUserId"] == a[0].jsonObject["id"]) },
+        "superAdminChangeQuestion" to { a -> asking(a[0].jsonObject.getValue("displayName")) },
         // As the rulebook (1.179.0): nobody whose own company is another one than the one given.
         "superAdminSuccessors" to { a ->
             JsonArray(a[0].jsonArray.filter { it.jsonObject["id"] != a[1] && it.jsonObject["organizationId"] == a[2].jsonObject["organizationId"] })
         },
         "SUPER_ADMIN_SUCCESSOR_EMPTY" to { _ -> JsonPrimitive("NOBODY") },
+        "SUPER_ADMIN_CHANGE_SUBTITLE" to { _ -> JsonPrimitive("SUBTITLE") },
         "superAdminTransferWrites" to { _ -> writes },
         "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
         "writeMetadataFields" to { _ -> json("""{"updatedBy":"a1","updatedFrom":"android"}""") },
@@ -82,7 +86,7 @@ class SuperAdminTransferTest {
             (reads.users as? ServerRead.Found)?.value?.forEach { docs["users/${it.id}"] = it.data }
         }
         private val transfer = SuperAdminTransfer(engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), reads, MutableStateFlow(online))
-        suspend fun to(id: String) = transfer.transfer(session, ready(), id)
+        suspend fun to(id: String) = transfer.transfer(session, listOf(ada, bea, left, visitor), id)
         /** Nothing changed, and nothing waits on the phone that could land later. */
         val nothingWritten get() = sink.batches.isEmpty() && sink.written.isEmpty() && sink.committedUpdates.isEmpty() && sink.committedMerges.isEmpty() && sink.committed.all { it.isEmpty() }
     }
@@ -222,24 +226,14 @@ class SuperAdminTransferTest {
     @Test fun offeredOnlyWhereTheRuleSays() = runTest {
         val engine = CannedEngine(rules)
         assertEquals(
-            SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test")), "NOBODY"),
+            SuperAdminChange(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test", SuperAdminQuestion("TITLE", "Bea Boss", "NO", "YES"))), "NOBODY", "SUBTITLE"),
             superAdminOffer(engine, ada, ada, "a1", listOf(ada, bea), "org1")!!.change,
         )
         assertEquals(null, superAdminOffer(engine, ada, ada, "b1", listOf(ada, bea), "org1")!!.change)
         assertEquals("no answer", null, superAdminOffer(CannedEngine(rules - "canChangeSuperAdmin"), ada, ada, "a1", listOf(ada, bea), "org1"))
+        assertEquals("nobody is offered without the question", null, superAdminOffer(CannedEngine(rules - "superAdminChangeQuestion"), ada, ada, "a1", listOf(ada, bea), "org1"))
         // An administrator here whose account is another company's is not among them (1.179.0, P796).
         val visitor = JsonObject(bea + ("organizationId" to JsonPrimitive("org2")))
-        assertEquals(SuperAdminChange(emptyList(), "NOBODY"), superAdminOffer(engine, ada, ada, "a1", listOf(ada, visitor), "org1")!!.change)
+        assertEquals(SuperAdminChange(emptyList(), "NOBODY", "SUBTITLE"), superAdminOffer(engine, ada, ada, "a1", listOf(ada, visitor), "org1")!!.change)
     }
-
-    private fun ready() = EditUserState.Ready(
-        summary = PersonState.Ready(ada, "Admin", "", "active", "—", "", ProfilePay.Hidden, emptyList(), false, 0, false),
-        stored = ada, person = ada, roster = listOf(ada, bea, left), storedRoster = listOf(ada, bea, left, visitor), members = null, level = "admin", isSelf = true,
-        viewerIsAdmin = true, ghost = false, superAdmin = true, canEdit = true, sections = EditUserSections(true, true, true, true, true, true, true),
-        canChangeLineManager = false, canWriteName = true, permissionRows = emptyList(), candidates = emptyList(), selectedLineManagerIds = emptyList(), hasNoLineManager = false,
-        lineManagerOptions = LineManagerOptions(required = false, allowsNoLineManager = true, noLineManagerLabel = "", noLineManagerHelp = ""),
-        outOfSyncMessage = null, repairLevel = null, allowance = AllowanceToggle("t", "d", "n", on = true), sensitive = SensitiveFields.HeldByAdmin("Held"), active = true,
-        lineManagerLockedMessage = "", adminLockedMessage = "", nameRefusedMessage = "", onlineOnlyMessage = "ONLINE ONLY", pendingSyncLabel = "", offline = false,
-        creatorUserId = "a1", canDelete = false,
-    )
 }

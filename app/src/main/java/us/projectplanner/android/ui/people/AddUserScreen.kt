@@ -163,6 +163,16 @@ internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, o
             dismissButton = { TextButton(onClick = actions::dismissSameName) { Text(ready.duplicateWords.cancel) } },
         )
     }
+    ready?.form?.former?.takeUnless { LocalAppLockCovering.current }?.let { offer ->
+        // RULEBOOK 1.59.0 §11 (web's Add User): both answers save; a tap outside or Back returns to the form.
+        AlertDialog(
+            onDismissRequest = actions::dismissFormer,
+            title = { Text(offer.title) },
+            text = { Text(offer.message, modifier = Modifier.testTag("$TAG.formerPerson.message")) },
+            confirmButton = { TextButton(onClick = { actions.answerFormer(link = true) }, modifier = Modifier.testTag("$TAG.formerPerson.link")) { Text(offer.link) } },
+            dismissButton = { TextButton(onClick = { actions.answerFormer(link = false) }, modifier = Modifier.testTag("$TAG.formerPerson.separate")) { Text(offer.keepSeparate) } },
+        )
+    }
 }
 
 @Composable
@@ -198,7 +208,7 @@ private fun WizardPage(ui: PageState<AddUserUi>, actions: AddUserActions, onClos
         stateItems(ui, TAG) { value ->
             val created = value.form.created
             if (created != null) {
-                item { Success(value, created, actions::sendEmailAgain, onClose) }
+                item { Success(value, created, actions, onClose) }
                 return@stateItems
             }
             item {
@@ -588,6 +598,7 @@ private fun AccessStep(ui: AddUserUi, actions: AddUserActions) {
                             }
                         },
                     )
+                    ui.leaveDaysError?.let { Text(it, fontSize = 12.sp, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$TAG.leaveDaysError")) }
                     Text(stringResource(R.string.add_user_leave_year_note), fontSize = 12.sp, color = PPInk.Ink2)
                 }
                 PlainToggleRow(stringResource(R.string.add_user_carries_over), stringResource(R.string.add_user_carries_over_note), f.leaveCarries, "$TAG.carriesOver") { on ->
@@ -818,7 +829,7 @@ private fun Footer(ui: AddUserUi, actions: AddUserActions) {
 }
 
 @Composable
-private fun Success(ui: AddUserUi, created: AddUserResult.Created, onSendAgain: () -> Unit, onClose: () -> Unit) {
+private fun Success(ui: AddUserUi, created: AddUserResult.Created, actions: AddUserActions, onClose: () -> Unit) {
     val f = ui.form
     val emailProblem = created.emailProblem
     val name = "${f.firstName} ${f.surname}".trim()
@@ -835,7 +846,7 @@ private fun Success(ui: AddUserUi, created: AddUserResult.Created, onSendAgain: 
             else -> Text(stringResource(R.string.add_user_success_invite, f.email.trim().lowercase()), fontSize = 14.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
         }
         if (created.unsent != null) {
-            TextButton(onClick = onSendAgain, enabled = !f.resending && ui.online, modifier = Modifier.heightIn(min = 48.dp).testTag("$TAG.success.sendAgain")) {
+            TextButton(onClick = actions::sendEmailAgain, enabled = !f.resending && ui.online, modifier = Modifier.heightIn(min = 48.dp).testTag("$TAG.success.sendAgain")) {
                 Text(stringResource(if (f.resending) R.string.add_user_success_sending else R.string.add_user_success_send_again), fontWeight = FontWeight.SemiBold)
             }
         }
@@ -844,6 +855,15 @@ private fun Success(ui: AddUserUi, created: AddUserResult.Created, onSendAgain: 
                 stringResource(R.string.add_user_success_not_saved, name, it), fontSize = 14.sp, color = PPInk.Red,
                 textAlign = TextAlign.Center, modifier = Modifier.testTag("$TAG.success.notSaved"),
             )
+        }
+        created.notLinked?.let {
+            Text(
+                it.why, fontSize = 14.sp, color = PPInk.Red,
+                textAlign = TextAlign.Center, modifier = Modifier.testTag("$TAG.success.notLinked"),
+            )
+            TextButton(onClick = actions::linkAgain, enabled = !f.linking && ui.online, modifier = Modifier.heightIn(min = 48.dp).testTag("$TAG.success.linkAgain")) {
+                Text(if (f.linking) stringResource(R.string.add_user_success_linking) else it.offer.link, fontWeight = FontWeight.SemiBold)
+            }
         }
         Spacer(Modifier.height(12.dp))
         val shape = RoundedCornerShape(15.dp)

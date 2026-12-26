@@ -24,6 +24,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.offline.LocalSignOutQueue
 
 /**
@@ -45,6 +46,7 @@ fun SigningOutCover() {
 /** The moment between the lock letting go and the sign-in page. [OpeningScreen] would say "Opening your organisation…". */
 @Composable
 fun SigningOutScreen() {
+    DarkStatusBarIconsWhile(true)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.testTag("signingOut.page"), contentAlignment = Alignment.Center) { SigningOutSpinner() }
     }

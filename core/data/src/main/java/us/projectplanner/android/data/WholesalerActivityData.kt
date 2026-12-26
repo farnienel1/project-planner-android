@@ -22,7 +22,7 @@ import us.projectplanner.android.rulebook.canViewMaterialOrderHistory
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.flag
-import us.projectplanner.android.rulebook.jobIdQueryValues
+import us.projectplanner.android.rulebook.jobRecordRowsOfEach
 import us.projectplanner.android.rulebook.materialSendLineTexts
 import us.projectplanner.android.rulebook.parseMaterialSendRecords
 import us.projectplanner.android.rulebook.personSignatureName
@@ -179,7 +179,7 @@ class WholesalerActivityData(
         val lines = sent.map { r -> (r["lines"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty() }
         val texts = ArrayDeque(engine.materialSendLineTexts(lines.flatten()) ?: return unavailable)
         val jobRows = (s.jobs as? Live.Rows)?.items.orEmpty()
-        val jobs = jobLabels(sent.mapNotNull { it.text("projectId") }.distinct(), jobRows) ?: return unavailable
+        val jobs = jobsOfRecords(engine, sent.mapNotNull { it.text("projectId") }.distinct(), jobRows)?.mapValues { jobLabel(it.value) } ?: return unavailable
         val orderers = s.orderers ?: return unavailable
         val history = sent.mapIndexed { i, record ->
             WholesalerSend(
@@ -210,18 +210,7 @@ class WholesalerActivityData(
         return times.zip(days) { at, day -> SentMoment(at, day, ago.getValue(day)) }
     }
 
-    /** "J-1 · Site" for each job id, a job found by any spelling of its id (`jobIdQueryValues`, iOS `JobKeys`). */
-    private suspend fun jobLabels(ids: List<String>, jobs: List<JsonObject>): Map<String, String>? {
-        val byId = jobs.associateBy { it.text("id") }
-        val labels = LinkedHashMap<String, String>()
-        ids.forEach { id ->
-            val values = engine.jobIdQueryValues(listOf(id)) ?: return null
-            val job = values.firstNotNullOfOrNull(byId::get) ?: return@forEach
-            labels[id] = jobLabel(job)
-        }
-        return labels
-    }
-
+    /** "J-1 · Site". */
     private fun jobLabel(job: JsonObject) = "${job.text("jobNumber").orEmpty()} · ${job.text("siteName").orEmpty()}"
 
     /**
@@ -238,4 +227,20 @@ class WholesalerActivityData(
     }
 
     private fun JsonObject.ms(name: String): Long? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toDoubleOrNull()?.toLong()
+}
+
+/**
+ * The job behind each of [ids], the `projectId`s stored on orders: the job with that very id, else the one whose record it is
+ * (`jobRecordRows`: any spelling of its id, and the id an older iPhone worked out for it). An id of no job is left out. Null
+ * when the engine had no answer.
+ */
+internal suspend fun jobsOfRecords(engine: RulebookEngine, ids: List<String>, jobs: List<JsonObject>): Map<String, JsonObject>? {
+    val byId = jobs.associateBy { it.text("id") }
+    val found = HashMap<String, JsonObject>()
+    ids.forEach { id -> byId[id]?.let { found[id] = it } }
+    val left = ids.filterNot(found::containsKey)
+    if (left.isEmpty() || jobs.isEmpty()) return found
+    val rows = engine.jobRecordRowsOfEach(left.map { JsonObject(mapOf("projectId" to JsonPrimitive(it))) }, jobs.map { it.text("id").orEmpty() }) ?: return null
+    jobs.zip(rows).forEach { (job, mine) -> mine.forEach { row -> row.text("projectId")?.let { found.putIfAbsent(it, job) } } }
+    return found
 }
