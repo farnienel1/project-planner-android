@@ -1101,6 +1101,18 @@ class TransactionWriter internal constructor(
     /** The document at [path] as rulebook JSON, or null when it is missing. */
     fun read(path: String): JsonObject? = scope.read(path)
 
+    /**
+     * [read] of a document the security rules may refuse this person by now (it is gone, or no longer theirs): null as well when [refused]
+     * says so of the read's error code. Any other failure ends the transaction as in [read].
+     */
+    suspend fun readUnless(path: String, refused: suspend (String) -> Boolean): JsonObject? = try {
+        scope.read(path)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (refused(sink.errorCode(e) ?: throw e)) null else throw e
+    }
+
     /** [WriteSink.timestamp] to the nanosecond: a stored instant written back exactly as it was read ([StoredRows]). */
     fun timestamp(seconds: Long, nanoseconds: Int): Any = sink.timestamp(seconds, nanoseconds)
 

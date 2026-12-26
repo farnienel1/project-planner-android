@@ -28,7 +28,6 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.applyEmploymentTypeChange
 import us.projectplanner.android.rulebook.canChangePersonPay
 import us.projectplanner.android.rulebook.canManageOperatives
-import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.employmentEffectiveLabel
 import us.projectplanner.android.rulebook.employmentTypeNotChosen
@@ -158,7 +157,7 @@ internal fun rateHistory(engine: RulebookEngine, listener: PlannedListener, sess
 internal suspend fun rateHistoryPlan(engine: RulebookEngine, session: Session, id: String, users: Live, operatives: Live?, privatePay: Boolean?): RateHistoryPlan? {
     val roster = (users as? Live.Rows)?.items ?: return null
     val person = roster.firstOrNull { it.text("id") == id } ?: return null
-    if (privatePay == null || engine.canViewPersonPay(session.user, person, roster, "profile") != true) return null
+    if (privatePay == null || engine.maySeePayOf(session, person, roster, "profile") != true) return null
     fun ids(row: JsonObject) = JsonObject(listOf("id", "email", "formerUserIds").mapNotNull { key -> row[key]?.let { key to it } }.toMap())
     val rows = (operatives as? Live.Rows)?.items.orEmpty().map { JsonObject(mapOf("id" to (it["id"] ?: JsonNull), "email" to (it["email"] ?: JsonNull))) }
     val filed = engine.personRateHistoryIds(ids(person), rows, roster.map(::ids)) ?: return null

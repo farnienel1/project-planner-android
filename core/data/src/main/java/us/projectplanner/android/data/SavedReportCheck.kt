@@ -5,8 +5,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.OvertimeReadState
@@ -54,7 +56,7 @@ internal const val REPORT_READS_WAIT_MS = 10_000L
  * One visit of a page with saved reports: [waited] turns true once that wait is over, counted from when the page opened, however
  * often it asks for its lists again meanwhile.
  */
-internal class ReportVisit(val waited: StateFlow<Boolean>) {
+internal class ReportVisit(val waited: StateFlow<Boolean>, val savedReports: StateFlow<SavedReportsWait> = MutableStateFlow(SavedReportsWait())) {
     private var answered: ReportEvidence? = null
 
     /**
@@ -70,13 +72,41 @@ internal class ReportVisit(val waited: StateFlow<Boolean>) {
     }
 }
 
-/** [page] for one visit ([ReportVisit]); the wait stops with the page. */
-internal fun <T> visitWithReports(page: (ReportVisit) -> Flow<T>): Flow<T> = channelFlow {
+/**
+ * [page] for one visit ([ReportVisit]); the waits stop with the page. [asks]: one more each time somebody presses Try again
+ * ([askRounds]), when the list of saved reports itself is read anew ([ReportVisit.savedReports]).
+ */
+internal fun <T> visitWithReports(asks: Flow<Int> = flowOf(0), page: (ReportVisit) -> Flow<T>): Flow<T> = channelFlow {
     val waited = MutableStateFlow(false)
     val wait = launch { delay(REPORT_READS_WAIT_MS); waited.value = true }
-    page(ReportVisit(waited)).collect { send(it) }
+    val savedReports = MutableStateFlow(SavedReportsWait())
+    val again = launch {
+        asks.collectLatest { round ->
+            savedReports.value = SavedReportsWait(round)
+            delay(REPORT_READS_WAIT_MS)
+            savedReports.value = SavedReportsWait(round, over = true)
+        }
+    }
+    page(ReportVisit(waited, savedReports)).collect { send(it) }
     wait.cancel()
+    again.cancel()
 }
+
+/** The reading of the list of saved reports a page is in: its [round] (0 as the page opens, one more on each Try again), and whether its wait is [over]. */
+internal data class SavedReportsWait(val round: Int = 0, val over: Boolean = false) {
+    /**
+     * `reportsState` of `overtimeGenerateReady`, from what the page last [read]: its answer counts in its own round only, and what has
+     * not answered once the wait is over was not read (web `usePersonOvertime`).
+     */
+    fun state(read: SavedReportsRead?): OvertimeReadState = when {
+        read != null && read.round == round && read.state != OvertimeReadState.Reading -> read.state
+        over -> OvertimeReadState.Failed
+        else -> OvertimeReadState.Reading
+    }
+}
+
+/** How far the list of saved reports had come ([readState]) in the [round] it was asked for in. */
+internal data class SavedReportsRead(val round: Int, val state: OvertimeReadState)
 
 /** A page's load with its [evidence] as [visit] has it. */
 internal fun <T> Flow<PayLoad<T>>.checkedOn(visit: ReportVisit, evidence: (T) -> ReportEvidence, with: (T, ReportEvidence) -> T): Flow<PayLoad<T>> =

@@ -478,7 +478,7 @@ class OvertimeController(
     private fun saveReport() = run {
         val p = ready() ?: return@run null
         val visit = visits
-        val made = actions.generateReport(p, onScreen = { visit == visits })
+        val made = actions.generateReport(p, personChoices.value, onScreen = { visit == visits })
         // Guide §4 `timesheetSaved`: the overtime report is saved (iOS `generateReport`).
         Feedback.play(FeedbackOutcomes.overtime(made.result, FeedbackEvent.TIMESHEET_SAVED))
         say(message(made.result, OvertimeMessage.Kind.ReportSaved))

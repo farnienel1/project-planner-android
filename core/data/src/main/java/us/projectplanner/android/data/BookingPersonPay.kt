@@ -102,7 +102,7 @@ class BookingPersonPay(private val engine: RulebookEngine, private val reader: D
         val people = bookingPersonInputFromRoster(folded, operatives)
         val accountId = (engine.resolveBookingPerson(operativeId, people) ?: return null).text("accountId") ?: return null
         val person = folded.firstOrNull { it.text("id") == accountId } ?: return null
-        if (engine.canViewPersonPay(viewer, person, users, "profile") != true) return null
+        if (engine.canViewPersonPay(viewer, person, users, "profile", organizationId, viewerCompany) != true) return null
         val own = if (accountId == viewer.text("id")) viewerCompany else homeOrganizationOf(person)
         val pay = storedPay(engine, reader, organizationId, person, own)
         if (pay == StoredPay.NoAnswer) return null

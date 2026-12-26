@@ -25,7 +25,6 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canManageOperatives
-import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.employmentTypeNotChosen
 import us.projectplanner.android.rulebook.employmentTypeNotSetLabel
@@ -299,7 +298,7 @@ class PeopleData(
      */
     val rosterLists: Flow<PeopleState> = lists
 
-    private val finder = PeopleFinder(engine, session.organizationId, session.user)
+    private val finder = PeopleFinder(engine, session.organizationId, session.user, homeOrganizationOf(session.userDocument))
 
     /** What the Operatives or Managers page shows for the newest of [asks]: the search box, then the filter sheet ([PeopleFinder]). */
     fun roster(asks: Flow<PeopleAsk>): Flow<PeopleAnswer> = find(rosterLists, asks, manageUsers = false)
@@ -555,7 +554,7 @@ class PeopleData(
         val own = ownCompanyOf(session, subject)
         // Their pay is on this company's profile with the switch off too when their own company is another one (1.189.0).
         val kept = engine.payKeptInCompanyProfile(session.organizationId, own, switch as? Boolean ?: return PayKey.RulesUnavailable)
-        return when (if (kept == true) engine.canViewPersonPay(session.user, subject, rows.items, "profile") else kept) {
+        return when (if (kept == true) engine.maySeePayOf(session, subject, rows.items, "profile") else kept) {
             null -> PayKey.RulesUnavailable
             false -> PayKey.None
             true -> PayKey.Read(
@@ -589,7 +588,7 @@ class PeopleData(
         val own = ownCompanyOf(session, person)
         val visitor = engine.ownCompanyIsAnother(session.organizationId, own) ?: return unavailable
         val pay: ProfilePay = when {
-            engine.canViewPersonPay(session.user, person, users.items, "profile") ?: return unavailable -> {
+            engine.maySeePayOf(session, person, users.items, "profile") ?: return unavailable -> {
                 val switch = if (privatePay == Waiting) null else privatePay as? Boolean ?: return unavailable
                 val kept = engine.payKeptInCompanyProfile(session.organizationId, own, switch == true) ?: return unavailable
                 if (switch == null || profileRead is PayProfileRead.Loading) ProfilePay.Loading

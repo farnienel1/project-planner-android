@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -148,11 +149,14 @@ internal data class PersonBalanceAccess(
             engine: RulebookEngine,
             teamViewer: JsonObject,
             payViewer: JsonObject,
+            /** The open company, and the one the viewer's own account names ([homeOrganizationOf]). */
+            organizationId: String,
+            viewerCompany: JsonElement?,
             person: JsonObject,
             account: JsonObject?,
             users: List<JsonObject>,
         ): PersonBalanceAccess? {
-            val shows = engine.canViewPersonPay(payViewer, person, users, "profile") ?: return null
+            val shows = engine.canViewPersonPay(payViewer, person, users, "profile", organizationId, viewerCompany) ?: return null
             if (account == null) return PersonBalanceAccess(null, null, shows)
             val id = account.text("id") ?: return null
             val former = (account["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()
@@ -306,7 +310,9 @@ class PersonLeaveData(
         val team = LeaveTeam.of(engine, session, viewer.viewer, users.items, operatives.items) ?: return Access.RulesUnavailable
         val person = (find(personId, team, users.items) ?: return Access.RulesUnavailable).person ?: return Access.NotOpenable
         val account = users.items.firstOrNull { it.text("id") == personId }
-        return PersonBalanceAccess.of(engine, team.viewer, session.user, person, account, users.items)?.let(Access::Open) ?: Access.RulesUnavailable
+        return PersonBalanceAccess.of(
+            engine, team.viewer, session.user, session.organizationId, homeOrganizationOf(session.userDocument), person, account, users.items,
+        )?.let(Access::Open) ?: Access.RulesUnavailable
     }
 
     override val asked: Flow<Unit>? get() = org.asked

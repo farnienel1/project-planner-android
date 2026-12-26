@@ -83,8 +83,8 @@ data class OvertimeCardView(
     val decisions: JsonObject,
 )
 
-/** A button's readiness: `overtimeSubmitReady` / `overtimeGenerateReady`. */
-data class OvertimeReadiness(val ready: Boolean, val message: String?, val bookingIds: List<String> = emptyList())
+/** A button's readiness: `overtimeSubmitReady` / `overtimeGenerateReady`. [retry]: "Try again" stands beside [message]. */
+data class OvertimeReadiness(val ready: Boolean, val message: String?, val bookingIds: List<String> = emptyList(), val retry: Boolean = false)
 
 /** The whole page as drawn for the current choices. */
 data class OvertimeView(
@@ -159,7 +159,8 @@ class OvertimeChoices(private val engine: RulebookEngine) {
             val requestLines = page.lines.filter { it.mode == OvertimeWork.REQUEST }.map { it.line }
             if (requestLines.isNotEmpty()) submit = readiness(engine.overtimeSubmitReady(requestLines, choices) ?: return null)
             val ready = readiness(
-                engine.overtimeGenerateReady(page.lines.map { it.line }, page.hasLineManager, choices, page.reports.map { it.report }) ?: return null,
+                engine.overtimeGenerateReady(page.lines.map { it.line }, page.hasLineManager, choices, page.reports.map { it.report }, page.reportsState)
+                    ?: return null,
             )
             generate = if (page.stillReading) OvertimeReadiness(ready = false, message = null) else ready
         }
@@ -362,6 +363,7 @@ class OvertimeChoices(private val engine: RulebookEngine) {
         ready = row.bool("ready"),
         message = row.text("message"),
         bookingIds = (row["bookingIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
+        retry = row.bool("retry"),
     )
 
     private fun JsonObject.bool(name: String) = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true

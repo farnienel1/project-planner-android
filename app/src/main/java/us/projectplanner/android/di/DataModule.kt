@@ -40,6 +40,8 @@ import us.projectplanner.android.data.FirebaseAccountDeletionBackend
 import us.projectplanner.android.data.FirebaseInviteEmailSender
 import us.projectplanner.android.data.BookingCancelledNotifier
 import us.projectplanner.android.data.FirestoreOvertimeRecords
+import us.projectplanner.android.data.FirestoreSavedOvertimeReads
+import us.projectplanner.android.data.SavedOvertimeReads
 import us.projectplanner.android.data.OvertimeReopenNotifier
 import us.projectplanner.android.data.and
 import us.projectplanner.android.data.BookingEditor
@@ -469,6 +471,10 @@ object DataModule {
         rows = notices,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     )
+
+    /** A person's saved overtime reports from the server, read again right before Generate overtime report makes another. */
+    @Provides @Singleton
+    fun provideSavedOvertimeReads(): SavedOvertimeReads = FirestoreSavedOvertimeReads(Firebase.firestore)
 
     /**
      * The overtime reopen notice (RULEBOOK §25; iOS `notifyOvertimeLineReopened`): after a confirmed booking edit, delete

@@ -52,8 +52,6 @@ import us.projectplanner.android.rulebook.canViewPayeClaims
 import us.projectplanner.android.rulebook.canWritePayeClaim
 import us.projectplanner.android.rulebook.capitalizeTimesheetWeekday
 import us.projectplanner.android.rulebook.claimEvidenceCountText
-import us.projectplanner.android.rulebook.canViewPeoplePay
-import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.exportedTimesheetHistorySubjects
 import us.projectplanner.android.rulebook.flag
@@ -1265,7 +1263,7 @@ class PayData(
         val waiting = listed.filter { it.bucket == "awaiting" || it.bucket == "signed" }
         // Everybody together, not a question to the rules for each person (known issue #1421).
         val moneyOf = (exportedSheets.map { it.second } + waiting.map { it.personId }).distinct()
-        val mayPay = engine.canViewPeoplePay(session.user, moneyOf.map { b.user(it) ?: JsonObject(mapOf("id" to JsonPrimitive(it))) }, b.users, "timesheetReview")
+        val mayPay = engine.maySeePayOfEach(session, moneyOf.map { b.user(it) ?: JsonObject(mapOf("id" to JsonPrimitive(it))) }, b.users, "timesheetReview")
             ?: return unavailable
         val paid = moneyOf.filterIndexed { i, _ -> mayPay[i] }.toSet()
         val byDocument = sheets.associateBy { it.documentId }
@@ -1704,7 +1702,7 @@ class PayData(
         documentId: String, personId: String, startDayKey: String?, endDayKey: String?, noneStored: AtomicBoolean,
     ): Flow<PayLoad<SheetDetail>> = base.then { b ->
         val person = b.user(personId) ?: if (personId == session.uid) session.user else JsonObject(mapOf("id" to JsonPrimitive(personId)))
-        val payVisible = engine.canViewPersonPay(session.user, person, b.users, "timesheetReview") ?: return@then flowOf(PayLoad.RulesUnavailable)
+        val payVisible = engine.maySeePayOf(session, person, b.users, "timesheetReview") ?: return@then flowOf(PayLoad.RulesUnavailable)
         val selfSigned = selfSigned(listOf(person), b.organization)?.single() ?: return@then flowOf(PayLoad.RulesUnavailable)
         val revision = engine.parseTimesheetRevisionDocId(documentId)?.get("revision")?.let { (it as? JsonPrimitive)?.intOrNull } ?: 0
         val revisionLabel = engine.timesheetRevisionLabel(revision) ?: return@then flowOf(PayLoad.RulesUnavailable)

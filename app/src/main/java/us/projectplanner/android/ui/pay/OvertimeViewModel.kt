@@ -17,6 +17,7 @@ import us.projectplanner.android.data.OvertimeChoices
 import us.projectplanner.android.data.OvertimeWork
 import us.projectplanner.android.data.PayData
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SavedOvertimeReads
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
@@ -36,6 +37,7 @@ class OvertimeViewModel @Inject constructor(
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
     private val cancelled: BookingCancelledNotifier,
+    private val savedReports: SavedOvertimeReads,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
@@ -61,7 +63,7 @@ class OvertimeViewModel @Inject constructor(
         )
         val pay = PayData(engine, org, shared.listener, session, scope, platformConfig = shared.platformConfigSnapshots)
         val work = OvertimeWork(engine, pay, org, shared.listener, session)
-        val actions = OvertimeActions(engine, session, writer, records, offlineGate, connectivity.isOnline, cancelled = cancelled)
+        val actions = OvertimeActions(engine, session, writer, records, offlineGate, connectivity.isOnline, cancelled = cancelled, savedReports = savedReports)
         return OvertimeController(engine, OvertimeChoices(engine), actions, scope, work.page(person, start, end), connectivity.isOnline)
             .also {
                 opened = key

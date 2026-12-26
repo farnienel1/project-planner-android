@@ -11,6 +11,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canViewPeoplePay
+import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.parsePayProfiles
 import us.projectplanner.android.rulebook.personPayProfileIds
@@ -37,6 +39,17 @@ enum class OtherCompanyPayUnread {
  */
 internal fun ownCompanyOf(session: Session, person: JsonObject): JsonElement? =
     homeOrganizationOf(if (person.text("id") == session.uid) session.userDocument else person)
+
+/**
+ * `canViewPersonPay` for the person signed in, in the open company: every page asks here, so that none leaves out which company their
+ * own account names (1.198.0). [context]: "profile" or "timesheetReview". Null: no answer.
+ */
+internal suspend fun RulebookEngine.maySeePayOf(session: Session, person: JsonObject, roster: List<JsonObject>, context: String): Boolean? =
+    canViewPersonPay(session.user, person, roster, context, session.organizationId, homeOrganizationOf(session.userDocument))
+
+/** [maySeePayOf] for each of [people], in order. */
+internal suspend fun RulebookEngine.maySeePayOfEach(session: Session, people: List<JsonObject>, roster: List<JsonObject>, context: String): List<Boolean>? =
+    canViewPeoplePay(session.user, people, roster, context, session.organizationId, homeOrganizationOf(session.userDocument))
 
 /** Those of [people] whose own company is not the open one (`ownCompanyIsAnother`, asked once per company). Null: no answer. */
 internal suspend fun RulebookEngine.visitorsAmong(session: Session, people: List<JsonObject>): List<JsonObject>? {

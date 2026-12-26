@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -93,7 +94,14 @@ private const val PENDING = "pending"
  * lists", 1.178.0): `peopleSearch`, `peopleFilter`, `peopleFilterLine`. iOS: `ManageOperativesSearch`,
  * `operativeUserPassesTextFilter`, `ManagersView.filteredManagers`. Kotlin gathers what they look at and decides nothing.
  */
-internal class PeopleFinder(private val engine: RulebookEngine, private val organizationId: String, private val viewer: JsonObject) {
+internal class PeopleFinder(
+    private val engine: RulebookEngine,
+    /** The open company. */
+    private val organizationId: String,
+    private val viewer: JsonObject,
+    /** The company the viewer's own account names ([homeOrganizationOf]). */
+    private val viewerCompany: JsonElement?,
+) {
     /** The people of [rows] (one tab of one list) that [ask] finds: the search first, then the filter over what it found. */
     suspend fun find(rows: List<RosterRow>, ask: PeopleAsk, sheet: PeopleFilterSheet?, facts: FilterFacts): FoundPeople {
         val searched = ask.search?.let { query -> pick(rows, FilterFacts.NotNeeded) { engine.peopleSearch(it, query) } ?: return FoundPeople.RulesUnavailable } ?: rows
@@ -146,7 +154,7 @@ internal class PeopleFinder(private val engine: RulebookEngine, private val orga
      */
     suspend fun payShown(people: List<JsonObject>, users: List<JsonObject>): List<JsonObject>? {
         val roster = users.map { row -> JsonObject(ROSTER.mapNotNull { key -> row[key]?.let { key to it } }.toMap()) }
-        val shown = engine.canViewPeoplePay(viewer, people, roster, "profile") ?: return null
+        val shown = engine.canViewPeoplePay(viewer, people, roster, "profile", organizationId, viewerCompany) ?: return null
         return people.filterIndexed { i, _ -> shown[i] }
     }
 
