@@ -106,8 +106,19 @@ class SessionRepositoryTest {
     @Test fun aLockedCompanySignsThePersonOutWithItsOwnWordsBeforeAnyOtherGate() = runTest(timeout = 60.seconds) {
         docs["users/alice-uid"] = found("organizationId" to "orgA", "isActive" to false)
         org("orgA", "Acme Build", "trialAccessBlocked" to true, "trialAccessBlockedMessage" to "Call the office.", "billing" to mapOf("status" to "canceled"))
-        assertEquals(SessionGate.TrialBlocked("Call the office."), repo.open(alice))
+        assertEquals(SessionGate.TrialBlocked("Call the office.", "orgA"), repo.open(alice))
         assertEquals(SessionRepository.SwitchCheck.Refused("Call the office."), repo.switchCheck("alice-uid", "orgA"))
+        // Whether she stays signed in is whether she has another company.
+        listed = QueryRead.Found(listOf("orgA" to (docs.getValue("organizations/orgA") as DocumentRead.Found).data))
+        assertEquals(false, memberships.belongsElsewhere("alice-uid", "orgA"))
+        store.setOwner("alice-uid")
+        store.rememberOrganization("orgA")
+        docs["users/alice-uid"] = found("organizationId" to "orgB", *accepted)
+        org("orgB", "Bright Co")
+        listed = QueryRead.Found(listOf("orgA", "orgB").map { it to (docs.getValue("organizations/$it") as DocumentRead.Found).data })
+        assertEquals(SessionGate.TrialBlocked("Call the office.", "orgA"), repo.open(alice))
+        assertEquals(true, memberships.belongsElsewhere("alice-uid", "orgA"))
+        assertEquals(SessionRepository.SwitchCheck.Allowed("orgB"), repo.switchCheck("alice-uid", "orgB"))
     }
 
     @Test fun onlyThePersonsFirstTrialOpens() = runTest(timeout = 60.seconds) {
@@ -116,7 +127,7 @@ class SessionRepositoryTest {
         org("orgB", "Second Trial", "isTrial" to true, "createdAt" to Timestamp(1_750_000_000L, 0))
         listed = QueryRead.Found(listOf("orgA", "orgB").map { it to (docs.getValue("organizations/$it") as DocumentRead.Found).data })
         val blocked = "Email info@projectplanner.us to unlock this organisation."
-        assertEquals(SessionGate.TrialBlocked(blocked), repo.open(alice))
+        assertEquals(SessionGate.TrialBlocked(blocked, "orgB"), repo.open(alice))
         assertEquals(SessionRepository.SwitchCheck.Refused(blocked), repo.switchCheck("alice-uid", "orgB"))
         assertEquals(SessionRepository.SwitchCheck.Allowed("orgA"), repo.switchCheck("alice-uid", "orgA"))
     }
@@ -156,7 +167,7 @@ class SessionRepositoryTest {
         docs["organizations/orgB"] = DocumentRead.Failed(IllegalStateException("offline"))
         // The probe failed (unknown), so orgB is kept. orgB is not her home company: her rights there need its
         // document (`organizationOpenDecision`, `organizationSessionUser`), which couldn't be read, so nothing is guessed.
-        assertEquals(SessionGate.Unreadable, repo.open(alice))
+        assertEquals(SessionGate.Unreadable("orgB"), repo.open(alice))
         assertEquals("orgB", store.rememberedOrganizationId())
     }
 
@@ -187,12 +198,12 @@ class SessionRepositoryTest {
         docs["users/alice-uid"] = found("organizationId" to "orgA")
         org("orgA", "Acme Build")
         // orgGone's probe is "unknown" (missing document), so the rulebook keeps it, as iOS does: "Organization not found".
-        assertEquals(SessionGate.OrganizationNotFound, repo.open(alice))
+        assertEquals(SessionGate.OrganizationNotFound("orgGone"), repo.open(alice))
     }
 
     @Test fun aMissingHomeOrganisationDocumentIsNotFound() = runTest(timeout = 60.seconds) {
         docs["users/alice-uid"] = found("organizationId" to "orgGone")
-        assertEquals(SessionGate.OrganizationNotFound, repo.open(alice))
+        assertEquals(SessionGate.OrganizationNotFound("orgGone"), repo.open(alice))
     }
 
     @Test fun deactivatedWinsEvenWhenTheOrganisationCantBeRead() = runTest(timeout = 60.seconds) {
@@ -218,7 +229,7 @@ class SessionRepositoryTest {
 
     @Test fun anUnreadableAccountIsNotGuessed() = runTest(timeout = 60.seconds) {
         docs["users/alice-uid"] = DocumentRead.Failed(IllegalStateException("offline, nothing cached"))
-        assertEquals(SessionGate.Unreadable, repo.open(alice))
+        assertEquals(SessionGate.Unreadable(), repo.open(alice))
     }
 
     // Switch organisation (parity A8).

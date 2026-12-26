@@ -52,6 +52,7 @@ import us.projectplanner.android.ui.auth.SignInViewModel
 import us.projectplanner.android.data.SignedInUser
 import us.projectplanner.android.ui.gates.AccountDeactivatedGate
 import us.projectplanner.android.ui.gates.AccountUnreadableScreen
+import us.projectplanner.android.ui.gates.CompanyClosedGate
 import us.projectplanner.android.ui.gates.NoOrganisationGate
 import us.projectplanner.android.ui.gates.OrganizationDeletedGate
 import us.projectplanner.android.ui.gates.SubscriptionLapsedGate
@@ -129,7 +130,8 @@ import us.projectplanner.android.ui.nav.saysWhatFailedOnTab
  * Each gate's Switch organisation opens the switcher (parity A8); a switch reopens the session, so every gate runs again.
  *
  * A locked company, or the person's second trial (`trialLoginBlockMessage`, P13), comes before them all: it signs the
- * person out and the sign-in page says why, as iOS `rejectTrialBlockedOrganizationIfNeeded`.
+ * person out and the sign-in page says why, as iOS `rejectTrialBlockedOrganizationIfNeeded`. Somebody who belongs to another
+ * company too stays signed in and gets the sentence with Switch organisation ([CompanyClosedGate]).
  */
 @Composable
 fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
@@ -246,7 +248,13 @@ internal fun SignedInApp(
 private fun SignedInScreens(s: SessionUi.SignedIn, viewModel: SessionViewModel, sync: OfflineSyncViewModel) {
     when (val gate = s.gate) {
         SessionGate.RulesUnavailable -> EngineFailedScreen(onRetry = viewModel::retry)
-        SessionGate.Unreadable -> AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
+        is SessionGate.Unreadable -> when (val company = gate.organizationId) {
+            null -> AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
+            // The company could not be read, or refuses them: another of theirs can be opened instead.
+            else -> GateWithSwitch(s.user, gate, company) { switch, _ ->
+                AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut, onSwitch = switch.takeIf { belongsElsewhere(s.user.uid, company) == true })
+            }
+        }
         // RULEBOOK §14 (P265): the rulebook's words when another company may not be opened, with Try again, and
         // Switch organisation so a person offline with a remembered other company can go back to another one.
         is SessionGate.OrganizationRefused -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, _ ->
@@ -254,24 +262,27 @@ private fun SignedInScreens(s: SessionUi.SignedIn, viewModel: SessionViewModel, 
         }
         // iOS shows the deactivated company's list without that company (`excludedOrganizationId`).
         is SessionGate.Deactivated -> GateWithSwitch(s.user, gate, gate.organizationId, excludedId = gate.organizationId) { switch, delete ->
-            val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others")
-            LaunchedEffect(others) { others.load(s.user.uid, gate.organizationId) }
-            val hasOther by others.hasOther.collectAsStateWithLifecycle()
-            AccountDeactivatedGate(hasOther, onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
+            AccountDeactivatedGate(belongsElsewhere(s.user.uid, gate.organizationId), onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
         }
         // RULEBOOK §20: Sign out, and Switch organisation, only; never Delete my account (iOS `showsDeleteAccount: false`).
         is SessionGate.OrganizationDeleted -> GateWithSwitch(s.user, gate, gate.organizationId, activeName = gate.organizationName) { switch, _ ->
-            val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others")
-            LaunchedEffect(others) { others.load(s.user.uid, gate.organizationId) }
-            val hasOther by others.hasOther.collectAsStateWithLifecycle()
-            OrganizationDeletedGate(gate.organizationName, gate.message, hasOther, onSwitch = switch, onSignOut = viewModel::signOut)
+            OrganizationDeletedGate(
+                gate.organizationName, gate.message, belongsElsewhere(s.user.uid, gate.organizationId), onSwitch = switch, onSignOut = viewModel::signOut,
+            )
         }
         is SessionGate.SubscriptionLapsed -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, delete ->
             SubscriptionLapsedGate(gate.message, onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
         }
-        // The session signs this person out and says why on the sign-in page (`SessionViewModel`); never drawn.
-        is SessionGate.TrialBlocked -> OpeningScreen()
-        SessionGate.OrganizationNotFound -> OrganizationNotFoundScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut)
+        // Only for somebody with another company: anybody else is signed out and told why there (`SessionViewModel`).
+        is SessionGate.TrialBlocked -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, _ ->
+            CompanyClosedGate(gate.message, onSwitch = switch, onSignOut = viewModel::signOut)
+        }
+        // The company that is not there is left off the list, as the deactivated one is.
+        is SessionGate.OrganizationNotFound -> GateWithSwitch(s.user, gate, gate.organizationId, excludedId = gate.organizationId) { switch, _ ->
+            OrganizationNotFoundScreen(
+                onRetry = viewModel::retry, onSignOut = viewModel::signOut, onSwitch = switch.takeIf { belongsElsewhere(s.user.uid, gate.organizationId) == true },
+            )
+        }
         SessionGate.NoOrganization -> GateWithSwitch(s.user, gate, null) { switch, delete ->
             NoOrganisationGate(onSwitch = switch, onSignOut = viewModel::signOut, onDelete = delete)
         }
@@ -290,6 +301,18 @@ private fun SignedInScreens(s: SessionUi.SignedIn, viewModel: SessionViewModel, 
 }
 
 /**
+ * Whether the person belongs to a company other than the gate's, [organizationId] ([OtherOrganisationsViewModel]); null while
+ * that is read. Inside a [GateWithSwitch], whose scope its view model lives in.
+ */
+@Composable
+private fun belongsElsewhere(uid: String, organizationId: String): Boolean? {
+    val others: OtherOrganisationsViewModel = hiltViewModel(key = "gate.others")
+    LaunchedEffect(others) { others.load(uid, organizationId) }
+    val hasOther by others.hasOther.collectAsStateWithLifecycle()
+    return hasOther
+}
+
+/**
  * The view-model scope of a gate that offers Switch organisation ([GateWithSwitch]): the person, the gate and its
  * organisation. Null for any other screen.
  */
@@ -298,6 +321,9 @@ private fun gateScopeKey(uid: String, gate: SessionGate): String? = when (gate) 
     is SessionGate.OrganizationDeleted -> "deleted/${gate.organizationId}"
     is SessionGate.SubscriptionLapsed -> "lapsed/${gate.organizationId}"
     is SessionGate.OrganizationRefused -> "refused/${gate.organizationId}"
+    is SessionGate.TrialBlocked -> "closed/${gate.organizationId}"
+    is SessionGate.OrganizationNotFound -> "notFound/${gate.organizationId}"
+    is SessionGate.Unreadable -> gate.organizationId?.let { "unreadable/$it" }
     SessionGate.NoOrganization -> "noOrganisation/"
     is SessionGate.LegalTerms -> "legalTerms/${gate.session.organizationId}"
     else -> null

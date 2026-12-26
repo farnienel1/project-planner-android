@@ -66,11 +66,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
 
 /**
- * A plain gate: a message, optional Try again, and Sign Out. Used for "Organisation not found" (iOS shows it as its
- * error line, with no gate view of its own). The iPhone's gate views are below.
+ * A plain gate: a message, optional Try again and Switch organisation, and Sign Out. Used for "Organisation not found"
+ * (iOS shows it as its error line, with no gate view of its own). The iPhone's gate views are below.
  */
 @Composable
-fun GateScreen(title: String, body: String?, tag: String, onSignOut: () -> Unit, onRetry: (() -> Unit)? = null) {
+fun GateScreen(title: String, body: String?, tag: String, onSignOut: () -> Unit, onRetry: (() -> Unit)? = null, onSwitch: (() -> Unit)? = null) {
     Centered {
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.title"))
         body?.let {
@@ -82,15 +82,17 @@ fun GateScreen(title: String, body: String?, tag: String, onSignOut: () -> Unit,
             Button(onClick = it, modifier = Modifier.testTag("$tag.tryAgain")) { Text(stringResource(R.string.try_again)) }
             Spacer(Modifier.height(12.dp))
         }
+        onSwitch?.let { SwitchOrganisationButton(tag, it) }
         SignOutButton(tag, onSignOut)
     }
 }
 
-/** `SessionGate.OrganizationNotFound`: the person's organisation has no document. */
+/** `SessionGate.OrganizationNotFound`: the person's organisation has no document. [onSwitch]: they belong to another one. */
 @Composable
-fun OrganizationNotFoundScreen(onRetry: () -> Unit, onSignOut: () -> Unit) =
-    GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", onSignOut, onRetry)
+fun OrganizationNotFoundScreen(onRetry: () -> Unit, onSignOut: () -> Unit, onSwitch: (() -> Unit)? = null) =
+    GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", onSignOut, onRetry, onSwitch)
 
+/** The account or its company could not be read, or the company refused them ([message]). [onSwitch]: Switch organisation, when given. */
 @Composable
 fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message: String? = null, onSwitch: (() -> Unit)? = null) {
     Centered {
@@ -98,11 +100,7 @@ fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message:
         Spacer(Modifier.height(24.dp))
         Button(onClick = onRetry) { Text(stringResource(R.string.try_again)) }
         Spacer(Modifier.height(12.dp))
-        onSwitch?.let {
-            TextButton(onClick = it, modifier = Modifier.testTag("accountUnreadable.switchOrganisation")) {
-                Text(stringResource(R.string.gate_switch_organisation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
-            }
-        }
+        onSwitch?.let { SwitchOrganisationButton("accountUnreadable", it) }
         SignOutButton("accountUnreadable", onSignOut)
     }
 }
@@ -216,6 +214,24 @@ fun SubscriptionLapsedGate(message: String, onSwitch: () -> Unit, onSignOut: () 
     }
 }
 
+/**
+ * `SessionGate.TrialBlocked` for somebody who belongs to another company too: the rulebook's sentence ([message]) on the
+ * lapsed company's page, the blue Switch organisation button and Sign Out. The iPhone has no such page: it signs everybody
+ * out, as this app does with somebody who has only that company (`signsOut`).
+ */
+@Composable
+fun CompanyClosedGate(message: String, onSwitch: () -> Unit, onSignOut: () -> Unit) {
+    GateLayout(
+        icon = Icons.Outlined.ErrorOutline,
+        title = message,
+        titleTag = "companyClosed.headline",
+        spacing = 20,
+        bottom = { GateAccountActions("companyClosed", onSwitch = null, onSignOut = onSignOut) },
+    ) {
+        PrimaryGateButton(stringResource(R.string.gate_switch_organisation), "companyClosed.switchOrganisation", onSwitch)
+    }
+}
+
 /** iOS `NoOrganisationView`: `building.2`, the title and body, then Switch organisation, Sign Out and Delete my account. */
 @Composable
 fun NoOrganisationGate(onSwitch: () -> Unit, onSignOut: () -> Unit, onDelete: (() -> Unit)? = null) {
@@ -237,11 +253,7 @@ fun NoOrganisationGate(onSwitch: () -> Unit, onSignOut: () -> Unit, onDelete: ((
 @Composable
 fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Unit, onDelete: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        onSwitch?.let {
-            TextButton(onClick = it, modifier = Modifier.testTag("$tag.switchOrganisation")) {
-                Text(stringResource(R.string.gate_switch_organisation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
-            }
-        }
+        onSwitch?.let { SwitchOrganisationButton(tag, it) }
         SignOutButton(tag, onSignOut, asText = true)
         onDelete?.let {
             TextButton(onClick = it, modifier = Modifier.testTag("$tag.deleteMyAccount")) {
@@ -253,6 +265,14 @@ fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Un
                 )
             }
         }
+    }
+}
+
+/** iOS `GateAccountActions`' "Switch organisation": 15 semibold, in the brand blue. */
+@Composable
+private fun SwitchOrganisationButton(tag: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.testTag("$tag.switchOrganisation")) {
+        Text(stringResource(R.string.gate_switch_organisation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = PPColor.Brand)
     }
 }
 

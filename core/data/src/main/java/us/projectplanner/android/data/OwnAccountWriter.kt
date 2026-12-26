@@ -151,8 +151,12 @@ class OwnAccountWriter(
         val had = if (keptHere && shownMobile == null && queuedMobile == null) null else write.before(before)
         val payload = PartialUpdatePayload(userPath(session), write.set, write.remove, withMetadata = true, before = had)
         if (queuedMobile != null) return queue(session, PROFILE_ACTION, payload)
-        if (!keptHere) return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true, had, onConfirmedLater)
-        return throughQueue(session, PROFILE_ACTION, payload) ?: onThisCompanysRecord(session, home, write, onConfirmedLater)
+        // One waiting for another company ends up in another document when either of the two keeps its own of them.
+        val apart: suspend (OutboxEntry) -> Boolean = { waiting ->
+            waiting.organizationId.trim() != session.organizationId.trim() && (keptHere || engine.detailsKeptHere(waiting.organizationId, home) == true)
+        }
+        if (!keptHere) return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true, had, onConfirmedLater, apart)
+        return throughQueue(session, PROFILE_ACTION, payload, apart) ?: onThisCompanysRecord(session, home, write, onConfirmedLater)
     }
 
     /** [write], of `users/{uid}`, in a company that is not the person's own ([memberDetailsSplit]). */
@@ -331,8 +335,9 @@ class OwnAccountWriter(
         withMetadata: Boolean,
         before: JsonObject? = null,
         onConfirmedLater: () -> Unit = {},
+        apart: suspend (OutboxEntry) -> Boolean = { false },
     ): OwnSave {
-        throughQueue(session, actionId, PartialUpdatePayload(path, write.set, write.remove, withMetadata, before = before))?.let { return it }
+        throughQueue(session, actionId, PartialUpdatePayload(path, write.set, write.remove, withMetadata, before = before), apart)?.let { return it }
         return outcome(
             writer.update(
                 path = path,
@@ -350,10 +355,13 @@ class OwnAccountWriter(
      * always queued. Online it is queued while an older change of the same document is still waiting there (retrying,
      * behind other changes, or stopped at the try limit): sent at once, the older one would land over it later (known
      * issue #735). It then waits for the queue to send it ([sentOrWaiting]), as My list's save does. Plumbing, not a rule.
+     * [apart]: a waiting one that is queued for the same document and ends up in another.
      */
-    private suspend fun throughQueue(session: Session, actionId: String, payload: PartialUpdatePayload): OwnSave? {
+    private suspend fun throughQueue(
+        session: Session, actionId: String, payload: PartialUpdatePayload, apart: suspend (OutboxEntry) -> Boolean = { false },
+    ): OwnSave? {
         val isOnline = online.value
-        if (isOnline && !olderIsQueued(session, actionId, payload)) return null
+        if (isOnline && !olderIsQueued(session, actionId, payload, apart)) return null
         val (queued, id) = queueWithId(session, actionId, payload)
         return when {
             !isOnline -> queued
@@ -364,12 +372,12 @@ class OwnAccountWriter(
         }
     }
 
-    /** True while the queue holds a change of [payload]'s document, made the same way, by this account (any state). */
-    private suspend fun olderIsQueued(session: Session, actionId: String, payload: PartialUpdatePayload): Boolean {
+    /** True while the queue holds a change of [payload]'s document, made the same way, by this account (any state), and not [apart]. */
+    private suspend fun olderIsQueued(session: Session, actionId: String, payload: PartialUpdatePayload, apart: suspend (OutboxEntry) -> Boolean): Boolean {
         outbox.load()
         return outbox.entries.value.any { entry ->
             entry.actionId == actionId && entry.operation == OutboxOperation.PARTIAL_UPDATE && entry.userId.trim() == session.uid.trim() &&
-                runCatching { json.decodeFromJsonElement<PartialUpdatePayload>(entry.payload) }.getOrNull()?.documentPath == payload.documentPath
+                runCatching { json.decodeFromJsonElement<PartialUpdatePayload>(entry.payload) }.getOrNull()?.documentPath == payload.documentPath && !apart(entry)
         }
     }
 

@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.SessionGate
@@ -28,7 +29,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TextOrNone
 import us.projectplanner.android.ui.auth.SignedOutNotice
 
-/** The sign-out the app makes by itself for a locked company or a second trial ([signOutBlocked], RULEBOOK §29). */
+/** The sign-out the app makes by itself for a locked company or a second trial ([signsOut], RULEBOOK §29). */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SignOutBlockedTest {
     private object Silent : RulebookEngine {
@@ -75,11 +76,24 @@ class SignOutBlockedTest {
     @Test fun theSiteAuditDraftsStayAndTheSignInPageSaysWhy() = runTest {
         val notice = SignedOutNotice()
         val out = oneSignOut()
-        signOutBlocked(SessionGate.TrialBlocked("One free trial"), notice, out)
+        assertTrue(signsOut(SessionGate.TrialBlocked("One free trial", "org1"), elsewhere = { false }, notice, out))
         assertEquals("One free trial", notice.message.value)
         assertTrue("the app lock knows that it is on its way", out.running.value)
         out.running.first { !it }
         assertEquals("no draft is deleted: nobody chose this", listOf("signed out"), done)
+    }
+
+    /** Known issue #1610: they were signed out, and at every sign-in again, though another company of theirs would open. */
+    @Test fun somebodyWithAnotherCompanyStaysSignedIn() = runTest {
+        val notice = SignedOutNotice()
+        val out = oneSignOut()
+        val asked = mutableListOf<String>()
+        assertFalse(signsOut(SessionGate.TrialBlocked("One free trial", "org1"), elsewhere = { asked += it; true }, notice, out))
+        assertEquals("another than the one that is closed", listOf("org1"), asked)
+        assertFalse(signsOut(SessionGate.OrganizationNotFound("org1"), elsewhere = { false }, notice, out))
+        testScheduler.runCurrent()
+        assertFalse(out.running.value)
+        assertEquals(emptyList<String>() to null, done to notice.message.value)
     }
 
     /** RULEBOOK §2 "Signed out by the app": under the reason, what stays on this phone; said once for each sign-out. */

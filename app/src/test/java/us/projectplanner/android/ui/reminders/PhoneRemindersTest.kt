@@ -93,12 +93,12 @@ class PhoneRemindersTest {
     @Test fun everyGateThatEndsTheCompanyEndsItsReminders() {
         val session = Session("u-pat", null, "org1", "Acme", "Europe/London", "manager", JsonObject(emptyMap()), JsonObject(emptyMap()))
         val ends = listOf(
-            SessionGate.OrganizationRefused("Not a member", "org1"), SessionGate.OrganizationNotFound, SessionGate.Deactivated("org1"),
+            SessionGate.OrganizationRefused("Not a member", "org1"), SessionGate.OrganizationNotFound("org1"), SessionGate.Deactivated("org1"),
             SessionGate.OrganizationDeleted("Acme", "Deleted"), SessionGate.SubscriptionLapsed("Lapsed"), SessionGate.NoOrganization,
-            SessionGate.TrialBlocked("One free trial"),
+            SessionGate.TrialBlocked("One free trial", "org1"),
         )
         assertEquals(ends, ends.filter { it.endsReminders() })
-        val keeps = listOf(SessionGate.Open(session), SessionGate.LegalTerms(session, isSuperAdmin = false), SessionGate.RulesUnavailable, SessionGate.Unreadable)
+        val keeps = listOf(SessionGate.Open(session), SessionGate.LegalTerms(session, isSuperAdmin = false), SessionGate.RulesUnavailable, SessionGate.Unreadable("org1"))
         assertEquals(emptyList<SessionGate>(), keeps.filter { it.endsReminders() })
     }
 

@@ -147,7 +147,7 @@ class SessionAccessWatch(
         var retries = 0
         while (true) {
             val now = reopen(user, organizationId, documents)
-            val answered = now != SessionGate.RulesUnavailable && now != SessionGate.Unreadable
+            val answered = now != SessionGate.RulesUnavailable && now !is SessionGate.Unreadable
             when (if (answered) sameAccess(shown, now) else null) {
                 true -> return null.also { takeOwnDetails(shown.openSession(), now.openSession()) }
                 false -> return now
