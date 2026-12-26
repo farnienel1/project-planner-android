@@ -120,10 +120,12 @@ data class OvertimeCogStart(
     val multiplier: Double?,
     val organizationLabel: String,
     val steps: List<Double>,
-    /** Each of [steps], and [multiplier], as `formatOverviewHours` writes it ("1.5"; iOS `ScheduleCoverageFormat.hours`). */
+    /** Each of [steps], [multiplier] and [bookingMultiplier], as `formatOverviewHours` writes it ("1.5"; iOS `ScheduleCoverageFormat.hours`). */
     val rateTexts: Map<Double, String>,
     /** The booking finishes at 24:00 (`bookingWheelTimes` `midnightFinish`), so the Finish list has 24:00 at its end. */
     val midnightFinish: Boolean = false,
+    /** The booking's own rate, offered also when the request being decided asks for another ([multiplier]; iOS `rateChoices`). */
+    val bookingMultiplier: Double? = null,
 )
 
 /**
@@ -299,7 +301,8 @@ class OvertimeChoices(private val engine: RulebookEngine) {
         val end = from.text("end") ?: return null
         val wheels = engine.bookingWheelTimes(start, end) ?: return null
         val multiplier = (from["multiplier"] as? JsonPrimitive)?.doubleOrNull
-        val rates = (steps + listOfNotNull(multiplier)).distinct()
+        val own = (booking["otMultiplierOverride"] as? JsonPrimitive)?.doubleOrNull
+        val rates = (steps + listOfNotNull(own, multiplier)).distinct()
         return OvertimeCogStart(
             start = start,
             end = end,
@@ -308,6 +311,7 @@ class OvertimeChoices(private val engine: RulebookEngine) {
             steps = steps,
             rateTexts = rates.zip(engine.formatOverviewHoursEach(rates) ?: return null).toMap(),
             midnightFinish = wheels.midnightFinish,
+            bookingMultiplier = own,
         )
     }
 

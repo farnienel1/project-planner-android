@@ -457,9 +457,9 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) 
     val error = preview?.text("error")
     val changed = preview?.get("changed")?.toString() == "true"
     val rates = remember(target) {
-        val steps = target.start.steps
-        val stored = target.start.multiplier
-        if (stored != null && steps.none { kotlin.math.abs(it - stored) < 0.0001 }) steps + stored else steps
+        listOfNotNull(target.start.bookingMultiplier, target.start.multiplier).fold(target.start.steps) { offered, stored ->
+            if (offered.none { kotlin.math.abs(it - stored) < 0.0001 }) offered + stored else offered
+        }
     }
     ModalBottomSheet(onDismissRequest = c::cancelCog, containerColor = PPInk.Page, modifier = Modifier.testTag("overtime.cog")) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -475,10 +475,10 @@ private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) 
             if (target.day.isNotBlank()) CogBookingCard(target.day, target.job)
             GroupTitle(stringResource(R.string.ot_cog_hours_and_rate))
             PPCard(tag = "overtime.cog.values") {
-                Picker(stringResource(R.string.ot_cog_start), start, clockChoices(start), { it }, "overtime.cog.start", Icons.Rounded.PlayArrow, PPFamily.Plan) { start = it }
+                Picker(stringResource(R.string.ot_cog_start), start, clockChoices(target.start.start), { it }, "overtime.cog.start", Icons.Rounded.PlayArrow, PPFamily.Plan) { start = it }
                 RowDivider()
                 Picker(
-                    stringResource(R.string.ot_cog_finish), end, clockChoices(end, target.start.midnightFinish), { it }, "overtime.cog.finish",
+                    stringResource(R.string.ot_cog_finish), end, clockChoices(target.start.end, target.start.midnightFinish), { it }, "overtime.cog.finish",
                     Icons.Rounded.Stop, PPFamily.Plan,
                 ) { end = it }
                 RowDivider()
@@ -548,7 +548,8 @@ private val QUARTER_HOURS: List<String> = (0 until 96).map { String.format(Local
 private const val MIDNIGHT = "24:00"
 
 /**
- * Quarter hours 00:00–23:45, with the booking's own time first when it is not one (iOS `clockChoices`). [offersMidnight]
+ * Quarter hours 00:00–23:45, with the time the sheet opened at first when it is not one, also after another is picked (iOS
+ * `clockChoices(including: opened.start)`). [offersMidnight]
  * (the rulebook's `midnightFinish`): 24:00 is the last choice instead, also after another time is picked.
  */
 internal fun clockChoices(including: String, offersMidnight: Boolean = false): List<String> {
