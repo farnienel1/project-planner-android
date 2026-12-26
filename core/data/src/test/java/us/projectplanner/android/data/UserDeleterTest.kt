@@ -594,6 +594,30 @@ class UserDeleterTest {
         )
     }
 
+    private val theirRecord = "organizations/org1/memberDetails/o1"
+
+    /** The plan of an admin's delete since 1.195.0: this company's record of their details first, in a step of its own. */
+    private fun withRecordStep(): Setup {
+        val s = setup()
+        val first = json("""{"step":"account","writes":[{"op":"delete","path":"$theirRecord","optional":true}]}""")
+        val engine = CannedEngine(s.engine.answers + ("userDeleteWrites" to { _: JsonArray -> JsonArray(listOf(first) + canned["userDeleteWrites"]!!.jsonArray) }))
+        val deleter = UserDeleter(engine, FirestoreWriter(engine, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(s.jobs), MutableStateFlow(true), now = { Instant.parse("2026-12-21T10:00:00Z") })
+        return Setup(engine, s.sink, s.reads, deleter, s.jobs)
+    }
+
+    /** 1.195.0: a refusal of the record (or an answer that never came) stops nothing of the delete. */
+    @Test
+    fun theRecordOfTheirDetailsGoesFirstAndItsRefusalStopsNothing() = runTest {
+        val plain = setup().also { assertEquals(UserDeleteResult.Deleted(null), it.deleter.delete(session, loaded())) }.sink.paths()
+        for (refused in listOf<String?>(null, "permission-denied", "unavailable")) {
+            val s = withRecordStep()
+            s.sink.onUpdate = { path -> s.sink.answerAtOnce = if (path == theirRecord && refused != null) Result.failure(Refusal(refused)) else Result.success(Unit) }
+            assertEquals("$refused", UserDeleteResult.Deleted(null), s.deleter.delete(session, loaded()))
+            assertEquals("$refused", listOf(theirRecord), s.sink.paths().first())
+            assertEquals("$refused", plain, s.sink.paths().filter { it != listOf(theirRecord) })
+        }
+    }
+
     /** A server the account batch reaches, whose answer is lost: Firestore sends it again, and the rules refuse the second. [saved]: whether the first was saved. */
     private suspend fun afterALostAnswer(saved: Boolean): Pair<UserDeleteResult, Setup> {
         val company = "organizations/org1"

@@ -124,8 +124,9 @@ interface ManagedJobsRemoval {
  *    whether they have leave, pay history or timesheets (`formerPersonRecordNeeded`). Any other failed read stops the
  *    delete before anything is written.
  * 3. `formerPersonRecordFields` for the person and each row when a record is needed, then `userDeleteWrites`: one batch
- *    per step, in order (bookings with their tombstones in one transaction each). The account step first, so a refusal
- *    there changes nothing. A step that was refused or got no answer is looked at on the server first (`userDeleteLookBack`,
+ *    per step, in order (bookings with their tombstones in one transaction each). For an admin the first step is this
+ *    company's record of their details (`memberDetails/{uid}`, 1.195.0), whose refusal stops nothing. Then the account step, so a
+ *    refusal there changes nothing else. A step that was refused or got no answer is looked at on the server first (`userDeleteLookBack`,
  *    `userDeleteStepOutcome`): when only its answer was lost it is done, and the same plan goes on. Else the steps after it
  *    stop, what is left is told (`userDeleteLeftMessage`), and the plan is kept in memory for when Delete is pressed again
  *    ([again]): with the person there on the server it is a new delete; with their account gone everything is read and planned
@@ -412,6 +413,9 @@ class UserDeleter(
         val running = Mutex()
         fun deletesAccount(writes: List<UserDeleteWrite>) = writes.any { it.op == UserDeleteWrite.DELETE && it.path == "$USERS/$userId" }
 
+        /** What this company keeps of them (`memberDetails`), a step of its own before their account: whatever becomes of it, the delete goes on (1.195.0). */
+        fun stopsNothing(writes: List<UserDeleteWrite>) = !gone && writes.all { it.optional && it.op == UserDeleteWrite.DELETE }
+
         /** The step at [next] is done. */
         fun stepDone() {
             if (deletesAccount(steps[next].writes)) gone = true
@@ -444,7 +448,8 @@ class UserDeleter(
     /** The server's answer to [held], after its press: its step is done, or why it is not. */
     private suspend fun answered(run: Run, held: Held, error: Throwable?): StepEnd {
         run.held = null
-        val end = endOf(run, held.writes, error?.let { refused(held.writes, it) } ?: Commit.Ok)
+        val sent = endOf(run, held.writes, error?.let { refused(held.writes, it) } ?: Commit.Ok)
+        val end = if (run.stopsNothing(held.writes)) StepEnd(UserDeleteStepOutcome.DONE) else sent
         if (end.outcome == UserDeleteStepOutcome.DONE) {
             if ((run.steps[run.next].writes - held.writes.toSet()).any { it.op == UserDeleteWrite.SET }) run.recordSkipped = true
             run.stepDone()
@@ -501,7 +506,7 @@ class UserDeleter(
         while (run.next < run.steps.size) {
             val writes = run.steps[run.next].writes
             val end = if (signedIn(run.session)) sendStep(run, writes) else NOT_SENT
-            if (end.outcome == UserDeleteStepOutcome.DONE) {
+            if (end.outcome == UserDeleteStepOutcome.DONE || (run.held == null && run.stopsNothing(writes))) {
                 run.stepDone()
                 continue
             }
@@ -520,7 +525,7 @@ class UserDeleter(
 
     /** What is not sent yet, in the rulebook's words; null: nothing is left. */
     private suspend fun leftWords(run: Run, canPressAgain: Boolean): String? =
-        leftMessage(run, run.steps.drop(run.next).filter { it.writes.isNotEmpty() }.map { it.step }, run.stop, canPressAgain)
+        leftMessage(run, run.steps.drop(run.next).filter { it.writes.isNotEmpty() }.map { it.step }.distinct(), run.stop, canPressAgain)
 
     private suspend fun leftMessage(run: Run, left: List<String>, stop: StepEnd, canPressAgain: Boolean): String? = engine.userDeleteLeftMessage(
         run.name, run.gone, left, stop.outcome ?: UserDeleteStepOutcome.UNKNOWN, stop.message ?: UserEditor.RULES_UNAVAILABLE, canPressAgain,

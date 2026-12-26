@@ -85,6 +85,7 @@ class MyProfileLeftTest {
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             val value: JsonElement = when (function) {
                 "syncWriteAllowed" -> JsonPrimitive(true)
+                "detailsKeptHere" -> JsonPrimitive(false)
                 "writeMetadataFields" -> JsonObject(mapOf("updatedBy" to args[0], "updatedFrom" to args[1]))
                 "userProfileWriteFields" -> JsonObject(mapOf("set" to args[1], "remove" to JsonArray(emptyList())))
                 "sensitiveProfileDocPath" -> JsonPrimitive("users/u1/private/taxIds")

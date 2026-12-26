@@ -22,6 +22,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.AllowanceToggle
 import us.projectplanner.android.data.EditUserState
+import us.projectplanner.android.data.InvitationFill
+import us.projectplanner.android.data.InvitationFilling
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.MemberDetailsShown
 import us.projectplanner.android.data.PersonState
@@ -150,6 +152,53 @@ class EditUserControllerTest {
         val controller = EditUserController(backgroundScope, session, editing, rules, states, asked = retries?.asked)
         runCurrent()
         return Run(controller, editing, rules, states)
+    }
+
+    /** The page's boxes filled in from an invitation, as [us.projectplanner.android.data.InvitationDetails] does. */
+    private class FakeInvitation(var fill: InvitationFill?) : InvitationFilling {
+        var reads = 0
+        override suspend fun read(session: Session, loaded: EditUserState.Ready): InvitationFill? = fill.also { reads++ }
+        override suspend fun filledIn(session: Session, loaded: EditUserState.Ready, fill: InvitationFill) = loaded.copy(tradePreset = "Plumber", fromInvitation = fill)
+    }
+
+    /** 1.195.0: filled in and said, not saved by itself; Save alone keeps it, and an untouched box is not a change of its own. */
+    @Test
+    fun whatWasTypedOnTheirInvitationIsFilledInAndSavedBySave() = runTest {
+        val fill = InvitationFill(json("""{"tradeTypePreset":"Plumber"}"""), "FROM INVITATION")
+        val invitation = FakeInvitation(fill)
+        val editing = FakeEditing(UserEditSave.Failed("REFUSED"))
+        val states = MutableStateFlow<EditUserState>(ready())
+        val controller = EditUserController(backgroundScope, session, editing, FakeRules(), states, invitations = invitation)
+        val run = Run(controller, editing, FakeRules(), states)
+        runCurrent()
+        assertEquals("FROM INVITATION" to "Plumber", run.ui.invitationNotice to run.ui.trade.preset)
+        assertTrue("there is something to save", run.ui.canSave)
+        assertTrue("nothing is written by itself", editing.saves.isEmpty())
+        // Deactivate saves that alone.
+        controller.setActiveNow(false)
+        runCurrent()
+        assertNull(editing.saves.single().fromInvitation)
+        controller.save()
+        runCurrent()
+        assertEquals(fill.details, editing.saves.last().fromInvitation)
+        assertNull(editing.saves.last().trade)
+        assertEquals("refused: still there to save", "FROM INVITATION", run.ui.invitationNotice)
+        editing.answer = UserEditSave.Saved()
+        controller.save()
+        runCurrent()
+        assertNull(run.ui.invitationNotice)
+        assertEquals("looked up once", 1, invitation.reads)
+    }
+
+    @Test
+    fun withNothingOnTheirInvitationThePageIsAsItWas() = runTest {
+        val states = MutableStateFlow<EditUserState>(ready())
+        val editing = FakeEditing()
+        val run = Run(EditUserController(backgroundScope, session, editing, FakeRules(), states, invitations = FakeInvitation(null)), editing, FakeRules(), states)
+        runCurrent()
+        assertNull(run.ui.invitationNotice)
+        assertFalse(run.ui.hasChanges)
+        assertEquals("Electrician", run.ui.trade.preset)
     }
 
     /** Known issue #817: Edit user opened again after a save closed at once, for the rest of the session. */

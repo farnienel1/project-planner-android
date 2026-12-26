@@ -28,6 +28,7 @@ import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
+import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.text
@@ -39,6 +40,10 @@ import us.projectplanner.android.rulebook.text
  * of them on the emulator (`UserEditRulesTest`).
  */
 class UserEditorHomeCompanyTest {
+    private companion object {
+        val STAMP = setOf("updatedAt", "updatedBy", "updatedFrom")
+    }
+
     /** [company]: the open company's document as the server has it now; null: it cannot be read. */
     private class Listener(private val company: JsonObject? = null) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
@@ -53,6 +58,8 @@ class UserEditorHomeCompanyTest {
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
+    private val here = "users/U1/orgMemberships/org1"
+    private val record = "organizations/org1/memberDetails/U1"
     private val refused = UserEditSave.Refused("Change this in Sam's own company.")
 
     /** What `homeCompanyEditRefusal` was asked, in order. */
@@ -73,6 +80,13 @@ class UserEditorHomeCompanyTest {
         // The rulebook's words (1.194.0), as `PeopleRulesTest` has them from the real one.
         "COMPANY_DETAILS_UNREAD_MESSAGE" to { _ -> JsonPrimitive("This company's details could not be read, so nothing was changed. Try again.") },
         "SUPER_ADMIN_NOT_DEACTIVATED_MESSAGE" to { _ -> JsonPrimitive("The Super Admin cannot be deactivated.") },
+        // By the role when it names a level, else by the toggles.
+        "organizationLevelFor" to { a ->
+            val membership = a[0].jsonObject.getValue("membership").jsonObject
+            val role = (membership["role"] as? JsonPrimitive)?.content?.takeIf { it in setOf("admin", "manager", "operative") }
+            val admin = "adminAccess" in membership.getValue("permissions").jsonObject
+            JsonObject(mapOf("level" to JsonPrimitive(role ?: if (admin) "admin" else "operative")))
+        },
         "lineManagerRequiredError" to { _ -> JsonNull },
         "editUserTradeError" to { _ -> JsonNull },
         "addUserLeaveDaysCheck" to { a -> JsonObject(mapOf("days" to JsonPrimitive(a[0].jsonPrimitive.content.toDouble()), "message" to JsonNull)) },
@@ -170,29 +184,138 @@ class UserEditorHomeCompanyTest {
         UserEdit(loaded(person), leave = LeaveEntitlementChange(startDay = Answered("2026-06-01"))) to setOf("employmentStartDate"),
     )
 
-    @Test fun aSettingOfAnotherCompanysPersonIsRefusedInTheRulebooksWords() = runTest {
-        for ((edit, fields) in settings(away) + settings(sessionCopy)) {
-            assertEquals("$fields", refused, save(edit))
-            val input = asked.last()
-            assertEquals(JsonPrimitive("org1"), input["organizationId"])
-            assertEquals(JsonPrimitive("org2"), input["homeOrganizationId"])
-            assertEquals(JsonPrimitive("Sam"), input["firstName"])
-            assertEquals(fields, input.getValue("changedFields").jsonArray.map { it.jsonPrimitive.content }.toSet())
+    /** 1.195.0: this company's own record of them has these, never their account. One batch; the record says who wrote it. */
+    @Test fun aDetailOfAnotherCompanysPersonGoesOnThisCompanysRecord() = runTest {
+        for ((edit, fields) in (settings(away) + settings(sessionCopy)).filterValues { "materials" !in it }) {
+            sink.batches.clear()
+            assertEquals("$fields", UserEditSave.Saved(), save(edit))
+            val op = sink.batches.single().single() as SinkOp.SetDoc
+            assertEquals(record, op.path)
+            assertTrue("one that is not there is made", op.merge)
+            assertEquals(fields + STAMP, op.fields.keys)
+            assertEquals(listOf("a1", "android", "SERVER_TIME"), listOf(op.fields["updatedBy"], op.fields["updatedFrom"], op.fields["updatedAt"]))
         }
-        assertEquals("nothing is written", emptyList<Any>(), sink.written)
+        assertEquals("nothing of the account is left to ask of", emptyList<Any>(), asked)
+        assertTrue(sink.written.none { it.first == "users/U1" })
     }
 
-    /** Clearing the start date changes it too: a field taken off is one of the fields the save would write. */
-    @Test fun aClearedStartDateIsRefusedToo() = runTest {
-        val started = JsonObject(away + ("employmentStartDate" to JsonPrimitive("2026-05-11")))
-        assertEquals(refused, save(UserEdit(loaded(started), leave = LeaveEntitlementChange(startDay = Answered(null)))))
-        assertTrue(sink.written.isEmpty())
+    /** What is compared is the record as it is now: a detail as it stands there writes nothing, whatever the account says. */
+    @Test fun aDetailIsComparedWithTheRecordAndNeverWithTheAccount() = runTest {
+        val kept = AddressReads(documents = mapOf(record to json("""{"annualLeaveDaysPerYear":28.0,"employmentStartDate":"2026-05-11"}""")))
+        val page = loaded(JsonObject(away + ("employmentStartDate" to JsonPrimitive("2020-01-01"))))
+        assertEquals(UserEditSave.Saved(), editor(reads = kept).save(session, UserEdit(page, leave = LeaveEntitlementChange(daysText = "28"))))
+        assertEquals(emptyList<Any>(), sink.written)
+        assertEquals(UserEditSave.Saved(), editor(reads = kept).save(session, UserEdit(page, leave = LeaveEntitlementChange(startDay = Answered(null)))))
+        assertEquals("cleared: taken off the record", record to "DELETE", sink.written.single().let { it.first to it.second["employmentStartDate"] })
     }
 
-    /** The half-saved user type, this company's name and Active are all in the save: none of them goes out. */
+    /** The record could not be read: a detail is not saved, in the rulebook's words, and what is not a detail is. */
+    @Test fun noDetailIsSavedWhileTheRecordIsNotRead() = runTest {
+        for (reads in listOf(AddressReads(failing = setOf(record)), AddressReads(refused = setOf(record)))) {
+            val details = settings(away).filterValues { "materials" !in it }.keys + UserEdit(loaded(away), mobile = "") +
+                UserEdit(loaded(away), leave = LeaveEntitlementChange(startDay = Answered(null)))
+            for (edit in details.filter { it.hasChanges }) {
+                val out = editor(reads = reads).save(session, edit.copy(name = NameEdit("Samira", "Lee"), loaded = loaded(JsonObject(away + ("employmentStartDate" to JsonPrimitive("2026-05-11"))))))
+                assertEquals(UserEditSave.Refused("NOT LOADED"), out)
+            }
+            assertEquals(emptyList<Any>(), sink.written)
+            assertEquals(UserEditSave.Saved(), editor(reads = reads).save(session, UserEdit(loaded(away), name = NameEdit("Samira", "Lee"))))
+            assertEquals(listOf("organizations/org1/memberNames/U1"), sink.written.map { it.first })
+            sink.written.clear()
+        }
+    }
+
+    /** Only an admin of this company sets these: anybody else's save is refused in the rulebook's words, and nothing of it goes out. */
+    @Test fun aDetailIsNotAManagersToChange() = runTest {
+        for ((edit, fields) in settings(away)) {
+            val page = loaded(away).let { it.copy(viewerIsAdmin = false, sections = it.sections.copy(adminMembershipWrite = false)) }
+            assertEquals(refused, save(edit.copy(loaded = page)))
+            assertEquals(fields, asked.last().getValue("changedFields").jsonArray.map { it.jsonPrimitive.content }.toSet())
+        }
+        assertEquals(emptyList<Any>(), sink.written)
+    }
+
+    /** What is on the account stays their own company's: with it in the save, the name, the level, Active and the details are not sent either. */
     @Test fun nothingElseOfARefusedSaveIsWritten() = runTest {
-        val edit = UserEdit(loaded(away, repairLevel = "operative"), toggles = mapOf("materials" to true), active = false, name = NameEdit("Samira", "Lee"))
+        val edit = UserEdit(
+            loaded(away, repairLevel = "operative").copy(canChangeEmail = true), email = "new@x.test", toggles = mapOf("materials" to true), annualLeaveEnabled = false,
+            active = false, name = NameEdit("Samira", "Lee"),
+        )
         assertEquals("the name as it was typed, as on the web", UserEditSave.Refused("Change this in Samira's own company."), save(edit))
+        assertEquals(emptyList<Any>(), sink.written)
+    }
+
+    // MARK: - 1.195.0: their toggles are on their membership here
+
+    private fun toggled(person: JsonObject = away, materials: Boolean = true) = UserEdit(
+        loaded(person).copy(permissionRows = listOf(toggle("materials", !materials), toggle("siteAudit", true))),
+        toggles = mapOf("materials" to materials, "siteAudit" to true),
+    )
+    private fun toggle(field: String, on: Boolean) = PermissionToggleRow(field, field, "", visible = true, editable = true, value = on, note = null)
+    private val bothToggles = "permissionsWriteMap" to { a: JsonArray -> JsonObject(listOf("materials", "siteAudit").associateWith { a[0].jsonObject[it] ?: JsonPrimitive(false) }) }
+    private fun membership(text: String?) = AddressReads(documents = if (text == null) emptyMap() else mapOf(here to json(text)))
+
+    @Test fun aToggleOfAnotherCompanysPersonGoesOnTheirMembershipHere() = runTest {
+        // The account says the opposite of the page: what changed is what differs from the page.
+        val edit = toggled(JsonObject(away + mapOf("materials" to JsonPrimitive(true), "siteAudit" to JsonPrimitive(false))))
+        assertEquals(UserEditSave.Saved(), editor(answers + bothToggles, membership("""{"role":"operative","permissions":{"materials":false}}""")).save(session, edit))
+        val op = sink.batches.single().single() as SinkOp.UpdateDoc
+        assertEquals(here to mapOf("permissions.materials" to true, "updatedAt" to "SERVER_TIME"), op.path to op.fields)
+        assertEquals("the account's own toggles are not in it", emptyList<Any>(), asked)
+    }
+
+    /** A role and no toggle at all: those of its level hold only while there is none, so every one goes on as the page shows it. */
+    @Test fun aMembershipWithNoToggleGetsEveryOne() = runTest {
+        assertEquals(UserEditSave.Saved(), editor(answers + bothToggles, membership("""{"role":"operative"}""")).save(session, toggled()))
+        assertEquals(mapOf("permissions.materials" to true, "permissions.siteAudit" to true, "updatedAt" to "SERVER_TIME"), sink.written.single().second)
+        // One kept beside the map is one of its own; so is the change alone on a role that names no level.
+        for (stored in listOf("""{"role":"operative","materials":false}""", """{"role":"member"}""")) {
+            sink.written.clear()
+            assertEquals(UserEditSave.Saved(), editor(answers + bothToggles, membership(stored)).save(session, toggled()))
+            assertEquals(stored, listOf("permissions.materials"), sink.written.single().second.keys.filter { it.startsWith("permissions") })
+        }
+    }
+
+    @Test fun aMissingMembershipIsMadeWhole() = runTest {
+        assertEquals(UserEditSave.Saved(), editor(answers + bothToggles, membership(null)).save(session, toggled()))
+        val op = sink.batches.single().single() as SinkOp.SetDoc
+        assertEquals(here, op.path)
+        assertEquals(
+            mapOf("organizationId" to "org1", "role" to "operative", "accountActive" to true, "status" to "active", "permissions" to mapOf("materials" to true, "siteAudit" to true),
+                "acceptedAt" to "SERVER_TIME", "updatedAt" to "SERVER_TIME"),
+            op.fields,
+        )
+    }
+
+    /** The membership could not be read, or the rules have no answer: nothing of the save goes out. */
+    @Test fun aToggleIsNotSavedOnAGuess() = runTest {
+        val edit = toggled().copy(name = NameEdit("Samira", "Lee"))
+        val said = "This company's details could not be read, so nothing was changed. Try again."
+        for (reads in listOf(AddressReads(failing = setOf(here)), AddressReads(refused = setOf(here)))) assertEquals(UserEditSave.Failed(said), editor(answers + bothToggles, reads).save(session, edit))
+        for (rule in listOf("orgMembershipWriteFields", "ORG_MEMBERSHIP_PERMISSION_KEYS", "organizationLevelFor", "detailsKeptHere", "memberDetailsPath", "memberDetailsWrites"))
+            assertEquals(rule, UserEditSave.RulesUnavailable, editor(answers + bothToggles - rule, membership("""{"role":"operative"}""")).save(session, edit.copy(annualLeaveEnabled = false)))
+        assertEquals(emptyList<Any>(), sink.written)
+    }
+
+    // MARK: - 1.195.0: what the invitation said, saved by an admin
+
+    private val typed = json("""{"tradeTypePreset":"Electrician","annualLeaveDaysPerYear":28,"mobileNumber":"07700 900111"}""")
+
+    /** Filled in on the page and saved with it: what was changed there wins, and somebody else's detail set since stops the rest. */
+    @Test fun theInvitationsDetailsAreSavedUnlessSomebodySetOneSince() = runTest {
+        val edit = UserEdit(loaded(away), fromInvitation = typed, mobile = "07700 900222")
+        assertTrue(edit.hasChanges)
+        assertEquals(UserEditSave.Saved(), save(edit))
+        assertEquals(
+            mapOf("tradeTypePreset" to "Electrician", "annualLeaveDaysPerYear" to 28L, "mobileNumber" to "07700 900222"),
+            sink.written.single().also { assertEquals(record, it.first) }.second - STAMP,
+        )
+        sink.written.clear()
+        val since = AddressReads(documents = mapOf(record to json("""{"annualLeaveDaysPerYear":20}""")))
+        assertEquals(UserEditSave.Saved(), editor(reads = since).save(session, edit))
+        assertEquals(mapOf("mobileNumber" to "07700 900222"), sink.written.single().second - STAMP)
+        sink.written.clear()
+        assertEquals(UserEditSave.Refused("NOT LOADED"), editor(reads = AddressReads(failing = setOf(record))).save(session, edit.copy(mobile = null)))
         assertEquals(emptyList<Any>(), sink.written)
     }
 
@@ -252,17 +375,24 @@ class UserEditorHomeCompanyTest {
 
     // MARK: - 1.179.0 (P796): the mobile, and their row on this company's Operatives list
 
-    /** One number is on their account: another company's admin is refused it, the person themself is not. */
-    @Test fun theMobileOfAnotherCompanysPersonIsRefusedUnlessItIsTheirOwn() = runTest {
-        val edit = UserEdit(loaded(away), mobile = "07700 900123", name = NameEdit("Sam", "Leigh"))
-        assertEquals(refused, save(edit))
-        assertEquals(listOf(JsonPrimitive("mobileNumber")), asked.last().getValue("changedFields").jsonArray.toList())
-        assertEquals("nothing is written, the name neither", emptyList<Any>(), sink.written)
+    /** 1.195.0: their number here is this company's: an admin's to change, and their own. It is none of the identity rule's. */
+    @Test fun theMobileOfAnotherCompanysPersonIsThisCompanysOwn() = runTest {
+        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(away), mobile = " 07700 900123 ", name = NameEdit("Sam", "Leigh"))))
+        assertEquals(listOf(listOf("organizations/org1/memberNames/U1", record)), sink.batches.map { ops -> ops.map { it.path } })
+        assertEquals("07700 900123", sink.written.last().second["mobileNumber"])
+        assertEquals(emptyList<Any>(), asked)
+        // Taken off: only where this company has one.
+        sink.written.clear()
+        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(away), mobile = "")))
+        assertEquals(emptyList<Any>(), sink.written)
+        val kept = AddressReads(documents = mapOf(record to json("""{"mobileNumber":"07700 900123"}""")))
+        assertEquals(UserEditSave.Saved(), editor(reads = kept).save(session, UserEdit(loaded(away), mobile = "")))
+        assertEquals("DELETE", sink.written.single().second["mobileNumber"])
 
         // The person themself, in the second company: the rule knows them by their id.
+        sink.written.clear()
         assertEquals(UserEditSave.Saved(), editor().save(session.copy(uid = "U1"), UserEdit(loaded(sessionCopy, isSelf = true), mobile = "07700 900123")))
-        assertEquals(JsonPrimitive(true), asked.last()["isSelf"])
-        assertEquals("07700 900123", sink.written.single().also { assertEquals("users/U1", it.first) }.second["mobileNumber"])
+        assertEquals("07700 900123" to "U1", sink.written.single().also { assertEquals(record, it.first) }.second.let { it["mobileNumber"] to it["updatedBy"] })
     }
 
     /** 1.187.0: the email too. The page asks before it is typed, and the save asks again of what it would write. */
@@ -321,7 +451,6 @@ class UserEditorHomeCompanyTest {
     // MARK: - 1.191.0: their status here goes on this company's own entries for them
 
     private fun row(id: String, isActive: Boolean, userId: String = "U1") = StoredDocument(id, json("""{"userId":"$userId","isActive":$isActive}"""))
-    private val here = "users/U1/orgMemberships/org1"
     private fun entries(membership: JsonObject = json("""{"role":"operative","accountActive":true}"""), failing: Set<String> = emptySet(), refused: Set<String> = emptySet()) = AddressReads(
         operatives = listOf(row("op1", true), row("op2", false), row("op3", true, userId = "U2")), managers = listOf(row("mg1", true)),
         documents = mapOf(here to membership), failing = failing, refused = refused,
@@ -498,9 +627,13 @@ class UserEditorHomeCompanyTest {
     }
 
     @Test fun noAnswerFromTheRulesWritesNothing() = runTest {
-        for (person in listOf(home, away)) {
+        // Of somebody of another company nothing of this is on the account (1.195.0): asked instead is where it goes.
+        for ((person, needed) in listOf(home to listOf("homeCompanyEditRefusal", "detailsKeptHere"), away to listOf("detailsKeptHere", "orgMembershipWriteFields"))) {
             val edit = UserEdit(loaded(person, repairLevel = "operative"), toggles = mapOf("materials" to true), active = false)
-            assertEquals(UserEditSave.RulesUnavailable, save(edit, answers - "homeCompanyEditRefusal"))
+            for (missing in needed) assertEquals(missing, UserEditSave.RulesUnavailable, save(edit, answers - missing))
+        }
+        for (missing in listOf("detailsKeptHere", "memberDetailsPath", "organizationDetailsPerson", "memberDetailsWrites")) {
+            assertEquals(missing, UserEditSave.RulesUnavailable, save(UserEdit(loaded(away), trade = TradePick("Other", "Estimator")), answers - missing))
         }
         assertEquals(emptyList<Any>(), sink.written)
     }
