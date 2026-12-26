@@ -93,6 +93,8 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.assertIsFocused
 
 @RunWith(AndroidJUnit4::class)
 class OrgSettingsContentTest {
@@ -363,6 +365,24 @@ class OrgSettingsContentTest {
         rule.onNodeWithTag(start).performTextReplacement("8:15")
         rule.onNodeWithTag(start).assertContentDescriptionEquals("From, 8:15")
         assertEquals(listOf(Triple("saturday", true, "08:15")), times)
+    }
+
+    /** Known issue #980: what is half typed stays when the phone is turned, and leaving the field still puts the last time back. */
+    @Test fun aHalfTypedTimeStaysWhenThePhoneIsTurned() {
+        val turn = StateRestorationTester(rule)
+        turn.setContent {
+            OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = warningsPeople)
+        }
+        val start = "orgSettings.warnings.saturday.coverStart"
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag(start))
+        rule.onNodeWithTag(start).performClick()
+        rule.onNodeWithTag(start).performTextReplacement("8:1")
+        turn.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag(start))
+        rule.onNodeWithTag(start).assertTextContains("8:1").assertIsFocused()
+        rule.onNodeWithTag(start).performImeAction()
+        rule.onNodeWithTag(start).assertTextContains("07:30")
     }
 
     @Test fun anAdminEditsTheWarningsAsIos() {

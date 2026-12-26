@@ -97,6 +97,9 @@ import us.projectplanner.android.ui.settings.SettingsFooter
 import us.projectplanner.android.ui.settings.asPageState
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.LaunchedEffect
 
 /** iOS `WarningClashLookaheadMode` raw values, as `parseWarningDetection` answers them. Ids only. */
 internal const val MODE_DAYS = "numberOfDays"
@@ -428,6 +431,9 @@ private fun TimeField(label: String, value: String, tag: String, enabled: Boolea
     var focused by remember { mutableStateOf(false) }
     // Only while the field has the keyboard, and after the phone was turned (known issue #980); else the field shows [value].
     var typed by rememberSaveable { mutableStateOf<String?>(null) }
+    // It has the keyboard again then, so leaving the field still puts the last time back: never a half time shown as if kept.
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (typed != null) focus.requestFocus() }
     val shown = typed ?: value
     val style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = if (enabled) PPInk.Ink else PPInk.Ink2)
     // 72 at the phone's normal text; larger text widens it with the time.
@@ -444,7 +450,7 @@ private fun TimeField(label: String, value: String, tag: String, enabled: Boolea
         cursorBrush = SolidColor(PPInk.Blue),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { keyboard.clearFocus() }),
-        modifier = Modifier.width(width).onFocusChanged {
+        modifier = Modifier.width(width).focusRequester(focus).onFocusChanged {
             if (focused && !it.isFocused) typed = null
             focused = it.isFocused
         }.spokenField(label, shown).testTag(tag),

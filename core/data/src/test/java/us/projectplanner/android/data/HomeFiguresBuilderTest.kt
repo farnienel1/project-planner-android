@@ -30,7 +30,7 @@ class HomeFiguresBuilderTest {
     /** Known issue #1241: read again after some seconds away, the figures do not go back to loading, so the open ⚙ sheet stays. */
     @Test fun theFiguresStandWhileTheListsAreReadAgain() = runTest {
         val loading = HomeHeader(HomeFiguresState.Loading, HomeChips())
-        val shown = HomeHeader(HomeFiguresState.Ready(emptyList(), "On track", customise = null, chips = HomeChips()), HomeChips())
+        val shown = HomeHeader(HomeFiguresState.Ready(emptyList(), "On track", customise = null, fromCache = false), HomeChips())
         val noRules = HomeHeader(HomeFiguresState.RulesUnavailable, HomeChips())
         val read = MutableStateFlow(loading)
         val figures = read.figuresStand()
