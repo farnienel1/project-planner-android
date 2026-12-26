@@ -26,6 +26,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.ui.LargeFontWindows
+import us.projectplanner.android.ui.assertTextNotCut
+import us.projectplanner.android.ui.dates.pressBackInDialog
 import us.projectplanner.android.ui.isRole
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.PageHost
@@ -34,6 +36,10 @@ import us.projectplanner.android.ui.notifications.InboxTarget
 import us.projectplanner.android.ui.scrollIntoReach
 import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
 import us.projectplanner.android.ui.pressBack
+import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusal
+import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusalHost
+import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusalViewModel
 
 /**
  * A tapped push as the person sees it (iOS `ContentView.routeNotificationTap`): Home first, then the notice's page; a
@@ -178,5 +184,43 @@ class PushTapRoutingTest {
         rule.onNodeWithTag("pushTap.notOpened").assertTextEquals("Couldn't load your account — try again")
         rule.onNodeWithTag("projectPlannerRoot.ok").performClick()
         rule.onNodeWithTag("pushTap.notOpened").assertDoesNotExist()
+    }
+
+    /** The notice's company is being asked: "Loading your jobs" over everything, which Back does not close; then what was open is there again. */
+    @Test fun theAppIsCoveredUntilTheCompanyAnswers() {
+        var opening by mutableStateOf(true)
+        var pressed = 0
+        rule.showUnderEachCondition(content = {
+            TextButton(onClick = { pressed++ }, modifier = Modifier.testTag("under")) { Text("Save") }
+            if (opening) NoticeCompanyOpeningCover()
+        }) {
+            opening = true
+            rule.waitForIdle()
+            rule.onNodeWithTag("switchingOrganisation").assertIsDisplayed().assertTextEquals("Loading your jobs").assertTextNotCut()
+            rule.pressBackInDialog()
+            rule.onNodeWithTag("switchingOrganisation").assertIsDisplayed()
+            opening = false
+            rule.waitForIdle()
+            rule.onNodeWithTag("switchingOrganisation").assertDoesNotExist()
+            pressed = 0
+            rule.onNodeWithTag("under").performClick()
+            assertEquals(1, pressed)
+        }
+    }
+
+    /** Known issue #1191: a company chosen on a page that was left does not open. Said over the app to whoever chose it, once. */
+    @Test fun aRefusalOfAPageThatWasLeftIsSaidToWhoeverChoseIt() {
+        val unread = UnreadSwitchRefusal()
+        val model = UnreadSwitchRefusalViewModel(unread)
+        var uid by mutableStateOf("u2")
+        rule.setContent { UnreadSwitchRefusalHost(uid, model) }
+        unread.say("u1", SwitchCheck.Refused("This company is locked."))
+        rule.onNodeWithTag("pushTap.notOpened").assertDoesNotExist()
+        rule.runOnIdle { uid = "u1" }
+        rule.onNodeWithText("Couldn't switch organisation").assertIsDisplayed()
+        rule.onNodeWithTag("pushTap.notOpened").assertTextEquals("This company is locked.")
+        rule.onNodeWithTag("projectPlannerRoot.ok").performClick()
+        rule.onNodeWithTag("pushTap.notOpened").assertDoesNotExist()
+        assertEquals(null, unread.refusal.value)
     }
 }

@@ -59,6 +59,7 @@ import us.projectplanner.android.ui.subcontractors.SubcontractorsViewModel
 import us.projectplanner.android.ui.switchorg.OtherOrganisationsViewModel
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
+import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusalHost
 import us.projectplanner.android.ui.gates.ForcedUpdateScreen
 import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.gates.OrganizationNotFoundScreen
@@ -223,6 +224,7 @@ private fun SessionScreens(ui: SessionUi, lockFor: String?, viewModel: SessionVi
         // somebody signs out: the lock lets go a moment before the session says so.
         is SessionUi.SignedIn -> HeldUntilFirstUnlock(lockIsTheirs = lockFor == s.user.uid, signingOut = { SigningOutScreen() }) {
             SignedInScreens(s, viewModel, sync)
+            UnreadSwitchRefusalHost(s.user.uid)
             val signingOut by viewModel.signingOut.collectAsStateWithLifecycle()
             if (signingOut) SigningOutCover()
         }

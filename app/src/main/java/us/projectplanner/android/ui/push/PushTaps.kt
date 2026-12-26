@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
@@ -44,6 +46,7 @@ import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.AlertDialog
+import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
@@ -141,6 +144,11 @@ class PushTapViewModel internal constructor(
         refused.value = null
     }
 
+    private val asking = MutableStateFlow(false)
+
+    /** The company of the last tapped notice is being asked about: the app is covered, as the iPhone's is (iOS `isSwitchingOrganization`). */
+    val opening: StateFlow<Boolean> = asking.asStateFlow()
+
     /**
      * Each tap, once, for [session]. A tap from another of the person's companies switches to it first and is routed
      * by the session that opens next (iOS `pendingAfterOrganizationSwitch`), only if that session is the company's;
@@ -160,7 +168,12 @@ class PushTapViewModel internal constructor(
                     refused.value = null
                     // Kept before the switch starts (it ends this session); dropped again if the switch is refused.
                     inbox.routeAfterSwitch(session.uid, raw)
-                    val check = request(session.uid, outcome.organizationId)
+                    asking.value = true
+                    val check = try {
+                        request(session.uid, outcome.organizationId)
+                    } finally {
+                        asking.value = false
+                    }
                     if (check !is SwitchCheck.Allowed) {
                         inbox.dropAfterSwitch()
                         refused.value = check
@@ -197,13 +210,29 @@ internal fun pushTarget(destination: kotlinx.serialization.json.JsonObject?, wee
 @Composable
 internal fun PushTapRouting(session: Session, viewModel: PushTapViewModel = hiltViewModel(key = "push.taps")) {
     PushTapRouting(session, routes = { viewModel.routes(session) })
+    val opening by viewModel.opening.collectAsStateWithLifecycle()
+    if (opening) NoticeCompanyOpeningCover()
     val notOpened by viewModel.notOpened.collectAsStateWithLifecycle()
     notOpened?.let { NoticeCompanyNotOpenedAlert(it, onDismiss = viewModel::dismissNotOpened) }
 }
 
 /**
- * iOS `ProjectPlannerRootView`'s "Couldn't switch organisation", for a tapped notice of another of the person's companies:
- * the reason as the Switch organisation page words it. It waits while the app lock is over the app.
+ * "Loading your jobs" over the whole app from the tap on a notice of another of the person's companies until that company has
+ * answered; the page of the switch itself (`SessionUi.Switching`) then goes on with the same words. What is open under it stays
+ * as it was, for when the company does not open. It waits while the app lock is over the app.
+ */
+@Composable
+internal fun NoticeCompanyOpeningCover() {
+    if (LocalAppLockCovering.current) return
+    Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        OpeningScreen(switching = true)
+    }
+}
+
+/**
+ * iOS `ProjectPlannerRootView`'s "Couldn't switch organisation", for a tapped notice of another of the person's companies and
+ * for a company chosen on a Switch organisation page that was left before the answer: the reason as that page words it. It
+ * waits while the app lock is over the app.
  */
 @Composable
 internal fun NoticeCompanyNotOpenedAlert(check: SwitchCheck, onDismiss: () -> Unit) {
