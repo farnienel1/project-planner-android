@@ -6,13 +6,13 @@ name: Whole app walk
 # its table (step, person, what was done, what was seen, result), the phone's log and the app's crashes.
 #
 # Built with -PwholeAppWalk (app/build.gradle.kts): its own runner (WalkRunner) starts Firebase with an invented demo-
-# project before the app does, so nothing here can reach the real one. app-ui-tests skips these classes. Only on the
-# whole-app-walk branches and by hand: it takes long. While such a branch has a pull request its jobs do stand among that
-# pull request's checks, as they are of the same commit; the other branches' pull requests do not have them.
+# project before the app does, so nothing here can reach the real one. app-ui-tests skips these classes. Only by hand and on
+# a branch named whole-app-walk-something: it takes long (about two hours). Such a branch may keep only the rows of the
+# matrix it needs. No other branch's pull request has these jobs.
 
 on:
   push:
-    branches: [whole-app-walk, 'whole-app-walk-*']
+    branches: ['whole-app-walk-*']
   workflow_dispatch:
 
 permissions:

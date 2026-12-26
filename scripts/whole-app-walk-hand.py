@@ -297,8 +297,12 @@ def step_52(wrong, blocked):
     shell("input keyevent APP_SWITCH")
     time.sleep(2.5)
     shot("the-open-apps")
-    shell("input swipe 540 1200 540 100 250")
-    time.sleep(3)
+    # The phone's own tip over the list ("Select text and images …", shown once) takes the first touch: then once more.
+    for _ in range(2):
+        shell("input swipe 540 1200 540 100 250")
+        time.sleep(3)
+        if not among_the_open_apps():
+            break
     if among_the_open_apps():
         wrong.append("The app is still among the open apps after the swipe")
     away = "swiped away"
