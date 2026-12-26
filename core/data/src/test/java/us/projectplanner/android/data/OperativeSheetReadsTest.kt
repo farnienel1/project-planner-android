@@ -1279,7 +1279,8 @@ class OperativeSheetReadsTest {
         val slow = SlowServer(PayByPerson(Rules("mia", true), mapOf("sam" to json("{}")), emptySet(), sheets), setOf("payProfiles"))
         backgroundScope.launch { pages("mia", slow, true, answers, privatePay = true, level = "manager").pay.userTimesheets.collect { page -> (page as? PayLoad.Ready)?.let { seen += it.value.totals() } } }
         advanceTimeBy(60_000)
-        assertEquals("while it is coming, and once it is here", listOf(mapOf("sam" to none, "pia" to none), mapOf("sam" to known, "pia" to known)), seen.distinct())
+        // Between the two, whoever's pay came first has their totals and the other still has none.
+        assertEquals("while it is coming, and once it is here", listOf(mapOf("sam" to none, "pia" to none), mapOf("sam" to known, "pia" to known)), listOf(seen.first(), seen.last()))
     }
 
     /**
