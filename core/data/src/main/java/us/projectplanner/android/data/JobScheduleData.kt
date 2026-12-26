@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -17,7 +18,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.bookingOccupiesDay
 import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.isWeekendDayKeys
@@ -33,6 +33,8 @@ import us.projectplanner.android.rulebook.scheduleRowPerson
 import us.projectplanner.android.rulebook.subcontractorScheduleCell
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** One person-day tile of the job's week grid. */
 data class GridCell(
@@ -154,6 +156,8 @@ class JobScheduleData(
     private val engine: RulebookEngine,
     private val sources: ScheduleSources,
     bankHolidays: BankHolidays,
+    /** Where the page is worked out: away from the main thread in the app, where it is collected in the tests. */
+    private val buildsOn: CoroutineContext = EmptyCoroutineContext,
 ) {
     private val org = sources.org
     private val zone get() = sources.zone
@@ -175,6 +179,7 @@ class JobScheduleData(
             .mapLatest { values -> build(jobId, dayKey, collection, values) }
             .startedAgain(org.asked) { it == JobScheduleState.RulesUnavailable }
             .distinctUntilChanged()
+            .flowOn(buildsOn)
     }
 
     private suspend fun build(jobId: String, dayKey: String, collection: String?, values: List<Any?>): JobScheduleState {
@@ -192,7 +197,7 @@ class JobScheduleData(
         val labour = rows[5]; val schedule = rows[6]; val subBookings = rows[7]; val leave = rows[8]; val jobs = rows[9]
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else JobScheduleState.Loading
-        val job = jobs.jobsKindFirst(collection).firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable }
+        val job = (sources.rowsWithIds(jobs.jobsKindFirst(collection), listOf(jobId)) ?: return unavailable)[jobId]
             ?: return if (jobs.moreToCome) JobScheduleState.Loading else JobScheduleState.NotFound
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
@@ -204,19 +209,16 @@ class JobScheduleData(
         fun policyOn(key: String) = settings.getValue(key)["payrollPolicy"] ?: JsonNull
 
         val jobKey = engine.normalizeDocumentId(job.text("id").orEmpty()) ?: return unavailable
-        suspend fun onJob(booking: JsonObject, collection: String): Boolean? {
-            val id = (sources.jobIdOf(booking, collection) ?: return null).value ?: return false
-            return engine.normalizeDocumentId(id)?.let { it == jobKey }
+        // The week holds the whole company's bookings: each question is asked about all of them at once.
+        suspend fun onJob(bookings: List<JsonObject>, collection: String): List<JsonObject>? {
+            val jobIds = (sources.jobIdsOf(bookings, collection) ?: return null).map { it.value }
+            val keys = sources.idKeys(jobIds.filterNotNull()) ?: return null
+            return bookings.filterIndexed { at, _ -> jobIds[at]?.let(keys::get) == jobKey }
         }
-        val labourOnJob = (sources.onDays(labour.items, weekStart, weekEnd) ?: return unavailable).filter { b ->
-            (engine.bookingOccupiesDay(b["status"]) ?: return unavailable) && (onJob(b, "bookings") ?: return unavailable)
-        }
-        val scheduleOnJob = (sources.onDays(schedule.items, weekStart, weekEnd) ?: return unavailable).filter { b ->
-            onJob(b, "managerSiteBookings") ?: return unavailable
-        }
-        val subsOnJob = (sources.onDays(subBookings.items, weekStart, weekEnd) ?: return unavailable).filter { b ->
-            (engine.bookingOccupiesDay(b["status"]) ?: return unavailable) && (sources.sameId(b.text("projectId"), jobId) ?: return unavailable)
-        }
+        suspend fun occupyingOfWeek(rows: List<JsonObject>) = sources.onDays(rows, weekStart, weekEnd)?.let { sources.occupying(it) }
+        val labourOnJob = onJob(occupyingOfWeek(labour.items) ?: return unavailable, "bookings") ?: return unavailable
+        val scheduleOnJob = onJob(sources.onDays(schedule.items, weekStart, weekEnd) ?: return unavailable, "managerSiteBookings") ?: return unavailable
+        val subsOnJob = sources.rowsOf(occupyingOfWeek(subBookings.items) ?: return unavailable, "projectId", listOf(jobId)) ?: return unavailable
 
         // People rows: each booking's stored person id, resolved by `scheduleRowPerson`.
         // A deleted person's id is named "Former: Jane Smith" (§11, `formerPeople`), as web's week grid.
@@ -236,8 +238,10 @@ class JobScheduleData(
             return EditableBooking(collection, id, stored)
         }
         val byRow = LinkedHashMap<String, Pair<JsonObject, MutableList<Entry>>>()
+        val persons = HashMap<String, JsonObject>()
         for (entry in entries) {
-            val person = engine.scheduleRowPerson(entry.personId, people) ?: return unavailable
+            // Once for each person: the question carries the whole roster.
+            val person = persons.getOrPut(entry.personId) { engine.scheduleRowPerson(entry.personId, people) ?: return unavailable }
             val key = person.text("key") ?: return unavailable
             byRow.getOrPut(key) { person to mutableListOf() }.second.add(entry)
         }
@@ -318,8 +322,10 @@ class JobScheduleData(
         }.sortedBy { it.name.lowercase() }
 
         // Subcontractor rows: one per firm.
-        val firmRows = subsOnJob.groupBy { it.text("subcontractorId").orEmpty() }.map { (firmId, firmBookings) ->
-            val firm = firms.items.firstOrNull { sources.sameId(it.text("id"), firmId) ?: return unavailable }
+        val byFirm = subsOnJob.groupBy { it.text("subcontractorId").orEmpty() }
+        val firmsById = sources.rowsWithIds(firms.items, byFirm.keys) ?: return unavailable
+        val firmRows = byFirm.map { (firmId, firmBookings) ->
+            val firm = firmsById[firmId]
             fun times(b: JsonObject) =
                 JsonObject(mapOf("timeSlot" to (b["timeSlot"] ?: JsonNull), "workStartTime" to (b["workStartTime"] ?: JsonNull), "workEndTime" to (b["workEndTime"] ?: JsonNull)))
             suspend fun firmCell(bookings: List<JsonObject>, day: String): Maybe<JsonObject>? = engine.subcontractorScheduleCell(JsonObject(mapOf(

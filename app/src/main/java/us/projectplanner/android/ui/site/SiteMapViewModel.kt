@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -275,7 +276,7 @@ class SiteMapViewModel @Inject constructor(
             org = org,
             map = SiteMapData(shared.engine, org, shared.listener, session, day, completed, lookup, viewModelScope, shared.isOnline),
             session = session,
-            newOverview = { DailyOverviewData(shared.engine, org, shared.listener, session, shared.bankHolidays, viewModelScope) },
+            newOverview = { DailyOverviewData(shared.engine, org, shared.listener, session, shared.bankHolidays, viewModelScope, buildsOn = Dispatchers.Default) },
         )
         source.value = from
         overview.value = from.newOverview()

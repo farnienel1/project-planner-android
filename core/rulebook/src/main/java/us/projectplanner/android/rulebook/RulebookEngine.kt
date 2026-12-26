@@ -24,7 +24,7 @@ interface RulebookEngine {
      * Calls `ProjectPlannerCanonical[function].apply(null, args)`.
      *
      * @param memo true only for pure functions whose answer depends on nothing but [args]; the answer is then kept
-     *   in a small in-memory cache keyed by function and arguments (like the iOS 64-entry memo).
+     *   in an in-memory cache keyed by function and arguments (as the iOS memo), bounded in number and in size.
      */
     suspend fun call(function: String, args: JsonArray, memo: Boolean = false): RuleAnswer
 

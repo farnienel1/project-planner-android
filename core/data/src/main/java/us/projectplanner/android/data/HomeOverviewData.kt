@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -38,6 +39,8 @@ import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.parseWarningsSortDirection
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** One Up next row as Home shows it (iOS `HomeUpNextRow`). */
 data class HomeUpNextRow(
@@ -288,6 +291,8 @@ class HomeOverviewData(
      * No default: a caller that left it out would be treated as always online.
      */
     private val online: Flow<Boolean>,
+    /** Where Up next and the figures are worked out: away from the main thread in the app, where they are collected in the tests. */
+    private val buildsOn: CoroutineContext = EmptyCoroutineContext,
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     private val sources = ScheduleSources(engine, org, listener, session, scope, nowMs)
@@ -358,6 +363,7 @@ class HomeOverviewData(
         .mapLatest { buildHeader(it) }
         .figuresStand()
         .distinctUntilChanged()
+        .flowOn(buildsOn)
         .shareIn(scope, sharing, 1)
 
     val figures: Flow<HomeFiguresState> = header.map { it.figures }.distinctUntilChanged()
@@ -416,6 +422,7 @@ class HomeOverviewData(
     ) { it.toList() }
         .mapLatest { build(it) }
         .distinctUntilChanged()
+        .flowOn(buildsOn)
 
     private suspend fun build(values: List<Any?>): HomeOverviewState {
         val viewer = values[0] as ViewerState
