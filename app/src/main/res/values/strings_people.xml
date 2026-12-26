@@ -119,7 +119,7 @@
     <string name="clients_empty_body">Add clients to your organisation. Clients are the companies or individuals you work for.</string>
     <string name="clients_group">Clients</string>
     <string name="client_details_title">Client Details</string>
-    <string name="client_projects">Projects (%1$d)</string>
+    <string name="client_projects">Projects and small works (%1$d)</string>
     <string name="client_not_found">Client not found</string>
     <string name="client_details_edit">Edit</string>
     <string name="client_new_title">New Client</string>
