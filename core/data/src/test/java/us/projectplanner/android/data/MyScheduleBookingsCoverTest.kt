@@ -516,6 +516,68 @@ class MyScheduleBookingsCoverTest {
         }
     }
 
+    /** What a job's Scheduling asks beside My Schedule's rules, in the packed rules' shapes. */
+    private fun Rig.answersForTheGrid() {
+        idsWithoutCase()
+        engine.extra["parseBookingDocument"] = { a ->
+            val data = a[1].jsonObject
+            obj("ok" to true, "booking" to JsonObject(data + obj("id" to a[0], "dateMs" to startMs(data.text("date")!!), "timeSlot" to "FULL DAY", "status" to (data.text("status") ?: "Confirmed"))))
+        }
+        engine.extra["bookingOccupiesDay"] = { a -> JsonPrimitive((a[0] as JsonPrimitive).content != "Cancelled") }
+        engine.extra["scheduleRowPerson"] = { a -> obj("key" to a[0], "label" to a[0], "unresolved" to true) }
+        engine.extra["scheduleCellHours"] = { obj("overtimeHours" to 0) }
+        engine.extra["scheduleDayCell"] = { a -> obj("count" to a[0].jsonObject.getValue("bookings").jsonArray.size) }
+        engine.extra["jobScheduleLeaveMarks"] = { json(emptyList<Any>()) }
+        engine.extra["jobScheduleDayList"] = { json(emptyList<Any>()) }
+        engine.extra["UNRESOLVED_BOOKING_PERSON_CHIP"] = { JsonPrimitive("Not found") }
+        engine.extra["JOB_SCHEDULE_LEGEND"] = { json(listOf("legend")) }
+        engine.extra["isWeekendDayKey"] = { JsonPrimitive(false) }
+    }
+
+    private fun booked(id: String, person: String, jobId: String, status: String = "Confirmed") =
+        StoredDocument(id, obj("operativeId" to person, "date" to "2026-12-24", "projectId" to jobId, "status" to status))
+
+    /** A company's week of 40 bookings, ten on the job by two people: the questions go once for the week, not once a booking. */
+    @Test fun aJobsWeekAsksAboutTheCompanysBookingsAllAtOnce() = runTest {
+        val rig = Rig(this)
+        rig.answersForTheGrid()
+        rig.listener.jobs.value = mapOf("projects" to (1..60).map { job("job-$it", "$it") })
+        val elsewhere = (1..30).map { booked("e$it", "p$it", "job-$it") }
+        val here = (1..10).map { booked("h$it", "p${it % 2}", if (it == 1) "JOB-60" else "job-60") }
+        rig.listener.labour.value = mapOf("2026-12-24" to server(*(elsewhere + here + booked("off", "p1", "job-60", "Cancelled")).toTypedArray()))
+        rig.listener.managers.value = mapOf("2026-12-24" to server(schedule("m", "job-60", "project", "projects"), schedule("m2", "job-1", "project", "projects")))
+        var shown: JobScheduleState? = null
+        backgroundScope.launch { rig.jobSchedule.week("job-60", "2026-12-24", "projects").collect { shown = it } }
+        runCurrent()
+        val grid = shown as JobScheduleState.Ready
+        assertEquals("Kept by 60", grid.job.text("siteName"))
+        val listed = grid.people.associate { row -> row.key to row.listed.map { it.second }.toSet() }
+        assertEquals(mapOf("p0" to setOf("h2", "h4", "h6", "h8", "h10"), "p1" to setOf("h1", "h3", "h5", "h7", "h9"), "u1" to setOf("m")), listed)
+
+        // One more booking somewhere in the company: the week is worked out once more.
+        rig.engine.trips.clear()
+        rig.listener.managers.value = mapOf("2026-12-24" to server(schedule("m", "job-60", "project", "projects"), schedule("m3", "job-2", "project", "projects")))
+        runCurrent()
+        assertEquals(
+            "labour and manager schedule once each; the ids are known; each person once",
+            mapOf("bookingJobId" to 2, "bookingOccupiesDay" to 1, "normalizeDocumentId" to 1, "scheduleRowPerson" to 3),
+            listOf("bookingJobId", "bookingOccupiesDay", "normalizeDocumentId", "scheduleRowPerson").associateWith(rig.engine::tripsWith),
+        )
+    }
+
+    @Test fun aJobsWeekWithoutAnAnswerSaysTheRulesDidNotLoad() = runTest {
+        for (rule in listOf("bookingJobId", "normalizeDocumentId", "bookingOccupiesDay", "scheduleRowPerson")) {
+            val rig = Rig(this)
+            rig.answersForTheGrid()
+            rig.listener.jobs.value = mapOf("projects" to listOf(job("job-1", "project")))
+            rig.engine.missing += rule
+            var shown: JobScheduleState? = null
+            backgroundScope.launch { rig.jobSchedule.week("job-1", "2026-12-24", "projects").collect { shown = it } }
+            runCurrent()
+            assertEquals(rule, JobScheduleState.RulesUnavailable, shown)
+        }
+    }
+
     @Test fun withoutTheOvertimeRuleThePageSaysTheRulesDidNotLoad() = runTest {
         val rig = Rig(this)
         rig.engine.missing += "dayOvertimeIncludedText"
