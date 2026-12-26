@@ -42,6 +42,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.files.AttachmentIntake
 import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
+import us.projectplanner.android.ui.session.PageSends
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 import javax.inject.Provider
@@ -174,6 +175,7 @@ class DeadlinesViewModel @Inject constructor(
     private val uploaders: Provider<AttachmentUploader>,
     private val reminderRows: DeadlineReminderWriting,
     @ApplicationContext private val app: Provider<Context>,
+    private val sends: Provider<PageSends>,
 ) : ViewModel(), StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<DeadlinesPage?>(null)
     private var latest: DeadlinesState.Ready? = null
@@ -220,6 +222,7 @@ class DeadlinesViewModel @Inject constructor(
                     audits = attachableAudits(shared.engine, shared.listener, session, shared.organization(session).viewer, jobId),
                 ),
                 asked = shared.listener.retryAsks,
+                sendScope = sends.get(),
             )
         }
     }
@@ -249,6 +252,7 @@ class DeadlinesViewModel @Inject constructor(
 
     /** The page was left, perhaps with its form open: a change whose answer never came is looked up, as nobody will press again. */
     override fun onCleared() {
+        _controller.value?.pageGone()
         editor?.settleUnconfirmed()
     }
 

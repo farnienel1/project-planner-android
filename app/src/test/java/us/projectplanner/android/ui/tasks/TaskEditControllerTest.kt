@@ -2,6 +2,9 @@ package us.projectplanner.android.ui.tasks
 
 import java.io.File
 import javax.inject.Provider
+import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -260,7 +263,7 @@ class TaskEditControllerTest {
         val engine = slowPeopleEngine()
         val read = MutableStateFlow<TaskBoardState>(board().copy(managerRows = emptyList(), operativeRows = emptyList()))
         val c = TaskEditController(engine, FakeEditing(), backgroundScope, makerSession(), nowMs = { clock })
-        val model = JobTasksViewModel(NoFilters, never(), never())
+        val model = JobTasksViewModel(NoFilters, never(), never(), never())
         model.open(makerSession(), engine, read, flowOf(JobTasksState.Loading), "J1", c)
         model.newTask()
         assertEquals(emptyList<String>(), c.form.value!!.draft.operativeIds)
@@ -518,8 +521,10 @@ class TaskEditControllerTest {
 
     private val uploads = FakeTaskUploads()
     private val redraw = FakeRedraw()
-    private fun TestScope.withFiles(editing: FakeEditing, rules: RulebookEngine = TaskFilesEngine(engine())) = TaskEditController(
-        rules, editing, CoroutineScope(backgroundScope.coroutineContext), session, newId = { "NEW" }, nowMs = { clock },
+    private fun TestScope.withFiles(
+        editing: FakeEditing, rules: RulebookEngine = TaskFilesEngine(engine()), scope: CoroutineScope = CoroutineScope(backgroundScope.coroutineContext), sends: CoroutineScope = scope,
+    ) = TaskEditController(
+        rules, editing, scope, session, sendScope = sends, newId = { "NEW" }, nowMs = { clock },
         attaching = TaskAttaching(uploads, AttachmentIntake(uploads, "task_attachment", redraw, "unreadable", UnconfinedTestDispatcher(testScheduler)), "not uploaded", { _, _, _ -> error("no camera here") }, null),
     )
     private fun TestScope.pick(c: TaskEditController, name: String) {
@@ -691,6 +696,40 @@ class TaskEditControllerTest {
         c.dismissAlert()
         runCurrent()
         assertNull(c.alert.value)
+    }
+
+    /**
+     * Known issue #1392: another company opens while a task's file goes up, and everything of the page is cleared. The task is
+     * saved with the file, in the company it was started in; of one that was refused the file is taken back.
+     */
+    @Test fun aSaveWithItsFilesGoesOnWhenThePageIsGone() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        for (answer in listOf(TaskSave.Saved, TaskSave.Failed("Not saved."), TaskSave.Failed("Not saved.", maybeSaved = true))) for (step in listOf(false, true)) {
+            val case = "$answer, on the step: $step"
+            uploads.back.clear()
+            val editing = FakeEditing()
+            val page = CoroutineScope(StandardTestDispatcher(testScheduler))
+            val c = withFiles(editing, scope = page, sends = CoroutineScope(backgroundScope.coroutineContext))
+            val model = JobTasksViewModel(NoFilters, never(), never(), never())
+            model.open(session, engine(), flowOf(board()), flowOf(JobTasksState.Loading), "J1", c)
+            if (step) c.openComplete(task, isAssignee = true) else c.openNew(board(), "J1")
+            runCurrent()
+            pick(c, "one.jpg")
+            uploads.holds["one.jpg"] = CompletableDeferred()
+            if (step) c.saveProgress() else c.saveForm()
+            runCurrent()
+            assertTrue(case, c.files!!.uploading)
+            page.cancel()
+            ViewModelStore().also { it.put("tasks", model) }.clear()
+            editing.answers += answer
+            uploads.holds.getValue("one.jpg").complete(AttachmentOutcome.Stored(uploads.up("one.jpg")))
+            runCurrent()
+            if (step) assertEquals(case, listOf("https://files.test/one.jpg"), editing.proofs.single().images)
+            else assertEquals(case, listOf("https://files.test/one.jpg"), editing.created.single().attachments!!.newImages)
+            assertEquals(case, if (answer == TaskSave.Saved || answer.maybeSaved) emptyList() else listOf(uploads.up("one.jpg")), uploads.back)
+            assertNull(case, c.form.value)
+            assertNull(case, c.complete.value)
+        }
     }
 
     @Test fun leavingWhileAFileGoesUpStopsIt() = runTest {

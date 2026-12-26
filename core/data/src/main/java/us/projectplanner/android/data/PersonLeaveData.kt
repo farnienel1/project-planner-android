@@ -135,6 +135,8 @@ internal data class PersonBalanceAccess(
     val adjustmentIds: List<String>?,
     val showsEmploymentType: Boolean,
     val ownerIds: List<String>? = null,
+    /** Their own company is another one: their pay record here is read with `privatePay` off too (1.195.0). */
+    val elsewhere: Boolean = false,
 ) {
     companion object {
         /**
@@ -156,21 +158,22 @@ internal data class PersonBalanceAccess(
             val former = (account["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()
             val payIds = (listOf(id) + former).distinct()
             val mayReadAdjustments = engine.canViewAnnualLeaveAdjustments(teamViewer, account, users) ?: return null
-            if (!mayReadAdjustments) return PersonBalanceAccess(payIds, null, shows)
+            val elsewhere = account.detailsHere != null
+            if (!mayReadAdjustments) return PersonBalanceAccess(payIds, null, shows, elsewhere = elsewhere)
             val ownerIds = engine.personIdSet(account, JsonArray(users))?.takeIf { it.isNotEmpty() } ?: return null
-            return PersonBalanceAccess(payIds, listOf(id), shows, ownerIds)
+            return PersonBalanceAccess(payIds, listOf(id), shows, ownerIds, elsewhere)
         }
     }
 }
 
 /** The pay record of the person [access] opens (null: nobody yet): nothing is read for a person with no account (iOS `employment` self-employed; here no type). */
 internal fun LeavePayRecords.payRecordFor(access: Flow<PersonBalanceAccess?>): Flow<LeavePayRecord> =
-    access.map { it?.payIds to (it != null) }.distinctUntilChanged()
-        .answerStandsFor<_, LeavePayRecord>(LeavePayRecord.Loading, { it != LeavePayRecord.RulesUnavailable }) { (ids, open) ->
+    access.map { Triple(it?.payIds, it != null, it?.elsewhere == true) }.distinctUntilChanged()
+        .answerStandsFor<_, LeavePayRecord>(LeavePayRecord.Loading, { it != LeavePayRecord.RulesUnavailable }) { (ids, open, elsewhere) ->
             when {
                 !open -> flowOf(LeavePayRecord.Loading)
                 ids == null -> flowOf(LeavePayRecord.Off)
-                else -> payRecord(ids)
+                else -> payRecord(ids, elsewhere)
             }
         }
 
@@ -367,14 +370,15 @@ class PersonLeaveData(
         // with the organisation's leave defaults (`OrganizationData.users`, known issue #119), the organisation's
         // defaults (the document's top-level map, #103), the employment type from their pay record.
         val granted = (access as? Access.Open)?.access
-        val employment = when (val e = LeaveBalanceInputs.employment(engine, pay, LeaveBalanceInputs.storedEmployment(account))) {
+        val employment = when (val e = LeaveBalanceInputs.employment(engine, pay, LeaveBalanceInputs.storedEmployment(account), leaveCompanies(session, account))) {
             LeaveBalanceInputs.Employment.NoAnswer -> return unavailable
             LeaveBalanceInputs.Employment.Waiting -> null
             is LeaveBalanceInputs.Employment.Known -> e.value
         }
-        val balanceBase = if (granted == null || orgRead == null || employment == null) null else {
+        // Nor from the company's defaults while what it keeps of a visitor is not read.
+        val balanceBase = if (granted == null || orgRead == null || employment == null || !LeaveBalanceInputs.settingsRead(account)) null else {
             val defaults = engine.parseAnnualLeaveDefaults(organizationAnnualLeaveDefaultsMap(orgRead.data)) ?: return unavailable
-            LeaveBalanceInputs.base(account, defaults, employment, today, zone)
+            LeaveBalanceInputs.base((LeaveBalanceInputs.withCarryOver(engine, account, defaults) ?: return unavailable).value, defaults, employment, today, zone)
         }
         // The balance's leave years' bank holidays (`annualLeaveBankHolidayRange`, the previous year too for carry-over).
         val rangeYears = balanceBase?.let { LeaveBalanceInputs.rangeYears(engine, it) ?: return unavailable }
@@ -399,7 +403,7 @@ class PersonLeaveData(
 
         // Never a figure before the pay record has answered or could not be read, nor without the balance years' bank
         // holidays or (when read) the adjustments.
-        val balance = LeaveBalanceInputs.decide(leave.notRead(), balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
+        val balance = LeaveBalanceInputs.decide(engine, account, leave.notRead(), balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
             // The adjustments card (iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`, shown when
             // `canViewAnnualLeaveAdjustments` allows): the rows read under the person's id, kept by every id they go by
             // (`personIdSet`, iOS `rows(for: ownerIds)`), each with who made it.

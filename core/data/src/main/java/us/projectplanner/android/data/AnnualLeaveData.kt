@@ -31,6 +31,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.DocumentCreatePayload
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
+import us.projectplanner.android.rulebook.MemberDetailsHere
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.LeavePhoneLists
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.LeaveAdjustmentsCard
@@ -177,6 +179,12 @@ sealed interface LeaveBalance {
 
     /** The leave itself was not read ([NotRead]): nothing taken would be a guess. The page says why. */
     data object LeaveNotRead : LeaveBalance
+
+    /**
+     * What this company keeps of somebody whose own company is another one, their leave settings in it, could not be read
+     * (RULEBOOK §4.4, §11, 1.195.0): no figure. [message]: `MEMBER_DETAILS_NOT_LOADED_MESSAGE`.
+     */
+    data class DetailsNotRead(val message: String) : LeaveBalance
 }
 
 /** The Annual leave screen, read only. */
@@ -202,7 +210,7 @@ sealed interface AnnualLeaveState {
         val teamVisible: Boolean,
         /** `annualLeaveTeamPeople`. */
         val teamPeople: List<JsonObject>,
-        /** `leaveDecisionQueue`: requests waiting for this person's decision (shown, not decided: writes come later). */
+        /** `leaveDecisionList`: requests waiting for this person's decision (shown, not decided: writes come later). */
         val waiting: List<JsonObject>,
         /** `annualLeaveTeamEmptyMessage`. */
         val teamEmptyMessage: String,
@@ -357,7 +365,7 @@ interface AnnualLeaveReads {
 /**
  * Annual leave (RULEBOOK §9), read only: the person's own leave, a month of the leave calendar, and the Team list.
  * iOS: `HolidayView` through `CanonicalBusinessEngine.leaveDayAnswer`, `leaveRecordsForAccount`, `annualLeaveTeamPeople`,
- * `annualLeaveTeamTabVisible`, `annualLeaveTeamEmptyMessage` and `leaveDecisionQueue`. Kotlin decides nothing.
+ * `annualLeaveTeamTabVisible`, `annualLeaveTeamEmptyMessage` and `leaveDecisionList`. Kotlin decides nothing.
  *
  * The balance (known issue #15) is `annualLeaveBalance` over the person's records, with the region's bank holidays
  * ([bankHolidays], `bankHolidaysForRegion`) as non-working days for the years `annualLeaveBankHolidayRange` names, the
@@ -401,7 +409,7 @@ class AnnualLeaveData(
      * former ids ([LeavePayRecords.payRecord]).
      */
     private val payRecord: Flow<LeavePayRecord> = reads
-        .payRecord(listOf(session.uid) + ((session.user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()))
+        .payRecord(listOf(session.uid) + ((session.user["formerUserIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }.orEmpty()), elsewhere = session.otherCompany?.details != null)
         .answerStands(LeavePayRecord.Loading) { it != LeavePayRecord.RulesUnavailable }
         .shareIn(scope, sharing, 1)
 
@@ -415,6 +423,9 @@ class AnnualLeaveData(
         .onStart { emit(LeaveAdjustments.Loading) }
         .answerStands(LeaveAdjustments.Loading) { it is LeaveAdjustments.Rows }
         .shareIn(scope, sharing, 1)
+
+    /** What the open company keeps of the person when it is not their own, live; null: their details are on their account. */
+    private val ownDetails: Flow<MemberDetailsHere?> = ownDetails(engine, listener, session)
 
     private val organizationDocument: Flow<Live> = listener.listenOrganization(session.organizationId)
         .distinctUntilChanged()
@@ -453,6 +464,7 @@ class AnnualLeaveData(
         val sources: List<Flow<Any?>> = listOf(
             org.viewer, organizationDocument, org.users, org.operatives, org.leave, payRecord, adjustments, midnight, holidays,
             queue.map { entries -> entries.filter { it.operation == OutboxOperation.LEAVE_CREATE } }.distinctUntilChanged(),
+            ownDetails,
         )
         return combine(sources) { it.toList() }
             .mapLatestAgain(org.asked, { it == AnnualLeaveState.RulesUnavailable || (it is AnnualLeaveState.Ready && it.request == null) }) { values -> build(monthOffset, teamMonthOffset, values) }
@@ -468,6 +480,7 @@ class AnnualLeaveData(
         val holidays = values[8] as BankHolidayYears
         @Suppress("UNCHECKED_CAST")
         val queuedEntries = values[9] as List<OutboxEntry>
+        val details = values[10] as MemberDetailsHere?
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return AnnualLeaveState.RulesUnavailable
         if (pay is LeavePayRecord.RulesUnavailable || adjustments is LeaveAdjustments.RulesUnavailable || holidays.rulesUnavailable) return AnnualLeaveState.RulesUnavailable
         // Only the screen's own lists are waited for; the balance waits for the rest by itself.
@@ -491,15 +504,19 @@ class AnnualLeaveData(
 
         // The balance's inputs, as iOS `HolidayView.annualLeaveSummary` passes them: the person read with the
         // organisation's leave defaults, the employment type from the pay record, the organisation's defaults.
-        val person = engine.parseUserDocument(session.uid, session.userDocument, defaultsData, zone) ?: return unavailable
+        // In a company that is not theirs with its own leave settings of them, live (RULEBOOK §4.4, 1.195.0).
+        val document = if (details == null) session.userDocument else engine.withDetailsHere(session.organizationId, session.userDocument, details) ?: return unavailable
+        val person = withDetailsRead(engine.parseUserDocument(session.uid, document, defaultsData, zone) ?: return unavailable, details?.read)
         // Null while the pay record is not known: the balance waits; the rest of the page shows. One that could not be read
         // is the rulebook's to answer (the whole year counts, known issue #30).
-        val employment = when (val e = LeaveBalanceInputs.employment(engine, pay, LeaveBalanceInputs.storedEmployment(person))) {
+        val employment = when (val e = LeaveBalanceInputs.employment(engine, pay, LeaveBalanceInputs.storedEmployment(person), leaveCompanies(session, person))) {
             LeaveBalanceInputs.Employment.NoAnswer -> return unavailable
             LeaveBalanceInputs.Employment.Waiting -> null
             is LeaveBalanceInputs.Employment.Known -> e.value
         }
-        val balanceBase = employment?.let { LeaveBalanceInputs.base(person, defaults, it, today, zone) }
+        val settings = (LeaveBalanceInputs.withCarryOver(engine, person, defaults) ?: return unavailable).value
+        // Never from the company's defaults because the person's own settings are not read yet.
+        val balanceBase = employment?.takeIf { LeaveBalanceInputs.settingsRead(person) }?.let { LeaveBalanceInputs.base(settings, defaults, it, today, zone) }
 
         // The region's bank holidays: the years the balance needs (`annualLeaveBankHolidayRange`), the months shown and the
         // days `teamLeaveSoon` looks ahead, then (below) the years of the leave the page counts. Asked for here and loaded
@@ -605,7 +622,7 @@ class AnnualLeaveData(
         // The balance (known issue #15): never shown before the pay record has answered or could not be read, nor without the
         // bank holidays of its own leave years (a month browsed elsewhere does not count) or the adjustments (iOS r306 #9).
         val rangeStatus = rangeYears?.let { holidays.status(it) }
-        val balance = LeaveBalanceInputs.decide(leaveUnread, balanceBase, rangeStatus, adjustments) { adjustmentRows ->
+        val balance = LeaveBalanceInputs.decide(engine, person, leaveUnread, balanceBase, rangeStatus, adjustments) { adjustmentRows ->
             // The person's own balance: they may see their own employment type (iOS `showsEmploymentType` true). Their
             // adjustments card lists the ones read under their id, kept by every id they go by (`personIdSet`, iOS
             // `rows(for: ownerIds)`), without who made them (iOS `HolidayView` `AnnualLeaveAdjustmentsCard(showAuthor: false)`).
@@ -703,7 +720,7 @@ class AnnualLeaveData(
             when {
                 people == null -> flowOf(TeamReads.NoAnswer)
                 people.isEmpty() -> flowOf(TeamReads.Of(people, emptyList(), emptyList()))
-                else -> combine(reads.payRecords(people.map { it.payIds }), reads.adjustmentsEach(people.map { it.adjustmentsId })) { pay, adjustments ->
+                else -> combine(reads.payRecords(people.map { it.payIds }, people.map { it.elsewhere }), reads.adjustmentsEach(people.map { it.adjustmentsId })) { pay, adjustments ->
                     TeamReads.Of(people, pay, adjustments)
                 }
             }
@@ -728,11 +745,11 @@ class AnnualLeaveData(
         val accounts = basis.users.associateBy { it.text("id") }
         // A roster that changed a moment ago: the reads for it are on their way.
         val rows = read.people.map { accounts[it.personId] ?: return TeamFigures.Loading }
-        val bases = TeamLeave.bases(engine, rows, read.pay, basis.defaults, basis.todayKey, session.timeZone) ?: return unavailable
+        val bases = TeamLeave.bases(engine, rows, read.pay, basis.defaults, basis.todayKey, session.timeZone, rows.map { leaveCompanies(session, it) }) ?: return unavailable
         val years = TeamLeave.years(engine, bases) ?: return unavailable
         holidayYears.update { it + years.filterNotNull().flatten() }
         val status = years.map { own -> own?.let { holidays.status(it) } }
-        val balances = TeamLeave.balances(engine, read.people, read.adjustments, bases, status, basis.records, holidays.dayKeys, basis.leaveRead) ?: return unavailable
+        val balances = TeamLeave.balances(engine, read.people, read.adjustments, bases, status, basis.records, holidays.dayKeys, basis.leaveRead, detailsFailed = rows.map { it.detailsHere == MemberDetailsRead.Failed }) ?: return unavailable
         val hero = engine.teamLeaveHero(basis.heroCounts, basis.people.map { balances.byPerson[it.id]?.taken }) ?: return unavailable
         val after = basis.waiting.mapNotNull { (recordId, words) ->
             val balance = basis.personOf(recordId)?.let { balances.byPerson[it.id] } ?: return@mapNotNull null

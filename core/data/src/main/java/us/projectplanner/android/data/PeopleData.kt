@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.memberDetailText
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -166,7 +167,7 @@ sealed interface PersonState {
         val ghostBadge: String,
         /** `rosterSegment`. */
         val segment: String,
-        /** `staffTradeLabel(tradeTypePreset, tradeTypeCustom)` ("—" for none). */
+        /** `staffTradeLabel(tradeTypePreset, tradeTypeCustom)` ("—" for none); of somebody whose own company is another one [mobileText]'s words for none. */
         val trade: String,
         /** `lineManagerSummary(person, roster).label`. */
         val lineManager: String,
@@ -186,6 +187,11 @@ sealed interface PersonState {
         val paySource: PaySource? = null,
         /** Of somebody whose own company is another one: why [pay] is [ProfilePay.NotLoaded] (1.189.0). Null for anybody else. */
         val payUnread: OtherCompanyPayUnread? = null,
+        /**
+         * The mobile number of somebody whose own company is another one, as this company has it (`memberDetailText`,
+         * 1.195.0): the number, "Not set", "…" while it is being read or "Not loaded". Null: it is on their account.
+         */
+        val mobileText: String? = null,
     ) : PersonState
 }
 
@@ -617,7 +623,8 @@ class PeopleData(
             levelLabel = engine.userLevelLabel(person) ?: return unavailable,
             ghostBadge = engine.ghostBadgeLabel(person) ?: return unavailable,
             segment = engine.rosterSegment(person) ?: return unavailable,
-            trade = engine.staffTradeLabel(person.text("tradeTypePreset"), person.text("tradeTypeCustom")) ?: return unavailable,
+            trade = tradeText(person) ?: return unavailable,
+            mobileText = person.detailsHere?.let { engine.memberDetailText(person["mobileNumber"], it) ?: return unavailable },
             lineManager = engine.lineManagerSummaryLabel(person, users.items) ?: return unavailable,
             pay = pay,
             qualifications = qualifications(person, users.items, operatives.items, zone),
@@ -634,6 +641,15 @@ class PeopleData(
                 else -> OtherCompanyPayUnread.Failed
             },
         )
+    }
+
+    /** Web `tradeTextOf`: of somebody whose own company is another one, the trade this company set or why there is none. */
+    private suspend fun tradeText(person: JsonObject): String? {
+        val preset = person.text("tradeTypePreset")
+        val custom = person.text("tradeTypeCustom")
+        val trade = engine.staffTradeLabel(preset, custom) ?: return null
+        val read = person.detailsHere ?: return trade
+        return engine.memberDetailText(if (preset.isNullOrBlank() && custom.isNullOrBlank()) null else JsonPrimitive(trade), read)
     }
 
     /** iOS `PersonQualifications.rows`: the person's rows, their qualifications, and the Warnings expiry rule's tone. */

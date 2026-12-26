@@ -1,5 +1,7 @@
 package us.projectplanner.android.rulebook
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -134,6 +136,51 @@ class JsCallsTest {
         assertEquals(2, memo.size())
         assertNull("least recently used is dropped", memo.get("b"))
         assertEquals(RuleAnswer.Value(JsonPrimitive(1)), memo.get("a"))
+    }
+
+    /** Many small answers stay; what they take together is bounded, and one large answer is kept only while it is the newest. */
+    @Test fun theMemoIsBoundedBySizeToo() {
+        val memo = AnswerMemo(capacity = 100, maxChars = 40)
+        fun answer(chars: Int) = RuleAnswer.Value(JsonPrimitive("x".repeat(chars - 2)))
+        for (n in 0..9) memo.put("$n", answer(3))
+        assertEquals("ten of four characters each", 10, memo.size())
+        memo.put("a", answer(3))
+        assertNull("the oldest made room", memo.get("0"))
+        assertEquals(10, memo.size())
+        // The same question again takes no more room.
+        repeat(5) { memo.put("a", answer(3)) }
+        assertEquals(10, memo.size())
+        memo.put("big", answer(500))
+        assertEquals(answer(500), memo.get("big"))
+        assertEquals(1, memo.size())
+        memo.put("b", answer(3))
+        assertNull(memo.get("big"))
+        assertEquals(answer(3), memo.get("b"))
+    }
+
+    /** A week's page asks for more than 64 different small answers: the app keeps them all. */
+    @Test fun theAppKeepsAWholePagesAnswers() {
+        val config = EngineConfig()
+        val memo = AnswerMemo(config.memoEntries, config.memoChars)
+        val questions = (1..500).map { JsCalls.memoKey("normalizeDocumentId", JsonArray(listOf(JsonPrimitive("Job-with-a-usual-id-$it")))) }
+        questions.forEach { memo.put(it, RuleAnswer.Value(JsonPrimitive("job"))) }
+        assertTrue(questions.all { memo.get(it) != null })
+    }
+
+    /** Stepping a day depends on nothing but the day and the step, so it is remembered: a scan steps the same days each time. */
+    @Test fun steppingADayIsRemembered() = runBlocking<Unit> {
+        val remembered = mutableListOf<Boolean>()
+        val engine = object : RulebookEngine {
+            override val state = MutableStateFlow<EngineState>(EngineState.Starting)
+            override suspend fun start() = Unit
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+                remembered += memo
+                return RuleAnswer.Value(JsonPrimitive("2026-12-27"))
+            }
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
+        }
+        assertEquals("2026-12-27", engine.addCalendarDayKeys("2026-12-26", 1))
+        assertEquals(listOf(true), remembered)
     }
 
     @Test fun equalJsonComparesEqualWhateverItsKeyOrderOrNumberForm() {

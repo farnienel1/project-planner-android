@@ -88,16 +88,30 @@ internal object JsCalls {
     fun memoKey(function: String, args: JsonArray): String = function + "\u0000" + args.toString()
 }
 
-/** A small least-recently-used cache for pure answers. Thread-safe. */
-internal class AnswerMemo(private val capacity: Int) {
-    private val map = object : LinkedHashMap<String, RuleAnswer.Value>(capacity, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RuleAnswer.Value>?) = size > capacity
-    }
+/**
+ * A least-recently-used cache for pure answers: at most [capacity] of them, whose questions and answers together are at most
+ * [maxChars] characters of JSON, so many small answers stay and a few large ones cannot fill the memory. The newest is always
+ * kept. Thread-safe.
+ */
+internal class AnswerMemo(private val capacity: Int, private val maxChars: Int = Int.MAX_VALUE) {
+    private class Kept(val answer: RuleAnswer.Value, val chars: Int)
 
-    @Synchronized fun get(key: String): RuleAnswer.Value? = map[key]
+    private val map = LinkedHashMap<String, Kept>(16, 0.75f, true)
+    private var chars = 0L
 
-    @Synchronized fun put(key: String, value: RuleAnswer.Value) {
-        map[key] = value
+    @Synchronized fun get(key: String): RuleAnswer.Value? = map[key]?.answer
+
+    fun put(key: String, value: RuleAnswer.Value) {
+        val kept = Kept(value, key.length + value.json.toString().length)
+        synchronized(this) {
+            map.put(key, kept)?.let { chars -= it.chars }
+            chars += kept.chars
+            val oldestFirst = map.values.iterator()
+            while ((map.size > capacity || chars > maxChars) && map.size > 1) {
+                chars -= oldestFirst.next().chars
+                oldestFirst.remove()
+            }
+        }
     }
 
     @Synchronized fun size(): Int = map.size

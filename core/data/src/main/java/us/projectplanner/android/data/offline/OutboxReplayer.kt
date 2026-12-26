@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -20,17 +21,22 @@ import us.projectplanner.android.data.OvertimeReopenNotices
 import us.projectplanner.android.data.OwnAccountWriter
 import us.projectplanner.android.data.TaxIdsChange
 import us.projectplanner.android.data.TaxIdsSave
+import us.projectplanner.android.data.homeOrganizationOf
+import us.projectplanner.android.data.memberDetailsSplit
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.KeptBefore
 import us.projectplanner.android.rulebook.LeavePick
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.ServerCopyState
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
 import us.projectplanner.android.rulebook.WaitingChangesMoment
+import us.projectplanner.android.rulebook.detailsKeptHere
 import us.projectplanner.android.rulebook.leaveRecordDayKeys
 import us.projectplanner.android.rulebook.leaveRequestCheck
+import us.projectplanner.android.rulebook.memberDetailsPath
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.replayRefusedIsFinal
 import us.projectplanner.android.rulebook.sensitiveProfileDocPath
@@ -494,8 +500,37 @@ class OutboxReplayer(
     }
 
     /** A change that was kept through a sign-out is sent only when `keptChangeDecision` still lets it. */
-    private suspend fun keptOrSent(entry: OutboxEntry): ReplayOutcome =
-        (if (entry.kept) bookings.keptCheck(entry) else null) ?: send(entry)
+    private suspend fun keptOrSent(entry: OutboxEntry): ReplayOutcome {
+        if (!entry.kept) return send(entry)
+        val own = if (entry.operation == OutboxOperation.PARTIAL_UPDATE) decodedOrNull<PartialUpdatePayload>(entry)?.takeIf { ownMobileNumber(entry, it) != null } else null
+        val recordPath = when (val place = own?.let { ownPlace(entry) }) {
+            is OwnPlace.Stopped -> return place.outcome
+            is OwnPlace.Record -> (engine.memberDetailsPath(entry.organizationId, entry.userId.trim()) ?: return ReplayOutcome.NoRules).value
+            OwnPlace.Account, null -> null
+        }
+        return bookings.keptCheck(entry, recordPath) ?: send(entry)
+    }
+
+    /** Where the person's own mobile number goes in the company it was typed in, by the company their account names now. */
+    private sealed interface OwnPlace {
+        data object Account : OwnPlace
+
+        /** That company keeps it on its own record of them (`detailsKeptHere`, 1.195.0); [home]: the company the account names. */
+        class Record(val home: JsonElement?) : OwnPlace
+
+        /** Not known now: the change stays in the queue. */
+        class Stopped(val outcome: ReplayOutcome) : OwnPlace
+    }
+
+    private suspend fun ownPlace(entry: OutboxEntry): OwnPlace {
+        val account = writer.serverCopy("users/${entry.userId.trim()}")
+        if (account.state == ServerCopyState.REFUSED || account.state == ServerCopyState.UNREACHED) {
+            return OwnPlace.Stopped(ReplayOutcome.Retry(COULD_NOT_SEND, countsAsAttempt = true))
+        }
+        val home = account.fields?.let(::homeOrganizationOf)
+        val kept = engine.detailsKeptHere(entry.organizationId, home) ?: return OwnPlace.Stopped(ReplayOutcome.NoRules)
+        return if (kept) OwnPlace.Record(home) else OwnPlace.Account
+    }
 
     /**
      * The documents [entry] writes, lower case (booking ids are compared without case, as iOS does): its `entityId`,
@@ -598,17 +633,34 @@ class OutboxReplayer(
     private suspend fun sendPartial(entry: OutboxEntry, payload: PartialUpdatePayload): ReplayOutcome {
         if (payload.taxNumbersOnly) return sendTaxNumbers(entry, payload)
         // A whole document or a set-merge never edits a missing document: its refusal is read as a create's.
-        val isCreate = payload.replacesDocument || payload.mergesDocument
+        val merges = payload.replacesDocument || payload.mergesDocument
         // The person's own mobile number: once the server has it, the copy onto their own Operatives row (#47).
         val mobile = ownMobileNumber(entry, payload)
+        // In a company that is not their own it is split as it is sent, by the company their account names now (1.195.0).
+        val split = when (val place = mobile?.let { ownPlace(entry) }) {
+            is OwnPlace.Stopped -> return place.outcome
+            is OwnPlace.Record -> {
+                val uid = entry.userId.trim()
+                memberDetailsSplit(
+                    engine, writer, entry.organizationId, place.home, uid, payload.set, payload.remove, payload.serverTimeFields, writerUserId = uid, writerIsAdmin = false,
+                ) ?: return ReplayOutcome.NoRules
+            }
+            OwnPlace.Account, null -> null
+        }
+        if (split != null && split.refused.isNotEmpty()) return ReplayOutcome.Refused(null)
+        // The record is made when it is not there; the account is not.
+        val isCreate = merges || split?.account?.isEmpty == true
+        val had = payload.before?.text(MOBILE_NUMBER)
         // The person's own VAT / UTR document: once the server has it, the old copies on `users/{uid}` go (#718).
         val taxIds = isOwnTaxIds(entry, payload)
         val late = late(entry, isCreate, when {
-            mobile != null -> { { copyOwnMobile(entry, mobile) } }
+            mobile != null -> { { copyOwnMobile(entry, mobile, had) } }
             taxIds -> { { removeOldTaxIds(entry) } }
             else -> null
         })
-        val result = if (payload.mergesDocument) {
+        val result = if (split != null) {
+            writer.batch(split.ops(entry.userId.trim()), entry.userId, SyncWriteTrigger.OFFLINE_REPLAY, onSettledAfterTimeout = late)
+        } else if (payload.mergesDocument) {
             // The ⚙ My list (`myWorksPicksWriteFields`), as iOS `writeMyWorksPicks` writes it: `setData(merge: true)`.
             writer.setMerge(
                 path = payload.documentPath,
@@ -641,7 +693,7 @@ class OutboxReplayer(
                 onSettledAfterTimeout = late,
             )
         }
-        if (mobile != null && result == WriteResult.Saved) copyOwnMobile(entry, mobile)
+        if (mobile != null && result == WriteResult.Saved) copyOwnMobile(entry, mobile, had)
         if (taxIds && result == WriteResult.Saved) removeOldTaxIds(entry)
         return outcomeOf(result, isCreate)
     }
@@ -683,13 +735,13 @@ class OutboxReplayer(
      * organisation that queued it, and only while that session is open (iOS copies with the stores it holds); the
      * profile change has already left the queue, and a copy that fails or has no answer never puts it back.
      */
-    private suspend fun copyOwnMobile(entry: OutboxEntry, mobile: String) {
+    private suspend fun copyOwnMobile(entry: OutboxEntry, mobile: String, previousMobile: String?) {
         val copier = rowCopier ?: return
         if (entry.userId.trim() != latestUid) return
         try {
             val reads = context?.current(entry.organizationId, entry.userId) ?: return
             val inputs = reads.linkedRowInputs() ?: return
-            copier.copyOwnMobile(reads.session, inputs, mobile, trigger = SyncWriteTrigger.OFFLINE_REPLAY)
+            copier.copyOwnMobile(reads.session, inputs, mobile, trigger = SyncWriteTrigger.OFFLINE_REPLAY, previousMobile = previousMobile)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

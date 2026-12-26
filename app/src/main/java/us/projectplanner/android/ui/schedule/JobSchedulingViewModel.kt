@@ -289,7 +289,7 @@ class JobSchedulingViewModel @Inject constructor(
             }
             val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries)
             data.value = Sources(
-                grid = JobScheduleData(engine, sources, shared.bankHolidays),
+                grid = JobScheduleData(engine, sources, shared.bankHolidays, buildsOn = Dispatchers.Default),
                 quick = ScheduleQuickAddData(engine, sources, ScheduleBookingData(engine, sources, shared.bankHolidays, jobId, collection)),
             )
             need = { days -> shared.need("jobScheduling", days) }

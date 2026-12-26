@@ -95,6 +95,8 @@ sealed interface LeaveRemaining {
     data object HolidaysMissing : LeaveRemaining
     /** Their leave was not read (`NotRead`): what is left is not known. */
     data object LeaveNotRead : LeaveRemaining
+    /** Their leave settings in this company were not read: the rulebook's [message]. */
+    data class DetailsNotRead(val message: String) : LeaveRemaining
     data object RulesUnavailable : LeaveRemaining
 
     companion object {
@@ -110,6 +112,7 @@ sealed interface LeaveRemaining {
             LeaveBalance.AdjustmentsFailed -> AdjustmentsFailed
             LeaveBalance.HolidaysMissing -> HolidaysMissing
             LeaveBalance.LeaveNotRead -> LeaveNotRead
+            is LeaveBalance.DetailsNotRead -> DetailsNotRead(balance.message)
             is LeaveBalance.Shown -> {
                 val has = (balance.balance["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
                 val remaining = (balance.balance["remaining"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
@@ -254,6 +257,7 @@ private fun remainingText(remaining: LeaveRemaining): String = when (remaining) 
     LeaveRemaining.AdjustmentsFailed -> stringResource(R.string.holidays_adjustments_failed)
     LeaveRemaining.HolidaysMissing -> stringResource(R.string.person_leave_balance_holidays_hidden)
     LeaveRemaining.LeaveNotRead -> stringResource(R.string.figure_not_known)
+    is LeaveRemaining.DetailsNotRead -> remaining.message
     LeaveRemaining.RulesUnavailable -> stringResource(R.string.engine_failed)
     LeaveRemaining.Counting, LeaveRemaining.None -> stringResource(R.string.edit_user_leave_counting)
 }

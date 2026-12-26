@@ -1,5 +1,7 @@
 package us.projectplanner.android.data
 
+import java.text.Collator
+import java.util.Locale
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -49,7 +51,7 @@ sealed interface CatalogueCsvRead {
 class MaterialCatalogueCsv(private val engine: RulebookEngine) {
     /** The catalogue's CSV, items A to Z by name as iOS `csvString(for:)` sorts them. [items] are `parseMaterialCatalogueDocument` rows. */
     suspend fun export(items: List<JsonObject>): String? {
-        val sorted = items.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.text("name").orEmpty() })
+        val sorted = items.catalogueByName()
         // iOS `csvString(for:)`: each item's quantity model (as the reader gave it) with the old columns that go with it
         // (`materialQuantityWriteFields(model, { unitField: 'defaultUnit' })`), never a stored old field.
         val models = sorted.map { row ->
@@ -98,4 +100,13 @@ class MaterialCatalogueCsv(private val engine: RulebookEngine) {
     private companion object {
         val QUANTITY_KEYS = listOf("orderUnit", "contentAmount", "contentMeasure")
     }
+}
+
+/**
+ * Catalogue items A to Z by name, a letter with an accent beside the same letter without: iOS
+ * `localizedCaseInsensitiveCompare` (`MaterialCatalogStore`, `MaterialCatalogCSV`), web `localeCompare`.
+ */
+internal fun List<JsonObject>.catalogueByName(): List<JsonObject> {
+    val byName = Collator.getInstance(Locale.UK).apply { strength = Collator.SECONDARY }
+    return map { it to it.text("name").orEmpty() }.sortedWith { a, b -> byName.compare(a.second, b.second) }.map { it.first }
 }

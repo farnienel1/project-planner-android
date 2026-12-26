@@ -1,7 +1,6 @@
 package us.projectplanner.android.data
 
 import java.io.File
-import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -21,14 +20,13 @@ import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
-import us.projectplanner.android.rulebook.dayKeyTextEach
-import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.fileDeletePermission
 import us.projectplanner.android.rulebook.personalSiteAuditValidationError
 import us.projectplanner.android.rulebook.personalSiteAuditWriteFields
 import us.projectplanner.android.rulebook.personalSiteAuditsCollection
 import us.projectplanner.android.rulebook.siteAuditFieldLimitError
 import us.projectplanner.android.rulebook.siteAuditPhotoObjectPath
+import us.projectplanner.android.rulebook.siteAuditPhotoStampTexts
 import us.projectplanner.android.rulebook.taskViewerRole
 
 /** The Storage upload kind of a personal site audit photo (`STORED_FILE_KINDS`): photos only, 10 MB. */
@@ -325,14 +323,12 @@ internal fun personalAuditItem(id: String, title: String, location: String, comm
 )
 
 /**
- * The "Taken" text of each moment (UTC ms; null for none): `dayKeyInOrganizationZone(iso, zone)` then `taskDateText`,
- * so "11 Dec 2026" without the time until P28 item 51 (iOS writes "d MMM yyyy, HH:mm" in Swift). Blank for null. Null
- * when the engine had no answer for any moment (never a blank "Taken" for a moment it could not read).
+ * The "Taken" text of each moment (UTC ms; null for none), "11 Dec 2026, 14:05": `siteAuditPhotoStampText`, the words
+ * printed on the photo itself, as the website says beside it (iOS `takenText`, "d MMM yyyy, HH:mm" in the organisation's
+ * zone). Blank for null. Null when the engine had no answer for any moment (never a blank "Taken" for one it could not read).
  */
 suspend fun personalAuditTakenTexts(engine: RulebookEngine, takenAtMs: List<Long?>, timeZone: String): List<String>? {
-    val known = takenAtMs.filterNotNull()
-    val days = engine.dayKeysInOrganizationZone(known.map { Instant.ofEpochMilli(it).toString() }, timeZone) ?: return null
-    val texts = engine.dayKeyTextEach(days) ?: return null
+    val texts = engine.siteAuditPhotoStampTexts(takenAtMs.filterNotNull(), timeZone) ?: return null
     var at = 0
     return takenAtMs.map { if (it == null) "" else texts[at++] }
 }

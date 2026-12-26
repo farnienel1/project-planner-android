@@ -34,17 +34,26 @@ class FormerPeopleRulesTest {
     }
 
     @Test fun theLinkAddsTheirIdsAndNothingElse() = runTest {
-        val write = engine.formerPersonLinkWriteFields("new-1", jane(), emptyList(), emptyList(), "admin")!!.value!!
+        val write = engine.formerPersonLinkSaves("new-1", jane(), emptyList(), emptyList(), "admin")!!.single()
         assertEquals(mapOf("formerUserIds" to listOf("old-1", "PH-OLD")), write.arrayUnion)
         assertEquals(objOf("""{"updatedBy":"admin","updatedFrom":"android"}"""), write.set)
-        assertEquals("nobody to link: nothing to write", Answered<FormerPersonLinkWrite>(null), engine.formerPersonLinkWriteFields("new-1", emptyList(), emptyList(), emptyList(), "admin"))
+        assertEquals("nobody to link: nothing to write", emptyList<FormerPersonLinkWrite>(), engine.formerPersonLinkSaves("new-1", emptyList(), emptyList(), emptyList(), "admin"))
         assertTrue(engine.textConstant("DELETED_PEOPLE_COLLECTION") == "deletedPeople")
+    }
+
+    /** 1.196.1: at most five ids a save, in their order; each save has who and from where. */
+    @Test fun manyOldIdsAreLinkedInSeveralSaves() = runTest {
+        val ids = (1..12).map { "old-$it" }
+        val many = listOf(objOf("""{"id":"old-1","displayName":"Jane Smith","email":"jane@x.test","personIds":[${ids.joinToString(",") { "\"$it\"" }}],"deletedAtMs":5,"deletedBy":"a1"}"""))
+        val saves = engine.formerPersonLinkSaves("new-1", many, emptyList(), emptyList(), "admin")!!
+        assertEquals(listOf(ids.take(5), ids.subList(5, 10), ids.drop(10)), saves.map { it.arrayUnion.getValue("formerUserIds") })
+        assertEquals(1, saves.map { it.set }.distinct().size)
     }
 
     /** Every case of web's own test of 1.187.0 (the packed contract has no sample of this function). */
     @Test fun anIdSomebodyElseGoesByIsLeftOutAndPeopleNotReadLinkNothing() = runTest {
         suspend fun ids(vararg roster: String) =
-            engine.formerPersonLinkWriteFields("new-1", jane(), roster.map(::objOf), emptyList(), "admin")!!.value?.arrayUnion?.get("formerUserIds")
+            engine.formerPersonLinkSaves("new-1", jane(), roster.map(::objOf), emptyList(), "admin")!!.singleOrNull()?.arrayUnion?.get("formerUserIds")
         val colleague = """{"id":"cal","formerUserIds":["PH-OLD"]}"""
         assertEquals(listOf("old-1"), ids(colleague))
         assertEquals("one id is still nobody's: offered", 1, engine.formerPeopleForEmail("jane@x.test", jane(), listOf(objOf(colleague)), emptyList())!!.size)
@@ -52,7 +61,7 @@ class FormerPeopleRulesTest {
         assertEquals(listOf("old-1", "PH-OLD"), ids())
         assertEquals("both are somebody's", null, ids(colleague, """{"id":"old-1"}"""))
         assertEquals("somebody known by their id alone", listOf("PH-OLD"), ids("""{"id":"OLD-1"}"""))
-        assertEquals(Answered<FormerPersonLinkWrite>(null), engine.formerPersonLinkWriteFields("new-1", jane(), roster = null, emptyList(), "admin"))
+        assertEquals(emptyList<FormerPersonLinkWrite>(), engine.formerPersonLinkSaves("new-1", jane(), roster = null, emptyList(), "admin"))
         assertEquals("Their old records could not be linked — link them in Settings → Data health.", engine.formerPersonLinkFailedNote())
     }
 
@@ -64,10 +73,10 @@ class FormerPeopleRulesTest {
         )
         val people = engine.parseUsers(stored, null, "Europe/London")!!
         assertEquals(2, people.size)
-        assertEquals(listOf("old-1"), engine.formerPersonLinkWriteFields("new-1", jane(), people.take(1), emptyList(), "admin")!!.value!!.arrayUnion["formerUserIds"])
-        assertEquals(Answered<FormerPersonLinkWrite>(null), engine.formerPersonLinkWriteFields("new-1", jane(), people, emptyList(), "admin"))
+        assertEquals(listOf("old-1"), engine.formerPersonLinkSaves("new-1", jane(), people.take(1), emptyList(), "admin")!!.single().arrayUnion["formerUserIds"])
+        assertEquals(emptyList<FormerPersonLinkWrite>(), engine.formerPersonLinkSaves("new-1", jane(), people, emptyList(), "admin"))
         val secondLogin = objOf("""{"id":"dot","sameEmailUserIds":["OLD-1"]}""")
-        assertEquals("a second login linked to somebody is theirs too", listOf("PH-OLD"), engine.formerPersonLinkWriteFields("new-1", jane(), listOf(secondLogin), emptyList(), "admin")!!.value!!.arrayUnion["formerUserIds"])
+        assertEquals("a second login linked to somebody is theirs too", listOf("PH-OLD"), engine.formerPersonLinkSaves("new-1", jane(), listOf(secondLogin), emptyList(), "admin")!!.single().arrayUnion["formerUserIds"])
     }
 
     /** 1.192.0: an id that is a colleague's Operatives entry is neither offered nor linked; their own entry and one of nobody are. */
@@ -77,12 +86,12 @@ class FormerPeopleRulesTest {
         assertEquals(objOf("""{"id":"PH-OLD","email":"cal@x.test","linkedUserId":"cal"}"""), cals)
         val roster = listOf(objOf("""{"id":"cal","email":"cal@x.test"}"""))
         suspend fun ids(vararg entries: JsonObject) =
-            engine.formerPersonLinkWriteFields("new-1", jane(), roster, entries.toList(), "admin")!!.value?.arrayUnion?.get("formerUserIds")
+            engine.formerPersonLinkSaves("new-1", jane(), roster, entries.toList(), "admin")!!.singleOrNull()?.arrayUnion?.get("formerUserIds")
         assertEquals(listOf("old-1"), ids(cals))
         assertEquals("their own entry", listOf("old-1", "PH-OLD"), ids(entry("PH-OLD", """{"email":"jane@x.test"}""")))
         assertEquals("one id is still nobody's: offered", 1, engine.formerPeopleForEmail("jane@x.test", jane(), roster, listOf(cals))!!.size)
         val both = listOf(cals, entry("old-1", """{"email":"cal@x.test","linkedUserId":"cal"}"""))
         assertEquals(emptyList<Any>(), engine.formerPeopleForEmail("jane@x.test", jane(), roster, both))
-        assertEquals("entries not read: nothing is linked", Answered<FormerPersonLinkWrite>(null), engine.formerPersonLinkWriteFields("new-1", jane(), roster, null, "admin"))
+        assertEquals("entries not read: nothing is linked", emptyList<FormerPersonLinkWrite>(), engine.formerPersonLinkSaves("new-1", jane(), roster, null, "admin"))
     }
 }

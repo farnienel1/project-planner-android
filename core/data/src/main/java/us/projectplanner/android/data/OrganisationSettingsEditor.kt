@@ -78,9 +78,10 @@ import us.projectplanner.android.rulebook.companyMapCentreQuery
 import us.projectplanner.android.rulebook.companyMapCentreStays
 import us.projectplanner.android.rulebook.companyMapDefaultText
 import us.projectplanner.android.rulebook.COMPANY_LOGO_UPLOAD_KIND
+import us.projectplanner.android.rulebook.CompanyLogoCopy
+import us.projectplanner.android.rulebook.companyLogoCopy
 import us.projectplanner.android.rulebook.companyLogoStoragePath
 import us.projectplanner.android.rulebook.companyLogoWriteFields
-import us.projectplanner.android.rulebook.uploadAllowedHint
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -685,8 +686,8 @@ interface OrgSettingsSaves {
      */
     suspend fun checkLogo(source: UploadSource): UploadCheckResult = UploadCheckResult.RulesUnavailable
 
-    /** The logo card's footer: `uploadAllowedHint('company_logo')`. Null without an answer. */
-    suspend fun logoHint(): String? = null
+    /** The logo card's words: `COMPANY_LOGO_COPY`. Null without an answer. */
+    suspend fun logoCopy(): CompanyLogoCopy? = null
 
     /**
      * A picked photo before it is redrawn (RULEBOOK §24): `photoPrepareRefusal` (40 MB / 50 megapixels), the type read
@@ -1153,7 +1154,7 @@ class OrganisationSettingsEditor(
     override suspend fun checkLogo(source: UploadSource): UploadCheckResult =
         uploader?.check(COMPANY_LOGO_UPLOAD_KIND, source) ?: UploadCheckResult.RulesUnavailable
 
-    override suspend fun logoHint(): String? = engine.uploadAllowedHint(COMPANY_LOGO_UPLOAD_KIND)
+    override suspend fun logoCopy(): CompanyLogoCopy? = engine.companyLogoCopy()
 
     override suspend fun logoPhotoCheck(file: File): LogoPhotoCheck {
         val up = uploader ?: return LogoPhotoCheck.RulesUnavailable

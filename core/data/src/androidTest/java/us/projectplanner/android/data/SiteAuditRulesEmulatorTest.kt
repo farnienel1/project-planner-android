@@ -130,7 +130,7 @@ class SiteAuditRulesEmulatorTest {
         assertEquals("Loose hinge", item.text("title"))
         assertTrue(item.text("imageURL")!!.contains("/siteAudits/"))
         val seen = siteAuditViews(engine, listOf(read), WriterRulesRig.ZONE)!!.single()
-        assertEquals("24 Dec 2026", seen.items.single().takenText)
+        assertEquals("24 Dec 2026, 10:00", seen.items.single().takenText)
         assertTrue(seen.reference, seen.reference.startsWith("SA-J-1-"))
         // Sent again (the first answer lost): the saved one stands.
         assertEquals(SiteAuditSendState.Saved, send(manager, r.session(manager), id))

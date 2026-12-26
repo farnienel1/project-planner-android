@@ -82,6 +82,7 @@ import us.projectplanner.android.data.OvertimeWork
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
+import us.projectplanner.android.rulebook.OvertimeReportCheck
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
@@ -157,6 +158,20 @@ internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimePageActions, onBack:
             },
         )
     }
+    ui.early?.let { early ->
+        AlertDialog(
+            onDismissRequest = c::dismissEarly,
+            title = { Text(early.title) },
+            text = { Text(early.message) },
+            dismissButton = { TextButton(onClick = c::dismissEarly, modifier = Modifier.testTag("overtime.early.cancel")) { Text(early.cancel) } },
+            confirmButton = {
+                TextButton(
+                    onClick = c::generateAnyway, enabled = ui.view?.generate?.ready == true && ui.enabled(OvertimeOfflineAction.REPORT),
+                    modifier = Modifier.testTag("overtime.early.confirm"),
+                ) { Text(early.confirm) }
+            },
+        )
+    }
     ui.cog?.let { target -> OvertimeCogSheet(target, c) }
 }
 
@@ -219,20 +234,46 @@ private fun LazyListScope.body(page: OvertimePage, unread: NotRead?, ui: Overtim
     ui.message?.let { message -> item { MessageText(message, c) } }
     if (page.reports.isNotEmpty()) {
         item { GroupTitle(page.reportsTitle) }
+        if (page.reports.any { it.check == OvertimeReportCheck.Unread }) item { Note(page.reportsUnchecked, "overtime.reports.unchecked") }
         items(page.reports.size) { i ->
             val report = page.reports[i]
-            Column {
-                OvertimeTile(
-                    stringResource(R.string.ot_report_hours, report.rows.text("totalValue").orEmpty()), "overtime.report.${report.id}", { c.share(report.rows) },
-                    subtitle = listOf(report.generated, stringResource(R.string.ot_share_pdf)).filter(String::isNotBlank).joinToString(" · "),
-                )
-                // iOS `savedReports`: under the tile, from where its words start.
-                if (report.outOfDate) StatusPill(
-                    labels.outOfDate, PPInk.Amber, PPInk.AmberTint,
-                    Modifier.padding(start = 30.dp, end = 16.dp, bottom = 6.dp).testTag("overtime.report.outOfDate"),
-                )
-            }
+            CheckedReportTile(
+                stringResource(R.string.ot_report_hours, report.rows.text("totalValue").orEmpty()), listOf(report.generated), report.check,
+                checking = page.reportChecking, outOfDate = labels.outOfDate, tag = "overtime.report.${report.id}", outOfDateTag = "overtime.report.outOfDate",
+            ) { c.share(report.rows) }
         }
+    }
+}
+
+/**
+ * A saved overtime report as its [check] leaves it (`overtimeReportCheck`), here and on Past PAYE payruns: "Out of date" under the
+ * tile, or the PDF waits with [checking] under it. A report that could not be checked looks as before: a sentence above the list says so.
+ */
+@Composable
+internal fun CheckedReportTile(
+    title: String, details: List<String>, check: OvertimeReportCheck, checking: String, outOfDate: String, tag: String, outOfDateTag: String, onShare: () -> Unit,
+) {
+    val waits = check == OvertimeReportCheck.Checking
+    Column {
+        OvertimeTile(
+            title, tag, onShare, enabled = !waits,
+            subtitle = (details + if (waits) checking else stringResource(R.string.ot_share_pdf)).filter(String::isNotBlank).joinToString(" · "),
+        )
+        // iOS `savedReports`: under the tile, from where its words start.
+        if (check == OvertimeReportCheck.OutOfDate) StatusPill(
+            outOfDate, PPInk.Amber, PPInk.AmberTint, Modifier.padding(start = 30.dp, end = 16.dp, bottom = 6.dp).testTag(outOfDateTag),
+        )
+    }
+}
+
+/** Overtime before and after the working day, a line each (`overtimePartLines`, `overtimeRequestPartLines`), struck as its figure is. */
+@Composable
+private fun PartLines(parts: List<String>, tag: String, struck: Boolean = false) {
+    parts.forEachIndexed { i, part ->
+        Text(
+            part, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.$i"),
+            textDecoration = if (struck) TextDecoration.LineThrough else null,
+        )
     }
 }
 
@@ -269,6 +310,7 @@ private fun LineCard(line: OvertimeLineView, ui: OvertimeUi, c: OvertimePageActi
                         textDecoration = if (line.gone) TextDecoration.LineThrough else null,
                     )
                     Text(item.detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                    PartLines(item.parts, "overtime.line.${item.bookingId}.part", line.struck)
                 }
                 Spacer(Modifier.width(8.dp))
                 FigureStack(line.figure.ifEmpty { "0h" }, line.struck, line.replacement, "overtime.line.${item.bookingId}.figure")
@@ -380,10 +422,13 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("overtime.review.$id")) {
                     Row(verticalAlignment = Alignment.Top) {
                         // iOS `describe` and `bookingNote`: one line that says the day, what is asked and why it is left out.
-                        Text(
-                            listOfNotNull(line.dayLabel, line.item.text, line.note).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = PPInk.Ink, modifier = Modifier.weight(1f).testTag("overtime.review.$id.text"),
-                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                listOfNotNull(line.dayLabel, line.item.text, line.note).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, color = PPInk.Ink, modifier = Modifier.testTag("overtime.review.$id.text"),
+                            )
+                            PartLines(line.item.parts, "overtime.review.$id.part")
+                        }
                         Spacer(Modifier.width(8.dp))
                         val look = line.look
                         if (look != null && look.cog == FILLED && look.newFigure != null) {

@@ -154,14 +154,17 @@ class AccountDeleter(
         }
     }
 
-    /** The sentence and who may take over, with Edit user's own list and checks ([superAdminOffer]). Null: no answer. */
+    /**
+     * The sentence and who may take over, with Edit user's own list and checks ([superAdminOffer]), and the members who can be
+     * made an administrator by the same press (web `DeleteAccountDialog`). Null: no answer.
+     */
     private suspend fun handover(
         uid: String, viewerDocument: JsonObject, roster: List<JsonObject>, organizationId: String, organization: JsonObject?,
     ): DeletionStart.Handover? {
         val message = engine.accountHandoverRequiredMessage() ?: return null
         val me = JsonObject(viewerDocument + ("id" to JsonPrimitive(uid)))
         if (engine.ownCompanyIsAnother(organizationId, homeOrganizationOf(me)) ?: return null) return DeletionStart.Handover(message)
-        val offer = superAdminOffer(engine, me, me, organization?.text("creatorUserId"), roster, organizationId) ?: return null
+        val offer = superAdminOffer(engine, me, me, organization?.text("creatorUserId"), roster, organizationId, withMembers = true) ?: return null
         return DeletionStart.Handover(message, offer.change)
     }
 

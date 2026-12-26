@@ -78,7 +78,7 @@ project-planner-android/
 5. **`suspend` functions.** Every call is asynchronous, with a per-call timeout. Trips to the isolate go one at a time, in the order asked (`RuleTurns`), and a trip's time starts when its turn comes, so a slow page never costs another page its answer.
 6. **Batching is built in.** `engine.batch { … }` sends many calls in one evaluation (0.2 ms per call against about 1.2 ms one at a time) [Certain]. A screen asks for everything it needs in one batch.
 7. **Recovery.** If the sandbox or isolate dies (an out-of-memory error kills the whole sandbox [Certain]): reconnect, reload, retry the call **once**. If it still fails, the call returns "no answer" and the screen shows "Couldn't load the rules — try again". **Never a guessed value.**
-8. **A small result cache** for pure functions, keyed by function name + sha256 of the arguments, like iOS's 64-entry memo, and limited in size.
+8. **A small result cache** for pure functions, keyed by function name + sha256 of the arguments, like iOS's 64-entry memo, and limited in size (2,000 answers or 500,000 characters since 26 Dec: My Schedule alone asks more than 64).
 9. **Dates are passed exactly as each iOS wrapper passes them:**
    - ISO-8601 UTC text for moments;
    - `YYYY-MM-DD` for days;

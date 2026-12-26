@@ -31,6 +31,7 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SensitiveProfileWrite
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.detailsKeptHere
 import us.projectplanner.android.rulebook.myWorksPicksPath
 import us.projectplanner.android.rulebook.myWorksPicksWriteFields
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
@@ -117,6 +118,12 @@ class OwnAccountWriter(
      * @param queuedMobile the number this page queued offline and not yet in [storedUser], or null. When there is one,
      *   it is the builder's `before` and the new value is queued too (the queue merges it; the later value wins), so a
      *   number put back to the stored one is still written and the queued one is never replayed over it.
+     * In a company that is not their own the number is that company's own of them (`detailsKeptHere`, 1.195.0): it goes on its
+     * record (`memberDetailsWrites`, [memberDetailsSplit]; web `ownDetailsSave.ts`) and never on `users/{uid}`. A queued one is
+     * split when it is sent ([us.projectplanner.android.data.offline.OutboxReplayer]).
+     *
+     * @param shownMobile the number the page showed as saved, "" for none: in such a company the builder's `before`, as
+     *   [storedUser] is the account. Null: not known.
      * @param onConfirmedLater the answer was [OwnSave.PendingSync] and the server has confirmed the number since.
      */
     suspend fun saveMobileNumber(
@@ -124,23 +131,38 @@ class OwnAccountWriter(
         storedUser: JsonObject,
         mobileNumber: String,
         queuedMobile: String? = null,
+        shownMobile: String? = null,
         onConfirmedLater: () -> Unit = {},
     ): OwnSave {
         // Text-field tidying only, as iOS and web trim the field before saving.
         val next = mobileNumber.trim()
+        val home = homeOrganizationOf(storedUser) ?: homeOrganizationOf(session.userDocument)
+        val keptHere = engine.detailsKeptHere(session.organizationId, home) ?: return OwnSave.RulesUnavailable
+        val stored = if (keptHere) JsonObject(listOfNotNull(shownMobile?.trim()?.ifEmpty { null }?.let { MOBILE_NUMBER to JsonPrimitive(it) }).toMap()) else storedUser
         val before = queuedMobile?.trim()?.let { queued ->
-            JsonObject(if (queued.isEmpty()) storedUser - MOBILE_NUMBER else storedUser + (MOBILE_NUMBER to JsonPrimitive(queued)))
-        } ?: storedUser
+            JsonObject(if (queued.isEmpty()) stored - MOBILE_NUMBER else stored + (MOBILE_NUMBER to JsonPrimitive(queued)))
+        } ?: stored
         val answer = engine.userProfileWriteFields(
             before,
             JsonObject(mapOf(MOBILE_NUMBER to if (next.isEmpty()) JsonNull else JsonPrimitive(next))),
         ) ?: return OwnSave.RulesUnavailable
         val write = RulebookWrite.fromAnswer(answer) ?: return OwnSave.RulesUnavailable
         if (write.isEmpty) return OwnSave.NothingToSave
-        if (queuedMobile != null) {
-            return queue(session, PROFILE_ACTION, PartialUpdatePayload(userPath(session), write.set, write.remove, withMetadata = true, before = write.before(before)))
-        }
-        return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true, write.before(before), onConfirmedLater)
+        val had = if (keptHere && shownMobile == null && queuedMobile == null) null else write.before(before)
+        val payload = PartialUpdatePayload(userPath(session), write.set, write.remove, withMetadata = true, before = had)
+        if (queuedMobile != null) return queue(session, PROFILE_ACTION, payload)
+        if (!keptHere) return partial(session, PROFILE_ACTION, userPath(session), write, withMetadata = true, had, onConfirmedLater)
+        return throughQueue(session, PROFILE_ACTION, payload) ?: onThisCompanysRecord(session, home, write, onConfirmedLater)
+    }
+
+    /** [write], of `users/{uid}`, in a company that is not the person's own ([memberDetailsSplit]). */
+    private suspend fun onThisCompanysRecord(session: Session, home: JsonElement?, write: RulebookWrite, onConfirmedLater: () -> Unit): OwnSave {
+        val split = memberDetailsSplit(
+            engine, writer, session.organizationId, home, session.uid, write.set, write.remove, serverTimeFields = emptyList(),
+            writerUserId = session.uid, writerIsAdmin = false,
+        ) ?: return OwnSave.RulesUnavailable
+        if (split.refused.isNotEmpty()) return OwnSave.Failed(NOT_SENT)
+        return outcome(writer.batch(split.ops(session.uid), session.uid, SyncWriteTrigger.USER_ACTION, onSettledAfterTimeout = { error -> if (error == null) onConfirmedLater() }))
     }
 
     /**

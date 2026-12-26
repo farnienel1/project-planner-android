@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -91,7 +92,9 @@ import us.projectplanner.android.rulebook.personPayProfile
 import us.projectplanner.android.rulebook.parseInvoicing
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.parseBookings
-import us.projectplanner.android.rulebook.overtimeReportRows
+import us.projectplanner.android.rulebook.OvertimeReadState
+import us.projectplanner.android.rulebook.OvertimeReportCheck
+import us.projectplanner.android.rulebook.OvertimeReportReads
 import us.projectplanner.android.rulebook.parseOvertimeReports
 import us.projectplanner.android.rulebook.parseOvertimeRequests
 import us.projectplanner.android.rulebook.parseOvertimeReviews
@@ -638,10 +641,12 @@ data class ClaimReportRow(val id: String, val title: String, val itemCount: Int,
 
 /**
  * One saved overtime report on Past PAYE payruns (iOS `OvertimePastPayrunsView` "SAVED OVERTIME REPORTS"): its range
- * ("26 Oct – 25 Nov", `payeRangeText`), `overtimeReportRows` (the tile's hours and its PDF) and when it was [generated].
+ * ("26 Oct – 25 Nov", `payeRangeText`), `overtimeReportRows` (the tile's hours and its PDF), when it was [generated] and whether it
+ * still matches the bookings ([check], `overtimeReportCheck`; its pill says [outOfDateLabel]).
  */
 data class OvertimeReportItem(
     val id: String, val rangeTitle: String, val rows: JsonObject, val generated: String = "", val start: String = "", val end: String = "",
+    val check: OvertimeReportCheck = OvertimeReportCheck.Checking, val outOfDateLabel: String = "",
 )
 
 /**
@@ -847,11 +852,14 @@ class PayData(
      * before in another company stays the plan's own read, on its own, where refused means none (1.194.0, point 93). Null:
      * no rulebook answer.
      */
-    internal fun labourBookings(b: Base, personId: String, ids: List<String>): Flow<PlannedRows>? {
+    internal fun labourBookings(b: Base, personId: String, ids: List<String>): Flow<PlannedRows>? =
+        labourQueries(b, personId, ids)?.let { listener.listen(orgId, it) }
+
+    private fun labourQueries(b: Base, personId: String, ids: List<String>): List<PlannedQuery>? {
         val plan = b.bookingPlan ?: return null
         val (before, now) = (if (personId != session.uid) emptyList() else plan.filterIsInstance<PlannedQuery.Where>().filter { it.collection == LABOUR_BOOKINGS })
             .partition { it.skipRefused }
-        return listener.listen(orgId, live(LABOUR_BOOKINGS, "operativeId", now.flatMap { it.values }.ifEmpty { ids }) + before)
+        return live(LABOUR_BOOKINGS, "operativeId", now.flatMap { it.values }.ifEmpty { ids }) + before
     }
 
     /**
@@ -926,7 +934,15 @@ class PayData(
      */
     internal class KeptPage<T> {
         @Volatile var last: PayLoad.Ready<T>? = null
+
+        /** For a new visit, before it shows anything: the page as an earlier one left it, with what no longer holds taken off. */
+        fun change(value: (T) -> T) {
+            last = last?.let { it.copy(value = value(it.value)) }
+        }
     }
+
+    /** With the page as [kept] until this says something: a screen opened again would show it as it was left until then. */
+    internal fun <T> Flow<PayLoad<T>>.after(kept: KeptPage<T>): Flow<PayLoad<T>> = onStart { kept.last?.let { emit(it) } }
 
     /** `payeRangeText({ start, end })` (iOS `OvertimeScreenSupport.rangeTitle`). */
     internal suspend fun rangeTitle(start: String, end: String): String? = engine.payeRangeText(start, end)
@@ -2662,18 +2678,117 @@ class PayData(
             }
     }
 
+    // MARK: - Saved overtime reports
+
+    /** How far the organisation document and the lists that tell every id of a person have come, for a page made from one [Base]. */
+    internal data class ReportBasis(val workingHours: OvertimeReadState, val people: OvertimeReadState)
+
+    /**
+     * [ReportBasis] of [b], live: only what the server gave counts, and only once [b] is made of those very rows ([peopleRead]); a
+     * stored copy of the people may lack an id of the person's, whose bookings are then never asked for.
+     */
+    internal fun reportBasis(b: Base): Flow<ReportBasis> = combine(org.users, org.operatives, organizationDocument) { users, operatives, orgDoc ->
+        val reading = OvertimeReadState.Reading
+        if (users !is Live.Rows || operatives !is Live.Rows || orgDoc !is Live.Rows) return@combine ReportBasis(reading, reading)
+        val document = orgDoc.items.firstOrNull()
+        ReportBasis(
+            workingHours = when {
+                b.organization != (document ?: JsonObject(emptyMap())) -> reading
+                // The server answered that there is none: there are no working hours to check with, never the default ones.
+                document.isNullOrEmpty() && orgDoc.readState == OvertimeReadState.Read -> OvertimeReadState.Failed
+                else -> orgDoc.readState
+            },
+            people = when {
+                b.users != users.items || b.operatives != idsAndEmails(operatives.items) -> reading
+                else -> listOf(users.readState, operatives.readState, if (users.moreToCome) reading else OvertimeReadState.Read).together()
+            },
+        )
+    }.distinctUntilChanged()
+
+    private fun List<OvertimeReadState>.together(): OvertimeReadState =
+        listOf(OvertimeReadState.Failed, OvertimeReadState.Reading).firstOrNull { it in this } ?: OvertimeReadState.Read
+
+    /** How far each list behind a saved report of [personId], who goes by [ids], has come: [labour] from [labourBookings], [site] from [siteBookings]. */
+    internal fun reportReads(b: Base, basis: ReportBasis, personId: String, ids: List<String>, labour: PlannedRows, site: PlannedRows, requests: PlannedRows, reviews: PlannedRows) =
+        OvertimeReportReads(basis.workingHours, basis.people, labourReadState(b, personId, ids, labour), siteReadState(b, personId, site), requests.readState, reviews.readState)
+
+    /**
+     * [labour] as read under every one of [ids], as the website's one read per id says. On their own page the plan leaves out a second
+     * account on their email that is not linked, and takes a refused login from before as "none" ([labourBookings]): the bookings of
+     * neither were read, and a report made where they are would look out of date.
+     */
+    private fun labourReadState(b: Base, personId: String, ids: List<String>, labour: PlannedRows): OvertimeReadState {
+        val asked = labourQueries(b, personId, ids).orEmpty().filterIsInstance<PlannedQuery.Where>().flatMapTo(HashSet()) { it.values }
+        return if (labour.skipped.isNotEmpty() || !asked.containsAll(ids)) OvertimeReadState.Failed else labour.readState
+    }
+
+    /**
+     * [site] as read, or, on somebody else's page of a viewer whose plan reads their own only, where nothing was asked for: an
+     * operative has none, as a refused read says on the website; anybody else's were not read.
+     */
+    private fun siteReadState(b: Base, personId: String, site: PlannedRows): OvertimeReadState = when {
+        personId == session.uid || b.bookingPlan.orEmpty().any { it.collection == SITE_BOOKINGS && it is PlannedQuery.All } -> site.readState
+        operativeMode(b.member(personId) ?: JsonObject(emptyMap())) -> OvertimeReadState.Read
+        else -> OvertimeReadState.Failed
+    }
+
+    /**
+     * What the saved reports of [personId] are checked against, live, for a page with none of these lists of its own: as the range's
+     * page reads them ([OvertimeWork.page]). Null: no rulebook answer.
+     */
+    private suspend fun reportEvidence(b: Base, personId: String): Flow<ReportEvidence?> {
+        val ids = engine.overtimePersonIds(personOf(b, personId), b.users, b.operatives) ?: return flowOf(null)
+        val labour = labourBookings(b, personId, ids) ?: return flowOf(null)
+        val site = siteBookings(b, personId, ids) ?: return flowOf(null)
+        val requests = listener.listen(orgId, live("overtimeRequests", "userId", listOf(personId)))
+        val reviews = listener.listen(orgId, live("overtimeReviews", "userId", listOf(personId)))
+        return combine(labour, site, requests, reviews, reportBasis(b)) { l, s, r, v, basis -> listOf(l, s, r, v) to basis }
+            .distinctUntilChanged()
+            .mapLatest { (rows, basis) -> evidence(b, basis, personId, ids, rows) }
+            .onStart { emit(ReportEvidence.NOTHING_READ.copy(personIds = ids, organization = b.organization.takeIf { it.isNotEmpty() })) }
+    }
+
+    private suspend fun evidence(b: Base, basis: ReportBasis, personId: String, ids: List<String>, rows: List<PlannedRows>): ReportEvidence? {
+        // As [OvertimeWork]: with a booking on a day no calendar has, they were not read.
+        val (labour, site) = figures.of(LABOUR_BOOKINGS to rows[0], SITE_BOOKINGS to rows[1]) ?: return null
+        // A line's job is only its name, which the check does not read.
+        val bookings = overtimeBookingInputs(
+            engine, engine.parseBookings(labour.documents, zone) ?: return null, engine.parseManagerSiteBookings(site.documents, zone) ?: return null, jobs = emptyList(), zone,
+        ) ?: return null
+        return ReportEvidence(
+            reportReads(b, basis, personId, ids, labour, site, rows[2], rows[3]), ids, bookings,
+            reviews = engine.parseOvertimeReviews(rows[3].documents) ?: return null, requests = overtimeRequests(rows[2]) ?: return null,
+            organization = b.organization.takeIf { it.isNotEmpty() },
+        )
+    }
+
     /**
      * The saved overtime reports of one person (`overtimeReports` where `userId ==`, `parseOvertimeReportDocument`), each
-     * with its range title and `overtimeReportRows`, for Past PAYE payruns (iOS `OvertimePastPayrunsView`, which reads
-     * them on open with `loadOvertimeReports`; Android listens, so a report just made shows at once). Only for a person
-     * whose overtime the viewer may see ([canSeeOvertimeOf]), newest first ([savedOvertimeReports]).
+     * with its range title, `overtimeReportRows` and `overtimeReportCheck` over its own range, for Past PAYE payruns (iOS
+     * `OvertimePastPayrunsView`, which reads them on open with `loadOvertimeReports`; Android listens, so a report just made shows at
+     * once). Only for a person whose overtime the viewer may see ([canSeeOvertimeOf]), newest first ([savedOvertimeReports]).
      */
     fun overtimeReports(personId: String): Flow<PayLoad<SavedReports<OvertimeReportItem>>> {
-        val kept = KeptPage<SavedReports<OvertimeReportItem>>()
-        return base.then { b ->
-            overtimeOf(b, personId, SavedReports(emptyList()), SavedReports(emptyList(), failed = true)) { overtimeReports(b, personId, kept) }
+        val kept = KeptPage<ListedReports>()
+        return visitWithReports { visit ->
+            kept.change { it.copy(evidence = it.evidence.ofAnEarlierVisit()) }
+            base.then { b ->
+                overtimeOf(b, personId, SavedReports(emptyList()), SavedReports(emptyList(), failed = true)) {
+                    listedReports(b, personId, kept).after(kept).checkedOn(visit, { it.evidence }) { listed, evidence -> listed.copy(evidence = evidence) }
+                        .mapLatest { load ->
+                            when (load) {
+                                PayLoad.Loading -> PayLoad.Loading
+                                PayLoad.RulesUnavailable -> PayLoad.RulesUnavailable
+                                is PayLoad.Ready -> shownReports(load)
+                            }
+                        }
+                }
+            }
         }.distinctUntilChanged()
     }
+
+    /** The saved reports of one person as read, with what they are checked against. */
+    private data class ListedReports(val reports: List<StoredReport>, val evidence: ReportEvidence, val failed: Boolean)
 
     /** `parseOvertimeReportDocument` of each, in `overtimeReportsNewestFirst`'s order (iOS `loadOvertimeReports`). */
     internal suspend fun savedOvertimeReports(documents: List<StoredDocument>): List<JsonObject>? =
@@ -2683,28 +2798,43 @@ class PayData(
     internal fun generatedText(report: JsonObject, rows: JsonObject, words: PayePagesCopy): String =
         if ((report["generatedAtMs"] as? JsonPrimitive)?.doubleOrNull == null) words.savedReportSaving else rows.text("generated").orEmpty()
 
-    private fun overtimeReports(b: Base, personId: String, kept: KeptPage<SavedReports<OvertimeReportItem>>): Flow<PayLoad<SavedReports<OvertimeReportItem>>> =
-        listener.listen(orgId, live("overtimeReports", "userId", listOf(personId)))
-            .distinctUntilChanged()
-            .settled({ listOf(it) }, kept) { rows, offline ->
-                val unavailable = PayLoad.RulesUnavailable
-                val reports = savedOvertimeReports(rows.documents) ?: return@settled unavailable
-                val copy = engine.payePagesCopy() ?: return@settled unavailable
-                PayLoad.Ready(
-                    SavedReports(reports.map { report ->
-                        val byName = report.text("generatedBy")?.let { id ->
-                            b.users.firstOrNull { it.text("id").equals(id, ignoreCase = true) }?.let { engine.personSignatureName(it) ?: return@settled unavailable }
-                        }
-                        val title = rangeTitle(report.text("rangeStart").orEmpty(), report.text("rangeEnd").orEmpty()) ?: return@settled unavailable
-                        val words = engine.overtimeReportRows(report, zone, byName, nowMs()) ?: return@settled unavailable
-                        OvertimeReportItem(
-                            report.text("id").orEmpty(), title, words, generatedText(report, words, copy),
-                            start = report.text("rangeStart").orEmpty(), end = report.text("rangeEnd").orEmpty(),
-                        )
-                    }, failed = offline),
-                    offline = b.offline || offline,
-                )
+    /** [reports] with the name of who made each, as the PDF names them. Null: no rulebook answer. */
+    internal suspend fun madeBy(b: Base, reports: List<JsonObject>): List<StoredReport>? = reports.map { report ->
+        val by = report.text("generatedBy")?.let { id -> b.users.firstOrNull { it.text("id").equals(id, ignoreCase = true) } }
+        StoredReport(report, by?.let { engine.personSignatureName(it) ?: return null })
+    }
+
+    /** Without a saved report nothing is read to check one against. */
+    private fun listedReports(b: Base, personId: String, kept: KeptPage<ListedReports>): Flow<PayLoad<ListedReports>> = channelFlow {
+        val stored = listener.listen(orgId, live("overtimeReports", "userId", listOf(personId))).distinctUntilChanged().shareIn(this, SharingStarted.Lazily, 1)
+        val evidence = stored.map { it.documents.isNotEmpty() }.distinctUntilChanged()
+            .flatMapLatest { any -> if (any) reportEvidence(b, personId) else flowOf(ReportEvidence.NOTHING_READ) }
+        combine(stored, evidence) { rows, against -> rows to against }
+            .settled({ (rows, _) -> listOf(rows) }, kept) { (rows, against), offline ->
+                val reports = savedOvertimeReports(rows.documents)?.let { madeBy(b, it) }
+                if (against == null || reports == null) PayLoad.RulesUnavailable
+                else PayLoad.Ready(ListedReports(reports, against, failed = offline), offline = b.offline || offline)
             }
+            .collect { send(it) }
+    }
+
+    private suspend fun shownReports(load: PayLoad.Ready<ListedReports>): PayLoad<SavedReports<OvertimeReportItem>> {
+        val unavailable = PayLoad.RulesUnavailable
+        val (reports, evidence, failed) = load.value
+        val copy = engine.payePagesCopy() ?: return unavailable
+        val outOfDate = engine.textConstant("OVERTIME_REPORT_OUT_OF_DATE_LABEL") ?: return unavailable
+        val checks = engine.savedReportChecks(reports.map { it.report }, evidence, zone) ?: return unavailable
+        val items = reports.zip(checks) { stored, check ->
+            val report = stored.report
+            val title = rangeTitle(report.text("rangeStart").orEmpty(), report.text("rangeEnd").orEmpty()) ?: return unavailable
+            val words = engine.checkedReportRows(stored, check, evidence, zone, nowMs()) ?: return unavailable
+            OvertimeReportItem(
+                report.text("id").orEmpty(), title, words, generatedText(report, words, copy),
+                start = report.text("rangeStart").orEmpty(), end = report.text("rangeEnd").orEmpty(), check = check, outOfDateLabel = outOfDate,
+            )
+        }
+        return PayLoad.Ready(SavedReports(items, failed), load.offline)
+    }
 }
 
 /** `timesheetSelfSigned` for each of [people], the organisation's creator counted as its Super Admin ([withOrganizationSuperAdmins]). */

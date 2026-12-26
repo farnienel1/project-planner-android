@@ -76,13 +76,14 @@ internal fun NameRows(name: NameEdit, draft: EditUserDraft, organizationName: St
 
 /** "Mobile number", typed (iOS `ManageUserDetailTextFieldRow`, placeholder "Optional"). */
 @Composable
-internal fun MobileRow(mobile: String, draft: EditUserDraft, enabled: Boolean, actions: EditUserActions, tag: String) {
+internal fun MobileRow(mobile: String, draft: EditUserDraft, enabled: Boolean, actions: EditUserActions, tag: String, none: String? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp).testTag("$tag.detail.mobile"), verticalAlignment = Alignment.CenterVertically) {
         IconChip(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint)
         Spacer(Modifier.width(12.dp))
         TypedField(
             stringResource(R.string.edit_user_mobile), mobile, draft.mobile != null, enabled, KeyboardOptions(keyboardType = KeyboardType.Phone), "$tag.mobile",
-            hint = stringResource(R.string.edit_user_optional), onType = actions::setMobile,
+            // [none]: of somebody whose own company is another one, "Not set", "…" or "Not loaded" (`memberDetailText`).
+            hint = none ?: stringResource(R.string.edit_user_optional), onType = actions::setMobile,
         )
     }
 }

@@ -169,7 +169,7 @@ passed. A root-cause fix is being worked on and is not merged yet.
 
 ## Built and tested in 4a
 
-- `RulebookEngine` / `SandboxRulebookEngine`: pack checked before loading, one long-lived isolate, batched calls, a 64-entry memo for pure answers, per-call timeout, rebuild-reload-retry-once after a death (in its own scope, so a cancelled screen never leaves it half-built), "no answer" instead of a guess. The engine's time limits never surface as cancellations.
+- `RulebookEngine` / `SandboxRulebookEngine`: pack checked before loading, one long-lived isolate, batched calls, a memo for pure answers (64 of them until 26 Dec, now 2,000 answers or 500,000 characters), per-call timeout, rebuild-reload-retry-once after a death (in its own scope, so a cancelled screen never leaves it half-built), "no answer" instead of a guess. The engine's time limits never surface as cancellations.
 - Screens: rules loading, "Couldn't load the rules — try again", "This phone needs an update" (WebView), Home placeholder, Settings with "Rules 1.117.1" from `rulebookVersionLabel`.
 - Theme colours from iOS `PPTheme.swift`, light and dark.
 - Tests: 15 JVM tests and 12 emulator tests, all passing on the Pixel 8 emulator (API 37, WebView 145).

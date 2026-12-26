@@ -28,6 +28,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.KeptReads
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -378,6 +379,13 @@ class OrganizationData(
         emitAll(listener.listen(org, all(collection)).map { rows -> rows.documents.takeIf { it.isNotEmpty() || rows.serverAnswered } })
     }.distinctUntilChanged()
 
+    /**
+     * This company's own details of the people whose own company is another one (`organizations/{orgId}/memberDetails`, RULEBOOK
+     * §11, 1.195.0): one listener, asked for only while somebody visiting is on the roster. [MemberDetailsRead.Loading] at first,
+     * so nobody waits for it; until it is read they are on the roster without a single one of these details.
+     */
+    private val memberDetails: Flow<MemberDetailsHeld> = MemberDetailsSource(engine, listener, org).all.shareIn(scope, sharing, 1)
+
     /** Whom the users list does not give ([who]; null: no answer), worked out from [ask]. */
     private data class UnlistedAnswer(val ask: UnlistedAsk, val who: UnlistedPeople?)
 
@@ -391,21 +399,22 @@ class OrganizationData(
     /** The roster as read; [rows] null: the rulebook had no answer. [visitingIds], [whole]: as [StoredRoster] and [wholeRoster] say. */
     private data class RosterRead(
         val rows: PlannedRows?, val visitingIds: Set<String>, val whole: Boolean,
-        /** [PersonHere.accountEmployment] by id. */
-        val accountEmployment: Map<String, JsonObject> = emptyMap(),
+        /** [PersonHere.details] by id. */
+        val details: Map<String, MemberDetailsRead> = emptyMap(),
         val statusUnread: Map<String, StatusUnread> = emptyMap(),
     )
 
     /**
      * [person] as this company has them. The signed-in person is as their session has them here (`organizationSessionUser`:
-     * their membership's level and toggles, RULEBOOK §14); everybody else at the level the company's `members` gives
-     * ([personHere]), since only the person and this company's admins may read their membership. Null: no answer.
+     * their membership's level and toggles, RULEBOOK §14); everybody else at the level and with the toggles of their
+     * [membership] here, which only this company's admins and its creator may read, else at the level the company's `members`
+     * gives ([personHere]). Null: no answer.
      */
-    private suspend fun here(person: StoredDocument, unlisted: UnlistedPeople): PersonHere? =
+    private suspend fun here(person: StoredDocument, unlisted: UnlistedPeople, membership: JsonObject?): PersonHere? =
         if (person.id == session.uid && session.otherCompany != null) {
             engine.sessionUserDocument(session, person.data)?.let { PersonHere(StoredDocument(person.id, it), visiting = true) }
         } else {
-            engine.personHere(org, person, unlisted.roles[person.id], unlisted.creatorUserId)
+            engine.personHere(org, person, unlisted.roles[person.id], unlisted.creatorUserId, membership)
         }
 
     /** This company's own Operatives and Managers entries and email claims, for whether somebody visiting is active here. */
@@ -433,7 +442,7 @@ class OrganizationData(
      * What each of [unlisted]'s own documents gives, live, with this company's line manager and their status here laid over
      * (`isActiveHere`; RULEBOOK §11, 1.191.0): the one on their account is their own company's. It is on their membership here,
      * which only this company's admins and its creator may read; for everybody else, and without one, this company's own entries
-     * for them say it ([staffHere], `ownStaffRows`). Nobody is listed before each has answered. A read that failed leaves the
+     * for them say it ([staffHere], `ownStaffRows`). Their details are this company's own too ([memberDetails]). Nobody is listed before each has answered. A read that failed leaves the
      * rule its answer without it, counts as failed for the page, and is noted ([StatusUnread]).
      */
     private fun listenTo(unlisted: UnlistedPeople, lineManagers: Flow<List<StoredDocument>?>, listed: Flow<PlannedRows>): Flow<Unlisted> {
@@ -443,7 +452,7 @@ class OrganizationData(
         val memberships: Flow<Map<String, PlannedRows>> = if (readable.isEmpty()) flowOf(emptyMap())
         else combine(readable.map { id -> listener.listenDocument("users/$id/orgMemberships/$org") }) { readable.zip(it.toList()).toMap() }
         return combine(combine(ids.map { id -> listener.listenDocument("users/$id") }) { it.toList() }, memberships) { answers, held ->
-            val people = answers.mapNotNull { it.documents.firstOrNull() }.map { here(it, unlisted) ?: return@combine Visiting(null, held, whole = true) }
+            val people = answers.mapNotNull { it.documents.firstOrNull() }.map { here(it, unlisted, held[it.id]?.documents?.firstOrNull()?.data) ?: return@combine Visiting(null, held, whole = true) }
             Visiting(people, held, whole = answers.all { it.documents.isNotEmpty() || it.serverAnswered })
         }.distinctUntilChanged().flatMapLatest { visiting ->
             val status = when {
@@ -451,10 +460,13 @@ class OrganizationData(
                 visiting.away(session.uid).all { visiting.membership(it) != null } -> flowOf(withStatus(unlisted, visiting, null, emptyList()))
                 else -> combine(staffHere, listed.map { it.documents }.distinctUntilChanged()) { staff, own -> withStatus(unlisted, visiting, staff, own) }
             }
-            status.combine(lineManagers) { read, records ->
+            val details = if (visiting.people.orEmpty().any { it.visiting }) memberDetails else flowOf(MemberDetailsHeld())
+            combine(status, lineManagers, details) { read, records, held ->
                 val people = read?.people ?: return@combine noAnswer
                 val laid = engine.withOrganizationLineManagers(people.map { it.document }, org, records.orEmpty()) ?: return@combine noAnswer
-                read.copy(people = people.zip(laid) { person, document -> person.copy(document = document) }, whole = read.whole && records != null)
+                // Last of all, over the level and the pay of this company (RULEBOOK §11, 1.195.0).
+                val here = engine.withMemberDetails(org, people.zip(laid) { person, document -> person.copy(document = document) }, held::of) ?: return@combine noAnswer
+                read.copy(people = here, whole = read.whole && records != null)
             }
         }
     }
@@ -534,7 +546,7 @@ class OrganizationData(
                 if (added.isEmpty()) rows else rows.copy(documents = rows.documents + added.map { it.document }, failedSources = rows.failedSources + unlisted.failedSources),
                 added.filter { it.visiting }.mapTo(LinkedHashSet()) { it.document.id },
                 unlisted.whole && answer != null && document != null && answer.who == unlisted.who && answer.ask == unlistedAsk(rows.documents, document),
-                added.mapNotNull { one -> one.accountEmployment?.let { one.document.id to it } }.toMap(),
+                added.mapNotNull { one -> one.details?.let { one.document.id to it } }.toMap(),
                 unlisted.statusUnread.filterKeys { id -> added.any { it.document.id == id } },
             )
         }.distinctUntilChanged().collect { send(it) }
@@ -553,11 +565,11 @@ class OrganizationData(
 
     /** One reading of the roster: the documents, whether they are [whole], the leave defaults and the company's own names. */
     private data class RosterInput(
-        val rows: PlannedRows?, val whole: Boolean, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?, val accountEmployment: Map<String, JsonObject>,
+        val rows: PlannedRows?, val whole: Boolean, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?, val details: Map<String, MemberDetailsRead>,
     )
 
     private fun people(documents: Flow<RosterRead>): Flow<Live> =
-        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { read, defaults, names -> RosterInput(read.rows, read.whole, defaults.map, names, read.accountEmployment) }
+        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { read, defaults, names -> RosterInput(read.rows, read.whole, defaults.map, names, read.details) }
             .readAgain(listener.retryAsks) { snapshots ->
                 // The same documents are not read again only because the last of the visiting members has been asked for.
                 var last: Pair<RosterInput, List<JsonObject>>? = null
@@ -569,7 +581,7 @@ class OrganizationData(
                         last?.takeIf { (read, _) -> read.copy(whole = input.whole) == input }?.second ?: run {
                             val people = input.rows?.let { withContext(readsOn) { engine.parseUsers(it.documents, input.leaveDefaults, zone, readUsers) } }
                             val named = if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
-                            named?.let { engine.withAccountEmployment(it, input.accountEmployment, zone) }
+                            named?.let { withDetailsReads(it, input.details) }
                         }?.also { last = input to it }
                     },
                 ) { input, items ->

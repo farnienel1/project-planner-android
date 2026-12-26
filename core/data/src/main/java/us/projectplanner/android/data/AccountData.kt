@@ -16,6 +16,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.rulebook.MemberDetailsRead
+import us.projectplanner.android.rulebook.memberDetailText
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canManageMaterialCatalogue
@@ -141,6 +143,13 @@ data class MyProfile(
     val rateNotSet: String? = null,
     /** `PAY_NOT_READ_MESSAGE`: what that company pays them was refused or could not be read, so neither rate nor type is shown. */
     val payNotRead: String? = null,
+    /**
+     * In a company that is not the person's own, what stands where it has no mobile number of them (`memberDetailText`,
+     * 1.195.0): "Not set", "…" while its record is read or "Not loaded". Null: the number is on their account.
+     */
+    val mobileNoneText: String? = null,
+    /** False: that record is not read, so its number is not known and is not typed over. */
+    val detailsRead: Boolean = true,
 ) {
     /** The unmasked billing values never reach a log: [vatSaved] and [utrSaved] print as `***`. */
     override fun toString(): String =
@@ -206,14 +215,13 @@ class AccountData(
      * The person's own `users/{uid}` document, live (known issue #22: My Profile and My notifications used to read it
      * once per session). The session's copy until the listener answers, and when it lists none. In a company that is
      * not the person's home one each snapshot is read as that company sees it ([sessionUserDocument], the rulebook's
-     * `organizationSessionUser`; review M2), never the home company's document as stored; with no rulebook answer the
-     * session's copy stays.
+     * `organizationSessionUser`; review M2) with that company's own details of them (1.195.0), never the home company's
+     * document as stored; with no rulebook answer the session's copy stays.
      */
-    val storedUser: Flow<JsonObject> = listener.listenDocument("users/${session.uid}")
-        .map { rows -> rows.documents.firstOrNull()?.data?.let { engine.sessionUserDocument(session, it) } ?: session.userDocument }
-        .onStart { emit(session.userDocument) }
-        .distinctUntilChanged()
-        .shareIn(scope, sharing, 1)
+    private val own: Flow<OwnDocument> = ownDocument(engine, listener, session).shareIn(scope, sharing, 1)
+
+    /** [own], without how far the read of the details is. */
+    val storedUser: Flow<JsonObject> = own.map { it.user }.distinctUntilChanged()
 
     // MARK: Settings hub
 
@@ -306,7 +314,7 @@ class AccountData(
     private val billingDocument: Flow<TaxIdsRead> = taxIdsRead(engine, listener, session.uid)
 
     val profile: Flow<AccountLoad<MyProfile>> = combine(
-        listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument, storedUser, org.users, config),
+        listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument, own, org.users, config),
     ) { it.toList() }
         .mapLatest { values -> buildProfile(values) }
         .startedAgain(org.asked) { it == AccountLoad.RulesUnavailable }
@@ -319,7 +327,7 @@ class AccountData(
         val operatives = values[2] as Live
         val pay = values[3] as PayProfileRead
         val billing = values[4] as TaxIdsRead
-        val live = values[5] as JsonObject
+        val (live, details) = values[5] as OwnDocument
         val roster = values[6] as Live
         val cfg = values[7] as JsonObject?
         if (viewer is ViewerState.RulesUnavailable || operatives is Live.RulesUnavailable || pay is PayProfileRead.RulesUnavailable) return unavailable
@@ -378,6 +386,8 @@ class AccountData(
                 linkedRow = linkedRow,
                 rateNotSet = rows.rateNotSet,
                 payNotRead = rows.notRead,
+                mobileNoneText = details?.let { engine.memberDetailText(null, it) ?: return unavailable },
+                detailsRead = details == null || details == MemberDetailsRead.Loaded,
             ),
             offline = doc.failedSources > 0 || (billing as? TaxIdsRead.NotRead)?.failed == true || (pay as? PayProfileRead.NotLoaded)?.offline == true,
         )

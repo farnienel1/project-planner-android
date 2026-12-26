@@ -241,7 +241,90 @@ internal class FakeSink : WriteSink {
 
 private fun companyNamed(value: JsonElement?): String? = (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.ifBlank { null }
 
+private val MEMBER_DETAILS = setOf(
+    "mobileNumber", "profilePhotoURL", "profilePhotoUpdatedAt", "tradeTypePreset", "tradeTypeCustom", "employmentStartDate", "annualLeaveEnabled",
+    "annualLeaveDaysPerYear", "annualLeaveYearStartMonth", "annualLeaveYearEndMonth", "annualLeaveCarriesOver", "annualLeaveYearAllowance",
+    "annualLeaveYearAllowanceKey", "timesheetsEnabled",
+)
+private val OWN_DETAILS = setOf("mobileNumber", "profilePhotoURL", "profilePhotoUpdatedAt")
+private val MEMBERSHIP_TOGGLES = listOf("adminAccess", "manager", "operativeMode", "materials", "siteAudit")
+
+private fun JsonObject.named(key: String): String? = companyNamed(this[key])
+private fun JsonObject.keptHere(): Boolean = named("homeOrganizationId").let { it != null && it != named("organizationId") }
+private fun JsonElement?.texts(): List<String> = (this as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+private fun part(set: Map<String, JsonElement>, remove: List<String>, times: List<String>) = mapOf(
+    "set" to JsonObject(set), "remove" to JsonArray(remove.map(::JsonPrimitive)), "serverTimeFields" to JsonArray(times.map(::JsonPrimitive)),
+)
+
+/** What a company keeps of somebody whose own company is another one (rulebook 1.195.0 memberDetails.ts), as its samples have it. */
+internal val cannedMemberDetails: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    "detailsKeptHere" to { a -> JsonPrimitive(a[0].jsonObject.keptHere()) },
+    "memberDetailsPath" to { a -> JsonPrimitive("organizations/${a[0].jsonPrimitive.content}/memberDetails/${a[1].jsonPrimitive.content}") },
+    "MEMBER_DETAILS_NOT_LOADED_MESSAGE" to { _ -> JsonPrimitive("NOT LOADED") },
+    "MEMBER_DETAILS_FROM_INVITATION_MESSAGE" to { _ -> JsonPrimitive("FROM INVITATION") },
+    "organizationDetailsPerson" to { a ->
+        val input = a[0].jsonObject
+        val person = input.getValue("person").jsonObject
+        val home = input["homeOrganizationId"] ?: person["organizationId"] ?: JsonNull
+        if (!JsonObject(mapOf("organizationId" to input.getValue("organizationId"), "homeOrganizationId" to home)).keptHere()) person
+        else JsonObject(person - MEMBER_DETAILS + if (input.named("read") == "loaded") (input["record"] as? JsonObject).orEmpty().filterKeys { it in MEMBER_DETAILS } else emptyMap())
+    },
+    "memberDetailsWrites" to { a ->
+        val input = a[0].jsonObject
+        val set = input.getValue("set").jsonObject
+        val remove = input["remove"].texts()
+        val times = input["serverTimeFields"].texts()
+        val writer = input.getValue("writer").jsonObject
+        val changed = (set.keys + remove + times).filter { it in MEMBER_DETAILS }
+        val refused = changed.filterNot { writer["isAdmin"] == JsonPrimitive(true) || (it in OWN_DETAILS && writer["userId"] == input["userId"]) }
+        if (!input.keptHere()) JsonObject(mapOf("account" to JsonObject(part(set, remove, times)), "record" to JsonNull, "refused" to JsonArray(emptyList())))
+        else JsonObject(mapOf(
+            "account" to JsonObject(part(set - MEMBER_DETAILS, remove - MEMBER_DETAILS, times - MEMBER_DETAILS)),
+            "record" to if (changed.isEmpty() || refused.isNotEmpty()) JsonNull else JsonObject(
+                part(
+                    set.filterKeys { it in MEMBER_DETAILS } + mapOf("updatedBy" to writer.getValue("userId"), "updatedFrom" to writer.getValue("platform")),
+                    remove.filter { it in MEMBER_DETAILS }, times.filter { it in MEMBER_DETAILS } + "updatedAt",
+                ) + ("path" to JsonPrimitive("organizations/${input.named("organizationId")}/memberDetails/${input.named("userId")}")),
+            ),
+            "refused" to JsonArray(refused.map(::JsonPrimitive)),
+        ))
+    },
+    "memberDetailsFromInvitation" to { a ->
+        val input = a[0].jsonObject
+        val invitation = input["invitation"] as? JsonObject ?: JsonObject(emptyMap())
+        val held = (input["record"] as? JsonObject).orEmpty().filterKeys { it in MEMBER_DETAILS }
+        if (invitation["organizationId"] != input["organizationId"] || held.keys.any { it !in OWN_DETAILS }) JsonObject(emptyMap())
+        else JsonObject(invitation.filterKeys { it in MEMBER_DETAILS } + held)
+    },
+    // RULEBOOK §14 (orgMembership.ts), an admin's: a missing one is made whole; else what differs from the map, dotted, and the flat keys off.
+    "ORG_MEMBERSHIP_PERMISSION_KEYS" to { _ -> JsonArray(MEMBERSHIP_TOGGLES.map(::JsonPrimitive)) },
+    "orgMembershipWriteFields" to { a ->
+        val input = a[0].jsonObject
+        val stored = input["stored"] as? JsonObject
+        val next = input.getValue("next").jsonObject
+        val toggles = (next["permissions"] as? JsonObject).orEmpty().filterKeys { it in MEMBERSHIP_TOGGLES }
+        val held = (stored?.get("permissions") as? JsonObject).orEmpty()
+        val changed = toggles.filter { (key, value) -> held[key] != value }.mapKeys { "permissions.${it.key}" }
+        val flat = stored.orEmpty().keys.filter { it in MEMBERSHIP_TOGGLES }
+        when {
+            stored == null -> JsonObject(mapOf(
+                "mode" to JsonPrimitive("create"), "remove" to JsonArray(emptyList()),
+                "fields" to JsonObject(mapOf(
+                    "role" to next.getValue("role"), "accountActive" to next.getValue("accountActive"), "status" to JsonPrimitive("active"),
+                    "permissions" to JsonObject(toggles), "acceptedAt" to input.getValue("now"), "updatedAt" to input.getValue("now"),
+                )),
+            ))
+            changed.isEmpty() && flat.isEmpty() -> JsonNull
+            else -> JsonObject(mapOf(
+                "mode" to JsonPrimitive("update"), "remove" to JsonArray(flat.map(::JsonPrimitive)),
+                "fields" to JsonObject(changed + ("updatedAt" to input.getValue("now"))),
+            ))
+        }
+    },
+)
+
 internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    *cannedMemberDetails.toList().toTypedArray(),
     "syncWriteAllowed" to { a -> JsonPrimitive(a[0].jsonPrimitive.content in setOf("userAction", "offlineReplay")) },
     "writeMetadataFields" to { a ->
         JsonObject(mapOf("updatedBy" to a[0], "updatedFrom" to a[1]))

@@ -30,6 +30,7 @@ import us.projectplanner.android.data.PayRange
 import us.projectplanner.android.data.PayRanges
 import us.projectplanner.android.data.PersonRow
 import us.projectplanner.android.data.SavedReports
+import us.projectplanner.android.rulebook.OvertimeReportCheck
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -114,7 +115,7 @@ class OvertimePagesContentTest {
     private val words = PayePagesCopy(
         currentPayrun = "Current PAYE payrun", pastPayruns = "Past PAYE payruns", customRange = "Custom date range", noPastPayruns = "None yet", rangeStart = "Start", rangeEnd = "End",
         savedOvertimeReports = "Saved overtime reports", savedReportsForRange = "Saved reports for this range", savedReportsFailed = "Not loaded", savedReportSaving = "saving…",
-        waitingForApproval = "Waiting for approval",
+        savedReportChecking = "Checking for changes…", savedReportsUnchecked = "Not checked", waitingForApproval = "Waiting for approval",
     )
     private val ranges = PayRanges(
         "Pat Paye", visible = true, paye = true, current = PayRange("2026-11-26", "2026-12-25", "26 Nov – 25 Dec", label = "PAYE payrun: 26 Nov – 25 Dec · paid 25 Dec"),
@@ -155,7 +156,7 @@ class OvertimePagesContentTest {
     /** iOS `OvertimeTile` (OvertimeViews.swift:113–147) has no icon and no initials: every row of the pages is words only. */
     @Test fun theRowsAreWordsOnly() {
         val past = ranges.copy(past = listOf(PayRange("2026-10-26", "2026-11-25", "26 Oct – 25 Nov", paidText = "Paid 25 Nov")))
-        val report = OvertimeReportItem("rep1", "26 Sep – 25 Oct", JsonObject(emptyMap()), generated = "saving…")
+        val report = OvertimeReportItem("rep1", "26 Sep – 25 Oct", JsonObject(emptyMap()), generated = "saving…", check = OvertimeReportCheck.UpToDate)
         var page by mutableStateOf(0)
         rule.setContent {
             when (page) {

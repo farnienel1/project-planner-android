@@ -115,19 +115,11 @@
     <string name="org_warn_picker_empty">No active manager or admin users to exclude.</string>
     <string name="org_warn_excluded_state">Excluded</string>
     <string name="org_warn_included_state">Not excluded</string>
-    <!-- Company details: the company logo (iOS CompanyDetailsEditView "Company logo"). -->
+    <!-- Company details: the company logo (iOS CompanyDetailsEditView "Company logo"); its other words are the rulebook's COMPANY_LOGO_COPY. -->
     <string name="org_logo_section">Company logo</string>
-    <string name="org_logo_upload_photo">Upload logo (JPEG)</string>
     <string name="org_logo_upload_pdf">Upload PDF</string>
-    <string name="org_logo_remove">Remove logo</string>
-    <string name="org_logo_shown_on">Shown on Home and Site Audit report header.</string>
     <string name="org_logo_preview">Company logo</string>
-    <!-- iOS CompanyDetailsEditView's preview of a stored PDF logo, and of one that did not come. -->
-    <string name="org_logo_is_pdf">PDF logo</string>
-    <string name="org_logo_not_loaded">Couldn\'t load</string>
     <string name="org_logo_checking">Checking the file…</string>
-    <string name="org_logo_unreadable">Could not read that file.</string>
-    <string name="org_logo_failed">Couldn\'t upload the logo — try again</string>
 
     <!-- Annual leave (iOS OrganisationAnnualLeaveDefaultsView) -->
     <string name="org_edit_leave_applies_detail">These settings apply only when adding new manager/operative users. Existing users keep their current annual leave values unless an admin/manager edits their profile.</string>

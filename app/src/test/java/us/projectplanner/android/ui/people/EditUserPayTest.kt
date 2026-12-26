@@ -612,6 +612,25 @@ class EditUserPayTest {
         assertTrue(editing.saves.drop(1).all { it.retryRow })
     }
 
+    /** The same for a mobile number: the row may still have the one before, and the next Save says which (1.195.0). */
+    @Test fun aSecondSaveForTheRosterRowKnowsTheOldMobile() = runTest {
+        val had = ready().let { it.copy(person = JsonObject(it.person + ("mobileNumber" to JsonPrimitive("0700")))) }
+        val editing = FakeEditing(UserEditSave.SavedRowNotUpdated("refused"))
+        val run = start(had, editing = editing)
+        act(run) { setMobile("0712") }
+        act(run) { save() }
+        run.states.value = had.copy(person = JsonObject(had.person + ("mobileNumber" to JsonPrimitive("0712"))))
+        runCurrent()
+        val kept = run.controller.filled()!!
+        act(run) { save() }
+        assertEquals(listOf("0712" to null, null to "0700"), editing.saves.map { it.mobile to it.retryMobile })
+        // Android closed the app in between.
+        val later = start(had)
+        act(later) { reopen(kept) }
+        act(later) { save() }
+        assertEquals("0700", later.editing.saves.single().retryMobile)
+    }
+
     /** Android closed the app behind the page: what was typed comes back, and the old address with a row left behind. */
     @Test fun aTypedEmailComesBack() = runTest {
         val first = start()

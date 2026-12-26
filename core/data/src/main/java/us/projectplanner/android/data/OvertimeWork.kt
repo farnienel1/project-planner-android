@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -22,8 +23,10 @@ import us.projectplanner.android.rulebook.overtimeLinesStale
 import us.projectplanner.android.rulebook.overtimeLinesTotal
 import us.projectplanner.android.rulebook.overtimePendingRequests
 import us.projectplanner.android.rulebook.overtimePersonIds
-import us.projectplanner.android.rulebook.overtimeReportRows
-import us.projectplanner.android.rulebook.overtimeReportsOutOfDate
+import us.projectplanner.android.rulebook.OvertimeReportCheck
+import us.projectplanner.android.rulebook.PayePagesCopy
+import us.projectplanner.android.rulebook.overtimePartLines
+import us.projectplanner.android.rulebook.overtimeRequestPartLines
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.overtimeRequestLineTexts
@@ -31,7 +34,6 @@ import us.projectplanner.android.rulebook.overtimeRequestTitle
 import us.projectplanner.android.rulebook.payePagesCopy
 import us.projectplanner.android.rulebook.parseOvertimeReviews
 import us.projectplanner.android.rulebook.payeOvertimeLines
-import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.rosterPersonName
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -47,8 +49,10 @@ data class OvertimeLineItem(
      * own page; `none` everywhere else and on deleted and cancelled lines, as iOS `editMode`.
      */
     val mode: String,
-    /** The words under the job: its day and times, the change asked for and the working day (`overtimeLineDetailText`). */
+    /** The words under the job: its day, the overtime, the booking, the change asked for and the working day (`overtimeLineDetailText`). */
     val detail: String = "",
+    /** Overtime before and after the working day, a line each (`overtimePartLines`); empty for one part. The total and ✓ ✕ ⚙ are the booking's. */
+    val parts: List<String> = emptyList(),
 ) {
     val bookingId: String get() = line.text("bookingId").orEmpty()
     val key: String get() = "${line.text("collection")}/${line.text("bookingId")}"
@@ -66,6 +70,8 @@ data class OvertimeRequestLineItem(
     val stale: Boolean,
     /** What the line asks for, without its day (`overtimeRequestLineText`). */
     val text: String = "",
+    /** The overtime they get when it is agreed, before and after the working day, a line each (`overtimeRequestPartLines`); empty for one part. */
+    val parts: List<String> = emptyList(),
 ) {
     val bookingId: String get() = line.text("bookingId").orEmpty()
 }
@@ -90,8 +96,8 @@ data class OvertimeSavedReport(
     val report: JsonObject,
     /** `overtimeReportRows`: every text of its tile and its PDF. */
     val rows: JsonObject,
-    /** `overtimeReportOutOfDate` against the live lines. */
-    val outOfDate: Boolean,
+    /** `overtimeReportCheck`: whether it still matches the bookings. */
+    val check: OvertimeReportCheck,
     /** When and by whom it was made, or "saving…" ([PayData.generatedText]). */
     val generated: String = "",
 )
@@ -135,6 +141,14 @@ data class OvertimePage(
     val timeZone: String = "",
     /** `PAYE_PAGES_COPY` `savedReportsForRange`: the heading over [reports]. */
     val reportsTitle: String = "",
+    /** `PAYE_PAGES_COPY` `savedReportChecking`: under a report that is still being checked. */
+    val reportChecking: String = "",
+    /** `PAYE_PAGES_COPY` `savedReportsUnchecked`: above [reports] when one could not be checked. */
+    val reportsUnchecked: String = "",
+    /** A list behind [lines] has not been answered on this visit, for up to 10 seconds: the lines may be an earlier visit's, so no report is made of them yet. */
+    val stillReading: Boolean = false,
+    /** What [reports] were checked against, and a report made here is. */
+    val evidence: ReportEvidence = ReportEvidence.NOTHING_READ,
     /** Some of the rows could not be read, so lines may be missing (iOS `loadError`). */
     val incomplete: Boolean = false,
 )
@@ -145,7 +159,7 @@ data class OvertimePage(
  * `loadOvertimeReports`). Every decision is the rulebook's: the lines (`payeOvertimeLines`), who may mark them
  * (`canEditOwnBookingOvertime` with `overtimeEditableUntil`), who may decide (`canDecideOvertimeRequest`), the line
  * manager (`hasActiveLineManager`), the requests that wait (`overtimePendingRequests`), each request line's booking
- * (`overtimeBookingIsTheirs`, `overtimeLineIsStale`) and each saved report (`overtimeReportOutOfDate`, `overtimeReportRows`). The writes are [OvertimeActions].
+ * (`overtimeBookingIsTheirs`, `overtimeLineIsStale`) and each saved report (`overtimeReportCheck`, `overtimeReportRows`). The writes are [OvertimeActions].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OvertimeWork(
@@ -168,16 +182,25 @@ class OvertimeWork(
      * [PayData.overtimeLines]) and saved reports (iOS `loadOvertimeReports`), `userId ==` the person.
      */
     fun page(personId: String, start: String, end: String): Flow<PayLoad<OvertimePage>> = with(pay) {
-        val kept = PayData.KeptPage<OvertimePage>()
-        base.then { b ->
-            val person = personOf(b, personId)
-            val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
-            val hidden = OvertimePage(personId, name(person, personId), false, isMe(personId), start, end, title)
-            overtimeOf(b, personId, hidden, hidden.copy(payFailed = true)) { lines(b, hidden, person, kept) }
+        val kept = PayData.KeptPage<Unchecked>()
+        visitWithReports { visit ->
+            kept.change { it.copy(page = it.page.copy(evidence = it.page.evidence.ofAnEarlierVisit())) }
+            base.then { b ->
+                val person = personOf(b, personId)
+                val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
+                val hidden = OvertimePage(personId, name(person, personId), false, isMe(personId), start, end, title)
+                overtimeOf(b, personId, hidden, hidden.copy(payFailed = true)) {
+                    lines(b, hidden, person, kept).after(kept).checkedOn(visit, { it.page.evidence }) { unchecked, evidence -> unchecked.copy(page = unchecked.page.copy(evidence = evidence)) }
+                        .mapLatest(::checked)
+                }
+            }
         }.distinctUntilChanged()
     }
 
-    private suspend fun lines(b: PayData.Base, hidden: OvertimePage, person: JsonObject, kept: PayData.KeptPage<OvertimePage>): Flow<PayLoad<OvertimePage>> = with(pay) {
+    /** The page before its saved [reports] (of exactly its range) are checked ([checked]). */
+    internal data class Unchecked(val page: OvertimePage, val reports: List<StoredReport>, val copy: PayePagesCopy)
+
+    private suspend fun lines(b: PayData.Base, hidden: OvertimePage, person: JsonObject, kept: PayData.KeptPage<Unchecked>): Flow<PayLoad<Unchecked>> = with(pay) {
         if (!b.organizationLoaded) return flowOf(PayLoad.RulesUnavailable)
         val ids = engine.overtimePersonIds(person, b.users, b.operatives)
         val totalLabel = engine.textConstant("OVERTIME_REPORT_TOTAL_LABEL")
@@ -193,15 +216,15 @@ class OvertimeWork(
             listener.listen(orgId, live("overtimeReports", "userId", listOf(hidden.personId))),
         ) { a, s, r, v, p -> listOf(a, s, r, v, p) }
         val context = combine(org.jobs, org.managers, org.viewer) { jobs, managers, viewer -> Triple(jobs, managers, viewer) }
-        return combine(rows, context) { r, c -> r to c }
+        return combine(rows, context, reportBasis(b), ::Triple)
             .distinctUntilChanged()
-            .settled({ (r, _) -> r }, kept) { (r, c), offline ->
+            .settled({ (r) -> r }, kept) { (r, c, basis), offline ->
                 val (jobs, managers, viewer) = c
                 when {
                     jobs == null || viewer is ViewerState.Loading -> PayLoad.Loading
                     jobs is Live.RulesUnavailable || managers is Live.RulesUnavailable || viewer is ViewerState.RulesUnavailable -> PayLoad.RulesUnavailable
                     else -> build(
-                        b, hidden.copy(visible = true), person, ids, r, (jobs as Live.Rows).items, (managers as Live.Rows).items,
+                        b, hidden.copy(visible = true), person, ids, r, basis, (jobs as Live.Rows).items, (managers as Live.Rows).items,
                         (viewer as ViewerState.Ready).viewer.viewer, totalLabel, empty, offline,
                     )
                 }
@@ -209,9 +232,9 @@ class OvertimeWork(
     }
 
     internal suspend fun build(
-        b: PayData.Base, page: OvertimePage, person: JsonObject, ids: List<String>, rows: List<PlannedRows>,
+        b: PayData.Base, page: OvertimePage, person: JsonObject, ids: List<String>, rows: List<PlannedRows>, basis: PayData.ReportBasis,
         jobs: List<JsonObject>, managers: List<JsonObject>, viewer: JsonObject, totalLabel: String, empty: String, offline: Boolean,
-    ): PayLoad<OvertimePage> {
+    ): PayLoad<Unchecked> {
         val unavailable = PayLoad.RulesUnavailable
         // A booking on a day no calendar has may be in the range or not: then they were not read (RULEBOOK §7, 1.190.0).
         val (labourRows, siteRows) = figures.of("bookings" to rows[0], "managerSiteBookings" to rows[1]) ?: return unavailable
@@ -270,25 +293,19 @@ class OvertimeWork(
             }
         } else lines.map { NONE }
         val details = engine.overtimeLineDetailTexts(lines) ?: return unavailable
-        val items = lines.mapIndexed { i, line -> OvertimeLineItem(line, line.text("bookingId")?.lowercase()?.let(bookingById::get), modes[i], details[i]) }
+        val parts = engine.overtimePartLines(lines.map { it["figures"] }) ?: return unavailable
+        val items = lines.mapIndexed { i, line -> OvertimeLineItem(line, line.text("bookingId")?.lowercase()?.let(bookingById::get), modes[i], details[i], parts[i]) }
 
         // Not only those a line names: a request whose bookings were all deleted has no line, and still has to be answered.
         val pendingRequests = engine.overtimePendingRequests(requests, page.rangeStart to page.rangeEnd) ?: return unavailable
         val canDecide = if (page.mine) false else engine.canDecideOvertimeRequest(session.user, person, b.users) ?: return unavailable
-        val cards = pendingRequests.map { request -> card(request, bookingById, ids) ?: return unavailable }
+        val cards = pendingRequests.map { request -> card(request, bookingById, ids, b.organization) ?: return unavailable }
 
-        // Saved reports of exactly this range (iOS `rangeReports`), with their rows and Out of date.
-        val rangeReports = reports.filter { it.text("rangeStart") == page.rangeStart && it.text("rangeEnd") == page.rangeEnd }
-        val outOfDate = engine.overtimeReportsOutOfDate(rangeReports, lines) ?: return unavailable
+        // Saved reports of exactly this range (iOS `rangeReports`).
+        val rangeReports = pay.madeBy(b, reports.filter { it.text("rangeStart") == page.rangeStart && it.text("rangeEnd") == page.rangeEnd }) ?: return unavailable
         val copy = engine.payePagesCopy() ?: return unavailable
-        val saved = rangeReports.mapIndexed { i, report ->
-            val by = report.text("generatedBy")
-            val byName = by?.let { id -> b.user(id)?.let { engine.personSignatureName(it) ?: return unavailable } }
-            val reportRows = engine.overtimeReportRows(report, zone, byName, nowMs()) ?: return unavailable
-            OvertimeSavedReport(report.text("id").orEmpty(), report, reportRows, outOfDate[i], pay.generatedText(report, reportRows, copy))
-        }
         return PayLoad.Ready(
-            page.copy(
+            Unchecked(page.copy(
                 lines = items,
                 jobs = directJobs(items, jobs),
                 bookings = bookings,
@@ -301,22 +318,42 @@ class OvertimeWork(
                 pending = cards,
                 canDecide = canDecide,
                 hasLineManager = hasLineManager,
-                reports = saved,
                 person = person,
                 roster = b.users,
                 timeZone = zone,
                 reportsTitle = copy.savedReportsForRange,
+                reportChecking = copy.savedReportChecking,
+                reportsUnchecked = copy.savedReportsUnchecked,
+                evidence = ReportEvidence(
+                    pay.reportReads(b, basis, page.personId, ids, labourRows, siteRows, rows[2], rows[3]), ids, bookings, reviews, requests,
+                    b.organization.takeIf { it.isNotEmpty() },
+                ),
                 // The bookings, requests and reviews the lines come from; a saved report that failed shows none, as on the iPhone.
                 incomplete = (rows.drop(2).take(2) + labourRows + siteRows).any { it.failedSources > 0 },
-            ),
+            ), rangeReports, copy),
             offline = b.offline || offline,
             // No line is "no overtime" only once the bookings were read (known issue 1410).
             unread = if (items.isEmpty()) notReadAmong(labourRows, siteRows) else null,
         )
     }
 
+    /** The page with its saved reports checked against what it holds (`overtimeReportCheck`), each with the rows of its PDF. */
+    internal suspend fun checked(load: PayLoad<Unchecked>): PayLoad<OvertimePage> {
+        val (page, reports, copy) = when (load) {
+            PayLoad.Loading -> return PayLoad.Loading
+            PayLoad.RulesUnavailable -> return PayLoad.RulesUnavailable
+            is PayLoad.Ready -> load.value
+        }
+        val checks = engine.savedReportChecks(reports.map { it.report }, page.evidence, zone) ?: return PayLoad.RulesUnavailable
+        val saved = reports.zip(checks) { stored, check ->
+            val rows = engine.checkedReportRows(stored, check, page.evidence, zone, nowMs()) ?: return PayLoad.RulesUnavailable
+            OvertimeSavedReport(stored.report.text("id").orEmpty(), stored.report, rows, check, pay.generatedText(stored.report, rows, copy))
+        }
+        return PayLoad.Ready(page.copy(reports = saved, stillReading = page.evidence.reads.reading), load.offline, load.unread)
+    }
+
     /** A pending request's open lines (not applied or dropped by an earlier Return), as iOS `requestReviewCard`. */
-    private suspend fun card(request: JsonObject, bookingById: Map<String?, JsonObject>, ids: List<String>): OvertimeRequestCard? {
+    private suspend fun card(request: JsonObject, bookingById: Map<String?, JsonObject>, ids: List<String>, organization: JsonObject): OvertimeRequestCard? {
         val done = (texts(request["appliedBookingIds"]) + texts(request["droppedBookingIds"])).map { it.lowercase() }.toSet()
         val all = (request["lines"] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
         val withBooking = all.map { it to it.text("bookingId")?.lowercase()?.let(bookingById::get) }
@@ -325,10 +362,13 @@ class OvertimeWork(
         val stale = engine.overtimeLinesStale(withBooking.filter { it.second != null }.map { (line, booking) -> line.text("fingerprint").orEmpty() to booking })
             ?: return null
         val asks = engine.overtimeRequestLineTexts(all) ?: return null
+        // Only of their own bookings, as on the website: a line that is left out has no overtime to list.
+        val listed = withBooking.mapNotNull { (line, booking) -> booking?.let { line to it } }.filterIndexed { i, _ -> theirs[i] }
+        val parts = (engine.overtimeRequestPartLines(listed, organization, zone) ?: return null).iterator()
         var k = 0
         val items = withBooking.mapIndexed { i, (line, booking) ->
             if (booking == null) OvertimeRequestLineItem(line, null, theirs = false, stale = false, text = asks[i])
-            else OvertimeRequestLineItem(line, booking, theirs[k], stale[k], asks[i]).also { k++ }
+            else OvertimeRequestLineItem(line, booking, theirs[k], stale[k], asks[i], if (theirs[k]) parts.next() else emptyList()).also { k++ }
         }
         val skip = items.filter { it.booking == null || !it.theirs }.map { it.bookingId }
         val start = request.text("rangeStart").orEmpty()

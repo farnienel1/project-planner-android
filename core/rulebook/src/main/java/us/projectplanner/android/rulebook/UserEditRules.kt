@@ -193,11 +193,19 @@ suspend fun RulebookEngine.canChangeSuperAdmin(viewer: JsonObject, target: JsonO
  * `superAdminSuccessors(roster, currentUserId, { organizationId })` (1.170.0, P695): who may take over, in the order shown.
  * [roster] is the folded roster (`rosterPeople`), as `parseUserDocument` reads it; [organizationId] the open company, so that
  * nobody whose own company is another one is among them (1.179.0, P796). Since 1.188.0 (point 129) by name, somebody
- * without one by their email, so the rows keep their `firstName` and `surname`. iOS:
- * `EditUserView.superAdminTransferCandidates` in Swift.
+ * without one by their email, so the rows keep their `firstName` and `surname`; since 1.196.0 never a ghost, so they keep
+ * their `ghost` too. iOS: `EditUserView.superAdminTransferCandidates` in Swift.
  */
 suspend fun RulebookEngine.superAdminSuccessors(roster: List<JsonObject>, currentUserId: String, organizationId: String): List<JsonObject>? =
     answer("superAdminSuccessors", JsonArray(roster), JsonPrimitive(currentUserId), JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId)))).asObjects()
+
+/**
+ * `superAdminPromotable(roster, currentUserId, { organizationId })` (1.196.0): who can be made an administrator and the
+ * Super Admin in one step on Delete my account, in the order shown. The same [roster] as [superAdminSuccessors], whose people
+ * are not among them; never a ghost. iOS: no wrapper yet (`SuperAdminHandover.members` in Swift).
+ */
+suspend fun RulebookEngine.superAdminPromotable(roster: List<JsonObject>, currentUserId: String, organizationId: String): List<JsonObject>? =
+    answer("superAdminPromotable", JsonArray(roster), JsonPrimitive(currentUserId), JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId)))).asObjects()
 
 /** `SUPER_ADMIN_CHANGE_SUBTITLE` (1.187.0, #156): the line under "Change Super Admin". */
 suspend fun RulebookEngine.superAdminChangeSubtitle(): String? = textConstant("SUPER_ADMIN_CHANGE_SUBTITLE")
@@ -216,14 +224,15 @@ suspend fun RulebookEngine.superAdminSuccessorEmptyMessage(): String? = textCons
 data class SuperAdminQuestion(val title: String, val message: String, val cancel: String, val confirm: String)
 
 /**
- * `superAdminChangeQuestion(person)` (1.188.0, point 130) for each of [people], as [superAdminSuccessors] answers them: what
- * is asked before Super Admin passes to them. Its `makeAdmin` (somebody made an administrator by the same press) is not
- * passed: whom Android offers is one already. Null: no answer. iOS has no wrapper yet
+ * `superAdminChangeQuestion(person, { makeAdmin })` (1.188.0, point 130) for each of [people], as [superAdminSuccessors] or,
+ * with [makeAdmin], [superAdminPromotable] answers them: what is asked before Super Admin passes to them, and before the same
+ * press makes them an administrator. Null: no answer. iOS has no wrapper yet
  * (`EditUserView.pendingSuperAdminConfirmationMessage`).
  */
-suspend fun RulebookEngine.superAdminChangeQuestions(people: List<JsonObject>): List<SuperAdminQuestion>? {
+suspend fun RulebookEngine.superAdminChangeQuestions(people: List<JsonObject>, makeAdmin: Boolean = false): List<SuperAdminQuestion>? {
     if (people.isEmpty()) return emptyList()
-    return batch(people.map { RuleCall("superAdminChangeQuestion", JsonArray(listOf(it))) }).map { answer ->
+    val options = if (makeAdmin) listOf(JsonObject(mapOf("makeAdmin" to JsonPrimitive(true)))) else emptyList()
+    return batch(people.map { RuleCall("superAdminChangeQuestion", JsonArray(listOf(it) + options)) }).map { answer ->
         val words = answer.valueOrNull() as? JsonObject ?: return null
         SuperAdminQuestion(
             title = words["title"].asText() ?: return null, message = words["message"].asText() ?: return null,
@@ -237,9 +246,9 @@ suspend fun RulebookEngine.superAdminChangeQuestions(people: List<JsonObject>): 
  * from one person to another, as one batch: the organisation's creator and `members` entry, the new Super Admin's flags,
  * and those of whoever is no longer it. [roster] is every users document of the organisation as stored, with its `id` and,
  * as `homeOrganizationId`, the company the account names: the account of somebody whose own company is another one is not
- * written, only this company and their membership of it (1.191.0).
- * Null: refused ([toUserId] is [fromUserId] or missing) or no answer, as iOS. iOS:
- * `CanonicalBusinessEngine.superAdminTransferWrites` (`UserStore.transferSuperAdmin`).
+ * written, only this company and their membership of it (1.191.0). Its `ghost` stays on the row (1.196.0).
+ * `Answered(null)`: the rule refused it, so nothing is changed ([toUserId] is [fromUserId], missing or a ghost). Null: no
+ * answer. iOS: `CanonicalBusinessEngine.superAdminTransferWrites` (`UserStore.transferSuperAdmin`), where both are null.
  */
 suspend fun RulebookEngine.superAdminTransferWrites(
     organizationId: String,
@@ -247,8 +256,8 @@ suspend fun RulebookEngine.superAdminTransferWrites(
     toUserId: String,
     previousCreatorUserId: String?,
     roster: List<JsonObject>,
-): List<PathWrite>? =
-    answer(
+): Answered<List<PathWrite>>? {
+    val said = answer(
         "superAdminTransferWrites",
         JsonObject(mapOf(
             "organizationId" to JsonPrimitive(organizationId),
@@ -257,9 +266,13 @@ suspend fun RulebookEngine.superAdminTransferWrites(
             "previousCreatorUserId" to (previousCreatorUserId?.let(::JsonPrimitive) ?: JsonNull),
             "roster" to JsonArray(roster),
         )),
-    ).asObjects()?.map { w ->
+    )
+    if (said == JsonNull) return Answered(null)
+    val writes = said.asObjects()?.map { w ->
         PathWrite(w["path"].asText() ?: return null, w["kind"].asText() ?: return null, w["fields"] as? JsonObject ?: return null)
-    }?.ifEmpty { null }
+    }
+    return writes?.ifEmpty { null }?.let { Answered(it) }
+}
 
 // MARK: Line managers (§8, §11)
 

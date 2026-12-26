@@ -90,7 +90,9 @@ class PayOvertimeClaimsWrappersTest {
                      "jobName":"High St","title":"J-100 · High St","start":"07:00","end":"18:00","timeSlot":"CUSTOM_HOURS",
                      "fingerprint":"2026-12-08|CUSTOM HOURS|07:00|18:00|||confirmed","state":"needsReview","stateLabel":"Needs review",
                      "figures":{"clockHours":2.5,"multiplier":1.5,"breakHours":0,"overtimeHours":3.75,"text":"2.5h × 1.5 = 3.75h",
-                       "dayWindow":"07:30–16:00","organizationMultiplier":1.5,"customMultiplier":null},
+                       "dayWindow":"07:30–16:00","organizationMultiplier":1.5,"customMultiplier":null,"parts":[
+                         {"start":"07:00","end":"07:30","clockHours":0.5,"breakHours":0,"overtimeHours":0.75,"text":"0.5h × 1.5 = 0.75h"},
+                         {"start":"16:00","end":"18:00","clockHours":2,"breakHours":0,"overtimeHours":3,"text":"2h × 1.5 = 3h"}]},
                      "requestId":null,"requestLine":null,"review":null,"decidedBy":null,"deciderName":null,"sentLine":null}]""",
             ),
             lines,

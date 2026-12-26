@@ -7,13 +7,18 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.CompanyStaff
+import us.projectplanner.android.rulebook.MemberDetailsHere
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.RosterAnchors
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportWords
 import us.projectplanner.android.rulebook.effectivePermissions
 import us.projectplanner.android.rulebook.isActiveHere
+import us.projectplanner.android.rulebook.memberDetailsPath
 import us.projectplanner.android.rulebook.memberNamesCollection
+import us.projectplanner.android.rulebook.membershipRoleSaysLevel
+import us.projectplanner.android.rulebook.membershipTogglesHeld
 import us.projectplanner.android.rulebook.organizationLevelFor
 import us.projectplanner.android.rulebook.organizationPayPeople
 import us.projectplanner.android.rulebook.ownDocumentCountsIn
@@ -64,12 +69,17 @@ class AnchoredPeople(
     private val organizationId: String,
     /** False: who is active is not asked for by this page, so nothing is read for it and `isActive` is the account's own. */
     private val readsStatus: Boolean = true,
+    /** True: this page shows or sends something of `memberDetails`, so each visitor's record is read too. False: none of it is on their documents. */
+    private val readsDetails: Boolean = true,
 ) {
     /** By id; null for a document that is not there. */
     private val answered = mutableMapOf<String, JsonObject?>()
 
     /** Their memberships here by id: null for one that is not there, or not this viewer's to read. */
     private val memberships = mutableMapOf<String, JsonObject?>()
+
+    /** This company's own details of them by id (RULEBOOK §11, 1.195.0), as read. */
+    private val details = mutableMapOf<String, MemberDetailsHere>()
 
     /** This company's own `operatives` and `managers` entries and email claims, once read. */
     private var staff: List<List<StoredDocument>>? = null
@@ -111,12 +121,25 @@ class AnchoredPeople(
         val found = wanted.mapNotNull { id -> answered[id]?.let { StoredDocument(id, it) } }
         val missing = wanted.filter { it in answered && answered[it] == null }
         val left = anchors(listed + found.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }, missing) ?: return null
-        val here = found.map { engine.personHere(organizationId, it, members?.text(it.id), creator) ?: return null }
+        val levelled = found.map { engine.personHere(organizationId, it, members?.text(it.id), creator) ?: return null }
+        if (readsDetails) readDetails(levelled.filter { it.visiting }.map { it.document.id }) ?: return null
+        // Without a read the details are not known, which is said by none of them being there: never the account's.
+        val here = engine.withMemberDetails(organizationId, levelled) { details[it] ?: MemberDetailsHere.Loading } ?: return null
         val status = if (!readsStatus) AnchoredPeopleFound(here.map { it.document }, emptyList()) else withStatus(here, listed.mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }) ?: return null
         return AnchoredPeopleFound(
             documents = status.documents,
             unread = left.unreadIds.filterNot { '/' in it }.map { UnreadPerson(it, refused = it in refused) } + status.unread,
         )
+    }
+
+    /** Reads what this company keeps of each of [ids]; one that failed is asked again the next time. Null: no answer. */
+    private suspend fun readDetails(ids: List<String>): Unit? {
+        val wanted = ids.filter { details[it]?.read != MemberDetailsRead.Loaded }
+        val paths = wanted.map { (engine.memberDetailsPath(organizationId, it) ?: return null).value }
+        coroutineScope { paths.map { path -> async { path?.let { reads.document(it) } } }.awaitAll() }.zip(wanted) { answer, id ->
+            details[id] = if (answer is ServerRead.Found) MemberDetailsHere(answer.value, MemberDetailsRead.Loaded) else MemberDetailsHere.Failed
+        }
+        return Unit
     }
 
     /**
@@ -160,13 +183,9 @@ class AnchoredPeople(
 
 /**
  * A person on the company's roster whom its own list does not give, as this company has them; [visiting]: their home is another
- * company. [accountEmployment]: the employment type on their account as stored, which [document] no longer has, for their annual
- * leave alone ([LeaveBalanceInputs.leaveEmploymentOf]; 1.189.0, web `accountEmployment`).
+ * company. [details]: how far the read of what this company keeps of them is ([withMemberDetails]); null: they are on the account.
  */
-internal data class PersonHere(val document: StoredDocument, val visiting: Boolean, val accountEmployment: JsonObject? = null)
-
-/** The stored fields of an employment type and a dated change of it. */
-private val EMPLOYMENT_FIELDS = listOf("employmentType", "employmentTypeTransitionFrom", "employmentTypeEffectiveAt")
+internal data class PersonHere(val document: StoredDocument, val visiting: Boolean, val details: MemberDetailsRead? = null)
 
 /**
  * [person] at `organizationLevelFor`'s level in [organizationId], as web's `withOrganizationLevel`: the role, the Super Admin
@@ -179,8 +198,11 @@ private val EMPLOYMENT_FIELDS = listOf("employmentType", "employmentTypeTransiti
  * Everybody else's pay basis, rates and employment type are their other company's and never this one's (RULEBOOK "Somebody in
  * two companies"; owner, 26 Dec 2026), so `organizationPayPerson` takes them off here, before any reader sees them: this is
  * the one way another company's document comes into the app. A page that reads pay profiles lays this company's own over the
- * result (`overlayPayProfile`), which is what the function answers when it is given the profile itself. Only annual leave still
- * follows the type on their account, kept beside them ([PersonHere.accountEmployment]).
+ * result (`overlayPayProfile`), which is what the function answers when it is given the profile itself.
+ *
+ * With [membership], their `orgMemberships/{organizationId}` as read, the level and the toggles are the ones it holds, as they
+ * have them when they sign in here (RULEBOOK §11 "Level and toggles", 1.195.0); a toggle it does not hold goes by the level. A
+ * role on it that says no level leaves both to this company's own list, as without one.
  *
  * @param membersRole the company's `members[id]` as stored.
  */
@@ -189,20 +211,21 @@ internal suspend fun RulebookEngine.personHere(
     person: StoredDocument,
     membersRole: String?,
     creatorUserId: String?,
+    membership: JsonObject? = null,
 ): PersonHere? {
     val home = person.data["organizationId"]
     val own = ownDocumentCountsIn(organizationId, home) ?: return null
-    val level = organizationLevelFor(organizationId, person.id, JsonObject(mapOf("organizationId" to (home ?: JsonNull))), membersRole, creatorUserId) ?: return null
+    val held = membership?.takeIf { !own && (membershipRoleSaysLevel(organizationId, person.id, it) ?: return null) }
+    val level = organizationLevelFor(organizationId, person.id, JsonObject(mapOf("organizationId" to (home ?: JsonNull))), membersRole, creatorUserId, held) ?: return null
     val here = if (own) person.data else organizationPayPeople(organizationId, listOf(person.data to null))?.single() ?: return null
-    val account = if (own) null else JsonObject(person.data.filterKeys(EMPLOYMENT_FIELDS::contains))
-    if (level.source == "users") return PersonHere(StoredDocument(person.id, here), visiting = !own, account)
+    if (level.source == "users") return PersonHere(StoredDocument(person.id, here), visiting = !own)
     val role = JsonObject(mapOf("role" to JsonPrimitive(level.level), "isSuperAdmin" to JsonPrimitive(level.isSuperAdmin)))
-    val toggles = effectivePermissions(role) ?: return null
+    val toggles = if (held == null) effectivePermissions(role) ?: return null
+    else effectivePermissions(JsonObject(role + ("permissions" to (membershipTogglesHeld(held) ?: return null))), level.level) ?: return null
     val stored = here["permissions"] as? JsonObject ?: JsonObject(emptyMap())
     return PersonHere(
         StoredDocument(person.id, JsonObject(here + role + toggles + ("permissions" to JsonObject(stored + toggles)))),
         visiting = !own,
-        account,
     )
 }
 

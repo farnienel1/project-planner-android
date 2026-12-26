@@ -88,7 +88,8 @@ suspend fun RulebookEngine.overtimeLineChoices(lines: List<JsonObject>, choices:
     answers("overtimeLineChoice", lines.map { args(it, choices) }, tripSizeCarrying(choices))
 
 /**
- * `overtimeLineDetailText(line, slotText)` for every line: "Tue 4 Nov · 07:30–18:00 (asked 07:30–17:00) · day 07:30–16:00".
+ * `overtimeLineDetailText(line, slotText)` for every line: "Fri 6 Nov · overtime 06:15–07:00 + 16:00–20:00 · booked 06:15–20:00
+ * (asked 07:00–20:00) · day 07:00–16:00" (1.194.2). Each line goes in whole: the overtime's own times are its `figures.parts`.
  * A line with no times says its shift in words, [bookingShiftLabels] of its `timeSlot`, never the word as stored (1.187.0).
  * iOS: `OvertimeLinesView.lineDetail` (its own copy of the words).
  */
@@ -96,6 +97,24 @@ suspend fun RulebookEngine.overtimeLineDetailTexts(lines: List<JsonObject>): Lis
     val shifts = bookingShiftLabels(lines.map { it.text("timeSlot") }) ?: return null
     return answers("overtimeLineDetailText", lines.zip(shifts) { line, shift -> args(line, JsonPrimitive(shift)) })?.map { it.textOf() ?: return null }
 }
+
+/**
+ * `overtimePartLines(figures)` (1.194.2 §25) for every line's `figures`, each as the rulebook gave them (null: a line with
+ * none): "06:15–07:00 · 0.75h × 1.5 = 1.13h" and "16:00–20:00 · 4h × 1.5 = 6h" for overtime before and after the working
+ * day; empty for a line with one part or none. iOS: none yet.
+ */
+suspend fun RulebookEngine.overtimePartLines(figures: List<JsonElement?>): List<List<String>>? =
+    answers("overtimePartLines", figures.map { args(it ?: JsonNull) })?.map { it.texts() ?: return null }
+
+/**
+ * `overtimeRequestPartLines({ line, booking, organization, timeZone })` (1.194.2 §25) for every line of a request with its
+ * booking: the same under the line in the line manager's review, for the overtime the booking has when they agree. Empty when that
+ * is one part or none, and when the booking or the working hours changed since. iOS: none yet.
+ */
+suspend fun RulebookEngine.overtimeRequestPartLines(lines: List<Pair<JsonObject, JsonObject?>>, organization: JsonObject, timeZone: String): List<List<String>>? =
+    answers("overtimeRequestPartLines", lines.map { (line, booking) ->
+        args(obj("line" to line, "booking" to (booking ?: JsonNull), "organization" to organization, "timeZone" to JsonPrimitive(timeZone)))
+    }, tripSizeCarrying(organization))?.map { it.texts() ?: return null }
 
 /**
  * `bookingShiftLabel(timeSlot)` for every stored shift: "Morning (AM)", "Full day", "Custom hours"; none is a full day.
@@ -314,6 +333,89 @@ suspend fun RulebookEngine.overtimeReportsOutOfDate(reports: List<JsonObject>, l
     return answers("overtimeReportOutOfDate", reports.map { args(obj("report" to it, "lines" to all)) }, tripSizeCarrying(all))?.map { it.boolOf() ?: return null }
 }
 
+/** `OvertimeReadState`: how far one of the lists behind a saved report's check has come. */
+enum class OvertimeReadState(val id: String) {
+    Reading("reading"),
+    Read("read"),
+    Failed("failed"),
+}
+
+/** `OvertimeReportReads`: what must have been read before a saved report can be called out of date or up to date. */
+data class OvertimeReportReads(
+    /** The organisation document. */
+    val workingHours: OvertimeReadState,
+    /** The users and the operatives rows, which tell every id the person goes by. */
+    val people: OvertimeReadState,
+    val bookings: OvertimeReadState,
+    val managerSiteBookings: OvertimeReadState,
+    val requests: OvertimeReadState,
+    val reviews: OvertimeReadState,
+) {
+    private val all get() = listOf(workingHours, people, bookings, managerSiteBookings, requests, reviews)
+
+    /** Every one of them was read. */
+    val read: Boolean get() = all.all { it == OvertimeReadState.Read }
+
+    /** Some of them have not been answered yet. */
+    val reading: Boolean get() = OvertimeReadState.Reading in all
+
+    /** Some of them could not be read. */
+    val failed: Boolean get() = OvertimeReadState.Failed in all
+
+    /** The page has waited long enough: what has not answered counts as not read. */
+    fun waited(): OvertimeReportReads {
+        fun OvertimeReadState.over() = if (this == OvertimeReadState.Reading) OvertimeReadState.Failed else this
+        return OvertimeReportReads(workingHours.over(), people.over(), bookings.over(), managerSiteBookings.over(), requests.over(), reviews.over())
+    }
+
+    internal fun json(): JsonObject = obj(
+        "workingHours" to JsonPrimitive(workingHours.id), "people" to JsonPrimitive(people.id), "bookings" to JsonPrimitive(bookings.id),
+        "managerSiteBookings" to JsonPrimitive(managerSiteBookings.id), "requests" to JsonPrimitive(requests.id), "reviews" to JsonPrimitive(reviews.id),
+    )
+}
+
+/** `OvertimeReportCheck`: [Checking] while something is still being read, [Unread] when something could not be, so nobody can say. */
+enum class OvertimeReportCheck(val id: String) {
+    OutOfDate("outOfDate"),
+    UpToDate("upToDate"),
+    Checking("checking"),
+    Unread("unread"),
+}
+
+/**
+ * `overtimeReportCheck({ report, reads, personIds, bookings, reviews, requests, organization, timeZone })` (1.194.2 §25) for every
+ * one of [reports] (`parseOvertimeReportDocument`), in trips of [tripSizeCarrying]: whether it still matches the bookings of its own
+ * range, the one answer for every list of saved reports and for the note on the PDF. [organization] null: not read. iOS: none yet
+ * (its range page calls `overtimeReportOutOfDate`).
+ */
+suspend fun RulebookEngine.overtimeReportChecks(
+    reports: List<JsonObject>, reads: OvertimeReportReads, personIds: List<String>, bookings: List<JsonObject>,
+    reviews: List<JsonObject>, requests: List<JsonObject>, organization: JsonObject?, timeZone: String,
+): List<OvertimeReportCheck>? {
+    if (reports.isEmpty()) return emptyList()
+    val lists = obj(
+        "reads" to reads.json(), "personIds" to JsonArray(personIds.map(::JsonPrimitive)), "bookings" to JsonArray(bookings), "reviews" to JsonArray(reviews),
+        "requests" to JsonArray(requests), "organization" to (organization ?: JsonNull), "timeZone" to JsonPrimitive(timeZone),
+    )
+    return answers("overtimeReportCheck", reports.map { args(JsonObject(mapOf<String, JsonElement>("report" to it) + lists)) }, tripSizeCarrying(lists))
+        ?.map { answer -> OvertimeReportCheck.entries.firstOrNull { it.id == answer.textOf() } ?: return null }
+}
+
+/** `OvertimeReportEarlyWarning`: the question before an overtime report is made while its period is still running, with both buttons. */
+data class OvertimeEarlyWarning(val title: String, val message: String, val confirm: String, val cancel: String)
+
+/**
+ * `overtimeReportEarlyWarning({ rangeEnd, todayKey })` (1.194.2 §25): [Answered.value] null when there is nothing to ask. [todayKey]
+ * is the organisation's day. iOS: none yet.
+ */
+suspend fun RulebookEngine.overtimeReportEarlyWarning(rangeEnd: String, todayKey: String): Answered<OvertimeEarlyWarning>? {
+    val answer = call("overtimeReportEarlyWarning", args(obj("rangeEnd" to JsonPrimitive(rangeEnd), "todayKey" to JsonPrimitive(todayKey)))).valueOrNull().orNone() ?: return null
+    val warning = answer.value ?: return Answered(null)
+    return Answered(OvertimeEarlyWarning(
+        warning.text("title") ?: return null, warning.text("message") ?: return null, warning.text("confirm") ?: return null, warning.text("cancel") ?: return null,
+    ))
+}
+
 /**
  * `parseOvertimeReportDocument(id, data)` for every saved report (a document it rejects is left out). The only reader of
  * overtime reports (the Overtime page and the Payrun snapshot; known issue #117). iOS:
@@ -323,14 +425,23 @@ suspend fun RulebookEngine.parseOvertimeReports(documents: List<StoredDocument>)
     readEach("parseOvertimeReportDocument", documents)
 
 /**
- * `overtimeReportRows(snapshot, { timeZone, generatedByName, nowMs })`: every text of the report PDF (header, generated
- * by / at, columns, table, total, footer, out-of-date note). iOS: `CanonicalBusinessEngine.overtimeReportRows`.
+ * `overtimeReportRows(snapshot, { timeZone, generatedByName, nowMs, organization, outOfDate })`: every text of the report PDF
+ * (header, generated by / at, columns, table, total, footer, out-of-date note). 1.194.2: with [organization] the times are the
+ * overtime's own, before and after the working day as two rows of one booking; only the document itself once it has been read,
+ * null until then and never an empty map (the default working hours would give wrong times). [outOfDate]: `overtimeReportCheck`
+ * said so. iOS: `CanonicalBusinessEngine.overtimeReportRows`.
  */
-suspend fun RulebookEngine.overtimeReportRows(snapshot: JsonObject, timeZone: String, generatedByName: String?, nowMs: Long): JsonObject? =
-    call(
-        "overtimeReportRows",
-        args(snapshot, obj("timeZone" to JsonPrimitive(timeZone), "generatedByName" to str(generatedByName), "nowMs" to JsonPrimitive(nowMs))),
-    ).valueOrNull() as? JsonObject
+suspend fun RulebookEngine.overtimeReportRows(
+    snapshot: JsonObject, timeZone: String, generatedByName: String?, nowMs: Long, organization: JsonObject? = null, outOfDate: Boolean = false,
+): JsonObject? {
+    val options = LinkedHashMap<String, JsonElement>()
+    options["timeZone"] = JsonPrimitive(timeZone)
+    options["generatedByName"] = str(generatedByName)
+    options["nowMs"] = JsonPrimitive(nowMs)
+    organization?.let { options["organization"] = it }
+    if (outOfDate) options["outOfDate"] = JsonPrimitive(true)
+    return call("overtimeReportRows", args(snapshot, JsonObject(options))).valueOrNull() as? JsonObject
+}
 
 // MARK: - Notices (§13)
 

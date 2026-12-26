@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -58,6 +59,13 @@ class MaterialCatalogueCsvTest {
         assertEquals(3, lines.size)
         assertEquals("a1,apple box,Other,Acme,AB-1,Box,100,pcs,20mm,Box,,", lines[1])
         assertTrue(lines[2].startsWith("z1,Zebra tape"))
+    }
+
+    /** Known issue #68 (10). Fails without the fix: "Écrou" came after "Zebra tape". */
+    @Test fun aNameWithAnAccentStandsWithItsLetter() {
+        val names = listOf("Zebra tape", "Écrou", "eclipse", "Apple box")
+        val sorted = names.map { JsonObject(mapOf("name" to JsonPrimitive(it))) }.catalogueByName().map { it["name"]!!.jsonPrimitive.content }
+        assertEquals(listOf("Apple box", "eclipse", "Écrou", "Zebra tape"), sorted)
     }
 
     @Test fun theTemplateIsTheHeaderLine() = runTest {

@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.warnings
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import us.projectplanner.android.data.WarningsNotChecked
 import us.projectplanner.android.data.WarningsScanDays
@@ -13,6 +15,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithContentDescription
 import us.projectplanner.android.data.LeavePageTarget
 import us.projectplanner.android.data.WarningLinks
+import us.projectplanner.android.rulebook.WarningsLoadingCopy
+import us.projectplanner.android.rulebook.WarningsWaitNote
 import us.projectplanner.android.rulebook.ClashLane
 import us.projectplanner.android.rulebook.ClashRegion
 import us.projectplanner.android.rulebook.ClashTimeline
@@ -127,8 +131,13 @@ class WarningsContentTest {
         onDismiss = { dismissed += it },
         onDeleteBooking = { key, id -> deleted += "$key $id" },
     )
-    private fun show(ui: WarningsUi, message: WarningsMessage? = null) =
-        rule.setContent { WarningsContent(ui, onClose = {}, onSort = { sorts += it }, actions = actions, message = message) }
+    private fun show(ui: WarningsUi, message: WarningsMessage? = null, waiting: WarningsWaiting = WarningsWaiting(loadingWords)) =
+        rule.setContent { WarningsContent(ui, onClose = {}, onSort = { sorts += it }, actions = actions, message = message, waiting = waiting) }
+
+    /** `WARNINGS_LOADING_COPY` and `warningsWaitNote`'s notes, as `WarningsWaitRulesTest` has them from the real rulebook. */
+    private val loadingWords = WarningsLoadingCopy("Loading warnings…", "Scanning for warnings…", "Warnings appear once bookings, people, annual leave and settings have loaded.")
+    private val stillLoading = WarningsWaitNote("weakSignal", "Weak signal — still loading. Warnings appear when the connection catches up.")
+    private val showingSaved = WarningsWaitNote("weakSignal", "Weak signal — showing saved warnings.")
 
     // The rulebook's own words for Sam's qualification (`qualificationExpiryRows`, run with node).
     private val qualification = NoticeRow("qual-op1-cscs", NoticeRow.QUALIFICATION, "2026-12-05", "Qualification expired", "Sam Hill's CSCS expired 3 days ago")
@@ -298,9 +307,10 @@ class WarningsContentTest {
         val sort = rule.onNodeWithTag("warnings.sort").getUnclippedBoundsInRoot()
         // Under the navy header (its 20 dp bottom padding below the hero), then iOS's 6 + 20: `PPContentSheet`'s
         // `.padding(.top, 6)` and the stack's `.padding(.top, 20)` (PPHomeComponents.swift:78–92).
-        // Between them stands the row of "Last updated", one pixel high while it is empty (`standingItem`).
-        val standing = with(rule.density) { 1.toDp() }.value
-        assertEquals(46f + standing, (filters.top - hero.bottom).value, 0.5f)
+        // Between them stand the rows of "Last updated" and of the note while a check takes long, each one pixel high
+        // while it is empty (`standingItem`); every step is a whole number of pixels.
+        val gap = with(rule.density) { (20.dp.roundToPx() + 6.dp.roundToPx() + 20.dp.roundToPx() + 2).toDp() }.value
+        assertEquals(gap, (filters.top - hero.bottom).value, 0.1f)
         assertEquals(14f, (sort.top - filters.bottom).value, 0.5f)
         assertEquals(16f, filters.left.value, 0.5f)
         // All six of iOS's chips, in its order (owner ruling 16 Dec; WarningsRevampViews.swift:10–17).
@@ -1137,6 +1147,50 @@ class WarningsContentTest {
         rule.onNodeWithText("Warnings appear once bookings, people, annual leave and settings have loaded.").assertIsDisplayed()
     }
 
+    /** Before the rulebook has given the words, and until the wait is over, nothing is made up. */
+    @Test fun withoutTheRulebooksWordsOnlyTheSpinnerShows() {
+        var waiting by mutableStateOf(WarningsWaiting())
+        rule.setContent { WarningsContent(WarningsUi.Loading, onClose = {}, onSort = {}, waiting = waiting) }
+        rule.onNodeWithTag("warnings.loading").assertIsDisplayed()
+        rule.onNodeWithText("Loading warnings…").assertDoesNotExist()
+        rule.runOnIdle { waiting = WarningsWaiting(loadingWords) }
+        rule.onNodeWithText("Loading warnings…").assertIsDisplayed()
+        rule.onNodeWithTag("warnings.waitNote").assertDoesNotExist()
+    }
+
+    /** 1.196.0 (P465), iOS `warnings.weakSignal.waiting`: the note under the spinner once the wait is over, at every size. */
+    @Test fun aWeakSignalIsSaidUnderTheSpinner() = rule.showUnderEachCondition(content = {
+        WarningsContent(WarningsUi.Loading, onClose = {}, onSort = {}, waiting = WarningsWaiting(loadingWords, stillLoading))
+    }) {
+        scrollTo("warnings.scanning")
+        rule.onNodeWithText("Loading warnings…").assertExists()
+        rule.onNodeWithTag("warnings.waitNote").assertExists()
+        rule.onNodeWithText(stillLoading.text).assertExists()
+        rule.assertTextsNotCut("warnings.scanning")
+    }
+
+    /** This phone's copy with a signal: the note stands over it in place of "Last updated"; without one the label is back. */
+    @Test fun aSavedListSaysItIsOne() {
+        val list = WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, true)
+        var waiting by mutableStateOf(WarningsWaiting(loadingWords, showingSaved))
+        rule.setContent { WarningsContent(list, onClose = {}, onSort = {}, actions = actions, waiting = waiting) }
+        rule.onNodeWithTag("warnings.waitNote").assertIsDisplayed()
+        rule.onNodeWithText(showingSaved.text).assertIsDisplayed()
+        rule.onNodeWithTag("warnings.lastUpdated").assertDoesNotExist()
+        rule.runOnIdle { waiting = WarningsWaiting(loadingWords) }
+        rule.onNodeWithTag("warnings.waitNote").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.lastUpdated").assertIsDisplayed()
+    }
+
+    /** With nothing in this phone's copy the page waits as if nothing was saved: never "No active warnings", never a saved list. */
+    @Test fun anEmptySavedListWaitsAsIfNothingWasSaved() {
+        show(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, true, words = words), waiting = WarningsWaiting(loadingWords, stillLoading))
+        rule.onNodeWithText("Loading warnings…").assertIsDisplayed()
+        rule.onNodeWithText(stillLoading.text).assertIsDisplayed()
+        rule.onNodeWithTag("warnings.notKnown").assertDoesNotExist()
+        rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
+    }
+
     /** iOS `WarningsHeroCard`: "ACTIVE ISSUES", the count and "need attention". */
     @Test fun theHeroSaysHowManyNeedAttention() {
         show(WarningsUi.Ready(listOf(clash, qualification), emptyList(), "oldest", null, false))
@@ -1234,7 +1288,7 @@ class WarningsContentTest {
         rule.setContent {
             WarningsContent(
                 WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false), onClose = {}, onSort = {}, message = said.value,
-                onRefresh = { asked++; busy.value = true }, refreshing = busy.value,
+                onRefresh = { asked++; busy.value = true }, refreshing = busy.value, waiting = WarningsWaiting(loadingWords),
             )
         }
         rule.onNodeWithTag("warnings.refresh").assertIsDisplayed().performClick()
@@ -1255,7 +1309,7 @@ class WarningsContentTest {
     @Test fun refreshOnAnEmptyListSaysItIsScanning() {
         val said = mutableStateOf<WarningsMessage?>(null)
         rule.setContent {
-            WarningsContent(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, words = words), onClose = {}, onSort = {}, message = said.value, refreshing = said.value == null)
+            WarningsContent(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, words = words), onClose = {}, onSort = {}, message = said.value, refreshing = said.value == null, waiting = WarningsWaiting(loadingWords))
         }
         rule.onNodeWithText("Scanning for warnings…").assertIsDisplayed()
         rule.onNodeWithTag("warnings.empty").assertDoesNotExist()

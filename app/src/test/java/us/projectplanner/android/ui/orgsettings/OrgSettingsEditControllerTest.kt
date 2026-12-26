@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.orgsettings
 
 import us.projectplanner.android.data.AbbreviationInput
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.CompanyLogoCopy
 import us.projectplanner.android.rulebook.LineManagerReminderWords
 import us.projectplanner.android.rulebook.PaymentRunCoverage
 import us.projectplanner.android.rulebook.PaymentRunDay
@@ -247,7 +248,8 @@ class OrgSettingsEditControllerTest {
             logoChecked += source
             return logoCheck
         }
-        override suspend fun logoHint() = "Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB"
+        var logoWords: CompanyLogoCopy? = LOGO_WORDS
+        override suspend fun logoCopy() = logoWords
         override suspend fun logoPhotoCheck(file: File) = photoCheck
         override suspend fun logoTooLarge() = "This file is too large."
         override suspend fun saveCompanyLogo(session: Session, change: CompanyLogoChange): SettingsSave {
@@ -1297,7 +1299,7 @@ class OrgSettingsEditControllerTest {
 
     @Test fun anAllowedLogoIsKeptUntilSaveAndMakesThePageDirty() = scope {
         val (c, saves) = controller()
-        assertEquals("Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB", c.state.value.logoHint)
+        assertEquals(LOGO_WORDS, c.state.value.logoWords)
         val source = pdf()
         c.pick(source)
         assertEquals(CompanyLogoChange.Upload(source, "image/png"), c.state.value.logo)
@@ -1353,7 +1355,7 @@ class OrgSettingsEditControllerTest {
         val heic = picked("IMG_0003.HEIC", type = "image/heic")
         c.pick(heic)
         assertNull(c.state.value.logo)
-        assertEquals(LogoProblem.Unreadable, c.state.value.logoProblem)
+        assertEquals(LogoProblem.NotDrawn, c.state.value.logoProblem)
         assertFalse(heic.file.exists())
         assertTrue("nothing is checked or uploaded as picked", saves.logoChecked.none { it.file == heic.file })
         redraw.result = LogoRedrawResult.TooLarge
@@ -1465,6 +1467,35 @@ class OrgSettingsEditControllerTest {
         assertEquals(LogoProblem.Unreadable, c.state.value.logoProblem)
     }
 
+    /** 1.196.0, "Clear selection": the picked file goes, the saved logo is back, and nothing of the logo is left to save. */
+    @Test fun clearingThePickedLogoBringsTheSavedOneBack() = scope {
+        val (c, saves) = controller()
+        val source = pdf()
+        c.pick(source)
+        c.clearPickedLogo()
+        assertNull(c.state.value.logo)
+        assertFalse(source.file.exists())
+        assertFalse(c.state.value.dirty(OrgSettingsSave.Company, base()))
+        c.save(OrgSettingsSave.Company)
+        assertEquals("nothing is uploaded or removed", emptyList<CompanyLogoChange>(), saves.logoCalls)
+        // A removal is not a picked file: it stays until Discard, as before.
+        c.removeLogo()
+        c.clearPickedLogo()
+        assertEquals(CompanyLogoChange.Remove, c.state.value.logo)
+    }
+
+    /** 1.196.0: without the rulebook's words the card says so, and Try again asks for them again. */
+    @Test fun theLogoWordsAreAskedAgainWhenTheyDidNotCome() = scope {
+        val saves = FakeSaves().apply { logoWords = null }
+        val (c, _) = controller(saves = saves)
+        assertNull(c.state.value.logoWords)
+        assertTrue(c.state.value.logoWordsUnanswered)
+        saves.logoWords = LOGO_WORDS
+        c.askAgain()
+        assertEquals(LOGO_WORDS, c.state.value.logoWords)
+        assertFalse(c.state.value.logoWordsUnanswered)
+    }
+
     @Test fun aNewPickReplacesTheLastAndDeletesItsCopy() = scope {
         val (c, _) = controller()
         val first = pdf()
@@ -1560,7 +1591,7 @@ class OrgSettingsEditControllerTest {
         c.removeLogo()
         c.discard()
         assertNull(c.state.value.logo)
-        assertEquals("Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB", c.state.value.logoHint)
+        assertEquals(LOGO_WORDS, c.state.value.logoWords)
     }
 
     /** Review of #353 (3): Discard while the logo uploads stops it; its late finish never writes. */
@@ -1782,3 +1813,9 @@ private const val REFUSED = "Payment run 2 must end on day 31 so all days of the
 /** The fake rulebook's month strip for [draft]: its words name the runs, so a strip of other days is seen. */
 private fun stripOf(draft: PayRunsDraft) =
     PayRunStrip.Days(PaymentRunCoverage(listOf(PaymentRunDay(1, "one")), draft.ranges.joinToString { (start, end) -> "$start to $end" }, complete = true))
+
+/** `COMPANY_LOGO_COPY`, in part as the rulebook has it. */
+private val LOGO_WORDS = CompanyLogoCopy(
+    title = "Company logo", upload = "Upload logo", clearSelection = "Clear selection", remove = "Remove logo", footer = "FOOTER",
+    unreadable = "UNREADABLE", previewFailed = "PREVIEW FAILED", saveFailed = "SAVE FAILED",
+)

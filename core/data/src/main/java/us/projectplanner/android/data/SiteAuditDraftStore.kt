@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import java.io.File
 import java.io.IOException
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
@@ -201,6 +202,15 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
     /** How many drafts [uid] has here, in every organisation (iOS `draftCount`): what their sign-out deletes. */
     suspend fun count(uid: String): Int = on { folder(uid).listFiles().orEmpty().sumOf { list(it).size } } ?: 0
 
+    /** The submitted audits of [owner]'s person that wait here in their other organisations, first submitted first, each with whose it is. */
+    suspend fun submittedElsewhere(owner: SiteAuditDraftOwner): List<Pair<SiteAuditDraftOwner, String>> = on {
+        folder(owner.uid).listFiles().orEmpty().filter { it != folder(owner) }.flatMap { folder ->
+            // The folder's name is the only place that says which organisation: one that does not lead back to it is left alone.
+            val other = organization(folder)?.let { SiteAuditDraftOwner(owner.uid, it) }?.takeIf { folder(it) == folder }
+            if (other == null) emptyList() else list(folder).filter { it.submitted }.map { other to it }
+        }.sortedBy { (_, draft) -> draft.submittedAtMs }.map { (other, draft) -> other to draft.id }
+    }.orEmpty()
+
     /** How many of [uid]'s here, in every organisation, are submitted and not saved yet. */
     suspend fun submittedCount(uid: String): Int = on { folder(uid).listFiles().orEmpty().sumOf { o -> list(o).count { it.submitted } } } ?: 0
 
@@ -248,6 +258,10 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
     private fun folder(uid: String) = File(root(), "p-${safe(uid)}")
     private fun folder(owner: SiteAuditDraftOwner) = File(folder(owner.uid), "o-${safe(owner.organizationId)}")
     private fun folder(owner: SiteAuditDraftOwner, id: String) = File(folder(owner), "d-${safe(id)}")
+
+    /** Which organisation's [folder] this is, from its name ([safe]). */
+    private fun organization(folder: File): String? =
+        folder.name.takeIf { it.startsWith("o-") }?.let { runCatching { URLDecoder.decode(it.removePrefix("o-"), "UTF-8") }.getOrNull() }
 
     private fun safe(id: String) = URLEncoder.encode(id.trim(), "UTF-8")
 

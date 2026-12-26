@@ -76,4 +76,30 @@ class CompanyLogoRulesTest {
         assertNull(engine.uploadAllowedHint("not_a_kind"))
         assertEquals(5L * 1024 * 1024, engine.uploadMaxBytes(COMPANY_LOGO_UPLOAD_KIND))
     }
+
+    /** 1.196.0 (Android P530 a): the logo card's words are the website's. */
+    @Test fun theWordsOfTheLogoCardAreTheWebsites() = runTest {
+        assertEquals(
+            CompanyLogoCopy(
+                title = "Company logo", upload = "Upload logo", clearSelection = "Clear selection", remove = "Remove logo",
+                footer = "JPEG, PNG or PDF up to 5 MB. Shown on Home and the Site Audit report header.",
+                unreadable = "Could not load this file. Try a JPEG or PNG image.", previewFailed = "Could not load image preview.",
+                saveFailed = "Could not save company details.",
+            ),
+            engine.companyLogoCopy(),
+        )
+    }
+
+    /** 1.196.0: a stored PDF is known by its path's ending, not by what follows the "?", and is never "Couldn't load". */
+    @Test fun theLogoBoxSaysWhatTheStoredLogoIs() = runTest {
+        suspend fun box(url: String?, loadFailed: Boolean = false) = engine.companyLogoBox(url, loadFailed)
+        val pdf = CompanyLogoBox("pdf", "PDF logo")
+        assertEquals(pdf, box("https://files.test/v0/b/x/o/organizations%2Forg%2Fbranding%2Fcompany_logo%2F1.pdf?alt=media&token=t"))
+        assertEquals(pdf, box("https://files.test/LOGO.PDF", loadFailed = true))
+        val picture = CompanyLogoBox("picture", "")
+        assertEquals(picture, box("https://files.test/o/branding%2F1.png?alt=media&name=a.pdf"))
+        assertEquals(picture, box("https://files.test/pdf"))
+        assertEquals(CompanyLogoBox("failed", "Couldn't load"), box("https://files.test/1.png", loadFailed = true))
+        for (none in listOf(null, "", "not a link .pdf")) assertEquals("$none", CompanyLogoBox("empty", ""), box(none, loadFailed = true))
+    }
 }

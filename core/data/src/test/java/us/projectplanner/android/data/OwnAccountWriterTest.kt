@@ -34,6 +34,7 @@ import us.projectplanner.android.data.write.cannedTaxNumberChange
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.SinkOp
 
 /*
  * The own-account writes' routing with a stand-in engine (WriteFakes.kt, OutboxFakes.kt). The canned builders copy web
@@ -144,6 +145,41 @@ class OwnAccountWriterTest {
         val stored = JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700")))
         assertEquals(OwnSave.NothingToSave, writer().saveMobileNumber(session, stored, "0711", queuedMobile = "0711"))
         assertTrue(store.entries.value.isEmpty())
+    }
+
+    private val away = JsonObject(mapOf("mobileNumber" to JsonPrimitive("THEIR COMPANY'S"), "homeOrganizationId" to JsonPrimitive("o2")))
+    private val myRecord = "organizations/o1/memberDetails/u1"
+
+    /** 1.195.0: in a company that is not their own the number is that company's own of them, compared with the one shown there. */
+    @Test fun inAnotherCompanyTheNumberGoesOnThatCompanysRecord() = runTest {
+        assertEquals(OwnSave.Saved, writer().saveMobileNumber(session, away, " 0712 ", shownMobile = "0700"))
+        val op = sink.batches.single().single() as SinkOp.SetDoc
+        assertEquals(myRecord to true, op.path to op.merge)
+        assertEquals(mapOf("mobileNumber" to "0712", "updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME"), op.fields)
+        writer().saveMobileNumber(session, away, "", shownMobile = "0700")
+        assertEquals("DELETE", sink.written.last().second["mobileNumber"])
+        assertEquals(OwnSave.NothingToSave, writer().saveMobileNumber(session, away, "0700", shownMobile = "0700"))
+        assertTrue("never their account", sink.written.all { it.first == myRecord } && sink.written.size == 2)
+    }
+
+    @Test fun aRefusedNumberThereOrNoAnswerIsNotSaved() = runTest {
+        for (missing in listOf("detailsKeptHere", "memberDetailsWrites")) {
+            assertEquals(missing, OwnSave.RulesUnavailable, writer(CannedEngine(engine.answers - missing)).saveMobileNumber(session, away, "0712", shownMobile = "0700"))
+        }
+        assertTrue(sink.written.isEmpty())
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertTrue(writer().saveMobileNumber(session, away, "0712", shownMobile = "0700") is OwnSave.Failed)
+    }
+
+    /** Typed without a signal: the change waits as it is, and is split when it is sent (OutboxReplayer). */
+    @Test fun offlineInAnotherCompanyTheNumberIsQueuedAsTyped() = runTest {
+        online.value = false
+        assertEquals(OwnSave.Queued, writer().saveMobileNumber(session, away, "0712", shownMobile = "0700"))
+        val waiting = store.entries.value.single().partial()
+        assertEquals("users/u1", waiting.documentPath)
+        assertEquals(mapOf("mobileNumber" to JsonPrimitive("0712")), waiting.set)
+        assertEquals("compared with what this company had", JsonObject(mapOf("mobileNumber" to JsonPrimitive("0700"))), waiting.before)
+        assertTrue(sink.written.isEmpty())
     }
 
     @Test fun notificationSwitchesWriteOnlyTheChangedDottedFields() = runTest {

@@ -105,7 +105,7 @@ class PayrunSnapshotData(
 
     private fun open(): Flow<PayrunSnapshotLoad> = flow {
         val kept = MutableStateFlow<Kept?>(null)
-        val anchored = AnchoredPeople(engine, reads, orgId)
+        val anchored = AnchoredPeople(engine, reads, orgId, readsDetails = false)
         emitAll(pay.baseWithAnswers.flatMapLatest { load ->
             when (load) {
                 PayLoad.Loading -> flowOf(PayrunSnapshotLoad.Loading)

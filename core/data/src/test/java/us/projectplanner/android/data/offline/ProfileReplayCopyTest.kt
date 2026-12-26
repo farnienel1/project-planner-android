@@ -22,6 +22,8 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.rulebook.ServerCopy
+import us.projectplanner.android.rulebook.ServerCopyState
 
 /**
  * Known issue #47: a queued `profile.own_fields` change of the person's own mobile number, once the server has it,
@@ -169,6 +171,38 @@ class ProfileReplayCopyTest {
         sink.finish!!(Refusal("permission-denied"))
         testScheduler.runCurrent()
         assertEquals(listOf("users/u1"), sink.written.map { it.first })
+    }
+
+    private val record = "organizations/o1/memberDetails/u1"
+    private fun account(home: String) = JsonObject(mapOf("homeOrganizationId" to JsonPrimitive(home), "mobileNumber" to JsonPrimitive("0999")))
+
+    /** 1.195.0: a number queued in a company that is not their own is split when it is sent, by the company their account names then. */
+    @Test fun aQueuedNumberGoesOnTheRecordOfTheCompanyItWasTypedIn() = runTest {
+        context.opened(Open())
+        sink.onServer["users/u1"] = account("o2")
+        store.enqueue(partialEntry(set = mapOf("mobileNumber" to "0712"), before = mapOf("mobileNumber" to "0700")))
+        assertEquals(ReplayReport(1, 0, 0), replayer().replay("u1"))
+        assertEquals(listOf(record, rowPath), sink.written.map { it.first })
+        assertEquals(mapOf("mobileNumber" to "0712", "updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME"), sink.written[0].second)
+        assertEquals("the row still on the old one follows", JsonPrimitive("0700"), fieldsInputs.single()["previousMobile"])
+        // The person of this company: their account, as before.
+        sink.written.clear()
+        sink.onServer["users/u1"] = account("o1")
+        store.enqueue(partialEntry(set = mapOf("mobileNumber" to "0713")))
+        replayer().replay("u1")
+        assertEquals("users/u1", sink.written.first().first)
+        assertTrue(store.entries.value.isEmpty())
+    }
+
+    /** The account could not be read, or the rules do not say: the number waits, and is written nowhere. */
+    @Test fun aNumberWhoseCompanyIsNotKnownStaysQueued() = runTest {
+        for (state in listOf(ServerCopyState.UNREACHED, ServerCopyState.REFUSED)) {
+            sink.serverSays = ServerCopy(state)
+            store.enqueue(partialEntry(set = mapOf("mobileNumber" to "0712")))
+            replayer().replay("u1")
+            assertEquals("$state", 1, store.entries.value.size)
+        }
+        assertTrue(sink.written.isEmpty())
     }
 
     @Test fun noLinkedRowInputsCopyNothing() = runTest {

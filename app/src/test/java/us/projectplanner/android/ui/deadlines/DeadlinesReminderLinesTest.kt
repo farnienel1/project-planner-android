@@ -49,7 +49,7 @@ class DeadlinesReminderLinesTest {
 
     @Test fun thePagesReminderLinesGoToBeWrittenAsItOpensAndAfterEachChange() = runTest(UnconfinedTestDispatcher()) {
         val written = mutableListOf<Pair<Session, DeadlineReminderJob>>()
-        val model = DeadlinesViewModel(never(), never(), { who, job -> written += who to job }, never())
+        val model = DeadlinesViewModel(never(), never(), { who, job -> written += who to job }, never(), never())
         model.show(session, page) { error("nobody may change these") }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.ui.collect {} }
         assertTrue("nothing before the server has answered", written.isEmpty())

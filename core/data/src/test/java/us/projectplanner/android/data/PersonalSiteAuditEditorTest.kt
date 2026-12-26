@@ -446,34 +446,23 @@ class PersonalSiteAuditEditorTest {
         assertEquals(PersonalAuditOutcome.RulesUnavailable, editor.save(session, draft))
     }
 
+    /** Known issue #78: "11 Dec 2026, 14:05", as the iPhone and the website say it. Before the fix it was the day alone. */
     @Test
-    fun takenTextsAreTheOrganisationsDaysOfUtcMoments() = runTest {
-        val asked = mutableListOf<Pair<String, String>>()
+    fun takenTextsAreTheRulebooksWordsForTheMomentWithItsTime() = runTest {
+        val asked = mutableListOf<Pair<Long, String>>()
         val engine = CannedEngine(
-            mapOf(
-                "dayKeyInOrganizationZone" to { a -> asked += a[0].jsonPrimitive.content to a[1].jsonPrimitive.content; JsonPrimitive("2026-12-11") },
-                "taskDateText" to { a -> JsonPrimitive("day " + a[0].jsonPrimitive.content) },
-            ),
+            mapOf("siteAuditPhotoStampText" to { a -> asked += a[0].jsonPrimitive.content.toLong() to a[1].jsonPrimitive.content; JsonPrimitive("11 Dec 2026, 14:05") }),
         )
-        val texts = personalAuditTakenTexts(engine, listOf(1_000L, null), "Europe/London")
-        assertEquals(listOf("day 2026-12-11", ""), texts)
-        // The moment goes in as ISO-8601 UTC with the organisation's zone, never the phone's.
-        assertEquals(listOf("1970-01-01T00:00:01Z" to "Europe/London"), asked)
+        assertEquals(listOf("11 Dec 2026, 14:05", ""), personalAuditTakenTexts(engine, listOf(1_000L, null), "Europe/London"))
+        // The moment goes in with the organisation's zone, never the phone's.
+        assertEquals(listOf(1_000L to "Europe/London"), asked)
     }
 
-    /**
-     * Known issue #117: a moment the rulebook answers without a day is no answer (null, "Couldn't load the rules"), not a
-     * blank "Taken" text. Before the fix the day was sent to `taskDateText` as "".
-     */
+    /** Known issue #117: a moment the rulebook has no words for is no answer (null, "Couldn't load the rules"), not a blank "Taken" text. */
     @Test
-    fun aMomentWithoutADayIsNoAnswerNotABlankTakenText() = runTest {
-        val engine = CannedEngine(
-            mapOf(
-                "dayKeyInOrganizationZone" to { _ -> JsonNull },
-                "taskDateText" to { a -> JsonPrimitive(a[0].jsonPrimitive.content) },
-            ),
-        )
-        assertNull(personalAuditTakenTexts(engine, listOf(1_000L, null), "Europe/London"))
-        assertTrue("taskDateText" !in engine.calls)
+    fun aMomentWithoutWordsIsNoAnswerNotABlankTakenText() = runTest {
+        for (answer in listOf(JsonNull, JsonPrimitive(""))) {
+            assertNull(personalAuditTakenTexts(CannedEngine(mapOf("siteAuditPhotoStampText" to { _ -> answer })), listOf(1_000L, null), "Europe/London"))
+        }
     }
 }

@@ -35,6 +35,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasAnyDescendant
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.rulebook.DeleteUserQuestion
@@ -489,6 +491,20 @@ class PeopleContentTest {
             rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.rate"))
             rule.onNodeWithText("Pay rate").assertExists()
             rule.onNodeWithText("Rate not set").assertTextNotCut()
+        }
+    }
+
+    /** 1.195.0: the number and trade of somebody of another company are this company's own, or say why there is none. */
+    @Test fun aDetailThisCompanyDoesNotHaveSaysWhy() {
+        var words by mutableStateOf("Not set")
+        rule.showUnderEachCondition(content = { PersonContent(PageState.Ready(profile(ProfilePay.Hidden).copy(mobile = words, trade = words)), {}) }) {
+            for (shown in listOf("Not set", "…", "Not loaded")) {
+                rule.runOnIdle { words = shown }
+                for (row in listOf("mobile", "trade")) {
+                    rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.detail.$row"))
+                    rule.onNodeWithTag("userProfile.detail.$row").assert(hasText(shown) or hasAnyDescendant(hasText(shown)))
+                }
+            }
         }
     }
 

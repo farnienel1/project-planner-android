@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.memberDetailsNotLoadedMessage
 import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
@@ -224,6 +225,31 @@ class PeopleDataTest {
         // Somebody at home here opens as before, with the visitor in the roster their checks read.
         val ollie = edit.state("ollie").first { it is EditUserState.Ready && it.storedRoster.any { row -> row.text("id") == "vi" } } as EditUserState.Ready
         assertEquals(1, ollie.storedRoster.count { it.text("id") == "ollie" })
+    }
+
+    /**
+     * 1.195.0, the real rules: Vi's number, trade and leave settings are this company's record of her, "Not set" where it has none and
+     * "Not loaded" when it could not be read; never her account's. Ollie, whose own company this is, keeps his and has no such words.
+     */
+    @Test fun whatThisCompanyKeepsOfAVisitorIsItsOwn() = runTest(timeout = 120.seconds) {
+        val account = withVisitor().let { docs ->
+            val vi = docs.getValue("users/vi").single()
+            docs + ("users/vi" to listOf(StoredDocument("vi", JsonObject(vi.data + mapOf("mobileNumber" to JsonPrimitive("07700 900001"), "tradeTypePreset" to JsonPrimitive("Plumber"), "annualLeaveDaysPerYear" to JsonPrimitive(31))))))
+        }
+        suspend fun edit(docs: Map<String, List<StoredDocument>>, failing: Set<String> = emptySet(), read: String) =
+            pages("ada", docs, config = JsonObject(emptyMap()), failing = failing).second.state("vi")
+                .first { it is EditUserState.Ready && it.person["detailsHere"] == JsonPrimitive(read) } as EditUserState.Ready
+        val none = edit(account, read = "loaded")
+        assertEquals(listOf("Not set", "Not set"), listOf(none.summary.mobileText, none.summary.trade))
+        assertEquals(MemberDetailsShown("Not set", read = true, failed = null), none.details)
+        assertTrue("the company's own days, not her account's", none.entitlement!!.daysPerYear != 31.0)
+        val here = edit(account + ("memberDetails" to listOf(doc("vi", "mobileNumber" to "07700 900222", "tradeTypePreset" to "Electrician", "annualLeaveEnabled" to true, "annualLeaveDaysPerYear" to 22))), read = "loaded")
+        assertEquals(listOf("07700 900222", "Electrician", 22.0), listOf(here.summary.mobileText, here.summary.trade, here.entitlement!!.daysPerYear))
+        val failed = edit(account, failing = setOf("memberDetails"), read = "failed")
+        assertEquals(listOf("Not loaded", "Not loaded", null), listOf(failed.summary.mobileText, failed.summary.trade, failed.entitlement))
+        assertEquals(MemberDetailsShown("Not loaded", read = false, failed = engine.memberDetailsNotLoadedMessage()), failed.details)
+        val ollie = pages("ada", account).second.state("ollie").first { it is EditUserState.Ready } as EditUserState.Ready
+        assertEquals(listOf(null, null, "Electrician", "07000 000000"), listOf(ollie.details, ollie.summary.mobileText, ollie.summary.trade, ollie.person.text("mobileNumber")))
     }
 
     /**
@@ -613,6 +639,16 @@ class PeopleDataTest {
         notice as AccountTypeSyncNotice.Shown
         assertEquals(listOf("mia"), notice.people.map { it.text("id") })
         assertEquals("This person's user type was only partly saved. Press Save to finish it on every record.", notice.message)
+    }
+
+    /** 1.196.0: Edit user finishes a partly saved user type on Save, never a ghost's: the rulebook refuses to change it, and the save would go with it. */
+    @Test fun aGhostsUserTypeIsNotPutRightOnSave() = runTest(timeout = 120.seconds) {
+        val docs = withMembers(mapOf("ada" to "admin", "mia" to "admin", "ollie" to "operative", "gus" to "operative"), creator = "ada").let { all ->
+            all + ("users" to all.getValue("users").map { row -> if (row.id != "gus") row else StoredDocument("gus", JsonObject(row.data + ("role" to JsonPrimitive("manager")) + ("manager" to JsonPrimitive(true)))) })
+        }
+        suspend fun repair(id: String) = (pages("ada", docs).second.state(id).first { it is EditUserState.Ready } as EditUserState.Ready).let { it.repairLevel to it.outOfSyncMessage }
+        assertEquals(null to null, repair("gus"))
+        assertEquals("manager" to "This person's user type was only partly saved. Press Save to finish it on every record.", repair("mia"))
     }
 
     @Test fun everyoneInSyncHidesTheNotice() = runTest(timeout = 120.seconds) {

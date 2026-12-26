@@ -23,7 +23,7 @@ import us.projectplanner.android.rulebook.text
 /**
  * The Tasks hub's "Annual leave approvals" (parity A42): plumbing only. The rulebook is a stand-in that records what it is
  * asked; the real queue is asked on the emulator (`AnnualLeaveDataTest`). The tests check that who decides is
- * `leaveDecisionQueue`'s answer for the signed-in id and role, that your own requests are left out first, and that a
+ * `leaveDecisionList`'s answer for the signed-in id and role, that your own requests are left out first, and that a
  * missing answer is never an empty list.
  */
 class LeaveApprovalsDataTest {
@@ -42,7 +42,7 @@ class LeaveApprovalsDataTest {
         private fun answer(function: String, args: JsonArray): JsonElement? = when (function) {
             "leaveRecordsForAccount" -> JsonArray(args[0].jsonArray.filter { it.jsonObject["userId"] == args[1].jsonObject["id"] })
             // The stand-in's queue: everything pending, in the order given.
-            "leaveDecisionQueue" -> JsonArray(args[1].jsonArray.filter { it.jsonObject.text("status") == "pending" })
+            "leaveDecisionList" -> JsonArray(args[1].jsonArray.filter { it.jsonObject.text("status") == "pending" })
             "leaveRowsForPerson" -> {
                 val rows = args[0].jsonObject.getValue("records").jsonArray.map { it.jsonObject }.map { r ->
                     JsonObject(mapOf(
@@ -82,8 +82,8 @@ class LeaveApprovalsDataTest {
     @Test fun whatWaitsIsTheQueuesAnswerForThisPersonWithoutTheirOwn() = runTest {
         val rules = Rules()
         val ready = build(rules) as LeaveApprovalsState.Ready
-        assertEquals("the queue's order", listOf("second", "first"), ready.waiting.map { it.text("id") })
-        val asked = rules.args("leaveDecisionQueue").single()
+        assertEquals("the rule's order", listOf("second", "first"), ready.waiting.map { it.text("id") })
+        val asked = rules.args("leaveDecisionList").single()
         assertEquals(JsonObject(mapOf("id" to JsonPrimitive("mia"), "role" to role)), asked[0])
         assertEquals("your own request never waits for you", listOf("second", "done", "first"), asked[1].jsonArray.map { it.jsonObject.text("id") })
         assertEquals(JsonArray(users.items), asked[2])
@@ -95,7 +95,7 @@ class LeaveApprovalsDataTest {
     }
 
     @Test fun aMissingAnswerIsNeverNothingWaiting() = runTest {
-        for (silent in listOf("leaveRecordsForAccount", "leaveDecisionQueue", "leaveRowsForPerson", "leaveDaysText")) {
+        for (silent in listOf("leaveRecordsForAccount", "leaveDecisionList", "leaveRowsForPerson", "leaveDaysText")) {
             assertEquals(silent, LeaveApprovalsState.RulesUnavailable(approver = true), build(Rules(silent)))
         }
         assertEquals(LeaveApprovalsState.RulesUnavailable(approver = true), build(Rules(), leave = Live.RulesUnavailable))
@@ -105,7 +105,7 @@ class LeaveApprovalsDataTest {
     @Test fun onlySomebodyWithATeamIsToldTheRulesGaveNoAnswer() = runTest {
         val stranger = LeaveApprovalsState.RulesUnavailable(approver = false)
         for (hasTeam in listOf(false, null)) {
-            for (silent in listOf("leaveRecordsForAccount", "leaveDecisionQueue")) assertEquals("$silent $hasTeam", stranger, build(Rules(silent, hasTeam)))
+            for (silent in listOf("leaveRecordsForAccount", "leaveDecisionList")) assertEquals("$silent $hasTeam", stranger, build(Rules(silent, hasTeam)))
             assertEquals(stranger, build(Rules(hasTeam = hasTeam), leave = Live.RulesUnavailable))
         }
         assertEquals("not even who they are", stranger, build(Rules(), viewer = ViewerState.RulesUnavailable))

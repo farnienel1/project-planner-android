@@ -298,23 +298,30 @@ def step_52(wrong, blocked):
     time.sleep(2.5)
     shot("the-open-apps")
     # The phone's own tip over the list ("Select text and images …", shown once) takes the first touch: then once more.
-    for _ in range(2):
-        shell("input swipe 540 1200 540 100 250")
+    shell("input swipe 540 1200 540 100 250")
+    time.sleep(3)
+    away = "swiped away"
+    if among_the_open_apps():
+        # The test phone's list took that quick swipe as a touch and put the card back: now a finger held down, moved up and let go.
+        shell("input motionevent DOWN 540 1500; for y in 1400 1250 1100 950 800 650 500 350 200 100; do input motionevent MOVE 540 $y; done; input motionevent UP 540 100")
         time.sleep(3)
-        if not among_the_open_apps():
-            break
+        shot("the-open-apps-after-the-swipe")
+    if among_the_open_apps():
+        # What the list itself asks of Android when a card is swiped off it.
+        for task in re.findall(r"Recent #\d+: Task\{\S+ #(\d+)[^\n]*\b" + re.escape(APP) + r"(?![\w.])", shell("dumpsys activity recents")):
+            print("task", task, "taken off the list:", shell(f"am stack remove {task}"), file=log, flush=True)
+        time.sleep(3)
+        away = "taken off the list of open apps by Android's own order (the test phone's list put the card back after each swipe)"
     if among_the_open_apps():
         wrong.append("The app is still among the open apps after the swipe")
-    away = "swiped away"
     if running():
         # Android may keep the process of an app that is gone from the list, until it needs the room: that end is brought on here.
         shell("input keyevent HOME")
         time.sleep(2)
         shell(f"am kill {APP}")
         time.sleep(1)
-        away = "swiped away; its process stayed, so it was closed as Android does"
+        away += "; its process stayed, so it was closed as Android does"
         if running():
-            away = "swiped"
             wrong.append("The app is still running after the swipe")
     shell("input keyevent HOME")
     start_the_app()

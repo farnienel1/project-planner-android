@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -37,6 +38,9 @@ import us.projectplanner.android.rulebook.leaveAllowanceDaysTexts
 import us.projectplanner.android.rulebook.parseAnnualLeaveAdjustments
 import us.projectplanner.android.rulebook.parsePayProfileDocument
 import us.projectplanner.android.rulebook.parseUsers
+import us.projectplanner.android.rulebook.MemberDetailsRead
+import us.projectplanner.android.rulebook.memberDetailsNotLoadedMessage
+import us.projectplanner.android.rulebook.memberLeaveCarriesOver
 import us.projectplanner.android.rulebook.payProfilePath
 import us.projectplanner.android.rulebook.securitySwitchOn
 import us.projectplanner.android.rulebook.text
@@ -55,9 +59,10 @@ internal sealed interface LeavePayRecord {
 
     /**
      * [profile]: `parsePayProfileDocument`'s answer, null when the server says none exists. [read] false ([Unread]): it
-     * could not be read (refused, or no answer in time).
+     * could not be read (refused, or no answer in time). [privatePay]: the switch; off only for somebody whose own company is
+     * another one, whose employment type is on this company's profile with it off too (1.189.0, 1.195.0).
      */
-    data class On(val profile: JsonObject?, val read: Boolean = true) : LeavePayRecord
+    data class On(val profile: JsonObject?, val read: Boolean = true, val privatePay: Boolean = true) : LeavePayRecord
 
     companion object {
         /**
@@ -126,25 +131,32 @@ internal class LeavePayRecords(
 
     /**
      * The pay record of the person who goes by [ids] (their id, then their former ids): nothing while `privatePay` is
-     * off (the users document holds it); while it is on, `payProfiles/{id}` for each id, the first that exists. Only the
+     * off (the users document holds it); while it is on, and always for somebody whose own company is another one
+     * ([elsewhere], [leaveCompanies]), `payProfiles/{id}` for each id, the first that exists. Only the
      * balance waits for it, at most [waitMs]; then the read counts as failed.
      */
-    fun payRecord(ids: List<String>): Flow<LeavePayRecord> = gate
+    fun payRecord(ids: List<String>, elsewhere: Boolean = false): Flow<LeavePayRecord> = gate
         .flatMapLatest { gate ->
             when (gate) {
                 PayGate.Waiting -> flowOf(LeavePayRecord.Loading)
                 PayGate.RulesUnavailable -> flowOf(LeavePayRecord.RulesUnavailable)
-                PayGate.Off -> flowOf(LeavePayRecord.Off)
-                PayGate.On -> {
-                    val paths = ids.distinct().map { engine.payProfilePath(organizationId, it) }
-                    if (paths.isEmpty() || paths.any { it == null }) flowOf(LeavePayRecord.RulesUnavailable)
-                    else listener.listenPayProfiles(paths.filterNotNull())
-                        .mapLatest(::payRecordOf)
-                        .orAfter(waitMs, LeavePayRecord.Unread) { it !is LeavePayRecord.Loading }
-                }
+                PayGate.Off -> if (elsewhere) profileOf(ids).map(::privatePayOff) else flowOf(LeavePayRecord.Off)
+                PayGate.On -> profileOf(ids)
             }
         }
         .onStart { emit(LeavePayRecord.Loading) }
+
+    private fun privatePayOff(record: LeavePayRecord) = if (record is LeavePayRecord.On) record.copy(privatePay = false) else record
+
+    private fun profileOf(ids: List<String>): Flow<LeavePayRecord> = flow {
+        val paths = ids.distinct().map { engine.payProfilePath(organizationId, it) }
+        if (paths.isEmpty() || paths.any { it == null }) emit(LeavePayRecord.RulesUnavailable)
+        else emitAll(
+            listener.listenPayProfiles(paths.filterNotNull())
+                .mapLatest(::payRecordOf)
+                .orAfter(waitMs, LeavePayRecord.Unread) { it !is LeavePayRecord.Loading },
+        )
+    }
 
     private suspend fun payRecordOf(reads: List<PlannedRows>): LeavePayRecord = when (val answer = payProfileAnswer(reads)) {
         PayProfileAnswer.Waiting -> LeavePayRecord.Loading
@@ -179,25 +191,35 @@ internal class LeavePayRecords(
     /**
      * [payRecord] for several people at once, in the order of [people] (each their id, then their former ids): one
      * listener over all their `payProfiles` documents, not one per person (Annual leave → Team). A person whose own
-     * record could not be read is [LeavePayRecord.Unread]; the others are not held up by them.
+     * record could not be read is [LeavePayRecord.Unread]; the others are not held up by them. [elsewhere]: whose own company
+     * is another one, in the same order: read with `privatePay` off too, and then nobody else is.
      */
-    fun payRecords(people: List<List<String>>): Flow<List<LeavePayRecord>> = gate
+    fun payRecords(people: List<List<String>>, elsewhere: List<Boolean> = emptyList()): Flow<List<LeavePayRecord>> = gate
         .flatMapLatest { gate ->
             when (gate) {
                 PayGate.Waiting -> flowOf(people.map { LeavePayRecord.Loading })
                 PayGate.RulesUnavailable -> flowOf(people.map { LeavePayRecord.RulesUnavailable })
-                PayGate.Off -> flowOf(people.map { LeavePayRecord.Off })
-                PayGate.On -> {
-                    val collection = engine.textConstant("PAY_PROFILES_COLLECTION")
-                    // The listener leaves out an id that is not a document id, so it is left out here too: the places must match.
-                    val ids = people.flatten().filter { it.isNotEmpty() && '/' !in it }.distinct()
-                    if (collection == null) flowOf(people.map { LeavePayRecord.RulesUnavailable })
-                    else if (ids.isEmpty()) flowOf(people.map { LeavePayRecord.Unread })
-                    else waiting(listener.listen(organizationId, listOf(PlannedQuery.Documents(collection, ids)))) { rows, waited -> payRecordsOf(rows, people, ids, waited) }
+                PayGate.Off -> {
+                    val visiting = people.indices.filter { elsewhere.getOrElse(it) { false } }
+                    if (visiting.isEmpty()) flowOf(people.map { LeavePayRecord.Off })
+                    else profilesOf(visiting.map(people::get)).map { read ->
+                        val here = visiting.zip(read).toMap()
+                        people.indices.map { i -> here[i]?.let(::privatePayOff) ?: LeavePayRecord.Off }
+                    }
                 }
+                PayGate.On -> profilesOf(people)
             }
         }
         .onStart { emit(people.map { LeavePayRecord.Loading }) }
+
+    private fun profilesOf(people: List<List<String>>): Flow<List<LeavePayRecord>> = flow {
+        val collection = engine.textConstant("PAY_PROFILES_COLLECTION")
+        // The listener leaves out an id that is not a document id, so it is left out here too: the places must match.
+        val ids = people.flatten().filter { it.isNotEmpty() && '/' !in it }.distinct()
+        if (collection == null) emit(people.map { LeavePayRecord.RulesUnavailable })
+        else if (ids.isEmpty()) emit(people.map { LeavePayRecord.Unread })
+        else emitAll(waiting(listener.listen(organizationId, listOf(PlannedQuery.Documents(collection, ids)))) { rows, waited -> payRecordsOf(rows, people, ids, waited) })
+    }
 
     /**
      * [people]'s records from one answer, each as [payRecord] reads one ([payProfileAnswer]: a refusal under an old login
@@ -262,22 +284,12 @@ internal class LeavePayRecords(
     }
 }
 
-/** The key of a roster row that holds the employment type on the account of somebody whose own company is another one. */
-private const val ACCOUNT_EMPLOYMENT = "accountEmployment"
+/** The open company and the one a person's account names, for somebody whose own company is another one (RULEBOOK §4.4, 1.195.0). */
+internal data class LeaveCompanies(val organizationId: String, val homeOrganizationId: JsonElement?)
 
-/**
- * [people] with the employment type on their account beside them, as `parseUserDocument` reads it, for those in [stored]
- * ([PersonHere.accountEmployment] by id). Read by annual leave alone ([LeaveBalanceInputs.leaveEmploymentOf]). Null: no answer.
- */
-internal suspend fun RulebookEngine.withAccountEmployment(people: List<JsonObject>, stored: Map<String, JsonObject>, timeZone: String): List<JsonObject>? {
-    if (stored.isEmpty()) return people
-    val read = (parseUsers(stored.map { (id, fields) -> StoredDocument(id, fields) }, null, timeZone) ?: return null).associateBy { it.text("id") }
-    return people.map { person ->
-        val account = read[person.text("id")] ?: return@map person
-        val employment = account.filterKeys { it == "employmentType" || it == "employmentTypeTransitionFrom" || it == "employmentTypeEffectiveAtMs" }
-        JsonObject(person + (ACCOUNT_EMPLOYMENT to JsonObject(employment)))
-    }
-}
+/** [LeaveCompanies] of [person], a parsed row; null when this company keeps nothing of them on its own record ([detailsHere]): their leave is as before. */
+internal fun leaveCompanies(session: Session, person: JsonObject?): LeaveCompanies? =
+    if (person?.detailsHere == null) null else LeaveCompanies(session.organizationId, ownCompanyOf(session, person))
 
 /**
  * The balance hero's inputs and answer (iOS `AnnualLeaveBalanceHero` over `AnnualLeavePolicy.usageSummary`), shared by
@@ -297,28 +309,22 @@ internal object LeaveBalanceInputs {
     }
 
     /**
-     * Where the employment type of a roster row stands for annual leave. Somebody whose own company is another one has this
-     * company's on the row, or none; their leave still follows the one on their account, kept beside it
-     * ([withAccountEmployment]; web `loadLeaveEmployment`).
+     * The employment fields of a users row as the reader gave them (iOS `AnnualLeaveEmployment(user)`); none for no row. A
+     * visitor's row has this company's or none ([personHere]).
      */
-    fun leaveEmploymentOf(person: JsonObject?): JsonObject? = person?.get(ACCOUNT_EMPLOYMENT) as? JsonObject ?: person
-
-    /** The employment fields of a users row as the reader gave them (iOS `AnnualLeaveEmployment(user)`); none for no row. */
-    fun storedEmployment(person: JsonObject?): JsonObject = leaveEmploymentOf(person).let { from ->
-        JsonObject(listOfNotNull(
-            "employmentType" to (from?.get("employmentType") ?: JsonNull),
-            "employmentTypeTransitionFrom" to (from?.get("employmentTypeTransitionFrom") ?: JsonNull),
-            "employmentTypeEffectiveAt" to (from?.get("employmentTypeEffectiveAtMs") ?: JsonNull),
-        ).filter { it.second != JsonNull }.toMap())
-    }
+    fun storedEmployment(person: JsonObject?): JsonObject = JsonObject(listOfNotNull(
+        "employmentType" to (person?.get("employmentType") ?: JsonNull),
+        "employmentTypeTransitionFrom" to (person?.get("employmentTypeTransitionFrom") ?: JsonNull),
+        "employmentTypeEffectiveAt" to (person?.get("employmentTypeEffectiveAtMs") ?: JsonNull),
+    ).filter { it.second != JsonNull }.toMap())
 
     /**
      * The balance's `employment`, from the pay record (`annualLeaveEmploymentInput` while `privatePay` is on; the users
-     * row as read while it is off), as iOS `AnnualLeaveEmploymentModel.employment(for:)`.
+     * row as read while it is off), as iOS `AnnualLeaveEmploymentModel.employment(for:)`. [companies]: [leaveCompanies].
      */
-    suspend fun employment(engine: RulebookEngine, pay: LeavePayRecord, stored: JsonObject): Employment = when (pay) {
+    suspend fun employment(engine: RulebookEngine, pay: LeavePayRecord, stored: JsonObject, companies: LeaveCompanies? = null): Employment = when (pay) {
         LeavePayRecord.Off -> Employment.Known(stored)
-        is LeavePayRecord.On -> engine.annualLeaveEmploymentInput(employmentInput(pay, stored))?.let { Employment.Known(it.value ?: JsonNull) } ?: Employment.NoAnswer
+        is LeavePayRecord.On -> engine.annualLeaveEmploymentInput(employmentInput(pay, stored, companies))?.let { Employment.Known(it.value ?: JsonNull) } ?: Employment.NoAnswer
         LeavePayRecord.RulesUnavailable -> Employment.NoAnswer
         LeavePayRecord.Loading -> Employment.Waiting
     }
@@ -326,14 +332,32 @@ internal object LeaveBalanceInputs {
     /**
      * What `annualLeaveEmploymentInput` is asked while `privatePay` is on. With `payProfileRead` false it answers null, and
      * `annualLeaveBalance` without `employment` counts the whole year (web `loadLeaveEmployment`, iOS
-     * `AnnualLeaveEmploymentModel.load`).
+     * `AnnualLeaveEmploymentModel.load`). With [companies] only the type this company chose counts, with `privatePay` on or
+     * off, and none chosen counts the whole year too (1.195.0).
      */
-    fun employmentInput(pay: LeavePayRecord.On, stored: JsonObject): JsonObject = JsonObject(mapOf(
+    fun employmentInput(pay: LeavePayRecord.On, stored: JsonObject, companies: LeaveCompanies? = null): JsonObject = JsonObject(mapOf(
         "person" to stored,
         "payProfile" to (pay.profile ?: JsonNull),
-        "privatePay" to JsonPrimitive(true),
+        "privatePay" to JsonPrimitive(pay.privatePay),
         "payProfileRead" to JsonPrimitive(pay.read),
-    ))
+    ) + (if (companies == null) emptyMap() else mapOf(
+        "organizationId" to JsonPrimitive(companies.organizationId),
+        "homeOrganizationId" to (companies.homeOrganizationId ?: JsonNull),
+    )))
+
+    /** Whether the leave settings on [person]'s row are known (web `leaveSettingsRead`). Only a visitor's can be missing. */
+    fun settingsRead(person: JsonObject?): Boolean = person?.detailsHere.let { it == null || it == MemberDetailsRead.Loaded }
+
+    /**
+     * [person], a parsed row, with what [base] takes for the carry-over: as the reader gave it, and for a visitor
+     * `memberLeaveCarriesOver`: what this company stored of them (`annualLeaveStored`), else its own default. Null: no answer.
+     */
+    suspend fun withCarryOver(engine: RulebookEngine, person: JsonObject?, defaults: JsonObject): Answered<JsonObject>? {
+        if (person?.detailsHere == null) return Answered(person)
+        val stored = (person["annualLeaveStored"] as? JsonObject)?.get("carriesOver")
+        val carries = engine.memberLeaveCarriesOver(keptHere = true, stored = stored, companyDefault = defaults["carriesOver"]) ?: return null
+        return Answered(JsonObject(person + ("annualLeaveCarriesOver" to JsonPrimitive(carries))))
+    }
 
     /**
      * `annualLeaveBalance`'s input without the leave, as iOS `annualLeaveSummary` passes it: [person] is the users row
@@ -433,17 +457,22 @@ internal object LeaveBalanceInputs {
     /**
      * Which balance to show: never a figure before the pay record has answered or could not be read, nor without the bank
      * holidays of its own leave years (a month browsed elsewhere does not count) or the adjustments (iOS review r306 #9).
-     * [leaveUnread]: the leave was not read, so the days taken are not known. [compute] is [shown]; null from it is returned as null (no answer).
+     * [leaveUnread]: the leave was not read, so the days taken are not known. [person], a parsed row: their leave settings in
+     * this company must be read too ([settingsRead]); the rulebook's words say that they could not be. [compute] is [shown];
+     * null from it is returned as null (no answer).
      */
     suspend fun decide(
+        engine: RulebookEngine,
+        person: JsonObject?,
         leaveUnread: NotRead?,
         base: Map<String, JsonElement>?,
         rangeStatus: HolidayStatus?,
         adjustments: LeaveAdjustments?,
         compute: suspend (List<JsonObject>) -> LeaveBalance.Shown?,
     ): LeaveBalance? = when {
+        person?.detailsHere == MemberDetailsRead.Failed -> engine.memberDetailsNotLoadedMessage()?.let(LeaveBalance::DetailsNotRead)
         leaveUnread != null -> LeaveBalance.LeaveNotRead
-        base == null || rangeStatus == null -> LeaveBalance.Loading
+        base == null || rangeStatus == null || !settingsRead(person) -> LeaveBalance.Loading
         rangeStatus == HolidayStatus.Loading -> LeaveBalance.Loading
         rangeStatus == HolidayStatus.Missing -> LeaveBalance.HolidaysMissing
         adjustments !is LeaveAdjustments.Rows -> LeaveBalance.Loading

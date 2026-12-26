@@ -52,6 +52,7 @@ import us.projectplanner.android.ui.leave.LeaveApprovalsUi
 import us.projectplanner.android.ui.leave.LeaveDecisionsController
 import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
+import us.projectplanner.android.ui.session.PageSends
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 import javax.inject.Provider
@@ -151,6 +152,7 @@ class TasksHubViewModel @Inject constructor(
     private val editing: Provider<TaskEditor>,
     private val attaching: Provider<TaskAttachingFactory>,
     private val decider: Provider<LeaveDecider>,
+    private val sends: Provider<PageSends>,
 ) : ViewModel(), StartsAgain, SaysWhatFailed {
     /** [TasksData.hub] of the open session. */
     private val source = MutableStateFlow<((Flow<String?>) -> Flow<TaskHubState>)?>(null)
@@ -242,6 +244,7 @@ class TasksHubViewModel @Inject constructor(
                 shared.engine, editing.get(), viewModelScope, session,
                 latestTasks = { (hub.value as? TaskHubState.Ready)?.board?.allTasks },
                 attaching = attaching.get().of(shared.engine, shared.listener, session, org.viewer),
+                sendScope = sends.get(),
             ),
             LeaveDecisionsController(decider, viewModelScope, session) { decider.basis(session, org) },
             OwnQualificationRemindersData(shared.engine, org, session).state,
@@ -337,6 +340,11 @@ class TasksHubViewModel @Inject constructor(
         _search.value = ""
         picking.value = false
         _controller.value?.pageClosed()
+    }
+
+    /** The page is gone: a save on its way, its files first, goes on ([TaskEditController.pageGone]). */
+    override fun onCleared() {
+        _controller.value?.pageGone()
     }
 
     fun chooseTab(key: String) {
@@ -451,6 +459,7 @@ class JobTasksViewModel @Inject constructor(
     private val filterStore: TaskFilterStore,
     private val editing: Provider<TaskEditor>,
     private val attaching: Provider<TaskAttachingFactory>,
+    private val sends: Provider<PageSends>,
 ) : ViewModel(), StartsAgain, SaysWhatFailed {
     /** Every task ([TasksData.board]), and the job's ([TasksData.job]). */
     private class Source(val board: Flow<TaskBoardState>, val job: Flow<JobTasksState>, val jobId: String)
@@ -506,6 +515,7 @@ class JobTasksViewModel @Inject constructor(
                 latestTasks = { (board.value as? TaskBoardState.Ready)?.allTasks },
                 attaching = attaching.get().of(shared.engine, shared.listener, session, org.viewer),
                 jobKind = kind,
+                sendScope = sends.get(),
             ),
         )
     }
@@ -568,6 +578,11 @@ class JobTasksViewModel @Inject constructor(
         pill.value = ACTIVE
         _search.value = ""
         _controller.value?.pageClosed()
+    }
+
+    /** The page is gone: a save on its way, its files first, goes on ([TaskEditController.pageGone]). */
+    override fun onCleared() {
+        _controller.value?.pageGone()
     }
 
     fun setFilters(next: TaskFilterSet) = choices.setFilters(next)
@@ -676,7 +691,9 @@ sealed interface TaskDetailUi {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, private val attaching: TaskAttachingFactory) : ViewModel(), SaysWhatFailed {
+class TaskDetailViewModel @Inject constructor(
+    private val editing: TaskEditor, private val attaching: TaskAttachingFactory, private val sends: PageSends,
+) : ViewModel(), SaysWhatFailed {
     private val source = MutableStateFlow<Pair<TasksData, String>?>(null)
     private val engine = MutableStateFlow<RulebookEngine?>(null)
 
@@ -713,7 +730,15 @@ class TaskDetailViewModel @Inject constructor(private val editing: TaskEditor, p
         if (source.value != null) return
         source.value = TasksData(shared.engine, shared.organization(session), session, viewModelScope) to taskId
         engine.value = shared.engine
-        _controller.value = TaskEditController(shared.engine, editing, viewModelScope, session, attaching = attaching.of(shared.engine, shared.listener, session, shared.organization(session).viewer))
+        _controller.value = TaskEditController(
+            shared.engine, editing, viewModelScope, session,
+            attaching = attaching.of(shared.engine, shared.listener, session, shared.organization(session).viewer), sendScope = sends,
+        )
+    }
+
+    /** The page is gone: a save on its way, its files first, goes on ([TaskEditController.pageGone]). */
+    override fun onCleared() {
+        _controller.value?.pageGone()
     }
 
     /** Try again on the buttons' "Couldn't load the rules — try again". */

@@ -88,7 +88,7 @@ internal val cannedNewEmailRefusal: (JsonArray) -> JsonElement = { args ->
     when {
         email == input.getValue("before").jsonObject.address() -> JsonNull
         email.isEmpty() -> JsonPrimitive("Email cannot be empty.")
-        taken -> JsonPrimitive("A user with email $email already exists in this organisation.")
+        taken -> JsonPrimitive("This email has already been used within this organisation.")
         input["emailUnread"] == JsonPrimitive(true) -> JsonPrimitive(EMAIL_UNREAD)
         else -> JsonNull
     }

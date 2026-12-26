@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.BookingCollection
@@ -32,8 +33,16 @@ class ClashWarningRowsTest {
     private val recorded: Map<Pair<String, JsonArray>, JsonElement> = canned.getValue("calls").jsonArray.map { it.jsonObject }
         .associate { (it.getValue("function").jsonPrimitive.content to it.getValue("args").jsonArray) to it.getValue("answer") }
     private val answers: Map<String, (JsonArray) -> JsonElement> = recorded.keys.map { it.first }.distinct().associateWith { name ->
-        { args -> recorded[name to args] ?: error("$name was not recorded for $args") }
+        { args -> recorded[name to asRecorded(name, args)] ?: error("$name was not recorded for $args") }
     }
+
+    /**
+     * The fold was recorded before every person was sent with `listed` too (26 Dec), its last mark but one, which decides
+     * nothing between these people: each must say it, and the recorded call is found without it.
+     */
+    private fun asRecorded(name: String, args: JsonArray): JsonArray = if (name != "rosterPeople") args else JsonArray(
+        args.map { users -> JsonArray(users.jsonArray.map { it.jsonObject }.onEach { assertTrue("$it", "listed" in it) }.map { JsonObject(it - "listed") }) },
+    )
 
     /** The answers with [change] made to each card of [function]. */
     private fun changed(function: String, change: (JsonObject) -> JsonObject): Map<String, (JsonArray) -> JsonElement> =

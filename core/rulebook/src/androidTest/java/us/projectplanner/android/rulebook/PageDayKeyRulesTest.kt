@@ -33,4 +33,12 @@ class PageDayKeyRulesTest {
         assertNull(engine.pageDayKey(""))
         assertNull(engine.pageDayKey(null))
     }
+
+    /** 1.196.0 (Android P175): one calendar year either side of today, so a 29 February between makes it 366 days. */
+    @Test fun dateOverviewsCalendarIsACalendarYearEitherSide() = runTest {
+        assertEquals(DateOverviewRange("2025-12-26", "2027-12-26"), engine.dateOverviewPickerRange("2026-12-26"))
+        assertEquals(DateOverviewRange("2026-03-01", "2028-03-01"), engine.dateOverviewPickerRange("2027-03-01"))
+        assertEquals(DateOverviewRange("2027-02-28", "2029-02-28"), engine.dateOverviewPickerRange("2028-02-29"))
+        for (notADay in listOf("garbage", "")) assertNull(notADay, engine.dateOverviewPickerRange(notADay))
+    }
 }

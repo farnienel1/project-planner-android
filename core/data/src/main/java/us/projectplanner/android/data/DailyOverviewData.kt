@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +21,8 @@ import us.projectplanner.android.rulebook.dailyOverviewDay
 import us.projectplanner.android.rulebook.dailyOverviewMayPublish
 import us.projectplanner.android.rulebook.dailyOverviewSettings
 import us.projectplanner.android.rulebook.rosterPeople
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Daily Overview for one day. */
 sealed interface DailyOverviewState {
@@ -121,6 +124,8 @@ class DailyOverviewData(
     bankHolidays: BankHolidays,
     scope: CoroutineScope,
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** Where the page is worked out: away from the main thread in the app, where it is collected in the tests. */
+    private val buildsOn: CoroutineContext = EmptyCoroutineContext,
 ) {
     private val organizationDocument: Flow<Live> = listener.listenOrganization(session.organizationId)
         .distinctUntilChanged()
@@ -150,6 +155,7 @@ class DailyOverviewData(
             .mapLatest { values -> build(dayKey, values) }
             .startedAgain(org.asked) { it == DailyOverviewState.RulesUnavailable }
             .distinctUntilChanged()
+            .flowOn(buildsOn)
     }
 
     private suspend fun build(dayKey: String, values: List<Any?>): DailyOverviewState {

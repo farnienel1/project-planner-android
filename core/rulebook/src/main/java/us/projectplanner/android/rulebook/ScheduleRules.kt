@@ -99,6 +99,18 @@ suspend fun RulebookEngine.bookingOccupiesDay(status: JsonElement?): Boolean? =
     call("bookingOccupiesDay", args(status ?: JsonNull), memo = true).valueOrNull().asBool()
 
 /**
+ * [bookingOccupiesDay] of each of [statuses] (each booking's stored `status`), in the order given: every different status
+ * asked once, in one trip. Null when any had no answer. No statuses, no trip. iOS asks one booking at a time.
+ */
+suspend fun RulebookEngine.bookingsOccupyDay(statuses: List<JsonElement?>): List<Boolean>? {
+    val different = statuses.map { it ?: JsonNull }.distinct()
+    val answers = batchInTrips(different.map { RuleCall("bookingOccupiesDay", args(it)) })
+    if (answers.size != different.size) return null
+    val byStatus = different.zip(answers.map { it.valueOrNull().asBool() ?: return null }).toMap()
+    return statuses.map { byStatus.getValue(it ?: JsonNull) }
+}
+
+/**
  * `dayKeyInOrganizationZone(iso, timeZone)` for each of [isoInstants] (each booking's organisation day), in [isoInstants]
  * order and in trips of [READ_EACH_PER_TRIP]. Null when any instant had no answer or its answer was not text: never a
  * list with a gap or a guessed day. No instants, no trip. The only list wrapper of this rule (known issue #117).
@@ -305,6 +317,20 @@ suspend fun RulebookEngine.scheduleRowPerson(personId: String, people: JsonObjec
 suspend fun RulebookEngine.bookingJobId(booking: JsonObject): Maybe<String>? {
     val value = call("bookingJobId", args(booking)).valueOrNull() ?: return null
     return if (value is JsonNull) Maybe(null) else Maybe(value.asText() ?: return null)
+}
+
+/**
+ * [bookingJobId] of each of [bookings], in trips of [READ_EACH_PER_TRIP] and in the order given. Null when any had no answer:
+ * never a partial list. No bookings, no trip. iOS asks one booking at a time.
+ */
+suspend fun RulebookEngine.bookingJobIds(bookings: List<JsonObject>): List<Maybe<String>>? {
+    if (bookings.isEmpty()) return emptyList()
+    val answers = batchInTrips(bookings.map { RuleCall("bookingJobId", args(it)) })
+    if (answers.size != bookings.size) return null
+    return answers.map { answer ->
+        val value = answer.valueOrNull() ?: return null
+        if (value is JsonNull) Maybe(null) else Maybe(value.asText() ?: return null)
+    }
 }
 
 // MARK: - Weekly report (§7)

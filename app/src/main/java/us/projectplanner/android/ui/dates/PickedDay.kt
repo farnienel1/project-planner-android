@@ -4,7 +4,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.addCalendarDayKeys
+import us.projectplanner.android.rulebook.dateOverviewPickerRange
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.pageDayKey
 
@@ -44,20 +44,14 @@ object PickedDay {
 
     /**
      * Date Overview's days: today in the organisation's zone (`dayKeyInOrganizationZone`, from [nowIso], an ISO-8601 UTC
-     * moment) and a year either side as `addCalendarDayKeys(today, ∓365)`. iOS bounds the picker a calendar year either
-     * side (`Calendar.date(byAdding: .year, value: ±1)`, `HistoricDailyOverviewView` minDate / maxDate); the rulebook
-     * exports no year step, so a span holding 29 February ends a day short of iOS's (known issue #86). Null when the
+     * moment) and the calendar year either side of it (`dateOverviewPickerRange`, 1.196.0), the iPhone's days. Null when the
      * engine had no answer: the screen says "Couldn't load the rules — try again" and never guesses the range.
      */
     suspend fun dateOverviewBounds(engine: RulebookEngine, nowIso: String, timeZone: String): DayPickerBounds? {
         val today = engine.dayKeyInOrganizationZone(nowIso, timeZone) ?: return null
-        val first = engine.addCalendarDayKeys(today, -DATE_OVERVIEW_DAYS) ?: return null
-        val last = engine.addCalendarDayKeys(today, DATE_OVERVIEW_DAYS) ?: return null
-        return DayPickerBounds(todayKey = today, firstKey = first, lastKey = last)
+        val range = engine.dateOverviewPickerRange(today) ?: return null
+        return DayPickerBounds(todayKey = today, firstKey = range.first, lastKey = range.last)
     }
-
-    /** How far either side of today Date Overview's picker goes, in calendar days (iOS: one calendar year). */
-    const val DATE_OVERVIEW_DAYS = 365
 }
 
 /**

@@ -53,9 +53,12 @@ suspend fun RulebookEngine.taskViewerRole(user: JsonObject): JsonObject? =
 suspend fun RulebookEngine.staffAccountRoleOf(user: JsonObject): JsonObject? =
     call("staffAccountRoleOf", args(user)).valueOrNull() as? JsonObject
 
-/** `effectivePermissions(user)`: every permission toggle in effect. iOS: `AppUser.effectivePermissions`. */
-suspend fun RulebookEngine.effectivePermissions(user: JsonObject): JsonObject? =
-    call("effectivePermissions", args(user)).valueOrNull() as? JsonObject
+/**
+ * `effectivePermissions(user)`: every permission toggle in effect. [level]: the one they have where [user]'s own flags are not
+ * the ones that count (their membership of another company); null: by [user]. iOS: `AppUser.effectivePermissions`.
+ */
+suspend fun RulebookEngine.effectivePermissions(user: JsonObject, level: String? = null): JsonObject? =
+    call("effectivePermissions", if (level == null) args(user) else args(user, JsonPrimitive(level))).valueOrNull() as? JsonObject
 
 /**
  * `personIdSet(person, roster)`: every id the person goes by (own, former invite ids, same-email ids and the roster

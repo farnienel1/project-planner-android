@@ -27,9 +27,13 @@ import us.projectplanner.android.data.OvertimeCogStart
 import us.projectplanner.android.data.OvertimeLineItem
 import us.projectplanner.android.data.OvertimeLineView
 import us.projectplanner.android.data.OvertimePage
+import us.projectplanner.android.data.OvertimeReadiness
 import us.projectplanner.android.data.OvertimeView
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.OvertimeEarlyWarning
+import us.projectplanner.android.rulebook.OvertimeOfflineAction
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import us.projectplanner.android.ui.dates.ChooseDayDialog
 import us.projectplanner.android.ui.dates.OrgCalendarForTests
@@ -176,6 +180,8 @@ class LargeFontDialogsTest {
         override fun decide(bookingId: String, kind: String) = Unit
         override fun send() = Unit
         override fun withdraw(requestId: String) = Unit
+        override fun generateAnyway() { calls += "generateAnyway" }
+        override fun dismissEarly() { calls += "dismissEarly" }
         override fun returnRequest(requestId: String) = Unit
         override fun generate() = Unit
         override fun share(rows: JsonObject) = Unit
@@ -223,6 +229,17 @@ class LargeFontDialogsTest {
         compose.onNodeWithTag("overtime.delete.back").performClick()
         compose.onNodeWithTag("overtime.delete.confirm").performClick()
         assertEquals(listOf("dismissConfirm", "confirmDelete"), calls)
+    }
+
+    @Test fun overtimeEarlyReportQuestionsButtonsDontRunTogether() {
+        val early = OvertimeEarlyWarning("This period hasn't ended yet", "It runs to Fri 25 Dec. Overtime worked or changed after now won't be in this report.", "Generate anyway", "Cancel")
+        val ready = overtime().let { it.copy(early = early, view = it.view!!.copy(generate = OvertimeReadiness(true, null)), gates = mapOf(OvertimeOfflineAction.REPORT to ActionGate.Enabled)) }
+        compose.setContent { LargeFontWindows { OvertimeWorkContent(ready, Actions(calls), onBack = {}) } }
+        assertDrawnAtTwice(early.title)
+        assertApart("Cancel and Generate anyway", bounds("overtime.early.cancel"), bounds("overtime.early.confirm"))
+        compose.onNodeWithTag("overtime.early.cancel").performClick()
+        compose.onNodeWithTag("overtime.early.confirm").performClick()
+        assertEquals(listOf("dismissEarly", "generateAnyway"), calls)
     }
 
     /** At twice the font size the ⚙ sheet's rate can still be reached, its menu shows every rate, and a pick is saved. */

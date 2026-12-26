@@ -185,6 +185,18 @@ class LinkedRowCopierTest {
         assertEquals(JsonPrimitive("o2"), e.input("linkedRosterRowProfileFields")["homeOrganizationId"])
     }
 
+    /** 1.195.0: the number a row may still have, for the company it is typed in to take off; not said when it is not known. */
+    @Test fun theNumberTheyHadIsSaid() = runTest {
+        val e = engine()
+        copier(e).copyOwnMobile(session, inputs(), "", previousMobile = "0700")
+        assertEquals(JsonPrimitive("0700"), e.input("linkedRosterRowProfileFields")["previousMobile"])
+        copier(e).copyOwnMobile(session, inputs(), "0712")
+        assertTrue("previousMobile" !in e.input("linkedRosterRowProfileFields"))
+        copier(e).copyStaffSave(session, inputs(), "uid-jo", inputs().profile, JsonPrimitive("o2"), visitor = Visitor(listOf("jo@here.test"), "0701"))
+        assertEquals(JsonPrimitive("0701"), e.input("linkedRosterRowProfileFields")["previousMobile"])
+        assertTrue("the addresses this company has for them count", "jo@here.test" in reads.claimReads.last())
+    }
+
     @Test fun aBlankNumberIsPassedAsNull() = runTest {
         val e = engine()
         copier(e).copyOwnMobile(session, inputs(), "   ")

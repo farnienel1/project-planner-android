@@ -204,6 +204,11 @@ interface SiteAuditSending {
  *    on the queue's own timer ([OutboxRetryTimer]; iOS `OutboxRetryPolicy.shouldKeepRetrying` counts queued audits too): a
  *    weak signal often never reports the connection going. One audit at a time.
  *
+ * **An audit of another of the person's companies** goes too, while this one is open (known issue #1391; iOS
+ * `SiteAuditOfflineStore.syncPending`): with its own company and never the open one, for which that company's access is read
+ * first ([CompanyAccessReader]). One whose company does not open for them any more stays on this phone, unsent, and counts
+ * among their drafts.
+ *
  * Discard deletes the photos already up only where `fileDeletePermission` allows and only when the server says the audit
  * was not saved. Photos and documents are only ever sent as the person who made the audit ([signedIn]).
  *
@@ -237,6 +242,8 @@ class SiteAuditSender(
     private val redraw: suspend (file: File, spec: SiteAuditPhotoSpec, stamp: String) -> Boolean = { _, _, _ -> false },
     /** What is said of a photo that cannot be drawn again, naming it: its number in the audit's list, from 1, and its item's title. */
     private val photoUnreadable: (number: Int, title: String) -> String? = { _, _ -> null },
+    /** Who the person signed in is in a company of theirs that is not open ([CompanyAccessReader.read]). */
+    private val companyAccess: suspend (SiteAuditDraftOwner) -> CompanyAccess = { CompanyAccess.NotKnown },
 ) : SiteAuditSending, AlsoWaiting {
     private val _states = MutableStateFlow<Map<String, SiteAuditSendState>>(emptyMap())
     override val states: StateFlow<Map<String, SiteAuditSendState>> = _states
@@ -250,16 +257,19 @@ class SiteAuditSender(
     /** Whose audit each of [states] is: a person's, in one organisation. Set before its first state is said. */
     private val owners = ConcurrentHashMap<String, SiteAuditDraftOwner>()
 
+    /** The other companies whose access was read here, for their photos when the person signs out ([clearOnSignOut]). */
+    private val otherCompanies = ConcurrentHashMap<SiteAuditDraftOwner, Session>()
+
     /** The person and organisation open now: who [sendWaiting] was last called for. Theirs are tried again when the connection returns. */
     private val opened = MutableStateFlow<Session?>(null)
 
     /**
-     * Submitted and not saved yet, those being sent now included, so the timer's waits grow over failed tries. Only those of
-     * [opened], the ones [sendAll] can send: never another organisation's, nor those of whoever was signed in before.
+     * Submitted and not saved yet, those being sent now included, so the timer's waits grow over failed tries. Every one that
+     * [sendAll] can send, in whichever of the person's companies it was made (iOS `pendingCount`): never one whose company is
+     * closed to them, nor those of whoever was signed in before.
      */
     override val waiting: StateFlow<Int> = combine(_states, opened) { states, open ->
-        val owner = open?.let(::SiteAuditDraftOwner)
-        states.count { (id, state) -> state != SiteAuditSendState.Saved && owner != null && owners[id] == owner }
+        states.count { (id, state) -> state != SiteAuditSendState.Saved && open != null && owners[id]?.uid == open.uid }
     }.stateIn(scope, SharingStarted.Eagerly, 0)
 
     init {
@@ -357,7 +367,7 @@ class SiteAuditSender(
 
     override fun retry(session: Session, id: String) = start(session, id, SyncWriteTrigger.USER_ACTION)
 
-    /** Sends every audit [session]'s person has submitted here and not sent: when their session opens, and on reconnect. */
+    /** Sends every audit [session]'s person has submitted here and not sent, in every company: when their session opens, and on reconnect. */
     fun sendWaiting(session: Session) {
         opened.value = session
         scope.launch {
@@ -366,18 +376,26 @@ class SiteAuditSender(
         }
     }
 
-    private suspend fun sendEach(session: Session) = store.drafts(SiteAuditDraftOwner(session)).first().filter { it.submitted }
-        .forEach { start(session, it.id, SyncWriteTrigger.OFFLINE_REPLAY) }
+    private suspend fun sendEach(session: Session) {
+        val owner = SiteAuditDraftOwner(session)
+        store.drafts(owner).first().filter { it.submitted }.forEach { start(session, it.id, SyncWriteTrigger.OFFLINE_REPLAY) }
+        store.submittedElsewhere(owner).forEach { (other, id) -> start(other, null, id, SyncWriteTrigger.OFFLINE_REPLAY) }
+    }
 
     private fun start(session: Session, id: String, trigger: String) {
+        opened.compareAndSet(null, session)
+        start(SiteAuditDraftOwner(session), session, id, trigger)
+    }
+
+    /** [session]: [owner]'s own. Null: their company is not the open one, so its access is read when the turn comes. */
+    private fun start(owner: SiteAuditDraftOwner, session: Session?, id: String, trigger: String) {
         synchronized(sends) {
             if (sends[id]?.isActive == true) return
-            owners[id] = SiteAuditDraftOwner(session)
-            opened.compareAndSet(null, session)
+            owners[id] = owner
             val job = scope.launch {
                 turn.withLock {
                     val state = try {
-                        send(session, id, trigger)
+                        if (session != null) send(session, id, trigger) else sendElsewhere(owner, id, trigger)
                     } catch (e: CancellationException) {
                         say(id, null)
                         throw e
@@ -392,8 +410,27 @@ class SiteAuditSender(
 
     private fun say(id: String, state: SiteAuditSendState?) = _states.update { if (state == null) it - id else it + (id to state) }
 
-    /** One try, from the photos left to the audit's document. Null: there is nothing to say (it is gone, or somebody else signed in). */
-    private suspend fun send(session: Session, id: String, trigger: String): SiteAuditSendState? {
+    /**
+     * One try of an audit of another of the person's companies, as who they are there now: the access read just before is that
+     * company's own, never the open one's. Null as [send]; also when it does not open for them, and the audit stays kept.
+     */
+    private suspend fun sendElsewhere(owner: SiteAuditDraftOwner, id: String, trigger: String): SiteAuditSendState? {
+        if (signedIn() != owner.uid) return null
+        if (!online.value) return SiteAuditSendState.Waiting
+        val session = when (val access = companyAccess(owner)) {
+            is CompanyAccess.Opens -> access.session.takeIf { SiteAuditDraftOwner(it) == owner } ?: return null
+            CompanyAccess.Closed -> return null
+            CompanyAccess.NotKnown -> return SiteAuditSendState.NotSent()
+        }
+        otherCompanies[owner] = session
+        return send(session, id, trigger, asked = session)
+    }
+
+    /**
+     * One try, from the photos left to the audit's document. Null: there is nothing to say (it is gone, or somebody else signed
+     * in). [asked]: the access read for this very try, for an audit of a company that is not open.
+     */
+    private suspend fun send(session: Session, id: String, trigger: String, asked: Session? = null): SiteAuditSendState? {
         val owner = SiteAuditDraftOwner(session)
         var draft = store.load(owner, id)?.takeIf { it.submitted } ?: return _states.value[id]
         if (signedIn() != session.uid) return null
@@ -414,7 +451,7 @@ class SiteAuditSender(
         }
         say(id, SiteAuditSendState.Saving)
         // Once it is on its way to the server, a sign-out or Discard waits for the answer.
-        return withContext(NonCancellable) { if (draft.personal) writePersonal(session, draft, created, trigger) else write(session, draft, created, trigger) }
+        return withContext(NonCancellable) { if (draft.personal) writePersonal(session, draft, created, trigger) else write(session, draft, created, trigger, asked) }
     }
 
     /** A photo that went up: its name and its link; no [url]: why not. */
@@ -479,13 +516,13 @@ class SiteAuditSender(
         null
     }
 
-    private suspend fun write(session: Session, draft: SiteAuditDraft, created: Long, trigger: String): SiteAuditSendState {
+    private suspend fun write(session: Session, draft: SiteAuditDraft, created: Long, trigger: String, asked: Session?): SiteAuditSendState {
         val none = SiteAuditSendState.NotSent(rulesUnavailable = true)
         val job = draft.job ?: return none
         val dayStart = engine.organizationDayStartMs(draft.date, session.timeZone) ?: return none
         val moments = SiteAuditMoments(writer::timestamp)
-        // Who hides it is asked again while their own company is open; else it goes as they chose it at Submit.
-        val open = opened.value?.takeIf { SiteAuditDraftOwner(it) == SiteAuditDraftOwner(session) }
+        // Who hides it is asked again while their own company is open, or its access was read for this try; else it goes as they chose it at Submit.
+        val open = asked ?: opened.value?.takeIf { SiteAuditDraftOwner(it) == SiteAuditDraftOwner(session) }
         val visible = if (open == null) draft.visibleToOperatives
         else engine.siteAuditVisibilityToSave(open.userDocument, draft.visibleToOperatives, stored = null) ?: return none
         val audit = document(session, draft.copy(visibleToOperatives = visible), job, dayStart, created, moments::at) { it.imageUrl.orEmpty() }
@@ -702,8 +739,8 @@ class SiteAuditSender(
 
     /**
      * How many drafts the person signed in has on this phone, in every organisation: what their sign-out deletes
-     * (`signOutConfirmationText`). A submitted audit in [waiting] is counted there, so it is not said twice; one of another
-     * organisation is not in it, so it is counted here.
+     * (`signOutConfirmationText`). A submitted audit in [waiting] is counted there, so it is not said twice; one of a company
+     * that is closed to them is not in it, so it is counted here.
      */
     suspend fun draftCount(): Int {
         val uid = signedIn() ?: return 0
@@ -719,12 +756,13 @@ class SiteAuditSender(
     suspend fun clearOnSignOut() {
         val uid = signedIn() ?: return
         val stopping = synchronized(sends) { sends.values.toList() }.onEach { it.cancel() }
-        val open = opened.value?.takeIf { it.uid == uid }
+        val companies = (listOfNotNull(opened.value) + otherCompanies.values).filter { it.uid == uid }.distinctBy(::SiteAuditDraftOwner)
         withTimeoutOrNull(SIGN_OUT_LIMIT_MS) {
             stopping.joinAll()
-            if (open != null) store.drafts(SiteAuditDraftOwner(open)).first().filter { it.createdAtMs != null }.forEach { discard(open, it.id) }
+            companies.forEach { company -> store.drafts(SiteAuditDraftOwner(company)).first().filter { it.createdAtMs != null }.forEach { discard(company, it.id) } }
         }
         opened.value = null
+        otherCompanies.clear()
         store.removeAll(uid)
         _states.value = emptyMap()
         owners.clear()

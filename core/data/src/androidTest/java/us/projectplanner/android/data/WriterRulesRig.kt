@@ -128,9 +128,12 @@ internal class WriterRulesRig(private val tag: String) {
     /**
      * A person of [organizationId] with [role] (`admin`, `manager`, `operative`), seeded, signed in, and given their own
      * Firebase app and Firestore (memory cache only, so every read is the server's). [extra] fields join the `users`
-     * document, and so the claims (`operatives: true` for a manager with that permission; `formerUserIds`).
+     * document, and so the claims (`operatives: true` for a manager with that permission; `formerUserIds`). [membershipHere]: they
+     * are of [org] too, with this as `users/{uid}/orgMemberships/{org}`, and [organizationId] is their own company.
      */
-    suspend fun person(key: String, role: String, organizationId: String = org, extra: JsonObject = JsonObject(emptyMap())): Person {
+    suspend fun person(
+        key: String, role: String, organizationId: String = org, extra: JsonObject = JsonObject(emptyMap()), membershipHere: JsonObject? = null,
+    ): Person {
         if (people.isEmpty()) closeEarlier()
         val uid = "$key-$run"
         val email = "$key-$run@example.test"
@@ -151,7 +154,8 @@ internal class WriterRulesRig(private val tag: String) {
             putAll(extra)
         })
         seed("users", uid, document)
-        val claims = claimsFor(uid, document, organizationId)
+        if (membershipHere != null) seed("users/$uid/orgMemberships", org, membershipHere)
+        val claims = claimsFor(uid, document, organizationId, membershipHere = membershipHere)
         authAdmin("accounts", rigObj("localId" to uid, "email" to email, "password" to password))
         authAdmin("accounts:update", rigObj("localId" to uid, "customAttributes" to claims.toString()))
 
@@ -174,14 +178,16 @@ internal class WriterRulesRig(private val tag: String) {
 
     /**
      * The rulebook's claims (`authClaimsForPerson`, §16) for a person whose home organisation is [organizationId].
-     * [stamp] is `pp.s` (the marker's `v`); none gives 0.
+     * [stamp] is `pp.s` (the marker's `v`); none gives 0. [membershipHere]: theirs of [org], which is another company.
      */
-    private suspend fun claimsFor(uid: String, user: JsonObject, organizationId: String, stamp: Long? = null): JsonObject {
+    private suspend fun claimsFor(uid: String, user: JsonObject, organizationId: String, stamp: Long? = null, membershipHere: JsonObject? = null): JsonObject {
+        val here = if (membershipHere == null) emptyMap() else
+            mapOf(org to JsonObject(mapOf("name" to JsonPrimitive(orgName), "members" to JsonObject(mapOf(uid to membershipHere.getValue("role"))))))
         val input = JsonObject(buildMap {
             put("uid", JsonPrimitive(uid))
             put("user", user)
-            put("organizations", JsonObject(mapOf(organizationId to JsonObject(mapOf("name" to JsonPrimitive(orgName))))))
-            put("memberships", JsonObject(emptyMap()))
+            put("organizations", JsonObject(mapOf(organizationId to JsonObject(mapOf("name" to JsonPrimitive(orgName)))) + here))
+            put("memberships", JsonObject(if (membershipHere == null) emptyMap() else mapOf(org to membershipHere)))
             if (stamp != null) put("stamp", JsonPrimitive(stamp))
         })
         val answer = TestEngine.engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject

@@ -192,7 +192,8 @@ class SubcontractorDocumentsControllerTest {
         val discarded = mutableListOf<String>()
         // On the test scheduler but not a child of the test: the gate's connection watch never ends.
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
-        val controller = SubcontractorDocumentsController(editor, scope, words, redraw) { discarded += it.name }
+        val sends = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val controller = SubcontractorDocumentsController(editor, scope, words, redraw, sends) { discarded += it.name }
         controller.open(session, "s1")
         return Rig(scope, controller, sink, store, online, discarded)
     }
@@ -523,6 +524,26 @@ class SubcontractorDocumentsControllerTest {
         runCurrent()
         page.leave()
         assertEquals("the page has said it", emptyList<LateReason>(), page.said)
+    }
+
+    /** Known issue #1392: another company opens while the first of two files is sent. Both are kept on their firm, and the copies go. */
+    @Test
+    fun anUploadGoesOnWhenThePageGoesMeanwhile() = runTest {
+        val r = rig()
+        var answer: () -> Unit = {}
+        r.sink.hold = { answer = it }
+        r.controller.picked("insurance", "Insurance", listOf(file("One.pdf"), file("Two.pdf")))
+        r.controller.upload("2027-01-01")
+        runCurrent()
+        assertEquals(1, r.store.puts.size)
+        r.page.cancel()
+        r.sink.hold = null
+        answer()
+        advanceUntilIdle()
+        assertEquals(2, r.store.puts.size)
+        assertEquals("in the company and firm it was started in", 2, r.sink.updates.count { it.first == "organizations/org1/subcontractors/s1" })
+        assertEquals(listOf("One.pdf", "Two.pdf"), r.discarded)
+        assertFalse(r.controller.state.value.uploading)
     }
 
     /** A changed access or another company takes the page while a document is removed: its file is still deleted after the list. */

@@ -9,19 +9,20 @@ reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "St
 it is history.
 
 **Where it stands.** **81 of the 82 screens** are ✅ in the checklist. The last one, A78 (error reports), waits for the owner to switch Crashlytics
-on. Rulebook **1.192.0** is the newest taken (branch `sync-1.192.0`). **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
+on. Rulebook **1.196.1** is the newest taken (branch `sync-1.196.1`). **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
 are until after launch. **The owner has tried none of it on a real phone yet**, so what is left on the launch
-checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 104 of 134 lines (78%). Launch stays 1 January. What a user would miss is
+checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 108 of 134 lines (81%). Launch stays 1 January; Google reviews an app
+only from a verified Play Console account (`OWNER_FIRST_30_MINUTES.md`). The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
 `docs/reports/NOT_FINISHED_25DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 
-**Like for like (asked by the owner on 26 Dec), counted from the notes and not by a new look at both phones.** With the 43 cures of branch `like-the-iphone` in:
-**44 of 82 screens** have no visible difference noted; 14 differ only where the rulebook or the website decides against the iPhone (kept so on purpose); 24 still have a small one,
-most of them waiting for the owner, the website or the rulebook. On the owner's list in the web/iPhone chat, Android stays as it is until answered: #690, #797, #843, #888, #1040, #1050,
-#1460 and #150.
+**Like for like (asked by the owner on 26 Dec), counted from the notes and not by a new look at both phones.** **64 of 82 screens** are settled: no visible difference
+noted, or kept on purpose because the rulebook or the website decides against the iPhone (61 at 18:28 on 26 Dec, then A1, A10 and A53). 18 still have a small one: some wait for the website's next versions,
+four for the owner, a few need words nobody has written yet. On the owner's list in the web/iPhone chat, Android stays as it is until answered: #690, #797, #843, #888,
+#1040, #1050, #1460 and #150.
 
 **The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android. The owner agreed the points on 26 Dec; rulebooks
-1.186.0 to 1.192.0 brought the functions and each is built. **Still to come:** 1.193.0 (two sentences, and every letter on PDFs), then one record per person per company (mobile, photo,
-trade, start date, leave figures, "Timesheets on"): nothing is built on that record before its version is on web's main.
+1.186.0 to 1.196.1 brought the functions and each is built, last the overtime reports and one record per person per company (mobile, photo, trade, start date, leave
+settings, permissions). **Still to come:** 1.197.0 (small). Nothing is built on a version before it is on web's main.
 
 **What to do next, in this order:** (1) faults the owner or the whole-app walk (`whole-app-walk.yml`) finds; (2) a new rulebook version once it is on web's main, with what waits for it; (3) after launch, what
 the known issues list says "after the launch".
@@ -62,7 +63,7 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 
 ### Open with the website, none needed for launch
 
-P5 (icon number), P18, P131 (HEIC photos), P471, P498, P530, P661, P670, P721, P780, P783, P784, P790, P795, P809, P812 (the rest), P817, P819 to P821,
+P5 (icon number), P18, P131 (HEIC photos), P471, P498, P530, P661, P670, P721, P780, P783, P784, P795, P809, P812 (the rest), P817, P819 to P821,
 P824, P829, P831, P836. **P837** (the capital's name for "Map default: …" on Company details, #1492): `docs/reports/WEB_PROMPT_P837.md`. **#387** and the library
 updates #326 to #328: after launch.
 

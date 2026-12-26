@@ -113,7 +113,7 @@ class CompanyLogoImageTest {
                 assertArrayEquals(pngSignature, head(result.source.file, 4))
                 assertNoMetadata(result.source.file)
             }
-            // A phone with no HEIC decoder: refused, which the page words as "Could not read that file."
+            // A phone with no HEIC decoder: refused, which the page words with `COMPANY_LOGO_COPY.previewFailed`
             LogoRedrawResult.Failed -> Unit
             LogoRedrawResult.TooLarge -> fail("a 96 × 64 logo is not too large")
         }

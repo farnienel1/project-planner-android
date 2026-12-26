@@ -79,7 +79,7 @@ data class Session(
         fun JsonObject.with(newer: JsonObject) = JsonObject(filterKeys { it !in fields } + newer.filterKeys { it in fields })
         user = user.with(now.user)
         userDocument = userDocument.with(now.userDocument)
-        otherCompany = otherCompany?.copy(memberName = now.otherCompany?.memberName)
+        otherCompany = otherCompany?.let { held -> held.copy(memberName = now.otherCompany?.memberName, details = now.otherCompany?.details) }
     }
 }
 

@@ -49,6 +49,7 @@ object LiveListenerCoverage {
         "annualLeaveAdjustments" to "LeaveBalanceSource (one userId == query each), while a leave page is open",
         "memberNames" to "OrganizationData.users (laid over the roster)",
         "memberLineManagers" to "OrganizationData.users (laid over visiting members)",
+        "memberDetails" to "MemberDetailsSource (laid over visiting members and the signed-in person in a second company)",
         "orgCompliance" to "ComplianceData, while its page or the Home reminder is shown",
     )
 

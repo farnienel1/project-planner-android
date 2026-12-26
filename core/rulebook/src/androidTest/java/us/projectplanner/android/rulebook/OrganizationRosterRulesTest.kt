@@ -123,6 +123,37 @@ class OrganizationRosterRulesTest {
         }
     }
 
+    /** 1.195.0: somebody whose membership here was read has the level it names, whatever the company's list still says. */
+    @Test fun theLevelOnTheirMembershipHere() = runTest {
+        val elsewhere = obj("organizationId" to "OTHER")
+        for (level in listOf("operative", "manager", "admin")) {
+            val membership = obj("role" to level)
+            assertEquals(OrganizationRosterLevel(level, false, "membership"), engine.organizationLevelFor("ORG", "X", elsewhere, "operative", "SA", membership))
+            assertEquals(level, true, engine.membershipRoleSaysLevel("ORG", "X", membership))
+        }
+        // The company's creator stays its Super Admin.
+        assertEquals("admin" to true, engine.organizationLevelFor("ORG", "SA", elsewhere, "manager", "SA", obj("role" to "operative"))!!.let { it.level to it.isSuperAdmin })
+        // A role that names no level: the caller then goes by the company's list, as before.
+        for (none in listOf(obj("role" to "member"), obj("role" to ""), obj("accountActive" to true))) assertEquals("$none", false, engine.membershipRoleSaysLevel("ORG", "X", none))
+    }
+
+    /** The toggles a membership holds, in its `permissions` or beside it; one it does not hold goes by the level. */
+    @Test fun theTogglesOnTheirMembershipHere() = runTest {
+        val keys = engine.orgMembershipPermissionKeys()!!
+        assertTrue("$keys", keys.containsAll(listOf("adminAccess", "manager", "operativeMode", "materials", "siteAudit")))
+        val held = engine.membershipTogglesHeld(obj("role" to "manager", "siteAudit" to true, "materials" to true, "accountActive" to true, "permissions" to obj("materials" to false, "projects" to "yes")))!!
+        assertEquals(obj("materials" to false, "siteAudit" to true), held)
+        val level = obj("role" to "manager", "isSuperAdmin" to false)
+        val byLevel = engine.effectivePermissions(level)!!
+        val changed = engine.membershipTogglesHeld(obj("role" to "manager", "permissions" to obj("dailyOverview" to false, "annualLeaveSelfBook" to true, "materials" to false)))!!
+        val here = engine.effectivePermissions(JsonObject(level + ("permissions" to changed)), "manager")!!
+        fun on(permissions: JsonObject, vararg keys: String) = keys.map { (permissions[it] as JsonPrimitive).content.toBoolean() }
+        assertEquals("the level's own", listOf(true, false, true), on(byLevel, "dailyOverview", "annualLeaveSelfBook", "materials"))
+        assertEquals("theirs here; Materials is always on for a manager", listOf(false, true, true), on(here, "dailyOverview", "annualLeaveSelfBook", "materials"))
+        assertEquals("the others as the level has them", byLevel - "dailyOverview" - "annualLeaveSelfBook", here - "dailyOverview" - "annualLeaveSelfBook")
+        assertEquals("nothing held: the level's own", byLevel, engine.effectivePermissions(level, "manager"))
+    }
+
     /** RULEBOOK §11 "Names per organisation": the company's entry, matched without case by any id the person goes by. */
     @Test fun aCompanysOwnNameIsLaidOverThePerson() = runTest {
         assertEquals("memberNames", engine.memberNamesCollection())
@@ -175,6 +206,25 @@ class OrganizationRosterRulesTest {
         val listed = engine.listedRosterUsers(people, listOf("a1@x.test", "m1@x.test", "m2@x.test", "o1@x.test", "gone@x.test"))!!
         assertEquals("1 admin · 2 managers · 1 op", engine.organisationRoleCountsText(listed))
         assertEquals("0 admins · 0 managers · 0 ops", engine.organisationRoleCountsText(emptyList()))
+    }
+
+    /** The owner, 26 Dec: of two accounts on one email every page keeps the admin's, then the signed-in one, then the newest change. */
+    @Test fun ofTwoAccountsOnOneEmailTheAdminsIsKept() = runTest {
+        fun person(id: String, flag: String, changed: String, passwordSet: Boolean = true) = StoredDocument(id, JsonObject(mapOf(
+            "id" to JsonPrimitive(id), "email" to JsonPrimitive("sam@x.test"), "organizationId" to JsonPrimitive("ORG"), "isActive" to JsonPrimitive(true),
+            "passwordSet" to JsonPrimitive(passwordSet), "permissions" to obj2(flag), "updatedAt" to JsonPrimitive(changed),
+        )))
+        suspend fun kept(vararg stored: StoredDocument): Pair<String?, JsonObject?> {
+            val roster = engine.rosterPeople(engine.parseUsers(stored.toList(), null, "Europe/London")!!)!!
+            assertEquals("the marks are not on the answer", emptySet<String>(), roster.people!!.single().keys intersect setOf("admin", "listed"))
+            return roster.people!!.single().text("id") to roster.userIdAliases
+        }
+        val oldAdmin = person("boss", "adminAccess", "2026-01-05T09:00:00Z")
+        val newer = person("ops", "operativeMode", "2026-12-01T09:00:00Z")
+        assertEquals("boss" to JsonObject(mapOf("ops" to JsonPrimitive("boss"))), kept(oldAdmin, newer))
+        assertEquals("the order they come in does not matter", "boss", kept(newer, oldAdmin).first)
+        assertEquals("signed in before newer", "in", kept(person("in", "manager", "2026-01-05T09:00:00Z"), person("out", "manager", "2026-12-01T09:00:00Z", passwordSet = false)).first)
+        assertEquals("then the newest change", "new", kept(person("old", "manager", "2026-01-05T09:00:00Z"), person("new", "operativeMode", "2026-12-01T09:00:00Z")).first)
     }
 
     private fun obj2(flag: String) = JsonObject(mapOf(flag to JsonPrimitive(true)))

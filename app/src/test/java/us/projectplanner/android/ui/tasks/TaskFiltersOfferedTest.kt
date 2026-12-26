@@ -140,7 +140,7 @@ class TaskFiltersOfferedTest {
     private inner class Rig(test: TestScope, engine: StandIn, val store: Kept) {
         val hub = MutableStateFlow<TaskHubState>(at(loaded = false))
         val reminders = MutableStateFlow<OwnQualificationReminders>(OwnQualificationReminders.None)
-        val model = TasksHubViewModel(store, never(), never(), never())
+        val model = TasksHubViewModel(store, never(), never(), never(), never())
 
         fun at(loaded: Boolean): TaskHubState = TaskHubState.Ready(this@TaskFiltersOfferedTest.board.copy(listsLoaded = loaded), "everyone", TaskSlice(emptyMap(), emptyMap()), tasks)
         fun shown() = model.ui.value as TasksHubUi.Ready
@@ -199,7 +199,7 @@ class TaskFiltersOfferedTest {
         val store = Kept("pp.tasks.filters.location.org1" to left.json().toString(), "pp.tasks.filters.main.org1" to left.json().toString())
         val engine = StandIn()
         val read = MutableStateFlow(board.copy(listsLoaded = false))
-        val model = JobTasksViewModel(store, never(), never())
+        val model = JobTasksViewModel(store, never(), never(), never())
         model.open(
             session, engine, read, read.map { JobTasksState.Ready(it, TaskSlice(emptyMap(), emptyMap()), emptyList(), tasks) }, "j1",
             TaskEditController(engine, TaskEditControllerTest.FakeEditing(), backgroundScope, session, nowMs = { 0L }),

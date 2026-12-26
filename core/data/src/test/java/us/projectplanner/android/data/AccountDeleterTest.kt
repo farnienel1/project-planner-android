@@ -55,6 +55,7 @@ class AccountDeleterTest {
         put("superAdminChangeQuestion") { _ -> obj("title" to s("TITLE"), "message" to s("MESSAGE"), "cancel" to s("NO"), "confirm" to s("YES")) }
         put("rosterPeople") { a -> JsonObject(mapOf("people" to a[0], "aliasToCanonicalId" to JsonObject(emptyMap()))) }
         put("superAdminSuccessors") { a -> JsonArray((a[0] as JsonArray).filter { it.jsonObject["id"] != a[1] }) }
+        put("superAdminPromotable") { a -> JsonArray((a[0] as JsonArray).filter { it.jsonObject["promotable"] == JsonPrimitive(true) }) }
         put("SUPER_ADMIN_SUCCESSOR_EMPTY") { _ -> s("NOBODY") }
         put("SUPER_ADMIN_CHANGE_SUBTITLE") { _ -> s("SUBTITLE") }
         // Web: the name without case or surrounding spaces, then DELETE.
@@ -130,7 +131,7 @@ class AccountDeleterTest {
 
     /** Who may take over is not known: neither a list nor an empty one is shown. */
     @Test fun noAnswerForWhoMayTakeOverIsRulesUnavailable() = runTest {
-        for (missing in listOf("ownCompanyIsAnother", "canChangeSuperAdmin", "rosterPeople", "superAdminSuccessors", "SUPER_ADMIN_SUCCESSOR_EMPTY")) {
+        for (missing in listOf("ownCompanyIsAnother", "canChangeSuperAdmin", "rosterPeople", "superAdminSuccessors", "superAdminPromotable", "SUPER_ADMIN_SUCCESSOR_EMPTY")) {
             assertEquals(missing, DeletionStart.RulesUnavailable, deleter("handover_required", drop = setOf(missing)).startHere())
         }
     }

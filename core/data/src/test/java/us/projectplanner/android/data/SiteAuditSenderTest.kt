@@ -85,6 +85,9 @@ class SiteAuditSenderTest {
     private var mayDelete: (String) -> Boolean = { true }
     private val built = mutableListOf<JsonArray>()
 
+    /** The zones an audit's day was asked for. */
+    private val dayZones = mutableListOf<JsonElement>()
+
     private fun answers(): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf<String, (JsonArray) -> JsonElement>(
         "canOpenSiteAudit" to { _ -> mayAdd },
         "offlineAvailability" to { a -> text(if (a[0].jsonPrimitive.content == "site_audit.submit") "allowedOffline" else "onlineOnly") },
@@ -128,7 +131,7 @@ class SiteAuditSenderTest {
         "siteAuditFieldLimitError" to { a ->
             a[0].jsonObject.entries.firstOrNull { (_, v) -> v.jsonPrimitive.content.length > 20 }?.let { text("${it.key} is too long.") } ?: JsonNull
         },
-        "organizationDayStartMs" to { a -> if (a[0].jsonPrimitive.content == "2026-12-24") JsonPrimitive(1_798_070_400_000) else JsonNull },
+        "organizationDayStartMs" to { a -> dayZones += a[1]; if (a[0].jsonPrimitive.content == "2026-12-24") JsonPrimitive(1_798_070_400_000) else JsonNull },
         "parseSiteAuditDocument" to { a -> a[1] },
         "siteAuditWriteFields" to { a ->
             built += a
@@ -213,6 +216,9 @@ class SiteAuditSenderTest {
         var opens = false
         /** What the server says of the audit's document; null: the read fails. */
         var read: DocumentRead = DocumentRead.Missing
+        /** What is read of a company that is not open; the companies asked about. */
+        var access: suspend (SiteAuditDraftOwner) -> CompanyAccess = { CompanyAccess.Closed }
+        val asked = mutableListOf<String>()
         /** Storage's link for a path; null: there is none (nothing stored, or no connection). */
         var link: (String) -> String? = { "https://files.test/$it" }
         val sender = SiteAuditSender(
@@ -224,6 +230,7 @@ class SiteAuditSenderTest {
             StorageUploader(engine, objects, dispatcher), { link(it) ?: throw IllegalStateException("no such object") }, OfflineGate(engine), this.online,
             drafts, CoroutineScope(test.backgroundScope.coroutineContext + dispatcher), { signedIn }, nowMs = { 5_000L }, photoLimitMs = photoLimitMs, retryDelayMs = retry,
             redraw = { file, _, stamp -> stamps += stamp; drawable.also { if (it) file.writeBytes(byteArrayOf(-1, -40, 7)) } }, photoUnreadable = { number, title -> "#$number $title: This photo could not be read." },
+            companyAccess = { asked += it.organizationId; access(it) },
         )
 
         fun state(id: String = "A1") = sender.states.value[id]
@@ -461,8 +468,8 @@ class SiteAuditSenderTest {
     }
 
     /**
-     * Only the open person's audits in the open organisation are "waiting": they are the ones Sync now can send. One left in
-     * another organisation is still a draft the sign-out deletes, and is said there.
+     * Only what Sync now can send is "waiting". One left in another organisation that is closed to them now is still a draft the
+     * sign-out deletes, and is said there.
      */
     @Test fun afterAChangeOfOrganisationTheOthersAuditIsADraftNotAChangeWaiting() = runTest {
         val r = Rig(this)
@@ -479,6 +486,123 @@ class SiteAuditSenderTest {
         r.sender.sendWaiting(session)
         assertEquals("back there it is tried again", 2, r.objects.puts.size)
         assertEquals(1 to 0, r.sender.waiting.value to r.sender.draftCount())
+    }
+
+    /** The person's other company, open instead of [session]'s. */
+    private val elsewhere = session.copy(organizationId = "org2", organizationName = "Bolt", timeZone = "America/New_York")
+
+    /** Known issue #1391: submitted without a signal in one company, sent from the other, with everything of its own company. */
+    @Test fun anAuditOfAnotherCompanyIsCountedAndSentWithItsOwn() = runTest {
+        val r = Rig(this, online = false)
+        r.access = { CompanyAccess.Opens(session) }
+        r.sender.submit(session, r.twoPhotos())
+        // The app is closed and opened again in the other company.
+        val next = Rig(this, online = false)
+        next.access = { CompanyAccess.Opens(session) }
+        next.sender.sendWaiting(elsewhere)
+        assertEquals("counted without a signal", 1 to 0, next.sender.waiting.value to next.sender.draftCount())
+        assertEquals("no access is read without one", emptyList<String>(), next.asked)
+        next.online.value = true
+        assertEquals(SiteAuditSendState.Saved, next.state())
+        assertEquals(listOf("org1"), next.asked)
+        assertEquals(listOf("organizations/org1/siteAudits/project/A1/u1_5000.jpg", "organizations/org1/siteAudits/project/A1/u1_5001.jpg"), next.objects.puts)
+        val (path, fields) = next.sink.committed.single().single()
+        assertEquals(document, path)
+        assertEquals("org1", fields!!["organizationId"])
+        assertEquals("its day is its own company's", listOf(text("Europe/London")), dayZones)
+        assertEquals(0 to 0, next.sender.waiting.value to next.sender.draftCount())
+        // Its own company opens afterwards: it is not sent again.
+        next.sender.sendWaiting(session)
+        next.sender.sendAll()
+        assertEquals(1, next.sink.committed.size)
+        assertEquals("nothing of it stays on the phone", 0, folder.walkTopDown().count { it.isFile })
+    }
+
+    /** Taken off that company meanwhile, or nothing heard, or another company's answer: nothing is sent and it is still here. */
+    @Test fun anAuditIsNeverSentWithoutItsOwnCompanysAccess() = runTest {
+        val minute = 60_000L
+        for ((access, counted) in listOf(CompanyAccess.Closed to 0, CompanyAccess.NotKnown to 1, CompanyAccess.Opens(elsewhere) to 0)) {
+            folder.listFiles().orEmpty().forEach { it.deleteRecursively() }
+            val r = Rig(this, online = false, retry = { minute })
+            r.access = { access }
+            r.sender.submit(session, r.twoPhotos())
+            r.sender.sendWaiting(elsewhere)
+            r.online.value = true
+            assertEquals(listOf("org1"), r.asked)
+            assertTrue("$access", r.objects.puts.isEmpty() && r.sink.committed.isEmpty())
+            assertEquals("A1", r.kept().single().id)
+            assertEquals("$access", counted to 1 - counted, r.sender.waiting.value to r.sender.draftCount())
+            // Not heard: asked again on the timer. Closed: only at the next opening or connection.
+            advanceTimeBy(minute + 1)
+            assertEquals(1 + counted, r.asked.size)
+            r.access = { CompanyAccess.Opens(session) }
+            r.sender.sendWaiting(elsewhere)
+            assertEquals("sent once it opens for them again", SiteAuditSendState.Saved, r.state())
+        }
+    }
+
+    /** What decides is who they are in the audit's company now: whether they may add one, and whether they may hide it. */
+    @Test fun anotherCompanysAuditIsAskedAboutWithTheirRightsThere() = runTest {
+        for ((there, expected) in listOf(manager to false, session to true)) {
+            val r = Rig(this, online = false)
+            r.sender.submit(manager, r.twoPhotos().copy(visibleToOperatives = false))
+            r.sender.sendWaiting(elsewhere)
+            r.access = { CompanyAccess.Opens(there) }
+            r.online.value = true
+            assertEquals(expected, r.visible())
+        }
+        val r = Rig(this, online = false)
+        r.sender.submit(session, r.twoPhotos())
+        r.sender.sendWaiting(elsewhere)
+        r.access = { mayAdd = JsonPrimitive(false); CompanyAccess.Opens(session) }
+        r.online.value = true
+        assertEquals(SiteAuditSendState.NotSent(), r.state())
+        assertTrue(r.objects.puts.isEmpty())
+        assertEquals(1, r.kept().size)
+    }
+
+    @Test fun nobodyElsesAccessSendsAnAuditOfAnotherCompany() = runTest {
+        val r = Rig(this, online = false)
+        r.sender.submit(session, r.twoPhotos())
+        r.sender.sendWaiting(elsewhere)
+        // Somebody else signed in while it was read.
+        r.access = { r.signedIn = "u2"; CompanyAccess.Opens(session) }
+        r.online.value = true
+        assertTrue(r.objects.puts.isEmpty() && r.sink.committed.isEmpty())
+        assertEquals(1, r.kept().size)
+        r.sender.sendWaiting(elsewhere)
+        assertEquals("nothing is asked for somebody who is not signed in", listOf("org1"), r.asked)
+    }
+
+    /** Opened in its own company while it is being sent from the other: the one send goes on. */
+    @Test fun anAuditBeingSentFromAnotherCompanyIsNotStartedAgainInItsOwn() = runTest {
+        val r = Rig(this, online = false)
+        val stuck = CompletableDeferred<Unit>()
+        r.sender.submit(session, r.twoPhotos())
+        r.sender.sendWaiting(elsewhere)
+        r.access = { CompanyAccess.Opens(session) }
+        r.objects.stuck = stuck
+        r.online.value = true
+        r.sender.sendWaiting(session)
+        r.sender.retry(session, "A1")
+        assertEquals(1, r.objects.puts.size)
+        stuck.complete(Unit)
+        assertEquals(SiteAuditSendState.Saved, r.state())
+        assertEquals(2, r.objects.puts.size)
+        assertEquals(1, r.sink.committed.size)
+    }
+
+    @Test fun aChosenSignOutTakesThePhotosOfAnotherCompanysUnsavedAuditToo() = runTest {
+        val r = Rig(this, online = false)
+        r.sender.submit(session, r.twoPhotos())
+        r.sender.sendWaiting(elsewhere)
+        r.access = { CompanyAccess.Opens(session) }
+        r.sink.transactionErrors += Refusal("permission-denied")
+        r.online.value = true
+        assertTrue("got ${r.state()}", r.state() is SiteAuditSendState.NotSent)
+        r.sender.clearOnSignOut()
+        assertEquals(r.objects.puts, r.objects.deletes)
+        assertTrue(r.kept().isEmpty())
     }
 
     /** A sign-out the app makes itself clears nothing here: the next person's count is their own. */

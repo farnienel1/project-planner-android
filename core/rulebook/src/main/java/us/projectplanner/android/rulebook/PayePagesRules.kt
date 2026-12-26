@@ -27,6 +27,10 @@ data class PayePagesCopy(
     val savedReportsFailed: String,
     /** A report whose server time is not back yet. */
     val savedReportSaving: String,
+    /** Under a report whose bookings are still being read (1.194.2). */
+    val savedReportChecking: String,
+    /** Above a list of reports of which one could not be checked (1.194.2). */
+    val savedReportsUnchecked: String,
     val waitingForApproval: String,
 )
 
@@ -45,6 +49,8 @@ suspend fun RulebookEngine.payePagesCopy(): PayePagesCopy? {
         savedReportsForRange = word("savedReportsForRange") ?: return null,
         savedReportsFailed = word("savedReportsFailed") ?: return null,
         savedReportSaving = word("savedReportSaving") ?: return null,
+        savedReportChecking = word("savedReportChecking") ?: return null,
+        savedReportsUnchecked = word("savedReportsUnchecked") ?: return null,
         waitingForApproval = word("waitingForApproval") ?: return null,
     )
 }

@@ -146,12 +146,23 @@ class PersonLeaveContentTest {
         rule.onNodeWithText("No paid allowance this leave year. The count resets at the end of the company leave year.").assertIsDisplayed()
     }
 
+    /** `MEMBER_DETAILS_NOT_LOADED_MESSAGE`. */
+    private val detailsNotLoaded = "This person's details here could not be loaded. Check your connection and try again."
+
+    @Test fun theReportHasNoDaysWithoutTheirSettingsHere() {
+        showReport(PageState.Ready(LeaveReportPage.DetailsNotRead(detailsNotLoaded)))
+        rule.onNodeWithText(detailsNotLoaded).assertIsDisplayed()
+        rule.onNodeWithTag("leaveReport.total").assertDoesNotExist()
+    }
+
     /** Why no balance: each reason in the person page's words; no answer from the engine says "Couldn't load the rules". */
     @Test fun whyThereIsNoBalance() {
         val cases = listOf(
             BalanceUi.RulesUnavailable to ("personLeave.balance.rulesUnavailable" to "Couldn't load the rules — try again"),
             BalanceUi.AdjustmentsFailed to ("personLeave.balance.adjustmentsFailed" to "Could not load the leave adjustments, so the balance is not shown. Try again."),
             BalanceUi.HolidaysMissing to ("personLeave.balance.holidaysMissing" to "Bank holidays could not be loaded, so the balance is not shown. Check your connection and try again."),
+            // Of somebody whose own company is another one: their leave settings here were not read (1.195.0).
+            BalanceUi.DetailsNotRead(detailsNotLoaded) to ("personLeave.balance.detailsNotRead" to detailsNotLoaded),
         )
         var current by androidx.compose.runtime.mutableStateOf<BalanceUi?>(cases.first().first)
         rule.setContent { PersonLeaveContent(withBalance(current), onBack = {}, onMonth = {}, onReport = {}) }

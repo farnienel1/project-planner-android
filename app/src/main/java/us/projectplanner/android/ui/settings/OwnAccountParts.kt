@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
@@ -75,22 +76,22 @@ fun StickySaveBar(
     /** The button at the end of the page itself (iOS `SettingsHubChrome.saveButton`): on the page's colour, not a bar. */
     inPage: Boolean = false,
 ) {
-    Column(Modifier.fillMaxWidth().then(if (inPage) Modifier else Modifier.background(PPInk.Card).navigationBarsPadding()).padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().then(if (inPage) Modifier else Modifier.background(PPInk.Card).navigationBarsPadding()).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp)) {
         if (tellsWhatSaveDoes && !WindowInsets.isImeVisible) {
             Text(
                 stringResource(if (dirty) R.string.save_bar_unsaved else R.string.save_bar_nothing_to_save),
-                style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(bottom = 6.dp).testTag("$tag.sentence"),
+                style = SettingsText.Footnote, color = PPInk.Ink2, modifier = Modifier.padding(bottom = 8.dp).testTag("$tag.sentence"),
             )
         }
         blockedMessage?.let {
-            ReasonOrRetry(it, "$tag.offline", Modifier.padding(bottom = 6.dp), style = SettingsText.Footnote)
+            ReasonOrRetry(it, "$tag.offline", Modifier.padding(bottom = 8.dp), style = SettingsText.Footnote)
         }
         Button(
             onClick = onSave,
             enabled = dirty && !saving && blockedMessage == null,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
-            modifier = Modifier.fillMaxWidth().height(50.dp).testTag(tag),
+            modifier = Modifier.fillMaxWidth().height(52.dp).testTag(tag),
         ) {
             if (saving) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -102,14 +103,17 @@ fun StickySaveBar(
     }
 }
 
-/** A caption under an editor: green when it saved, red when it did not (iOS `mobileSaveMessage`, `billingSaveMessage`). */
+/**
+ * A caption under an editor: green when it saved, red when it did not (iOS `mobileSaveMessage`, `billingSaveMessage`).
+ * [side]: in line with a footer, 4 points inside the page's 16; [SettingsCardInset] for one inside a card.
+ */
 @Composable
-fun SaveNoteLine(text: String, ok: Boolean, tag: String) {
+fun SaveNoteLine(text: String, ok: Boolean, tag: String, side: Dp = 20.dp) {
     Text(
         text,
         style = SettingsText.Caption,
         color = if (ok) PPInk.GreenText else PPInk.RedText,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag),
+        modifier = Modifier.padding(horizontal = side, vertical = 4.dp).testTag(tag),
     )
 }
 

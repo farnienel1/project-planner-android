@@ -47,6 +47,8 @@ class LeaveReportPresentTest {
     /** Known issue #95: while the year's bank holidays load the report waits; without them it says so. */
     @Test fun theBankHolidayStatesAreShown() {
         assertEquals(PageState.Loading, LeaveReportViewModel.present(LeaveReportState.Loading))
+        // Their leave settings in this company were not read (1.195.0): the rulebook's words, and no days.
+        assertEquals(PageState.Ready(LeaveReportPage.DetailsNotRead("not loaded")), LeaveReportViewModel.present(LeaveReportState.DetailsNotRead("not loaded")))
         val counted = (LeaveReportViewModel.present(state()) as PageState.Ready).value as LeaveReportPage.Shown
         assertEquals(false, counted.holidaysMissing)
         val missing = (LeaveReportViewModel.present(state().copy(holidaysMissing = true)) as PageState.Ready).value as LeaveReportPage.Shown

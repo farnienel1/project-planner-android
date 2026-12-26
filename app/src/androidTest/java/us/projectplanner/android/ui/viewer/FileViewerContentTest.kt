@@ -325,6 +325,23 @@ class FileViewerContentTest {
         assertEquals("$shown is back to fitted", fitted, width())
     }
 
+    /** Known issue #980: fails without the fix, a photo made larger was back at its fitted size once the phone was turned. */
+    @Test fun aTurnedPhoneKeepsTheZoom() {
+        val file = png()
+        val tester = StateRestorationTester(rule)
+        tester.setContent { FittedImage(file, failed = {}) }
+        fun width(): Int {
+            rule.waitUntil(5_000) { rule.onAllNodes(hasTag("fileViewer.image.picture")).fetchSemanticsNodes().isNotEmpty() }
+            return rule.onNodeWithTag("fileViewer.image.picture").fetchSemanticsNode().size.width
+        }
+        val fitted = width()
+        rule.onNodeWithTag("fileViewer.image").performTouchInput { pinch(center - Offset(40f, 0f), center - Offset(120f, 0f), center + Offset(40f, 0f), center + Offset(120f, 0f)) }
+        val larger = width()
+        assertTrue("larger: $fitted, $larger", larger > fitted)
+        tester.emulateSavedInstanceStateRestore()
+        assertEquals(larger, width())
+    }
+
     @Test fun aShownFileStaysUsableUnderEachCondition() {
         var shared = 0
         val file = png()

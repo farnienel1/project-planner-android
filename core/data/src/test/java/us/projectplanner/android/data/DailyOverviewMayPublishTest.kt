@@ -1,11 +1,13 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -29,6 +31,9 @@ import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Daily Overview while one of the two booking lists is still on its way: what the page may say is
@@ -44,12 +49,15 @@ class DailyOverviewMayPublishTest {
     private class Engine : RulebookEngine {
         var mayPublish: JsonElement? = JsonPrimitive(true)
         val asked = mutableListOf<JsonObject>()
+        /** Where the page's own question was asked from. */
+        val askedOn = mutableSetOf<ContinuationInterceptor?>()
         val missed = mutableSetOf<String>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
             if (function == "dailyOverviewMayPublish") {
                 asked += args.single().jsonObject
+                askedOn += currentCoroutineContext()[ContinuationInterceptor]
                 return mayPublish?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("off")
             }
             return answer(function, args)?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: $function").also { missed += function }
@@ -111,9 +119,9 @@ class DailyOverviewMayPublishTest {
 
     private class Shown(var state: DailyOverviewState = DailyOverviewState.Loading)
 
-    private fun TestScope.show(engine: Engine, listener: Listener, dayKey: String = "2026-12-24"): Shown {
+    private fun TestScope.show(engine: Engine, listener: Listener, dayKey: String = "2026-12-24", buildsOn: CoroutineContext = EmptyCoroutineContext): Shown {
         val org = OrganizationData(engine, listener, session, flowOf(null), MutableStateFlow(listOf(dayKey)), backgroundScope, nowMs = { now })
-        val data = DailyOverviewData(engine, org, listener, session, BankHolidays(engine, NoHolidays), backgroundScope, nowMs = { now })
+        val data = DailyOverviewData(engine, org, listener, session, BankHolidays(engine, NoHolidays), backgroundScope, nowMs = { now }, buildsOn = buildsOn)
         return Shown().also { shown -> backgroundScope.launch { data.day(dayKey).collect { shown.state = it } }; runCurrent() }
     }
 
@@ -143,6 +151,14 @@ class DailyOverviewMayPublishTest {
 
     @Test fun withoutTheRulesAnswerNothingIsGuessed() = runTest {
         assertEquals(DailyOverviewState.RulesUnavailable, show(Engine().apply { mayPublish = null }, Listener(server(booking))).state)
+    }
+
+    /** The day is worked out where the app says: away from the main thread. */
+    @Test fun theDayIsWorkedOutWhereTheAppSays() = runTest {
+        val elsewhere = StandardTestDispatcher(testScheduler, name = "pages")
+        val engine = Engine()
+        assertTrue(show(engine, Listener(server(booking)), buildsOn = elsewhere).state is DailyOverviewState.Ready)
+        assertEquals(setOf<ContinuationInterceptor?>(elsewhere), engine.askedOn)
     }
 
     private companion object {

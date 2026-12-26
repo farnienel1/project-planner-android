@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 // Who is always on a company's roster (RULEBOOK §1 "Anchored people", 1.11.0; web `lib/canonical/orgRoster.ts`). iOS:
 // `Core/Rulebook+OrgRoster.swift`. Kotlin only passes inputs and returns answers.
@@ -54,10 +55,11 @@ suspend fun RulebookEngine.rosterAnchors(
 data class OrganizationRosterLevel(val level: String, val isSuperAdmin: Boolean, val source: String)
 
 /**
- * `organizationLevelFor({ organizationId, userId, user, membersRole, creatorUserId })`, with no membership, as web
- * (`siteAuditStore.ts`) and iOS call it for the roster. Null: no answer. iOS: `CanonicalBusinessEngine.organizationLevelFor`.
+ * `organizationLevelFor({ organizationId, userId, user, membership, membersRole, creatorUserId })`: without [membership] as web
+ * (`siteAuditStore.ts`) and iOS call it for the roster, with it for somebody whose membership here was read (1.195.0). Null:
+ * no answer. iOS: `CanonicalBusinessEngine.organizationLevelFor`.
  *
- * @param membersRole the company's `members[userId]` as stored.
+ * @param membersRole the company's `members[userId]` as stored; [membership] `users/{uid}/orgMemberships/{org}` as stored.
  */
 suspend fun RulebookEngine.organizationLevelFor(
     organizationId: String,
@@ -65,6 +67,7 @@ suspend fun RulebookEngine.organizationLevelFor(
     user: JsonObject,
     membersRole: String?,
     creatorUserId: String?,
+    membership: JsonObject? = null,
 ): OrganizationRosterLevel? {
     val input = JsonObject(mapOf(
         "organizationId" to JsonPrimitive(organizationId),
@@ -72,9 +75,33 @@ suspend fun RulebookEngine.organizationLevelFor(
         "user" to user,
         "membersRole" to (membersRole?.let(::JsonPrimitive) ?: JsonNull),
         "creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull),
-    ))
+    ) + (if (membership == null) emptyMap() else mapOf("membership" to membership)))
     val answer = call("organizationLevelFor", JsonArray(listOf(input))).valueOrNull() as? JsonObject ?: return null
     return OrganizationRosterLevel(answer.text("level") ?: return null, answer.flag("isSuperAdmin") ?: return null, answer.text("source") ?: return null)
+}
+
+/**
+ * Whether [membership]'s role is one that says a level. The rulebook has no function for that alone, but its own answers say it:
+ * `organizationLevelFor` reads a role that says none as manager on a membership and as operative on a company's list
+ * (`members`), and every other role as the same level in both. Null: no answer.
+ */
+suspend fun RulebookEngine.membershipRoleSaysLevel(organizationId: String, userId: String, membership: JsonObject): Boolean? {
+    val role = membership.text("role")?.ifBlank { null } ?: return false
+    val nobody = JsonObject(emptyMap())
+    val onMembership = organizationLevelFor(organizationId, userId, nobody, null, null, JsonObject(mapOf("role" to JsonPrimitive(role)))) ?: return null
+    val onList = organizationLevelFor(organizationId, userId, nobody, role, null) ?: return null
+    return onMembership.level == onList.level
+}
+
+/** `ORG_MEMBERSHIP_PERMISSION_KEYS`: the toggles a membership can hold. Null: no answer. */
+suspend fun RulebookEngine.orgMembershipPermissionKeys(): List<String>? =
+    (constant("ORG_MEMBERSHIP_PERMISSION_KEYS").valueOrNull() as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content ?: return null }
+
+/** The toggles [membership] holds as stored, in its `permissions` or beside it, and no others (web `membershipTogglesHeld`). Null: no answer. */
+suspend fun RulebookEngine.membershipTogglesHeld(membership: JsonObject): JsonObject? {
+    val nested = membership["permissions"] as? JsonObject
+    fun JsonObject?.toggle(key: String) = (this?.get(key) as? JsonPrimitive)?.takeIf { !it.isString && it.booleanOrNull != null }
+    return JsonObject((orgMembershipPermissionKeys() ?: return null).mapNotNull { key -> (nested.toggle(key) ?: membership.toggle(key))?.let { key to it } }.toMap())
 }
 
 /**

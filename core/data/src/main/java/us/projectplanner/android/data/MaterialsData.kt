@@ -517,7 +517,7 @@ class MaterialCatalogueData(
 
     private suspend fun load(rows: List<JsonObject>): Loaded? {
         // Display order: by name, as iOS `loadMaterialCatalogue` sorts (search order is the rulebook's ranking).
-        val sorted = rows.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.text("name").orEmpty() })
+        val sorted = rows.catalogueByName()
         val texts = engine.materialTexts(sorted) ?: return null
         val units = engine.materialOrderUnitDetails() ?: return null
         val records = engine.catalogueSearchRecords(sorted) ?: return null

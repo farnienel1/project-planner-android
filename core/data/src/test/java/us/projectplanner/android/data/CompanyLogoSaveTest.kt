@@ -26,6 +26,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.rulebook.CompanyLogoCopy
 import java.io.File
 
 /**
@@ -102,7 +103,9 @@ class CompanyLogoSaveTest {
                 "withWriteMetadata" to JsonPrimitive(true),
             ))
         },
-        "uploadAllowedHint" to { _ -> JsonPrimitive("Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB") },
+        "COMPANY_LOGO_COPY" to { _ ->
+            JsonObject(listOf("title", "upload", "clearSelection", "remove", "footer", "unreadable", "previewFailed", "saveFailed").associateWith { JsonPrimitive(it.uppercase()) })
+        },
     )
 
     private val sink = FakeSink()
@@ -180,7 +183,10 @@ class CompanyLogoSaveTest {
     @Test fun thePickTimeCheckIsUploadAllowed() = runTest {
         assertEquals(UploadCheckResult.Allowed("image/png"), editor().checkLogo(png()))
         assertEquals(UploadCheckResult.Refused(tooLarge), editor().checkLogo(png(size = 30)))
-        assertEquals("Photo (JPEG, PNG, HEIC or WebP) or PDF · up to 5 MB", editor().logoHint())
+        assertEquals(
+            CompanyLogoCopy("TITLE", "UPLOAD", "CLEARSELECTION", "REMOVE", "FOOTER", "UNREADABLE", "PREVIEWFAILED", "SAVEFAILED"),
+            editor().logoCopy(),
+        )
     }
 
     @Test fun aFailedUploadOrLinkWritesNothing() = runTest {

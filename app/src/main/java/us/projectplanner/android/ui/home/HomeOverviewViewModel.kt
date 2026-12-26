@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -80,6 +81,7 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
             chosenMetrics = stored,
             need = { days -> shared.need("home.warnings", days) },
             online = shared.isOnline,
+            buildsOn = Dispatchers.Default,
         )
         loadStored()
     }

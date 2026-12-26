@@ -36,6 +36,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.settings.CardDivider
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
 import us.projectplanner.android.ui.theme.PPColor
@@ -86,15 +87,15 @@ internal fun FeedbackSettingsCard(ui: FeedbackSettingsUi, actions: FeedbackSetti
     GroupTitle(stringResource(R.string.feedback_settings_section))
     SettingsCard(tag = "settingsFeedback") {
         FeedbackSwitchRow(stringResource(R.string.feedback_settings_sounds), ui.sounds, "settingsFeedback.sounds", actions.onSounds)
-        CardDivider(16.dp)
+        CardDivider()
         FeedbackSwitchRow(stringResource(R.string.feedback_settings_haptics), ui.haptics, "settingsFeedback.haptics", actions.onHaptics)
-        CardDivider(16.dp)
+        CardDivider()
         val tint = if (ui.canSample) PPColor.Brand else PPInk.Ink2
         Row(
             Modifier
                 .fillMaxWidth()
                 .clickable(enabled = ui.canSample, role = Role.Button, onClick = actions.onSample)
-                .padding(horizontal = 16.dp, vertical = 11.dp)
+                .padding(horizontal = SettingsCardInset, vertical = 11.dp)
                 .testTag("settingsFeedback.playSample"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -112,7 +113,7 @@ private fun FeedbackSwitchRow(title: String, on: Boolean, tag: String, onChange:
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
+            .padding(horizontal = SettingsCardInset, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.weight(1f))

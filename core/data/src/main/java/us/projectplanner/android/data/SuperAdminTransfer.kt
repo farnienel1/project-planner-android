@@ -22,6 +22,7 @@ import us.projectplanner.android.rulebook.parseUsers
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.superAdminChangeQuestions
 import us.projectplanner.android.rulebook.superAdminChangeSubtitle
+import us.projectplanner.android.rulebook.superAdminPromotable
 import us.projectplanner.android.rulebook.superAdminSuccessorEmptyMessage
 import us.projectplanner.android.rulebook.superAdminSuccessors
 import us.projectplanner.android.rulebook.superAdminTransferWrites
@@ -31,15 +32,22 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Somebody who may take over as Super Admin. [name] is empty for a person with no name stored: their [email] stands in.
- * [question]: what is asked before it passes to them ([superAdminOffer] always gives it).
+ * [question]: what is asked before it passes to them ([superAdminOffer] always gives it). [makeAdmin]: not an administrator
+ * yet, so the same press makes them one first (Delete my account only).
  */
-data class SuperAdminSuccessor(val id: String, val name: String, val email: String, val question: SuperAdminQuestion? = null) {
+data class SuperAdminSuccessor(val id: String, val name: String, val email: String, val question: SuperAdminQuestion? = null, val makeAdmin: Boolean = false) {
     /** iOS `rosterDisplayName`. */
     val shownName: String get() = name.ifEmpty { email }
 }
 
-/** "Change Super Admin" on the Super Admin's own page: who may take over, in the rulebook's order, or [emptyMessage]; [subtitle] is the line under the button. */
-data class SuperAdminChange(val successors: List<SuperAdminSuccessor>, val emptyMessage: String, val subtitle: String)
+/**
+ * "Change Super Admin" on the Super Admin's own page: who may take over, in the rulebook's order, or [emptyMessage]; [subtitle]
+ * is the line under the button. [promotable]: who may be made an administrator and the Super Admin in one step
+ * (`superAdminPromotable`), on Delete my account only; empty everywhere else.
+ */
+data class SuperAdminChange(
+    val successors: List<SuperAdminSuccessor>, val emptyMessage: String, val subtitle: String, val promotable: List<SuperAdminSuccessor> = emptyList(),
+)
 
 /** What came of [SuperAdminTransferring.transfer]. */
 sealed interface SuperAdminTransferResult {
@@ -49,6 +57,9 @@ sealed interface SuperAdminTransferResult {
 
     /** The rulebook did not answer: nothing was changed. */
     data object RulesUnavailable : SuperAdminTransferResult
+
+    /** The rulebook refused it (`superAdminTransferWrites` answered null, a ghost for one): nothing was changed. */
+    data object Refused : SuperAdminTransferResult
 
     /** The person asking is no longer the Super Admin. */
     data object NoLongerSuperAdmin : SuperAdminTransferResult
@@ -81,10 +92,10 @@ internal fun companyPeople(listed: List<StoredDocument>, storedRoster: List<Json
 }
 
 /** The rule's people as the page lists them, each with its question (`superAdminChangeQuestion`); null when one has no id or no question. */
-internal suspend fun successorsOf(engine: RulebookEngine, rows: List<JsonObject>): List<SuperAdminSuccessor>? {
-    val questions = engine.superAdminChangeQuestions(rows) ?: return null
+internal suspend fun successorsOf(engine: RulebookEngine, rows: List<JsonObject>, makeAdmin: Boolean = false): List<SuperAdminSuccessor>? {
+    val questions = engine.superAdminChangeQuestions(rows, makeAdmin) ?: return null
     return rows.mapIndexed { i, row ->
-        SuperAdminSuccessor(row.text("id") ?: return null, row.text("displayName")?.trim().orEmpty(), row.text("email").orEmpty(), questions[i])
+        SuperAdminSuccessor(row.text("id") ?: return null, row.text("displayName")?.trim().orEmpty(), row.text("email").orEmpty(), questions[i], makeAdmin)
     }
 }
 
@@ -93,16 +104,23 @@ internal class SuperAdminOffer(val change: SuperAdminChange?)
 
 /**
  * "Change Super Admin" on [target]'s page for [viewer]: `canChangeSuperAdmin`, then `superAdminSuccessors` over [roster] as
- * read (`parseUserDocument`), folded here (`rosterPeople`): nobody whose own company is not [organizationId], the open one.
- * Null: no answer.
+ * read (`parseUserDocument`, whose rows say who is a ghost), folded here (`rosterPeople`): nobody whose own company is not
+ * [organizationId], the open one, and never a ghost. [withMembers]: `superAdminPromotable` over the same people too, for
+ * Delete my account. Null: no answer.
  */
 internal suspend fun superAdminOffer(
     engine: RulebookEngine, viewer: JsonObject, target: JsonObject, creatorUserId: String?, roster: List<JsonObject>, organizationId: String,
+    withMembers: Boolean = false,
 ): SuperAdminOffer? {
     if (!(engine.canChangeSuperAdmin(viewer, target, creatorUserId, organizationId) ?: return null)) return SuperAdminOffer(null)
     val people = engine.rosterPeople(roster)?.people ?: return null
-    val rows = engine.superAdminSuccessors(people, viewer.text("id").orEmpty(), organizationId) ?: return null
-    return SuperAdminOffer(SuperAdminChange(successorsOf(engine, rows) ?: return null, engine.superAdminSuccessorEmptyMessage() ?: return null, engine.superAdminChangeSubtitle() ?: return null))
+    val me = viewer.text("id").orEmpty()
+    val rows = engine.superAdminSuccessors(people, me, organizationId) ?: return null
+    val members = if (withMembers) engine.superAdminPromotable(people, me, organizationId) ?: return null else emptyList()
+    return SuperAdminOffer(SuperAdminChange(
+        successorsOf(engine, rows) ?: return null, engine.superAdminSuccessorEmptyMessage() ?: return null, engine.superAdminChangeSubtitle() ?: return null,
+        promotable = successorsOf(engine, members, makeAdmin = true) ?: return null,
+    ))
 }
 
 /**
@@ -192,7 +210,7 @@ class SuperAdminTransfer(
             if (change.successors.none { it.id == successorId }) return SuperAdminTransferResult.NoLongerASuccessor
             // Each with the company their account names: the account of somebody of another company is that company's (1.191.0).
             val rows = stored.map { JsonObject(it + ("homeOrganizationId" to (homeOrganizationOf(it) ?: JsonNull))) }
-            val writes = engine.superAdminTransferWrites(org, session.uid, successorId, creatorUserId, rows) ?: noAnswer()
+            val writes = (engine.superAdminTransferWrites(org, session.uid, successorId, creatorUserId, rows) ?: noAnswer()).value ?: return SuperAdminTransferResult.Refused
             // Somebody the rule writes who was not read here yet: read them, and ask again.
             if (readAgain(writes.filter { it.kind == PROFILE }.map { it.path.removePrefix("$USERS/") })) continue
             sending()

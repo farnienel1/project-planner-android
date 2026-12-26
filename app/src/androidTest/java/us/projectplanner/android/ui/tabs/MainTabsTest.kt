@@ -34,8 +34,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.BuildConfig
@@ -92,7 +92,7 @@ class MainTabsTest {
 
     private var retries = 0
     private var detailRetries = 0
-    private val noDetails: Flow<MenuDetails> = flowOf(MenuDetails.Loading)
+    private val noDetails: StateFlow<MenuDetails> = MutableStateFlow(MenuDetails.Loading)
 
     /** The contract's "an admin: counts and words" answer of `mainMenuRowDetails` (rulebook 1.137.0). */
     private val adminDetails = MenuDetails.Ready(mapOf(
@@ -115,7 +115,7 @@ class MainTabsTest {
         initialOrder: List<String> = emptyList(),
         resetOutcome: ResetPasswordOutcome? = null,
         quickCreate: List<String> = emptyList(),
-        details: Flow<MenuDetails> = noDetails,
+        details: StateFlow<MenuDetails> = noDetails,
     ) {
         var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(start) }
         var order by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(initialOrder) }
@@ -805,7 +805,7 @@ class MainTabsTest {
      * on the right of the six rows, before the chevron; other rows have none, and no row has a subtitle under its title.
      */
     @Test fun theRowsShowTheRulebooksDetailsOnTheRight() {
-        rule.setContent { Shell(details = flowOf(adminDetails)) }
+        rule.setContent { Shell(details = MutableStateFlow(adminDetails)) }
         openMoreAndScrollTo("menu.clients")
         detail("menu.clients").assertTextEquals("2 on file")
         rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag("menu.projects"))
@@ -826,14 +826,14 @@ class MainTabsTest {
 
     /** No qualification expiring: the Qualifications row has no detail (iOS `toolBadge` gives nil for 0). */
     @Test fun noQualificationExpiringShowsNoBadge() {
-        rule.setContent { Shell(details = flowOf(MenuDetails.Ready(adminDetails.details - "qualifications"))) }
+        rule.setContent { Shell(details = MutableStateFlow(MenuDetails.Ready(adminDetails.details - "qualifications"))) }
         openMoreAndScrollTo("menu.qualifications")
         detail("menu.qualifications").assertDoesNotExist()
     }
 
     /** While the lists load the rows show no detail and still open. */
     @Test fun loadingDetailsNeverBlockTheMenu() {
-        rule.setContent { Shell(details = flowOf(MenuDetails.Loading)) }
+        rule.setContent { Shell(details = MutableStateFlow(MenuDetails.Loading)) }
         openMoreAndScrollTo("menu.managers")
         detail("menu.clients").assertDoesNotExist()
         rule.onNodeWithTag("more.details.rulesUnavailable").assertDoesNotExist()
@@ -843,7 +843,7 @@ class MainTabsTest {
 
     /** No rulebook answer for the details: one "Couldn't load the rules — try again" line that asks again; rows still work. */
     @Test fun detailsWithNoAnswerSayCouldntLoadAndTheRowsStillOpen() {
-        rule.setContent { Shell(details = flowOf(MenuDetails.RulesUnavailable)) }
+        rule.setContent { Shell(details = MutableStateFlow(MenuDetails.RulesUnavailable)) }
         openMoreAndScrollTo("more.details.rulesUnavailable")
         val line = rule.onNodeWithTag("more.details.rulesUnavailable").assertIsDisplayed()
         line.assertHeightIsAtLeast(48.dp)
@@ -861,7 +861,7 @@ class MainTabsTest {
      * out in dark mode. The sheet opens in a window of its own, the phone's full size.
      */
     @Test fun theDetailsStayReadableAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        rule.showUnderEachCondition(content = { Shell(details = flowOf(adminDetails)) }) { condition ->
+        rule.showUnderEachCondition(content = { Shell(details = MutableStateFlow(adminDetails)) }) { condition ->
             openMoreAndScrollTo("menu.projects")
             listOf("menu.projects", "menu.smallWorks", "menu.managers").forEach { tag ->
                 rule.onNodeWithTag("more.sheet").performScrollToNode(hasTestTag(tag))

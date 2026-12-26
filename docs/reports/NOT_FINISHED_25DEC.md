@@ -75,7 +75,6 @@ The worst come first: money, orders and things that can't be undone.
 | Page | What is missing or different | What to do meanwhile | Waits for |
 |---|---|---|---|
 | Tasks | Nothing can be added or changed without a signal; the iPhone sends it later (154) | Wait for a signal | Nobody: the rule |
-| Tasks | "Annual leave approvals" are in no clear order (843) | Look through all of them | Nobody: the same is missing on the website's rules (P790) |
 | Tasks | "New task" only on a job's own Tasks page, as on the iPhone; the website has it on both (154) | Open the job | Nobody |
 | New or Edit task | No box for a note under a checklist line; notes already there are shown (888) | Use the iPhone | Website (no request written yet) |
 | Completing a task | No date and time printed on the proof photo; only the iPhone does that (888) | The task shows when it was completed | Website (no request written yet) |

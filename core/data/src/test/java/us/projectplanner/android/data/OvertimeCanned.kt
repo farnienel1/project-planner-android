@@ -49,6 +49,15 @@ internal object OvertimeCanned {
     fun waiting(args: JsonArray) = JsonArray(args[0].jsonArray.filter { it.jsonObject["status"] == JsonPrimitive("pending") })
 
     /**
+     * `overtimeReportCheck` (1.194.2): a stand-in that only says how far the lists it was given had come. What makes a report out of
+     * date is asked of the packed rulebook in `OvertimeSendReturnReportWrappersTest`.
+     */
+    fun howFarRead(args: JsonArray): JsonElement {
+        val reads = args[0].jsonObject.getValue("reads").jsonObject.values.map { it.jsonPrimitive.content }
+        return JsonPrimitive(if ("failed" in reads) "unread" else if ("reading" in reads) "checking" else "upToDate")
+    }
+
+    /**
      * The words under a line (1.172.0, after the recording): stand-ins that only say which line and slot were asked about.
      * The real words are checked against the packed rulebook in `PayePagesRulesTest`.
      */

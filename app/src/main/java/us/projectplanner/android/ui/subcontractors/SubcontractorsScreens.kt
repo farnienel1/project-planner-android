@@ -119,6 +119,7 @@ import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
 import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import us.projectplanner.android.ui.people.TradeInventory
+import us.projectplanner.android.ui.session.PageSends
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
@@ -217,6 +218,7 @@ internal suspend fun firmDocumentsState(
 class SubcontractorsViewModel @Inject constructor(
     editor: SubcontractorDocumentEditor,
     private val firmEditing: SubcontractorFirmEditing,
+    sends: PageSends,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), ExpiryDays, StartsAgain, SaysWhatFailed {
     private val data = MutableStateFlow<WorkCatalogueData?>(null)
@@ -309,6 +311,7 @@ class SubcontractorsViewModel @Inject constructor(
             photoUnreadable = context.getString(R.string.upload_photo_unreadable),
         ),
         redraw = PhoneLogoRedraw(::pickFolder, shrinkPng = false),
+        sendScope = sends,
     )
 
     /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): a firm or an operative, else a document. */

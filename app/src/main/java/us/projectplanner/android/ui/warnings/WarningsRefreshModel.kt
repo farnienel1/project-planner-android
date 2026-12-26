@@ -22,6 +22,8 @@ class WarningsRefreshModel(
     private val online: () -> Boolean,
     /** Attaches the page's reads again and starts a new scan; null while the page may not show one. */
     private val rescan: () -> Scan?,
+    /** How long a refresh waits for the server: `WARNINGS_WEAK_SIGNAL_SECONDS`, as the page's own first wait. */
+    private val waitSeconds: suspend () -> Int?,
     private val say: suspend (WarningsMessageKind, WarningsUpdated?) -> Unit,
 ) {
     /** A new scan's answers as they come, its "loading" included, and the days it covers (null: no answer). */
@@ -37,8 +39,9 @@ class WarningsRefreshModel(
         try {
             // Offline nothing can be read from the server, so it never says "Updated" (known issue #281).
             if (!online()) return say(WarningsMessageKind.ONLINE_ONLY, null)
+            val seconds = waitSeconds() ?: return say(WarningsMessageKind.RULES_UNAVAILABLE, null)
             val scan = rescan() ?: return
-            val answer = withTimeoutOrNull(WAIT_MS) { scan.states.first { it is WarningsState.RulesUnavailable || it.fromServer() } }
+            val answer = withTimeoutOrNull(seconds * 1_000L) { scan.states.first { it is WarningsState.RulesUnavailable || it.fromServer() } }
             // The page itself says "Couldn't load the rules — try again" then.
             if (answer is WarningsState.RulesUnavailable) return
             if (answer !is WarningsState.Ready) return say(WarningsMessageKind.STILL_LOADING, null)
@@ -55,9 +58,4 @@ class WarningsRefreshModel(
     /** Every check has run, on the server's answer to every read. */
     private fun WarningsState.fromServer(): Boolean =
         this is WarningsState.Ready && waiting.isEmpty() && failedSources == 0 && !cacheOnly && !fromCache
-
-    companion object {
-        /** As long as the page waits for the server before it shows this phone's copy (iOS `WarningsWeakSignal.waitSeconds`). */
-        internal const val WAIT_MS = 10_000L
-    }
 }

@@ -82,9 +82,9 @@ jobs:
           sha256sum "$RULES_DIR"/*
       - name: Firebase CLI
         # Pinned; the emulators it downloads need Java 21. Don't move to firebase-tools 16 without setup-java 25:
-        # version 16 needs Java 25.
+        # version 16 needs Java 25. `--before` fixes the packages under it too: a new one npm did not serve yet stopped #463.
         run: |
-          npm install -g firebase-tools@15.39.0
+          npm install -g --before=2026-12-26T00:00:00Z firebase-tools@15.39.0
           firebase --version
       - name: Which test classes
         # Every core/data class named *EmulatorTest; the summary below checks each one ran.

@@ -101,6 +101,7 @@ import us.projectplanner.android.data.ClashCard
 import us.projectplanner.android.data.LeavePageTarget
 import us.projectplanner.android.data.ClashOverlap
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.WarningsWaitNote
 import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.components.EmptyCard
@@ -112,6 +113,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.StripeCard
 import us.projectplanner.android.ui.components.barButtonFontSize
+import us.projectplanner.android.ui.components.standingItem
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -127,6 +129,7 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
     val question by viewModel.question.collectAsStateWithLifecycle()
     val bookingNotice by viewModel.bookingNotice.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val waiting by viewModel.waiting.collectAsStateWithLifecycle()
     val ui = if (shown == visit) latest else WarningsUi.Loading
     // Not an admin or manager: the page closes (the menu does not offer it to them either).
     LaunchedEffect(ui) { if (ui == WarningsUi.Locked) onClose() }
@@ -154,6 +157,7 @@ fun WarningsScreen(session: Session, shared: SessionDataViewModel, viewModel: Wa
         bookingNotice = bookingNotice.takeIf { shown == visit },
         onBookingNoticeShown = viewModel::bookingNoticeShown,
         refreshing = refreshing,
+        waiting = waiting,
     )
 }
 
@@ -199,6 +203,7 @@ internal fun WarningsPage(
     bookingNotice: BookingEditRouting.Notice? = null,
     onBookingNoticeShown: (Long) -> Unit = {},
     refreshing: Boolean = false,
+    waiting: WarningsWaiting = WarningsWaiting(),
 ) {
     WarningsContent(
         ui,
@@ -219,6 +224,7 @@ internal fun WarningsPage(
         onBookingNoticeShown = onBookingNoticeShown,
         onRefresh = commands::refresh,
         refreshing = refreshing,
+        waiting = waiting,
     )
     question?.let { DismissQuestionSheet(it, onConfirm = commands::confirmDismiss, onKeep = commands::keepWarning) }
 }
@@ -251,9 +257,11 @@ internal fun WarningsContent(
     /** iOS `warnings.refresh`, on the bar for everyone who sees the page. */
     onRefresh: () -> Unit = {},
     refreshing: Boolean = false,
+    /** The rulebook's words while the scan has not finished, and its note (`warningsWaitNote`), which stands in place of "Last updated". */
+    waiting: WarningsWaiting = WarningsWaiting(),
 ) {
     val state: PageState<WarningsUi.Ready> = when (ui) {
-        is WarningsUi.Ready -> PageState.Ready(ui, ui.offline)
+        is WarningsUi.Ready -> PageState.Ready(ui, ui.offline && waiting.note == null)
         is WarningsUi.RulesUnavailable -> PageState.RulesUnavailable
         else -> PageState.Loading
     }
@@ -274,7 +282,7 @@ internal fun WarningsContent(
             barStays = true,
             headerStays = false,
             actions = {
-                RefreshButton(refreshing, onRefresh)
+                RefreshButton(refreshing, waiting.words?.refreshing, onRefresh)
                 if (onSettings != null) SettingsGear(onSettings)
             },
             // iOS `ppContentSheet()`: the page below the navy is a sheet with rounded top corners (owner ruling 16 Dec;
@@ -287,8 +295,10 @@ internal fun WarningsContent(
             },
         ) {
             if (ui == WarningsUi.Loading) {
-                item { WarningsLoading(refreshing) }
+                item { WarningsLoading(refreshing, waiting) }
             } else stateItems(state, "warnings", readOnlyOffline = true) { r ->
+                // iOS: the note above the saved list; with nothing in it the page waits as if nothing was saved.
+                standingItem { waiting.note?.takeIf { r.active.isNotEmpty() }?.let { WaitNote(it, Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) } }
                 // Checks whose rule had no answer are left out (as iOS), never guessed: the page says so.
                 if (r.skipped.isNotEmpty()) item { WarningsSkippedNote(r.skipped) }
                 if (r.waiting.isNotEmpty()) item { WarningsWaitingNote(r.waiting) }
@@ -297,7 +307,7 @@ internal fun WarningsContent(
                     // then the approved clashes.
                     // With checks that could not run, "No active warnings" would be a guess: only the note above.
                     // Nor from this phone's copy alone, or with a list that could not be read (Home's chip says "–" then).
-                    if (refreshing) item { WarningsLoading(scanning = true) }
+                    if (refreshing || (r.offline && waiting.note != null)) item { WarningsLoading(refreshing, waiting) }
                     // iOS `.incomplete`: the reason on the navy and nothing under it.
                     else if (r.notChecked != null) return@stateItems
                     else if (r.skipped.isEmpty() && r.waiting.isEmpty()) item { if (r.offline) WarningsNotKnown() else WarningsEmpty(r.words) }
@@ -580,7 +590,8 @@ private fun WarningsEmpty(words: WarningsWords?) {
 /**
  * Nothing active in what this phone has, but not every list has come from the server: never the tick and "No active
  * warnings". The iPhone keeps "Loading warnings…" until a scan of loaded data has run (`hasCompletedLiveDetection`); the
- * sentence is the one its Refresh says then (`warnings_still_loading`). P465 asks the rulebook for these words.
+ * sentence is the one its Refresh says then (`warnings_still_loading`): the rulebook has none for a phone that is offline or a list
+ * that could not be read (P465). Online and only the phone's copy so far: [WarningsLoading] with the rulebook's note.
  */
 @Composable
 private fun WarningsNotKnown() {
@@ -588,34 +599,48 @@ private fun WarningsNotKnown() {
 }
 
 /**
- * iOS `emptyState` while the scan has not answered: a large spinner, "Loading warnings…" (`.title3` rounded bold) and
- * "Warnings appear once bookings, people, annual leave and settings have loaded." (`.subheadline`, muted), centred.
- * "Scanning for warnings…" is said only while Refresh runs, as on the iPhone (known issue #281).
+ * iOS `emptyState` while the scan has not answered: a large spinner, `WARNINGS_LOADING_COPY`'s "Loading warnings…" (`.title3`
+ * rounded bold) and what it waits for (`.subheadline`, muted), centred, with the weak-signal note under them. "Scanning for
+ * warnings…" is said only while Refresh runs, as on the iPhone (known issue #281). Until the words have come the spinner is alone.
  */
 @Composable
-private fun WarningsLoading(scanning: Boolean) {
+private fun WarningsLoading(scanning: Boolean, waiting: WarningsWaiting) {
     Column(
         Modifier.fillMaxWidth().padding(top = 40.dp, bottom = 32.dp).padding(horizontal = 24.dp).testTag("warnings.scanning"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         CircularProgressIndicator(Modifier.padding(top = 32.dp).size(36.dp).testTag("warnings.loading"))
-        Text(stringResource(if (scanning) R.string.warnings_scanning else R.string.warnings_loading), fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
-        Text(stringResource(R.string.warnings_loading_detail), fontSize = 15.sp, lineHeight = 20.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
+        val words = waiting.words ?: return@Column
+        Text(if (scanning) words.refreshing else words.loading, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+        Text(words.body, fontSize = 15.sp, lineHeight = 20.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
+        waiting.note?.let { WaitNote(it) }
     }
 }
 
+/** `warningsWaitNote`: "Weak signal" in ink beside the amber triangle, anything else quiet (iOS `weakSignalNote`, `updatingNote`). */
+@Composable
+private fun WaitNote(note: WarningsWaitNote, modifier: Modifier = Modifier) {
+    val weak = note.kind == WEAK_SIGNAL
+    Row(modifier.semantics(mergeDescendants = true) {}.testTag("warnings.waitNote"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (weak) Icon(Icons.Rounded.Warning, contentDescription = null, tint = PPInk.Amber, modifier = Modifier.size(16.dp))
+        Text(note.text, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = if (weak) FontWeight.Medium else FontWeight.Normal, color = if (weak) PPInk.Ink else PPInk.Ink2)
+    }
+}
+
+/** [WarningsWaitNote.kind] of the note that has the triangle. */
+private const val WEAK_SIGNAL = "weakSignal"
+
 /**
  * iOS `warnings.refresh`: `arrow.clockwise` on the navy bar, left of the gear, "Refresh warnings" to TalkBack; a spinner
- * and no taps while [busy], when TalkBack also says "Scanning for warnings…".
+ * and no taps while [busy], when TalkBack also says "Scanning for warnings…" ([scanning]).
  */
 @Composable
-private fun RefreshButton(busy: Boolean, onClick: () -> Unit) {
+private fun RefreshButton(busy: Boolean, scanning: String?, onClick: () -> Unit) {
     val label = stringResource(R.string.warnings_refresh)
-    val scanning = stringResource(R.string.warnings_scanning)
     Box(
         Modifier.size(40.dp).clip(CircleShape).clickable(enabled = !busy, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label; if (busy) stateDescription = scanning }.testTag("warnings.refresh"),
+            .semantics { contentDescription = label; if (busy && scanning != null) stateDescription = scanning }.testTag("warnings.refresh"),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) CircularProgressIndicator(Modifier.size(18.dp).testTag("warnings.refresh.spinner"), strokeWidth = 2.dp, color = Color.White)

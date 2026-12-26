@@ -31,7 +31,8 @@ import us.projectplanner.android.ui.components.RowDivider
 
 /**
  * The list of who may take over while [picking], then the rulebook's question about [next] (`superAdminChangeQuestion`,
- * 1.188.0; iOS `changeSuperAdminPicker` and its alert), on Edit user and on Delete my account.
+ * 1.188.0; iOS `changeSuperAdminPicker` and its alert), on Edit user and on Delete my account, which also lists the members
+ * who can be made an administrator by the same press ([SuperAdminChange.promotable]; web `HandoverSuperAdminDialog`).
  */
 @Composable
 internal fun SuperAdminDialogs(change: SuperAdminChange?, picking: Boolean, next: SuperAdminSuccessor?, enabled: Boolean, actions: SuperAdminChoosing, tag: String) {
@@ -65,25 +66,34 @@ private fun SuperAdminPicker(change: SuperAdminChange, actions: SuperAdminChoosi
                 },
             ) {
                 if (change.successors.isEmpty()) item {
+                    if (change.promotable.isNotEmpty()) SectionTitle(stringResource(R.string.super_admin_pick_administrator))
                     Text(
                         change.emptyMessage, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = PPInk.Ink2,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp).testTag("$tag.empty"),
                     )
                 } else item {
-                    Card {
-                        change.successors.forEachIndexed { index, person ->
-                            if (index > 0) RowDivider(start = 14.dp)
-                            Column(
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { actions.pickSuperAdmin(person) }
-                                    .padding(horizontal = 14.dp, vertical = 11.dp).testTag("$tag.person.${person.id}"),
-                            ) {
-                                Text(person.shownName, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
-                                if (person.name.isNotEmpty()) Text(person.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                            }
-                        }
-                    }
+                    if (change.promotable.isNotEmpty()) SectionTitle(stringResource(R.string.super_admin_pick_administrator))
+                    PeopleToPick(change.successors, actions, tag)
+                }
+                if (change.promotable.isNotEmpty()) item {
+                    SectionTitle(stringResource(R.string.super_admin_pick_member))
+                    PeopleToPick(change.promotable, actions, tag)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PeopleToPick(people: List<SuperAdminSuccessor>, actions: SuperAdminChoosing, tag: String) = Card {
+    people.forEachIndexed { index, person ->
+        if (index > 0) RowDivider(start = 14.dp)
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { actions.pickSuperAdmin(person) }
+                .padding(horizontal = 14.dp, vertical = 11.dp).testTag("$tag.person.${person.id}"),
+        ) {
+            Text(person.shownName, style = MaterialTheme.typography.bodyLarge, color = PPInk.Ink)
+            if (person.name.isNotEmpty()) Text(person.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
 }

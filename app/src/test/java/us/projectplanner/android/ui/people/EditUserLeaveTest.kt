@@ -223,6 +223,7 @@ class EditUserLeaveTest {
         assertEquals(LeaveRemaining.AdjustmentsFailed, LeaveRemaining.of(engine, LeaveBalance.AdjustmentsFailed))
         assertEquals(LeaveRemaining.HolidaysMissing, LeaveRemaining.of(engine, LeaveBalance.HolidaysMissing))
         assertEquals(LeaveRemaining.LeaveNotRead, LeaveRemaining.of(engine, LeaveBalance.LeaveNotRead))
+        assertEquals(LeaveRemaining.DetailsNotRead("not loaded"), LeaveRemaining.of(engine, LeaveBalance.DetailsNotRead("not loaded")))
         assertEquals(LeaveRemaining.Counting, LeaveRemaining.of(engine, LeaveBalance.Loading))
     }
 

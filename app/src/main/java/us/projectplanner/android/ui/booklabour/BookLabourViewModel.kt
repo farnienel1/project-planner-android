@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.booklabour
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -79,7 +80,7 @@ class BookLabourViewModel @Inject constructor(
         val stillOpen = pageOpen.stateIn(scope, SharingStarted.Eagerly, true)
         val org = shared.organization(session)
         val sources = ScheduleSources(engine, org, shared.listener, session, scope, queue = outbox.entries)
-        val overview = DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, scope)
+        val overview = DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, scope, buildsOn = Dispatchers.Default)
         val days = if (selfBooking) (dayKeys + dayKey).distinct().sorted() else listOf(dayKey)
         val data = BookLabourData(engine, sources, overview, days.first(), selfBooking = selfBooking, bookDayKeys = days, focusedUserIds = focusedUserIds)
         need = { keys -> shared.need(NEED_OWNER, keys) }

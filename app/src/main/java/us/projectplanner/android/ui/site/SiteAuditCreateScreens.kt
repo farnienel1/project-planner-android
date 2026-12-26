@@ -93,6 +93,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -135,11 +136,13 @@ import us.projectplanner.android.data.SiteAuditSender
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.UploadSource
+import us.projectplanner.android.data.organizationInitials
 import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.siteAuditJob
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.NavyEyebrow
 import us.projectplanner.android.ui.components.PPCard
@@ -205,6 +208,11 @@ class SiteAuditCreateViewModel @Inject constructor(
     /** The submitted audit's PDF. */
     val report: StateFlow<SiteAuditReportController?> = _report
 
+    private val _initials = MutableStateFlow("")
+
+    /** The company's mark on the preview ([organizationInitials]); empty until it is known. */
+    val initials: StateFlow<String> = _initials
+
     /** Each submitted audit's state ([SiteAuditSender.states]). */
     val states: StateFlow<Map<String, SiteAuditSendState>> = sender.states
 
@@ -255,6 +263,9 @@ class SiteAuditCreateViewModel @Inject constructor(
             logoUrl = { organizationLogoUrl(shared.engine, shared.listener, session.organizationId, SiteAuditReportController.LOGO_TIMEOUT_MS) },
         )
         if (auditId != null) return made.apply { openSaved(auditId, kind.orEmpty(), filled) }
+        viewModelScope.launch {
+            organizationInitials(shared.engine, shared.listener, session.organizationId, session.organizationName, SiteAuditReportController.LOGO_TIMEOUT_MS)?.let { _initials.value = it }
+        }
         viewModelScope.launch {
             // A job this person may not add an audit on is left out, so they pick one of theirs instead.
             val job = if (jobId == null || kind == null || filled != null) null
@@ -362,6 +373,7 @@ fun SiteAuditCreateScreen(
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val smallWorks by viewModel.smallWorks.collectAsStateWithLifecycle()
     val states by viewModel.states.collectAsStateWithLifecycle()
+    val initials by viewModel.initials.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val noCamera = stringResource(R.string.pay_claims_no_camera)
     // The camera's file is kept across the activity being recreated while the camera is open.
@@ -464,6 +476,7 @@ fun SiteAuditCreateScreen(
             cancelShare = { maker?.cancelShare() },
         ),
         report = report,
+        initials = initials,
     )
 }
 
@@ -478,6 +491,7 @@ internal fun SiteAuditCreateContent(
     sending: SiteAuditSendState? = null,
     send: SiteAuditSendActions = SiteAuditSendActions(),
     report: SiteAuditReportUi = SiteAuditReportUi(),
+    initials: String = "",
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
     // iOS starts on Active, and keeps what was chosen for as long as the audit is open (`selectedProjectFilter`).
@@ -509,7 +523,7 @@ internal fun SiteAuditCreateContent(
                     SiteAuditStep.Items -> ItemsPage(ui, draft, actions, pickers)
                     else -> {
                         val kept = (if (draft.job?.kind == "smallWorks") smallWorks else projects) as? PageState.Ready
-                        PreviewPage(ui, draft, actions, client = draft.job?.let { kept?.value?.reportJobs?.get(it.id)?.text("clientName") })
+                        PreviewPage(ui, draft, actions, initials, client = draft.job?.let { kept?.value?.reportJobs?.get(it.id)?.text("clientName") })
                     }
                 }
             }
@@ -750,7 +764,9 @@ internal fun Chip(text: String, chosen: Boolean, tag: String, onClick: () -> Uni
 private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, pickers: SiteAuditPickers) {
     val rows = ui.rows
     PPPage(
-        title = stringResource(R.string.site_audit_items), tag = "siteAuditItems", onBack = { actions.back() }, barStays = true,
+        title = stringResource(R.string.site_audits_chip, stringResource(R.string.site_audit_items), rows.size), tag = "siteAuditItems", onBack = { actions.back() }, barStays = true,
+        // iOS: "General ›" in small letters over "Items · 3".
+        inlineOver = "${draft.type} ›",
         actions = {
             // iOS: a saved audit has no preview step, so Save is here.
             if (ui.opened != null) BarPill(stringResource(if (ui.submitting) R.string.own_saving else R.string.site_audit_save_item), "siteAuditItems.save", ui.canSubmit, onClick = actions::submit)
@@ -876,7 +892,7 @@ private fun ItemCard(number: Int, item: SiteAuditDraftItem, photo: File?, onClic
 @Composable
 private fun ItemPage(ui: SiteAuditCreateUi, item: SiteAuditDraftItem, actions: SiteAuditCreateActions, pickers: SiteAuditPickers) {
     PPPage(
-        title = stringResource(if (ui.itemIsNew) R.string.site_audit_new_item else R.string.site_audit_edit_item), tag = "siteAuditItem", onBack = null, barStays = true,
+        title = stringResource(R.string.site_audit_new_item), tag = "siteAuditItem", onBack = null, barStays = true,
         leading = { BarPill(stringResource(R.string.cancel), "siteAuditItem.cancel", onClick = actions::closeItem) },
         // iOS: Save is in the bar, across from Cancel (SiteAuditView.swift:2019).
         actions = { BarPill(stringResource(R.string.site_audit_save_item), "siteAuditItem.save", ui.canSaveItem, onClick = actions::saveItem) },
@@ -938,13 +954,13 @@ private fun ItemField(ui: SiteAuditCreateUi, name: String, value: String, hint: 
 // MARK: - Preview (iOS SiteAuditPreviewStepView)
 
 @Composable
-private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, client: String?) {
+private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, initials: String, client: String?) {
     // iOS keeps Edit and Submit at the foot of the screen (SiteAuditRevampViews.swift:723).
     val footStays = keepsMoreThanTheBar()
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) {
             PPPage(title = stringResource(R.string.site_audit_preview_title), tag = "siteAuditPreview", onBack = { actions.back() }) {
-                item { PreviewHero(draft, ui.dateText) }
+                item { PreviewHero(draft, ui.dateText, initials) }
                 item { SectionTitle(stringResource(R.string.site_audit_summary)) }
                 item {
                     PPCard(radius = 20.dp, tag = "siteAuditPreview.summary") {
@@ -973,17 +989,23 @@ private fun PreviewPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: S
     }
 }
 
-/** iOS `previewHero`: a navy card with the audit's type and title, then its job and day side by side (one under the other in large text). */
+/**
+ * iOS `previewHero`: a navy card with the audit's type and title and the company's [initials] in its corner, then its job and
+ * day side by side (one under the other in large text).
+ */
 @Composable
-private fun PreviewHero(draft: SiteAuditDraft, day: String) {
+private fun PreviewHero(draft: SiteAuditDraft, day: String, initials: String) {
     Column(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).ppNavyBackdrop().padding(18.dp).testTag("siteAuditPreview.hero"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            NavyEyebrow(stringResource(R.string.site_audit_report))
-            Text(draft.type, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.spokenAsHeading().testTag("siteAuditPreview.type"))
-            if (draft.customTitle.isNotBlank()) Text(draft.customTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                NavyEyebrow(stringResource(R.string.site_audit_report))
+                Text(draft.type, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = Color.White, modifier = Modifier.spokenAsHeading().testTag("siteAuditPreview.type"))
+                if (draft.customTitle.isNotBlank()) Text(draft.customTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPColor.OnNavySecondary)
+            }
+            if (initials.isNotEmpty()) CompanyMark(initials)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(PPColor.OnNavyStroke))
         val job = draft.job
@@ -994,6 +1016,23 @@ private fun PreviewHero(draft: SiteAuditDraft, day: String) {
         if (LocalDensity.current.fontScale <= SIDE_BY_SIDE_MAX_SCALE) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { facts.forEach { (name, value) -> HeroFact(name, value, Modifier.weight(1f)) } }
         } else facts.forEach { (name, value) -> HeroFact(name, value) }
+    }
+}
+
+/** iOS `orgBadge` (SiteAuditRevampViews.swift:798): 46 by 40, corners 12, on the blue gradient. Its letters shrink until they are whole. */
+@Composable
+private fun CompanyMark(initials: String) {
+    val shape = RoundedCornerShape(12.dp)
+    val spoken = stringResource(R.string.org_initials, initials)
+    Box(
+        Modifier.size(46.dp, 40.dp).clip(shape).background(PPFamily.Plan.gradient).border(0.5.dp, PPColor.OnNavyStroke, shape).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val size = if (initials.length >= 3) 10.sp else 11.sp
+        Text(
+            initials, fontSize = size, lineHeight = 1.2.em, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, autoSize = IosLineLimitShrink(size, minScale = 0.5f),
+            modifier = Modifier.testTag("siteAuditPreview.initials").semantics { contentDescription = spoken },
+        )
     }
 }
 
@@ -1077,6 +1116,9 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
     var asking by rememberSaveable { mutableStateOf(false) }
     val saved = state == SiteAuditSendState.Saved
     val busy = state is SiteAuditSendState.Uploading || state == SiteAuditSendState.Saving
+    val sent = if (changed) stringResource(R.string.site_audit_changes_saved) else siteAuditSendText(state)
+    // iOS "Saved · PDF ready", "Changes saved · PDF ready".
+    val words = if ((saved || changed) && report.made != null && report.notice == null && !report.preparing) stringResource(R.string.site_audit_pdf_ready, sent) else sent
     PPPage(
         title = stringResource(if (changed) R.string.site_audit_changed else R.string.site_audit_submitted), tag = "siteAuditSubmitted", onBack = onDone,
         subtitle = draft.job?.let { jobLine(it.jobNumber, it.siteName) },
@@ -1092,7 +1134,7 @@ private fun SubmittedPage(draft: SiteAuditDraft, state: SiteAuditSendState?, sen
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text(if (changed) stringResource(R.string.site_audit_changes_saved) else siteAuditSendText(state), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("siteAuditSubmitted.text"))
+                        Text(words, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("siteAuditSubmitted.text"))
                     }
                     if (state is SiteAuditSendState.NotSent) {
                         val why = if (state.rulesUnavailable) stringResource(R.string.engine_failed) else state.message?.let { stringResource(R.string.site_audit_last_error, it) }

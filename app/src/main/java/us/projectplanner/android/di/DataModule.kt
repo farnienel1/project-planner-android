@@ -87,6 +87,8 @@ import us.projectplanner.android.ui.tasks.TaskFilterStore
 import us.projectplanner.android.data.FirestorePersonTimesheetReads
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.DocumentReader
+import us.projectplanner.android.data.CompanyAccess
+import us.projectplanner.android.data.CompanyAccessReader
 import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceSharer
 import us.projectplanner.android.data.ComplianceZipper
@@ -197,6 +199,7 @@ import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.ReplaceQuestions
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.offline.ReplaySessionContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.File
 import android.util.Log
@@ -757,6 +760,7 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         auth: AuthRepository,
+        sessions: SessionRepository,
     ): SiteAuditSender = SiteAuditSender(
         engine, writer, reader, uploader, links, gate, connectivity.isOnline,
         store = SiteAuditDraftStore({ File(context.filesDir, "site-audit-drafts") }),
@@ -767,6 +771,9 @@ object DataModule {
         // The photo as the audit's own list numbers it, "#2 Loose hinge".
         photoUnreadable = { number, title ->
             context.getString(R.string.site_audit_item_number, number, title.ifBlank { context.getString(R.string.site_audit_untitled_item) }) + ": " + context.getString(R.string.personal_audit_photo_failed)
+        },
+        companyAccess = { owner ->
+            auth.user.first()?.takeIf { it.uid == owner.uid }?.let { CompanyAccessReader(reader, sessions::reopen).read(it, owner.organizationId) } ?: CompanyAccess.NotKnown
         },
     )
 

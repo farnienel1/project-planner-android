@@ -177,6 +177,22 @@ class LeaveTryAgainTest {
 
     private fun AnnualLeaveViewModel.ready() = ui.value as LeaveUi.Ready
 
+    /** Known issue #1163 (2): a day tapped on the Team calendar is open until the tab is left (iOS `teamSummaryDay`, the view's own). */
+    @Test fun aTeamDayIsNotOpenWhenTheTabIsVisitedAgain() = runTest(UnconfinedTestDispatcher()) {
+        val model = annualLeave(Reads(none))
+        model.show(LeavePage.Team)
+        model.teamDay.tap("2026-12-11")
+        assertEquals("2026-12-11", model.teamDay.day.value)
+        model.show(LeavePage.Mine)
+        model.show(LeavePage.Team)
+        assertEquals("the same visit: still open, as on the iPhone", "2026-12-11", model.teamDay.day.value)
+        model.startAgain()
+        assertEquals(null, model.teamDay.day.value)
+        model.teamDay.tap("2026-12-14")
+        model.teamDay.tap("2026-12-14")
+        assertEquals("tapped again it closes", null, model.teamDay.day.value)
+    }
+
     @Test fun annualLeaveAsksForItsBalanceAgain() = runTest(UnconfinedTestDispatcher()) {
         val reads = Reads(none)
         val model = annualLeave(reads)
