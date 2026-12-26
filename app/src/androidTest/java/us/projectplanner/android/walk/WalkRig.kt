@@ -364,9 +364,20 @@ abstract class WalkRig {
         }
     }
 
+    /**
+     * Taps what is tagged [tag]. While a page still fills in, what arrives above a button can move it off the list between the look
+     * and the tap: nothing was pressed then, so it is looked for and tapped again, as a person would. Twice more, then it is a fault.
+     */
     internal fun tap(tag: String, seconds: Int = 20) {
-        find(hasTestTag(tag), tag, seconds)
-        press(one(tag))
+        repeat(3) { go ->
+            find(hasTestTag(tag), tag, seconds)
+            try {
+                return press(one(tag))
+            } catch (moved: AssertionError) {
+                if (go == 2 || "no longer in the tree" !in moved.message.orEmpty()) throw moved
+                pass(1000)
+            }
+        }
     }
 
     /** Taps the last thing with exactly these words (a button in a dialog is above the page it covers), on the card tagged [inside] if one is named. */
