@@ -55,6 +55,11 @@ class OrganizationVisitorsTest {
             val level = if (role in setOf("admin", "manager", "operative")) role!! else if (source == "membership") "manager" else "operative"
             JsonObject(mapOf("level" to JsonPrimitive(level), "isSuperAdmin" to JsonPrimitive(false), "source" to JsonPrimitive(if (home) "users" else source)))
         },
+        // Each toggle as it is stored, the top one first.
+        "accountTypePermissions" to { a ->
+            val previous = a[1].jsonObject
+            JsonObject(listOf("materials", "projects").associateWith { previous[it] ?: (previous["permissions"] as? JsonObject)?.get(it) ?: JsonPrimitive(false) })
+        },
         "ORG_MEMBERSHIP_PERMISSION_KEYS" to { _ -> JsonArray(listOf("materials", "projects").map(::JsonPrimitive)) },
         "organizationLineManagerFields" to { a ->
             val home = a[0].jsonObject.getValue("user").jsonObject.text("organizationId")
@@ -450,11 +455,12 @@ class OrganizationVisitorsTest {
         listener.users.value = rows(ann)
         listener.organization.value = company("ann" to "admin", "sam" to "operative", "noco" to "operative")
         listener.person("sam").value = rows(sam)
-        listener.person("noco").value = rows(StoredDocument("noco", obj("role" to "manager")))
+        listener.person("noco").value = rows(StoredDocument("noco", JsonObject(obj("role" to "manager") + ("materials" to JsonPrimitive(true)))))
         runCurrent()
         assertEquals("with no company on the account the level is the one on this company's list (1.189.0)", listOf("ann admin null", "sam manager none", "noco operative none"), seen.last())
         assertEquals("a document that names no company is at home here", setOf("sam"), stored.last().visitingIds)
-        assertEquals("their session's membership", mapOf("sam" to JsonObject(mapOf("projects" to JsonPrimitive(false)))), stored.last().togglesHeld)
+        fun toggles(vararg of: Pair<String, Boolean>) = JsonObject(of.associate { (key, on) -> key to JsonPrimitive(on) })
+        assertEquals("their session's membership; the account that names no company", mapOf("sam" to toggles("projects" to false), "noco" to toggles("materials" to true, "projects" to false)), stored.last().togglesHeld)
     }
 
     // MARK: - 1.197.0 (§11, P950): whose account names no company
@@ -513,7 +519,8 @@ class OrganizationVisitorsTest {
 
     /** The signed-in person in a company their account does not name: read as stored, before the open company is filled in for them. */
     @Test fun theSignedInPersonsOwnAccountIsReadAsStored() = runTest {
-        for ((account, expected) in listOf(StoredDocument("sam", obj("role" to "admin")) to setOf("sam"), sam to emptySet())) {
+        val on = JsonObject(mapOf("projects" to JsonPrimitive(true)))
+        for ((account, expected) in listOf(StoredDocument("sam", JsonObject(obj("role" to "admin") + on)) to setOf("sam"), StoredDocument("sam", JsonObject(sam.data + on)) to emptySet())) {
             val visiting = session.copy(uid = "sam", otherCompany = OrganizationSessionInputs(obj("role" to "manager"), "operative", "ann", null))
             val stored = mutableListOf<StoredRoster>()
             val org = organization(session = visiting)
@@ -524,6 +531,9 @@ class OrganizationVisitorsTest {
             runCurrent()
             assertEquals("the row names the open company", JsonPrimitive("org-1"), stored.last().people().first { it.text("id") == "sam" }["organizationId"])
             assertEquals(expected, stored.last().namingNoCompany)
+            // The toggles kept by a change of user type: the account's where it names no company, else their membership's (none here).
+            val held = if (expected.isEmpty()) JsonObject(emptyMap()) else JsonObject(on + ("materials" to JsonPrimitive(false)))
+            assertEquals(mapOf("sam" to held), stored.last().togglesHeld)
             collecting.cancel()
         }
     }
@@ -578,7 +588,7 @@ class OrganizationVisitorsTest {
 
     /**
      * 1.195.0, step 5: for whoever may read it, the level and the toggles are the ones on their membership here; a role that names
-     * no level leaves both as this company's list has them.
+     * no level leaves the level as this company's list has it, with the toggles it holds.
      */
     @Test fun theirLevelAndTogglesAreTheirMemberships() = runTest {
         val rules = answers + mapOf<String, (JsonArray) -> JsonElement>(
@@ -597,18 +607,20 @@ class OrganizationVisitorsTest {
             }
         }
         listener.users.value = rows(ann)
-        listener.organization.value = company("ann" to "admin", "sam" to "operative", "kim" to "admin", "lee" to "admin")
+        listener.organization.value = company("ann" to "admin", "sam" to "operative", "kim" to "admin", "lee" to "admin", "noa" to "admin")
         listener.person("sam").value = rows(StoredDocument("sam", JsonObject(sam.data + ("projects" to JsonPrimitive(true)))))
         listener.person("kim").value = rows(StoredDocument("kim", sam.data))
         listener.person("lee").value = rows(StoredDocument("lee", sam.data))
+        listener.person("noa").value = rows(StoredDocument("noa", JsonObject(mapOf("role" to JsonPrimitive("operative"), "projects" to JsonPrimitive(true)))))
         listener.membership("sam").value = rows(StoredDocument("org-1", JsonObject(mapOf("role" to JsonPrimitive("manager"), "permissions" to JsonObject(mapOf("materials" to JsonPrimitive(true)))))))
         listener.membership("kim").value = rows(StoredDocument("org-1", JsonObject(mapOf("role" to JsonPrimitive("member"), "permissions" to JsonObject(mapOf("materials" to JsonPrimitive(true)))))))
         listener.lineManagers.value = rows()
         runCurrent()
-        assertEquals(listOf("sam manager true false", "kim admin false false", "lee admin false false"), seen.last())
-        // What each holds is kept beside it, for a change of user type: nothing where there is no membership.
+        assertEquals(listOf("sam manager true false", "kim admin true false", "lee admin false false", "noa admin false false"), seen.last())
+        // What each holds is kept beside it, for a change of user type: nothing where there is no membership, and the account's own
+        // where the account names no company.
         val held = JsonObject(mapOf("materials" to JsonPrimitive(true)))
-        assertEquals(mapOf("sam" to held, "kim" to held), stored.last().togglesHeld)
+        assertEquals(mapOf("sam" to held, "kim" to held, "noa" to JsonObject(mapOf("materials" to JsonPrimitive(false), "projects" to JsonPrimitive(true)))), stored.last().togglesHeld)
         listener.membership("sam").value = rows(StoredDocument("org-1", JsonObject(mapOf("role" to JsonPrimitive("manager"), "projects" to JsonPrimitive(false), "permissions" to held))))
         runCurrent()
         assertEquals("live", JsonObject(held + ("projects" to JsonPrimitive(false))), stored.last().togglesHeld["sam"])

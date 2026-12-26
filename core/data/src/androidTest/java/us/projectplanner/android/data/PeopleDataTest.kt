@@ -254,6 +254,17 @@ class PeopleDataTest {
         assertEquals(listOf(false, false, true, true, true, true), on(promoted, *keys))
         val (_, nothingHeld) = written("admin", "manager", null)
         assertEquals("none of her own company's, none by the level", listOf(false, false, false, false, true, false), on(nothingHeld, *keys))
+        // A membership whose role names no level: the one on this company's list, with the toggles it holds.
+        for (role in listOf("member", "")) {
+            val vi = engine.personHere("orgA", withVisitor().getValue("users/vi").single(), "admin", "ada", JsonObject(mapOf("role" to JsonPrimitive(role), "permissions" to toggles("timesheetSelfSign" to true))))!!.document.data
+            assertEquals(role, listOf("admin", "true", "true"), listOf("role", "timesheetSelfSign", "adminAccess").map { (vi[it] as JsonPrimitive).content })
+        }
+        // An account that names no company keeps its own (known issue #1618).
+        val account = JsonObject(withVisitor().getValue("users/vi").single().data - "organizationId" + toggles("weeklyReports" to false, "timesheetSelfSign" to true) + ("permissions" to toggles("operatives" to false, "projects" to true)))
+        val company = withMembers(mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "vi" to "admin"), "ada")
+        val noCompany = pages("ada", company + ("users/vi" to listOf(StoredDocument("vi", account))), config = JsonObject(emptyMap())).second.state("vi").first { it is EditUserState.Ready } as EditUserState.Ready
+        assertEquals("admin", noCompany.level)
+        assertEquals(listOf(false, false, true, true, true, false), on(engine.accountTypePermissions("manager", noCompany.beforeTypeChange)!!, *keys))
         // On the page itself an admin's are on, as before.
         assertEquals(JsonPrimitive(true), visitorsPage("ada", StoredDocument("orgA", JsonObject(mapOf("role" to JsonPrimitive("admin"), "permissions" to held)))).stored["weeklyReports"])
     }

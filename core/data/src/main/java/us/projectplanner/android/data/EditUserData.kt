@@ -242,7 +242,10 @@ sealed interface EditUserState {
         val payNotRead: String? = null,
         /** What the page shows filled in from the person's invitation, and does not have saved ([InvitationDetails.filledIn], 1.195.0). */
         val fromInvitation: InvitationFill? = null,
-        /** Of somebody whose own company is another one: the toggles their membership here holds, empty without one. Null: theirs are on the account. */
+        /**
+         * Of somebody whose account does not name this company: the toggles stored for them ([PersonHere.togglesHeld]), empty where
+         * their own company is another one and they have no membership here. Null: [stored] has them as they are stored.
+         */
         val togglesHeld: JsonObject? = null,
     ) : EditUserState {
         /** [stored] as Change user type takes them: with the toggles as they are stored, never as their level reads them ([holdingOnly]). */
@@ -611,7 +614,7 @@ class EditUserData(
             emailElsewhereMessage = emailElsewhere,
             canChangeOwnEmail = access.canEdit && isSelf && person.flag("ghost") != true,
             payNotRead = if (summary.payUnread == OtherCompanyPayUnread.Failed) engine.payNotReadMessage() ?: return unavailable else null,
-            togglesHeld = if (elsewhere) people.togglesHeld ?: JsonObject(emptyMap()) else null,
+            togglesHeld = people.togglesHeld ?: if (elsewhere) JsonObject(emptyMap()) else null,
         )
     }
 

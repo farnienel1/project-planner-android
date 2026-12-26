@@ -74,7 +74,7 @@ class AnchoredPeopleTest {
             (here.getValue(key) as JsonPrimitive).let { it.booleanOrNull ?: it.intOrNull ?: it.content }
         })
         assertEquals(JsonPrimitive(true), here.getValue("permissions").jsonObject["operativeMode"])
-        assertEquals(PersonHere(StoredDocument("wes", here), visiting = false), engine.personHere("org-1", StoredDocument("wes", wes), "operative", "ada"))
+        assertEquals(PersonHere(StoredDocument("wes", here), visiting = false), engine.personHere("org-1", StoredDocument("wes", wes), "operative", "ada")!!.copy(togglesHeld = null))
         val visitor = engine.personHere("org-1", StoredDocument("vi", JsonObject(stored("vi") + ("employmentType" to JsonPrimitive("paye")))), "operative", "ada")!!
         assertEquals("the type on their account is nobody's here, for their leave neither (1.195.0)", listOf(true, null, null), listOf(visitor.visiting, visitor.document.data["employmentType"], visitor.details))
     }
@@ -136,7 +136,8 @@ class AnchoredPeopleTest {
     /**
      * Their level and toggles are the ones their membership here holds, as on the live roster: the Weekly report, the Payrun
      * Snapshot and the notices took a visiting admin who signs their own timesheet for one who does not. Without a membership, or
-     * refused it, they are the ones of the level on this company's list.
+     * refused it, they are the ones of the level on this company's list. One whose role names no level keeps its toggles, at the
+     * level on that list.
      */
     @Test fun theTogglesAreTheirMembershipsHere() = runTest {
         val membership = "users/vi/orgMemberships/org-1"
@@ -150,9 +151,9 @@ class AnchoredPeopleTest {
             return listOf(vi["role"], vi["timesheetSelfSign"])
         }
         for (readsDetails in listOf(true, false)) {
-            for (on in listOf(true, false)) {
-                reads.documents[membership] = figuresObj("role" to "admin", "accountActive" to true, "permissions" to figuresObj("timesheetSelfSign" to on))
-                assertEquals(listOf(JsonPrimitive("admin"), JsonPrimitive(on)), signs(readsDetails))
+            for (on in listOf(true, false)) for (role in listOf("admin", "member", " ", null)) {
+                reads.documents[membership] = JsonObject(figuresObj("accountActive" to true, "permissions" to figuresObj("timesheetSelfSign" to on)) + listOfNotNull(role?.let { "role" to JsonPrimitive(it) }))
+                assertEquals("$role", listOf(JsonPrimitive("admin"), JsonPrimitive(on)), signs(readsDetails))
             }
             reads.documentFailures[membership] = "permission-denied"
             assertEquals("refused", listOf(JsonPrimitive("admin"), JsonPrimitive(false)), signs(readsDetails))
@@ -175,6 +176,25 @@ class AnchoredPeopleTest {
         assertEquals("the rest as it is", listOf("email", "organizationId", "isActive").map { here.document.data[it] }, listOf("email", "organizationId", "isActive").map { before[it] })
         assertEquals("without one", null, engine.personHere("org-1", vi, "manager", "ada")!!.togglesHeld)
         assertEquals("at home here", null, engine.personHere("org-2", vi, "manager", "ada", membership)!!.togglesHeld)
+    }
+
+    /**
+     * An account that names no company holds its own toggles, and Change user type keeps those (known issue #1618): not the ones an
+     * admin reads as on, nor what their membership here holds. The level is the one on this company's list.
+     */
+    @Test fun whatAnAccountWithNoCompanyHoldsIsKeptApartToo() = runTest {
+        val noa = StoredDocument("noa", figuresObj("email" to "noa@x.test", "role" to "operative", "timesheetSelfSign" to true, "permissions" to figuresObj("timesheetSelfSign" to false, "materials" to false)))
+        val membership = figuresObj("role" to "admin", "permissions" to figuresObj("materials" to true))
+        for (there in listOf(null, membership)) {
+            val here = engine.personHere("org-1", noa, "admin", "ada", there)!!
+            assertEquals("the page has them as their level reads them, as before", JsonPrimitive(false), here.document.data["timesheetSelfSign"])
+            val held = figuresObj("materials" to false, "timesheetSelfSign" to true, "adminAccess" to true, "manager" to true, "operativeMode" to false)
+            assertEquals(held, here.togglesHeld)
+            assertEquals(held + mapOf("email" to JsonPrimitive("noa@x.test"), "role" to JsonPrimitive("admin"), "isSuperAdmin" to JsonPrimitive(false), "permissions" to held), holdingOnly(here.document.data, here.togglesHeld!!).toMap())
+        }
+        val asked = engine.called("accountTypePermissions").last()
+        assertEquals(listOf("admin", "admin", "false"), listOf(asked[0], asked[1].jsonObject["role"], asked[1].jsonObject["isSuperAdmin"]).map { (it as JsonPrimitive).content })
+        assertEquals("never a guess", null, ReportEngine(*rosterAnswers).apply { answers -= "accountTypePermissions" }.personHere("org-1", noa, "admin", "ada"))
     }
 
     /** Not read: they are among those who could not be read, never on or off by a guess; and asked for again next time. */

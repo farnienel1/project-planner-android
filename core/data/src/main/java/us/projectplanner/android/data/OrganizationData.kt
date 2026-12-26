@@ -48,6 +48,7 @@ import us.projectplanner.android.rulebook.membershipTogglesHeld
 import us.projectplanner.android.rulebook.operativeOwnLeaveEnabled
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.formerLoginReadIds
+import us.projectplanner.android.rulebook.ownDocumentCountsIn
 import us.projectplanner.android.rulebook.ownReadIdsForAccount
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseClients
@@ -205,7 +206,7 @@ data class StoredRoster(
     val statusUnread: Map<String, StatusUnread> = emptyMap(),
     /** The ids of those whose account was read and names no company (RULEBOOK §11, 1.197.0), as stored: worked out again on every read. */
     val namingNoCompany: Set<String> = emptySet(),
-    /** By id, the toggles the membership here of each of [visitingIds] holds ([PersonHere.togglesHeld]), where one was read. */
+    /** By id, the toggles stored for each whose account does not name this company ([PersonHere.togglesHeld]), where they were read. */
     val togglesHeld: Map<String, JsonObject> = emptyMap(),
 ) {
     /** Everyone as a row with their `id`, and with `accountNamesNoCompany` for [namingNoCompany]: what [SuperAdminTransferring] and Change user type take. */
@@ -426,8 +427,11 @@ class OrganizationData(
      */
     private suspend fun here(person: StoredDocument, unlisted: UnlistedPeople, membership: JsonObject?): PersonHere? =
         if (person.id == session.uid && session.otherCompany != null) {
-            val held = session.otherCompany?.membership?.let { engine.membershipTogglesHeld(it) ?: return null }
-            engine.sessionUserDocument(session, person.data)?.let { PersonHere(StoredDocument(person.id, it), visiting = true, togglesHeld = held) }
+            engine.sessionUserDocument(session, person.data)?.let { here ->
+                val held = if (engine.ownDocumentCountsIn(org, person.data["organizationId"]) ?: return null) engine.togglesOnAccount(person.data, here, session.permissionLevel) ?: return null
+                else session.otherCompany?.membership?.let { engine.membershipTogglesHeld(it) ?: return null }
+                PersonHere(StoredDocument(person.id, here), visiting = true, togglesHeld = held)
+            }
         } else {
             engine.personHere(org, person, unlisted.roles[person.id], unlisted.creatorUserId, membership)
         }
