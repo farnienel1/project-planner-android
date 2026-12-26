@@ -406,6 +406,19 @@ class ToolboxIssueControllerTest {
         assertEquals(1, signed.size)
         assertNull(c.form.value)
         assertNull(c.outcome.value)
+        // More people for one already sent, from Sign-off tracking.
+        c.openAdd(sentRams)
+        c.togglePerson("u-ann")
+        c.send { }
+        assertEquals("I2", added.single().issueId)
+        assertNull(c.form.value)
+        assertNull(c.outcome.value)
+        // One that failed is a RAMS that was not sent, never "the talk".
+        c.openAdd(sentRams)
+        c.togglePerson("u-ann")
+        answer = { ToolboxIssueOutcome.Failed("") }
+        c.send { }
+        assertEquals(true, c.outcome.value?.rams)
     }
 
     @Test fun withoutTheRulesARamsIsNotSent() = runTest(UnconfinedTestDispatcher()) {
