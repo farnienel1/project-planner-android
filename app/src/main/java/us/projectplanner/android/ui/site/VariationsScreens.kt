@@ -180,6 +180,7 @@ class VariationsViewModel @Inject constructor(
         get() = _editor.flatMapLatest { it?.alert ?: flowOf(null) }.map { alert ->
             when {
                 alert == null || alert.about == VariationAlert.About.EDIT -> null
+                alert.about == VariationAlert.About.SAVED -> LateReason.Warning(alert.title, context.resources.variationErrorText(alert.error))
                 alert.error == VariationEditorError.Rules -> LateReason.NoRules(context.getString(alert.title))
                 else -> LateReason.Words(context.resources.variationErrorText(alert.error), context.getString(alert.title))
             }

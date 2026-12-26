@@ -162,6 +162,8 @@ class VariationTrackerViewModel @Inject constructor(
                 val words = said?.text
                 when {
                     said == null || said.tone == TrackerMessage.Tone.Ok -> null
+                    // Saved, but the job's log did not update.
+                    words != null && said.saved -> LateReason.Warning(R.string.variation_saved_title, words)
                     words != null -> LateReason.Words(words)
                     said.fallback == TrackerMessage.Fallback.NotSaved -> LateReason.Own(R.string.variation_tracker_not_unlocked)
                     said.fallback == TrackerMessage.Fallback.NoName -> LateReason.Own(R.string.variation_editor_no_name)

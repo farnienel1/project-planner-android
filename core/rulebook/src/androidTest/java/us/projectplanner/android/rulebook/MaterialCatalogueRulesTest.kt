@@ -64,6 +64,19 @@ class MaterialCatalogueRulesTest {
         assertEquals(JsonObject(emptyMap()), (engine.materialCatalogueItemWriteFields(stored, engine.materialCatalogueItemFields(same)!!) as JsonObject)["set"])
     }
 
+    /** A drum of 100 m stored under a sheet that opened it as "Each" and makes it a box of 20: the old length goes with it. */
+    @Test fun aQuantityIsWrittenAsAWhole() = runTest {
+        val quantity = engine.materialCatalogueQuantityFields()!!
+        assertEquals(setOf("orderUnit", "contentAmount", "contentMeasure", "defaultUnit", "length", "sizeOrLength", "lengthUnit"), quantity)
+        suspend fun fields(change: String) = engine.materialCatalogueItemFields(JsonObject(cable - "createdByUserId" - "createdByName" + obj(change)))!!
+        val opened = fields("""{"orderUnit":"Each","contentAmount":null,"contentMeasure":null}""")
+        val stored = fields("""{"contentAmount":"100"}""")
+        val box = fields("""{"orderUnit":"Box","contentAmount":"20","contentMeasure":"pcs"}""")
+        val write = engine.materialCatalogueItemWriteFields(JsonObject(opened - quantity + stored.filterKeys { it in quantity }), box) as JsonObject
+        assertEquals(obj("""{"orderUnit":"Box","contentAmount":20,"contentMeasure":"pcs","defaultUnit":"Box"}"""), write["set"])
+        assertEquals(setOf("length", "sizeOrLength", "lengthUnit"), write.getValue("remove").jsonArray.map { it.jsonPrimitive.content }.toSet())
+    }
+
     @Test fun whatIsInOne() = runTest {
         assertNull(engine.materialContentError("50", "m", "Drum")!!.value)
         assertNull(engine.materialContentError("", "m", "Drum")!!.value)

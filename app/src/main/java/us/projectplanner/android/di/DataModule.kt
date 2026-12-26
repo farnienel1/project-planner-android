@@ -524,7 +524,8 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         notices: VariationNotices,
-    ): VariationEditor = VariationEditor(engine, writer, reader, gate, connectivity.isOnline, notices)
+        reads: UserDeleteReads,
+    ): VariationEditor = VariationEditor(engine, writer, reader, reads, gate, connectivity.isOnline, notices)
 
     /**
      * Changing a job's deadlines (parity A43, RULEBOOK §23; iOS `ProjectDeadlinesView.persistDeadlines`): one transaction
@@ -1068,6 +1069,7 @@ object DataModule {
         gate: OfflineGate,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
+        lateRefusals: LateRefusals,
     ): JobEditor = JobEditor(
         engine = engine,
         writer = writer,
@@ -1075,6 +1077,8 @@ object DataModule {
         online = connectivity.isOnline,
         notices = notices,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        // The form has closed by then: "Change not saved" over the app.
+        lateRefused = lateRefusals::refusedFor,
     )
 
     /**

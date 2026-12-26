@@ -206,6 +206,43 @@ class MaterialCatalogueEditorTest {
         assertFalse("materialContentError" in engine.asked)
     }
 
+    /** Known issue #1583: somebody saved a brand and a code while the sheet was open. Only the name is this person's, so theirs stay. */
+    @Test fun whatAColleagueSavedMeanwhileStays() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val now = JsonObject(stored + mapOf("brand" to JsonPrimitive("Prysmian"), "productCode" to JsonPrimitive("C1")))
+        val reader = FakeReader(DocumentRead.Found(plain(now) as Map<String, Any?>, fromCache = false))
+        val result = editor(engine, sink, reader).update(session(), "id1", cable.copy(name = "Cable 2.5mm"), opened = cable)
+        assertEquals(engine.missed.toString(), CatalogueSave.Saved, result)
+        assertEquals(setOf("name", "updatedBy", "updatedFrom", "updatedAt"), sink.written.single().second.keys)
+        assertEquals("nothing of theirs is put back", CatalogueSave.NothingToSave, editor(engine, sink, reader).update(session(), "id1", cable, opened = cable))
+        assertEquals(1, sink.written.size)
+    }
+
+    /**
+     * The quantity is one thing in seven fields. Ben made this "Each" a drum of 100 m while Ann's sheet was open; her box of 20 is
+     * saved whole, so none of Ben's length is left beside it ("Box, 100 m").
+     */
+    @Test fun aChangedQuantityTakesTheWholeOfAColleaguesAway() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val reader = FakeReader(DocumentRead.Found(plain(canned["refs"]!!.jsonObject["drumOf100m"]!!) as Map<String, Any?>, fromCache = false))
+        val each = CatalogueItemInput(name = "Cable")
+        val box = each.copy(orderUnit = "Box", contentAmount = "20", contentMeasure = "pcs")
+        assertEquals(engine.missed.toString(), CatalogueSave.Saved, editor(engine, sink, reader).update(session(), "id1", box, opened = each))
+        assertEquals(
+            mapOf(
+                "orderUnit" to "Box", "contentAmount" to 20L, "contentMeasure" to "pcs", "defaultUnit" to "Box",
+                "length" to "DELETE", "sizeOrLength" to "DELETE", "lengthUnit" to "DELETE",
+                "updatedBy" to "u1", "updatedFrom" to "android", "updatedAt" to "SERVER_TIME",
+            ),
+            sink.written.single().second,
+        )
+        val silent = FakeSink()
+        assertEquals(CatalogueSave.RulesUnavailable, editor(engine(silent = setOf("MATERIAL_CATALOGUE_QUANTITY_WRITE_GROUP")), silent, reader).update(session(), "id1", box, opened = each))
+        assertTrue(silent.written.isEmpty())
+    }
+
     @Test fun anUnchangedEditWritesNothing() = runTest {
         val sink = FakeSink()
         assertEquals(CatalogueSave.NothingToSave, editor(engine(), sink).update(session(), "id1", cable, opened = cable))

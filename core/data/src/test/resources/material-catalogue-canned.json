@@ -1,6 +1,6 @@
 {
  "rulebook": "1.122.2",
- "note": "Produced with node from the packed canonical-business.js: each call is a function, its exact arguments and the rulebook answer (constants have no arguments). MATERIAL_CATALOGUE_CSV_LIMIT_TEXT was added with 1.132.0.",
+ "note": "Produced with node from the packed canonical-business.js: each call is a function, its exact arguments and the rulebook answer (constants have no arguments). MATERIAL_CATALOGUE_CSV_LIMIT_TEXT was added with 1.132.0. The answers about a quantity somebody else changed meanwhile (`drumOf100m`) came from web's `lib/canonical` at 1.197.0.",
  "refs": {
   "stored": {
    "id": "id1",
@@ -74,7 +74,20 @@
     "createdByName": "",
     "updatedAtMs": null
    }
-  ]
+  ],
+  "drumOf100m": {
+   "id": "id1",
+   "name": "Cable",
+   "brand": "",
+   "orderUnit": "Drum",
+   "contentAmount": 100,
+   "contentMeasure": "m",
+   "defaultUnit": "Drum",
+   "length": "100",
+   "sizeOrLength": "100",
+   "lengthUnit": "M",
+   "category": "Other"
+  }
  },
  "calls": [
   {
@@ -338,8 +351,8 @@
      "sizeOrLength": "50",
      "lengthUnit": "M",
      "category": "Other",
-     "createdByUserId": "u1",
-     "createdByName": "Admin"
+     "productCode": null,
+     "size": null
     },
     {
      "id": "id1",
@@ -410,8 +423,8 @@
      "sizeOrLength": "50",
      "lengthUnit": "M",
      "category": "Other",
-     "createdByUserId": "u1",
-     "createdByName": "Admin"
+     "productCode": null,
+     "size": null
     },
     {
      "id": "id1",
@@ -867,6 +880,182 @@
     "plum"
    ],
    "answer": []
+  },
+  {
+   "function": "MATERIAL_CATALOGUE_QUANTITY_WRITE_GROUP",
+   "args": [],
+   "answer": [
+    "orderUnit",
+    "contentAmount",
+    "contentMeasure",
+    "defaultUnit",
+    "length",
+    "sizeOrLength",
+    "lengthUnit"
+   ]
+  },
+  {
+   "function": "materialContentError",
+   "args": [
+    "20",
+    "pcs",
+    "Box"
+   ],
+   "answer": null
+  },
+  {
+   "function": "materialCatalogueItemFields",
+   "args": [
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "productCode": "",
+     "orderUnit": "Each",
+     "contentAmount": null,
+     "contentMeasure": null,
+     "size": "",
+     "category": ""
+    }
+   ],
+   "answer": {
+    "id": "id1",
+    "name": "Cable",
+    "brand": "",
+    "orderUnit": "Each",
+    "contentAmount": null,
+    "contentMeasure": null,
+    "defaultUnit": "Number",
+    "length": null,
+    "sizeOrLength": null,
+    "lengthUnit": null,
+    "category": "Other",
+    "productCode": null,
+    "size": null
+   }
+  },
+  {
+   "function": "materialCatalogueItemFields",
+   "args": [
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "productCode": "",
+     "orderUnit": "Box",
+     "contentAmount": "20",
+     "contentMeasure": "pcs",
+     "size": "",
+     "category": ""
+    }
+   ],
+   "answer": {
+    "id": "id1",
+    "name": "Cable",
+    "brand": "",
+    "orderUnit": "Box",
+    "contentAmount": 20,
+    "contentMeasure": "pcs",
+    "defaultUnit": "Box",
+    "length": null,
+    "sizeOrLength": null,
+    "lengthUnit": null,
+    "category": "Other",
+    "productCode": null,
+    "size": null
+   }
+  },
+  {
+   "function": "materialCatalogueItemWriteFields",
+   "args": [
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "orderUnit": "Each",
+     "contentAmount": null,
+     "contentMeasure": null,
+     "defaultUnit": "Number",
+     "length": null,
+     "sizeOrLength": null,
+     "lengthUnit": null,
+     "category": "Other",
+     "productCode": null,
+     "size": null
+    },
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "orderUnit": "Box",
+     "contentAmount": 20,
+     "contentMeasure": "pcs",
+     "defaultUnit": "Box",
+     "length": null,
+     "sizeOrLength": null,
+     "lengthUnit": null,
+     "category": "Other",
+     "productCode": null,
+     "size": null
+    }
+   ],
+   "answer": {
+    "set": {
+     "orderUnit": "Box",
+     "contentAmount": 20,
+     "contentMeasure": "pcs",
+     "defaultUnit": "Box"
+    },
+    "remove": []
+   }
+  },
+  {
+   "function": "materialCatalogueItemWriteFields",
+   "args": [
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "category": "Other",
+     "productCode": null,
+     "size": null,
+     "orderUnit": "Drum",
+     "contentAmount": 100,
+     "contentMeasure": "m",
+     "defaultUnit": "Drum",
+     "length": "100",
+     "sizeOrLength": "100",
+     "lengthUnit": "M"
+    },
+    {
+     "id": "id1",
+     "name": "Cable",
+     "brand": "",
+     "orderUnit": "Box",
+     "contentAmount": 20,
+     "contentMeasure": "pcs",
+     "defaultUnit": "Box",
+     "length": null,
+     "sizeOrLength": null,
+     "lengthUnit": null,
+     "category": "Other",
+     "productCode": null,
+     "size": null
+    }
+   ],
+   "answer": {
+    "set": {
+     "orderUnit": "Box",
+     "contentAmount": 20,
+     "contentMeasure": "pcs",
+     "defaultUnit": "Box"
+    },
+    "remove": [
+     "length",
+     "sizeOrLength",
+     "lengthUnit"
+    ]
+   }
   }
  ]
 }

@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,6 +22,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -129,6 +131,9 @@ class JobEditorTest {
     /** The notices handed on after a create. */
     private val told = mutableListOf<JobCreatedNotice>()
 
+    /** What was said over the app of a save refused after its form had closed. */
+    private val late = mutableListOf<LateReason>()
+
     private fun TestScope.editor(engine: RulebookEngine, sink: FakeSink, online: Boolean = true) = JobEditor(
         engine = engine,
         writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
@@ -136,10 +141,53 @@ class JobEditorTest {
         online = MutableStateFlow(online),
         notices = JobCreatedNotices { notice -> told += notice; NoticeReport(written = 1) },
         scope = backgroundScope,
+        lateRefused = { who, why -> assertEquals(session, who); late += why },
         newId = { "NEW-ID" },
         // 1 Dec 2026, 09:30 UTC: the create instant (`nowIso`).
         nowMs = { 1796117400000L },
     )
+
+    /** [Canned], with the writer's own questions about a refusal answered. */
+    private class Answering(calls: List<JsonObject>) : RulebookEngine by Canned(calls) {
+        private val rules = Canned(calls)
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+            rules.call(function, args, memo).takeIf { it is RuleAnswer.Value } ?: cannedWriteRules[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned: $function")
+    }
+
+    private fun assertPending(outcome: JobSaveOutcome) = assertTrue("$outcome", outcome is JobSaveOutcome.PendingSync)
+
+    /** Known issue #1580: no answer in 15 seconds, so the form closed; then the server refuses. */
+    @Test fun aNewJobRefusedAfterItsFormClosedIsSaid() = runTest {
+        for (code in listOf("permission-denied", "aborted")) {
+            late.clear()
+            val sink = FakeSink().apply { answerAtOnce = null }
+            assertPending(editor(Answering(canned), sink).save(session, context(), newProject))
+            assertEquals("nothing is said while it may still go through", emptyList<LateReason>(), late)
+            sink.finish!!(Refusal(code))
+            runCurrent()
+            val said = late.single() as LateReason.Words
+            assertEquals("Kings Road", said.about)
+            assertTrue(said.text, said.text.isNotBlank())
+            assertTrue("nobody is told of a job that is not there", told.isEmpty())
+        }
+    }
+
+    @Test fun aNewJobConfirmedLateSaysNothing() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        assertPending(editor(Answering(canned), sink).save(session, context(), newProject))
+        sink.finish!!(null)
+        runCurrent()
+        assertEquals(emptyList<LateReason>(), late)
+        assertEquals("the admins are told", 1, told.size)
+    }
+
+    @Test fun anEditRefusedAfterItsFormClosedIsSaid() = runTest {
+        val sink = FakeSink().apply { answerAtOnce = null }
+        assertPending(editor(Answering(canned), sink).save(session, context(stored), opened.copy(jobNumber = "C647", townCity = "Chelsea")))
+        sink.finish!!(Refusal("permission-denied"))
+        runCurrent()
+        assertEquals("Lancelot Place", (late.single() as LateReason.Words).about)
+    }
 
     @Test fun aNewProjectIsWrittenWholeAsTheRulebookBuildsIt() = runTest {
         val engine = Canned(canned)

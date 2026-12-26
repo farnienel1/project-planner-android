@@ -44,6 +44,7 @@ class VariationRenumberingTest {
     private val pinned = "Submitted and closed variations keep their numbers. They cannot be moved."
     private val gone = "This variation was removed or has not loaded yet. Reload and try again."
     private val offline = "Connect to the internet to change this"
+    private val copyFailed = "The copy older iPhone builds read did not all update — save again."
 
     private val asked = mutableMapOf<String, MutableList<JsonArray>>()
 
@@ -84,8 +85,9 @@ class VariationRenumberingTest {
         "variationRenumberWriteFields" to { a -> obj("set" to renumberSet(a[0].jsonObject)) },
         "variationRenumberSavedMessage" to { a ->
             val rows = a[0].jsonArray.map { it.jsonObject }
-            JsonPrimitive(if (rows.isEmpty()) "Order saved. No numbers changed." else "Saved: " + rows.joinToString { "${it["from"].string()} → ${it["to"].string()}" } + ".")
+            JsonPrimitive((if (rows.isEmpty()) "Order saved. No numbers changed." else "Saved: " + rows.joinToString { "${it["from"].string()} → ${it["to"].string()}" } + ".") + if (a.getOrNull(1).string() == "true") " $copyFailed" else "")
         },
+        "VARIATION_RENUMBER_COPIES_FAILED_TEXT" to { _ -> JsonPrimitive(copyFailed) },
         "variationRenumberFailedMessage" to { a -> JsonPrimitive(if (a[0].string().isNullOrBlank()) "Nothing was renumbered." else "Nothing was renumbered: ${a[0].string()}") },
         "variationReopenedMessage" to { a -> JsonPrimitive("${a[0].string()} is open again. Drag it to its new place.") },
         "variationTrackerWriteFields" to { _ -> value("""{"set":{"version":5},"remove":["lockedByUid"]}""") },
@@ -339,6 +341,69 @@ class VariationRenumberingTest {
         assertEquals(TrackerChange.NotSaved("Nothing was renumbered: The connection was lost."), renumbering(reads = Reads("internal")).saveOrder(base, listOf("v3", "v2")))
         assertEquals(TrackerChange.NotSaved(offline), renumbering(reads = Reads("unavailable")).saveOrder(base, listOf("v3", "v2")))
         nothingWritten()
+    }
+
+    // MARK: - A job's log with no room left (known issue #1582)
+
+    private val logPath = "$org/settings/variations_j1"
+
+    private fun logFull() {
+        sink.docs[logPath] = JsonObject(sink.docs.getValue(logPath) + ("updatedAt" to JsonPrimitive(5)))
+        sink.transactionErrors += Refusal("invalid-argument")
+    }
+
+    @Test fun aFullLogStopsNoNewOrder() = runTest {
+        logFull()
+        assertEquals(TrackerChange.Saved("Saved: VO-003 → VO-002, VO-002 → VO-003. $copyFailed", copiesFailed = true), renumbering().saveOrder(base, listOf("v3", "v2")))
+        val updates = sink.committedUpdates.toMap()
+        assertEquals(setOf("$org/variations/v2", "$org/variations/v3", "$org/settings/variationItem_v2", logPath, trackerPath), updates.keys)
+        assertEquals("no entry, only when it was last saved", mapOf("updatedAt" to "SERVER_TIME"), updates[logPath])
+        assertEquals("VO-003", updates.getValue("$org/variations/v2")["voNumber"])
+        assertEquals("told once", listOf(job), told)
+    }
+
+    @Test fun aFullLogStopsNoTypedNumber() = runTest {
+        logFull()
+        assertEquals(TrackerChange.Saved("Saved: VO-002 → VO-009. $copyFailed", copiesFailed = true), renumbering().changeNumber(base, "v2", "9", confirmed = false))
+        assertEquals(mapOf("updatedAt" to "SERVER_TIME"), sink.committedUpdates.toMap()[logPath])
+        assertEquals("VO-009", sink.committedUpdates.toMap().getValue("$org/variations/v2")["voNumber"])
+        assertEquals(listOf(job), told)
+    }
+
+    /** What a full log cannot tell the second run, the job's variations read again do. */
+    @Test fun oneAddedBetweenTheTwoRunsStopsTheSave() = runTest {
+        logFull()
+        sink.beforeTransaction = { run -> if (run == 2) sink.docs["$org/variations/v4"] = row("v4", "VO-004", "open", 4) }
+        assertEquals(TrackerChange.NotSaved(stale), renumbering().saveOrder(base, listOf("v3", "v2")))
+        nothingWritten()
+    }
+
+    /** A clash with a save that is not in the log either: the job's variations are asked for again each time the save runs. */
+    @Test fun oneAddedWhileASaveWithoutItsLogRunsAgainStopsIt() = runTest {
+        logFull()
+        sink.clashes = 1
+        sink.beforeTransaction = { run -> if (run == 3) sink.docs["$org/variations/v4"] = row("v4", "VO-004", "open", 4) }
+        assertEquals(TrackerChange.NotSaved(stale), renumbering().saveOrder(base, listOf("v3", "v2")))
+        assertEquals(3, sink.transactionRuns)
+        nothingWritten()
+    }
+
+    @Test fun aNumberTakenWhileASaveWithoutItsLogRunsAgainIsRefused() = runTest {
+        logFull()
+        sink.clashes = 1
+        answers["variationNumberChangeChoice"] = { a ->
+            val taken = a[0].jsonObject["variations"]!!.jsonArray.any { it.jsonObject.text("voNumber") == "VO-009" }
+            if (taken) value("""{"ok":false,"message":"VO-009 is already used."}""") else value("""{"ok":true,"number":"VO-009","needsConfirm":null}""")
+        }
+        sink.beforeTransaction = { run -> if (run == 3) sink.docs["$org/variations/v4"] = row("v4", "VO-009", "open", 4) }
+        assertEquals(TrackerChange.NotSaved("VO-009 is already used."), renumbering().changeNumber(base, "v2", "9", confirmed = false))
+        assertEquals(3, sink.transactionRuns)
+        nothingWritten()
+    }
+
+    @Test fun aFullLogStopsNoReopen() = runTest {
+        reopened = VariationSave.Saved("v1", copyFailed)
+        assertEquals(TrackerChange.Saved("VO-001 is open again. Drag it to its new place. $copyFailed", copiesFailed = true), actions().reopen(pinnedRow))
     }
 
     @Test fun withoutTheRulesNoOrderIsWritten() = runTest {

@@ -128,6 +128,13 @@ class VariationTrackerControllerTest {
         assertEquals(TrackerMessage("VO-001 is open again.", TrackerMessage.Tone.Ok), c.message.value)
     }
 
+    /** Known issue #1582: saved, but not into the job's log. Said in amber, as on the iPhone and the website. */
+    @Test fun aSaveWithoutItsLogIsAWarning() = test { c ->
+        saving.answer = TrackerChange.Saved("VO-001 is open again. The copy did not update.", copiesFailed = true)
+        c.reopen(v1)
+        assertEquals(TrackerMessage("VO-001 is open again. The copy did not update.", TrackerMessage.Tone.Warn, saved = true), c.message.value)
+    }
+
     @Test fun oneOpenAgainAlreadyIsNotReopened() = test { c ->
         c.showPinned(v1, mayReopen = true)
         c.setTracker(tracker(listOf(v1.copy(pinned = false, status = "open"), v2, v3)))

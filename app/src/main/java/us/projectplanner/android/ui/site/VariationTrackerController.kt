@@ -20,13 +20,14 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 
 /**
  * A banner under the info card (iOS `TrackerMessage`). [text] null is worded by the screen ([fallback]). [reopen]: the
- * Submitted or Closed row its Reopen button opens again.
+ * Submitted or Closed row its Reopen button opens again. [saved]: a warning about a change that did go through.
  */
 internal data class TrackerMessage(
     val text: String?,
     val tone: Tone,
     val fallback: Fallback = Fallback.RulesUnavailable,
     val reopen: VariationTrackerRow? = null,
+    val saved: Boolean = false,
 ) {
     enum class Tone { Ok, Warn, Locked }
 
@@ -191,7 +192,7 @@ internal class VariationTrackerController(private val scope: CoroutineScope, pri
     }
 
     private fun words(result: TrackerChange): TrackerMessage? = when (result) {
-        is TrackerChange.Saved -> TrackerMessage(result.message, TrackerMessage.Tone.Ok)
+        is TrackerChange.Saved -> TrackerMessage(result.message, if (result.copiesFailed) TrackerMessage.Tone.Warn else TrackerMessage.Tone.Ok, saved = result.copiesFailed)
         is TrackerChange.NotSaved -> TrackerMessage(result.message, if (result.pinned) TrackerMessage.Tone.Locked else TrackerMessage.Tone.Warn)
         TrackerChange.NoName -> TrackerMessage(null, TrackerMessage.Tone.Warn, TrackerMessage.Fallback.NoName)
         TrackerChange.RulesUnavailable -> TrackerMessage(null, TrackerMessage.Tone.Warn)
