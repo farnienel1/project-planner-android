@@ -132,6 +132,8 @@ class WeeklyReportGeneratorTest {
     private fun withVi() = ReportWorld().apply {
         organization.value = rows(figuresObj("name" to "Raccord", "creatorUserId" to "ada", "members" to figuresObj("ada" to "admin", "ollie" to "operative", "vi" to "operative")))
         reads.documents["users/vi"] = figuresObj("email" to "vi@x.test", "firstName" to "Vi", "surname" to "Visitor", "organizationId" to "org-2", "role" to "admin", "adminAccess" to true, "isActive" to false, "dayRate" to 999)
+        // Off in their own company, on in this one (1.191.0).
+        reads.documents["users/vi/orgMemberships/org-1"] = figuresObj("role" to "operative", "accountActive" to true)
         reads.collections["${ReportWorld.ORG}/payProfiles"] = listOf(profile, StoredDocument("vi", figuresObj("dayRate" to 300)))
         reads.collections["${ReportWorld.ORG}/settings?userId=vi"] = listOf(StoredDocument("timesheet_vi_1", figuresObj("userId" to "vi")))
         // The rule's own question: everyone it is given.
@@ -143,10 +145,12 @@ class WeeklyReportGeneratorTest {
     @Test fun somebodyWhoOpenedTheirOtherCompanyLastIsInTheReport() = runTest {
         val world = withVi()
         assertTrue(world.generate() is WeeklyReportResult.Ready)
-        // Read by id, once; Ollie and Ada, whom the list holds, are not.
-        assertEquals(listOf("users/vi"), world.reads.asked.filter { it.startsWith("users/") })
+        // Read by id, once, and their membership here; Ollie and Ada, whom the list holds, are not.
+        assertEquals(listOf("users/vi", "users/vi/orgMemberships/org-1"), world.reads.asked.filter { it.startsWith("users/") })
         val sheets = world.engine.input("weeklyReportTimesheetInputs")
         assertTrue("timesheet_vi_1" in sheets.ids("storedSheets"))
+        // Whose own company is another one is said to the rule that names the sheets nobody has signed (1.191.0, known issue #594).
+        assertEquals(listOf(null, null, JsonPrimitive(true)), sheets.getValue("users").jsonArray.map { it.jsonObject["otherCompanyPerson"] })
         val figures = world.engine.input("weeklyReportFigures")
         assertEquals(listOf("ollie", "ada", "vi"), figures.ids("users"))
         // This company's level and pay profile; everything else as stored, as web and iPhone.
@@ -155,7 +159,7 @@ class WeeklyReportGeneratorTest {
         assertEquals(JsonPrimitive(false), vi["adminAccess"])
         assertEquals(JsonPrimitive(300), vi["dayRate"])
         assertEquals(JsonPrimitive("org-2"), vi["organizationId"])
-        assertEquals(JsonPrimitive(false), vi["isActive"])
+        assertEquals("their status here", JsonPrimitive(true), vi["isActive"])
         val asked = world.engine.input("organizationLevelFor")
         assertEquals(JsonPrimitive("operative"), asked["membersRole"])
         assertEquals(JsonPrimitive("ada"), asked["creatorUserId"])

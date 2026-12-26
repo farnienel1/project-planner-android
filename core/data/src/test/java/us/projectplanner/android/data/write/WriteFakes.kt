@@ -226,6 +226,8 @@ internal class FakeSink : WriteSink {
     )
 }
 
+private fun companyNamed(value: JsonElement?): String? = (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.ifBlank { null }
+
 internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
     "syncWriteAllowed" to { a -> JsonPrimitive(a[0].jsonPrimitive.content in setOf("userAction", "offlineReplay")) },
     "writeMetadataFields" to { a ->
@@ -257,6 +259,9 @@ internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         )
     },
     "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> JsonPrimitive("This was deleted on another device.") },
+    // RULEBOOK §11: whether an account names the company, and whether it names another one (one that names none does neither).
+    "isHomeOrganization" to { a -> JsonPrimitive(companyNamed(a[0].jsonObject["organizationId"]) == a[1].jsonPrimitive.content) },
+    "ownCompanyIsAnother" to { a -> a[0].jsonObject.let { ask -> JsonPrimitive(companyNamed(ask["homeOrganizationId"]).let { it != null && it != ask.getValue("organizationId").jsonPrimitive.content }) } },
     // RULEBOOK §11 (1.174.0, 1.179.0), as the contract's samples: for the settings the tests save, the pay unless `privatePay`
     // is on, the mobile, photo and (1.187.0) email unless they are the person's own, and null for everything else.
     "homeCompanyEditRefusal" to { a ->

@@ -36,7 +36,7 @@ import us.projectplanner.android.rulebook.text
 class OrganizationVisitorsTest {
     private fun obj(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { (k, v) -> k to JsonPrimitive(v) })
 
-    private val answers: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedStatusHere + mapOf(
         "MEMBER_LINE_MANAGERS_COLLECTION" to { _ -> JsonPrimitive("memberLineManagers") },
         "parseUserDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
         "rosterMembersForOrganization" to { a ->
@@ -80,12 +80,23 @@ class OrganizationVisitorsTest {
         val organization = MutableStateFlow<PlannedRows?>(null)
         val lineManagers = MutableStateFlow<PlannedRows?>(null)
         val people = HashMap<String, MutableStateFlow<PlannedRows?>>()
+        /** Their membership of this company (`users/{id}/orgMemberships/org-1`): there is none unless the test gives one. */
+        val memberships = HashMap<String, MutableStateFlow<PlannedRows?>>()
+        /** This company's `operatives`, `managers` and `userEmails`: none unless the test gives them. */
+        val staff = HashMap<String, MutableStateFlow<PlannedRows?>>()
+        private val none = PlannedRows(emptyList(), fromCache = false, failedSources = 0)
         fun person(id: String) = people.getOrPut("users/$id") { MutableStateFlow(null) }
-        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            if (queries == listOf(PlannedQuery.All("memberLineManagers"))) lineManagers.filterNotNull() else emptyFlow()
+        fun membership(id: String) = memberships.getOrPut("users/$id/orgMemberships/org-1") { MutableStateFlow(none) }
+        fun staff(name: String) = staff.getOrPut(name) { MutableStateFlow(none) }
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = when (val name = queries.single().collection) {
+            "memberLineManagers" -> lineManagers.filterNotNull()
+            in setOf("operatives", "managers", "userEmails") -> staff(name).filterNotNull()
+            else -> emptyFlow()
+        }
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = users.filterNotNull()
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = organization.filterNotNull()
-        override fun listenDocument(path: String): Flow<PlannedRows> = people.getOrPut(path) { MutableStateFlow(null) }.filterNotNull()
+        override fun listenDocument(path: String): Flow<PlannedRows> =
+            if ("/orgMemberships/" in path) membership(path.split('/')[1]).filterNotNull() else people.getOrPut(path) { MutableStateFlow(null) }.filterNotNull()
     }
 
     private val session = Session(
@@ -356,5 +367,131 @@ class OrganizationVisitorsTest {
         runCurrent()
         assertEquals("with no company on the account the level is the one on this company's list (1.189.0)", listOf("ann admin null", "sam manager none", "noco operative none"), seen.last())
         assertEquals("a document that names no company is at home here", setOf("sam"), stored.last().visitingIds)
+    }
+
+    // MARK: - 1.191.0 (§11): whether they are active here
+
+    private fun flagged(id: String, home: String?, isActive: Boolean, vararg more: Pair<String, String>) =
+        StoredDocument(id, JsonObject(obj("role" to "manager", *more) + listOfNotNull(home?.let { "organizationId" to JsonPrimitive(it) }) + ("isActive" to JsonPrimitive(isActive))))
+    private fun membership(accountActive: Boolean) = rows(StoredDocument("org-1", JsonObject(mapOf("role" to JsonPrimitive("operative"), "accountActive" to JsonPrimitive(accountActive)))))
+    private fun entry(id: String, isActive: Boolean, vararg more: Pair<String, String>) = StoredDocument(id, JsonObject(obj(*more) + ("isActive" to JsonPrimitive(isActive))))
+
+    /** Each list in turn: who is on or off on it. A live page of everybody ([OrganizationData.users]) and the stored roster say the same. */
+    private fun TestScope.status(session: Session = this@OrganizationVisitorsTest.session): Pair<List<Map<String?, Boolean>>, List<StoredRoster>> {
+        val org = organization(session = session)
+        val lists = mutableListOf<Map<String?, Boolean>>()
+        val stored = mutableListOf<StoredRoster>()
+        backgroundScope.launch { org.users.collect { live -> lists += (live as Live.Rows).items.associate { it.text("id") to (it["isActive"] != JsonPrimitive(false)) } } }
+        backgroundScope.launch { org.storedRoster.collect { stored += it } }
+        listener.lineManagers.value = rows()
+        return lists to stored
+    }
+
+    private val manager = session.copy(uid = "max", email = "max@test.example", permissionLevel = "manager")
+
+    /** An administrator: their membership here says it, live, and never the status on their account. */
+    @Test fun anAdminSeesTheStatusOfTheirMembershipHere() = runTest {
+        val (lists, stored) = status()
+        listener.users.value = rows(flagged("ann", "org-1", true), flagged("off", "org-1", false))
+        listener.organization.value = company("ann" to "admin", "off" to "operative", "sam" to "operative", "kim" to "operative", "noco" to "operative")
+        // Sam was turned off here and is on in his own company; Kim the other way round.
+        listener.person("sam").value = rows(flagged("sam", "org-2", true))
+        listener.membership("sam").value = membership(accountActive = false)
+        listener.person("kim").value = rows(flagged("kim", "org-2", false))
+        listener.membership("kim").value = membership(accountActive = true)
+        // An account that names no company: its own status, as somebody of this company.
+        listener.person("noco").value = rows(flagged("noco", null, false))
+        runCurrent()
+        val expected = mapOf<String?, Boolean>("ann" to true, "off" to false, "sam" to false, "kim" to true, "noco" to false)
+        assertEquals(expected, lists.last())
+        assertEquals(expected, stored.last().rows.documents.associate { it.id to (it.data["isActive"] != JsonPrimitive(false)) })
+        assertEquals(emptyMap<String, StatusUnread>(), stored.last().statusUnread)
+        assertFalse("this company's own people have no membership read", "users/off/orgMemberships/org-1" in listener.memberships)
+        // Turned on again on another device.
+        listener.membership("sam").value = membership(accountActive = true)
+        runCurrent()
+        assertEquals(true, lists.last()["sam"])
+        // A save on his account in his own company changes nothing here.
+        listener.person("sam").value = rows(flagged("sam", "org-2", false))
+        runCurrent()
+        assertEquals(true, lists.last()["sam"])
+    }
+
+    /** A manager may not read the membership: it is never asked for, and this company's own entries for them say it. */
+    @Test fun aManagerSeesTheStatusOfThisCompanysEntries() = runTest {
+        val (lists, stored) = status(manager)
+        listener.users.value = rows(flagged("ann", "org-1", true))
+        listener.organization.value = company("ann" to "admin", "sam" to "operative", "kim" to "operative", "lee" to "operative")
+        listener.person("sam").value = rows(flagged("sam", "org-2", true, "email" to "sam@test.example"))
+        listener.person("kim").value = rows(flagged("kim", "org-2", false, "email" to "kim@test.example"))
+        listener.person("lee").value = rows(flagged("lee", "org-2", false, "email" to "lee@test.example"))
+        listener.staff("operatives").value = rows(entry("op1", false, "email" to "sam@test.example"), entry("op2", false, "email" to "lee@test.example"))
+        listener.staff("managers").value = rows(entry("mg1", true, "userId" to "kim"))
+        // The entry on Lee's email is somebody else's by the company's own claim.
+        listener.staff("userEmails").value = rows(StoredDocument("lee@test.example", obj("userId" to "ann")))
+        runCurrent()
+        assertEquals(mapOf<String?, Boolean>("ann" to true, "sam" to false, "kim" to true, "lee" to true), lists.last())
+        assertEquals(emptyMap<String, StatusUnread>(), stored.last().statusUnread)
+        assertEquals("never asked for", emptySet<String>(), listener.memberships.keys.toSet())
+        // An administrator turns him on again.
+        listener.staff("operatives").value = rows(entry("op1", true, "email" to "sam@test.example"))
+        runCurrent()
+        assertEquals(true, lists.last()["sam"])
+    }
+
+    /** Whoever made the company may read the memberships, whatever level they have. */
+    @Test fun theCreatorReadsTheMemberships() = runTest {
+        val (lists, _) = status(manager.copy(uid = "ann"))
+        listener.users.value = rows(flagged("ann", "org-1", true))
+        listener.organization.value = company("ann" to "manager", "sam" to "operative")
+        listener.person("sam").value = rows(flagged("sam", "org-2", true))
+        listener.membership("sam").value = membership(accountActive = false)
+        runCurrent()
+        assertEquals(mapOf<String?, Boolean>("ann" to true, "sam" to false), lists.last())
+    }
+
+    /** Still coming: he is not listed with a status nobody has read. Failed: the list says it could not be read, and Edit user which one. */
+    @Test fun aStatusStillComingOrNotReadIsSaid() = runTest {
+        val (lists, stored) = status()
+        listener.membership("sam").value = null
+        listener.users.value = rows(flagged("ann", "org-1", true))
+        listener.organization.value = company("ann" to "admin", "sam" to "operative")
+        listener.person("sam").value = rows(flagged("sam", "org-2", false))
+        runCurrent()
+        assertEquals("nobody has said", mapOf<String?, Boolean>("ann" to true), lists.last())
+        listener.membership("sam").value = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
+        runCurrent()
+        assertEquals("with neither a membership nor an entry read: the rulebook's own answer", mapOf<String?, Boolean>("ann" to true, "sam" to true), lists.last())
+        assertEquals(mapOf("sam" to StatusUnread(fromCache = true, failedSources = 1)), stored.last().statusUnread)
+        assertEquals("the page says that something was not read", 1, stored.last().rows.failedSources)
+        assertFalse(stored.last().whole)
+        // Read after all.
+        listener.membership("sam").value = membership(accountActive = false)
+        runCurrent()
+        assertEquals(false, lists.last()["sam"])
+        assertEquals(emptyMap<String, StatusUnread>() to 0, stored.last().let { it.statusUnread to it.rows.failedSources })
+    }
+
+    /** The signed-in person's own row has the status of their session, and nothing more is read for it. */
+    @Test fun theSignedInVisitorsOwnStatusIsNotAskedFor() = runTest {
+        val visiting = session.copy(uid = "sam", permissionLevel = "admin", otherCompany = OrganizationSessionInputs(obj("role" to "admin"), "admin", "ann", null))
+        val (lists, _) = status(visiting)
+        listener.users.value = rows(flagged("ann", "org-1", true))
+        listener.organization.value = company("ann" to "admin", "sam" to "admin")
+        listener.person("sam").value = rows(sam)
+        runCurrent()
+        assertEquals(mapOf<String?, Boolean>("ann" to true, "sam" to true), lists.last())
+        assertEquals(emptySet<String>(), listener.memberships.keys.toSet())
+    }
+
+    @Test fun withoutTheRulesOnTheStatusNobodyIsShownWithOne() = runTest {
+        for (missing in listOf("isActiveHere", "ownStaffRows")) {
+            val seen = seen(CannedEngine(answers - missing))
+            listener.users.value = rows(ann)
+            listener.organization.value = company("ann" to "admin", "sam" to "operative")
+            listener.person("sam").value = rows(sam)
+            runCurrent()
+            assertEquals(missing, Live.RulesUnavailable, seen.last())
+        }
     }
 }

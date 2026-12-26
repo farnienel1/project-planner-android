@@ -87,7 +87,7 @@ class ToolboxIssueControllerTest {
                 "toolboxRecipientsSelectedText" -> JsonPrimitive(args[0].jsonPrimitive.int.let { if (it == 0) "Select at least one recipient." else "$it selected" })
                 "toolboxScheduleDefaults" -> Json.parseToJsonElement("""{"dayKey":"2026-12-25","time":"08:00"}""")
                 "toolboxScheduleTime" -> sample(function, if (word("time") == "08:00") "a coming day" else "a time that has passed")
-                "toolboxTalkNotNotifiedText" -> JsonPrimitive("${args[0]} not told, ${args[1].jsonObject["scheduled"]}")
+                "toolboxTalkNotNotifiedText" -> args[1].jsonObject.let { how -> JsonPrimitive("${args[0]} not told, ${how["scheduled"]}${if (how["rams"] == JsonPrimitive(true)) ", rams" else ""}") }
                 "taskDateText", "dayKeyText" -> JsonPrimitive("25 Dec 2026")
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
             })
@@ -389,8 +389,8 @@ class ToolboxIssueControllerTest {
         assertEquals("ID-2", c.form.value?.issueId)
     }
 
-    /** The rulebook's "could not be notified" is about "the talk", so it is not said of a RAMS. */
-    @Test fun aRamsNeverSaysTheTalkIsSaved() = runTest(UnconfinedTestDispatcher()) {
+    /** 1.191.0: a RAMS that is saved and whose notice did not reach somebody says so in the rulebook's words for a RAMS, never "the talk". */
+    @Test fun aRamsSaysWhoCouldNotBeNotified() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(Canned())
         c.openSign(roofRams, listOf(sentTalk, sentRams), ramsCopy)
         c.togglePerson("u-ann")
@@ -398,13 +398,21 @@ class ToolboxIssueControllerTest {
         c.send { }
         assertEquals(1, signed.size)
         assertNull(c.form.value)
-        assertNull(c.outcome.value)
+        assertEquals(listOf("1 not told, false, rams"), c.outcome.value?.words)
+        c.closeOutcome()
         // More people for one already sent, from Sign-off tracking.
         c.openAdd(sentRams)
         c.togglePerson("u-ann")
         c.send { }
         assertEquals("I2", added.single().issueId)
         assertNull(c.form.value)
+        assertEquals(listOf("1 not told, false, rams"), c.outcome.value?.words)
+        c.closeOutcome()
+        // Everybody was told: it says nothing.
+        c.openAdd(sentRams)
+        c.togglePerson("u-ann")
+        answer = { ToolboxIssueOutcome.Saved("I2") }
+        c.send { }
         assertNull(c.outcome.value)
         // One that failed is a RAMS that was not sent, never "the talk".
         c.openAdd(sentRams)

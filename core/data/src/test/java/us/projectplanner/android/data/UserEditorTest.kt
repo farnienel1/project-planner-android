@@ -71,8 +71,8 @@ class UserEditorTest {
             // RULEBOOK §11: every save then looks for the person's own roster row; these people have none, so nothing
             // is copied (the copy itself is `UserEditorTradeTest`'s).
             if (hit == null && function == "linkedRosterRowFor") return RuleAnswer.Value(JsonNull)
-            // RULEBOOK §11 (1.174.0): every profile write asks it (`UserEditorHomeCompanyTest`).
-            if (hit == null && function == "homeCompanyEditRefusal") return RuleAnswer.Value(cannedWriteRules.getValue(function)(args))
+            // RULEBOOK §11 (1.174.0, 1.191.0): every write asks whose account it is (`UserEditorHomeCompanyTest`).
+            if (hit == null && function in setOf("homeCompanyEditRefusal", "isHomeOrganization", "ownCompanyIsAnother")) return RuleAnswer.Value(cannedWriteRules.getValue(function)(args))
             if (hit == null) {
                 missed += "$function $args"
                 return RuleAnswer.NoAnswer("not canned: $function")

@@ -40,11 +40,12 @@ class AnchoredPeopleTest {
         assertEquals(listOf("vi"), ids(read(organization("ada" to "admin", "vi" to "manager", "gone" to "operative"))))
         val answer = read(organization("ada" to "admin", "vi" to "manager", "gone" to "operative", "wes" to "operative"))
         assertEquals(listOf("vi", "wes"), ids(answer))
-        assertEquals(listOf("users/vi", "users/gone", "users/wes"), reads.asked)
+        val asked = listOf("users/vi", "users/gone", "users/vi/orgMemberships/org-1", "operatives", "managers", "userEmails", "users/wes", "users/wes/orgMemberships/org-1")
+        assertEquals("this company's own entries once for all of them", asked, reads.asked.map { it.removePrefix("organizations/org-1/") })
     }
 
     /**
-     * The document goes on as stored, its active flag too, with this company's level and without the other company's rate
+     * The document goes on as stored, with this company's level and status (1.191.0) and without the other company's rate
      * (owner, 26 Dec 2026: a rate of another company is never used).
      */
     @Test fun theLevelIsThisCompanysAndTheOtherCompanysRateIsGone() = runTest {
@@ -52,7 +53,7 @@ class AnchoredPeopleTest {
         val toggles = mapOf("adminAccess" to false, "manager" to true, "operativeMode" to false, "timesheetSelfSign" to false).mapValues { JsonPrimitive(it.value) }
         assertEquals(
             JsonObject(stored("vi") - "dayRate" + toggles + mapOf(
-                "role" to JsonPrimitive("manager"), "isSuperAdmin" to JsonPrimitive(false), "permissions" to JsonObject(toggles + ("materials" to JsonPrimitive(true))),
+                "isActive" to JsonPrimitive(true), "role" to JsonPrimitive("manager"), "isSuperAdmin" to JsonPrimitive(false), "permissions" to JsonObject(toggles + ("materials" to JsonPrimitive(true))),
             )),
             vi,
         )
@@ -89,7 +90,41 @@ class AnchoredPeopleTest {
         reads.documentFailures.clear()
         reads.asked.clear()
         assertEquals(listOf("vi", "wes"), ids(read(both)))
-        assertEquals(listOf("users/wes"), reads.asked)
+        assertEquals(listOf("users/wes", "users/wes/orgMemberships/org-1"), reads.asked)
+    }
+
+    private suspend fun activeOf(vararg members: Pair<String, String>, on: AnchoredPeople = anchored) =
+        on.readEach(listOf(ada), organization(*members), "ada")!!.let { found -> found.documents.associate { it.id to it.data["isActive"] } to found.unread.map { it.id } }
+
+    /** 1.191.0: off or on by the membership of this company; without one, or refused it, by this company's own entries for them. */
+    @Test fun whetherTheyAreActiveHereIsThisCompanysOwn() = runTest {
+        reads.documents["users/vi/orgMemberships/org-1"] = figuresObj("role" to "manager", "accountActive" to false)
+        reads.documents["users/wes/orgMemberships/org-1"] = figuresObj("role" to "operative", "accountActive" to true)
+        assertEquals(mapOf("vi" to JsonPrimitive(false), "wes" to JsonPrimitive(true)) to emptyList<String>(), activeOf("vi" to "manager", "wes" to "operative"))
+        assertTrue("nothing more is read", reads.asked.none { it.startsWith("organizations/") })
+
+        reads.documentFailures["users/vi/orgMemberships/org-1"] = "permission-denied"
+        reads.collections["organizations/org-1/managers"] = listOf(StoredDocument("mg1", figuresObj("userId" to "vi", "isActive" to false)))
+        assertEquals(mapOf("vi" to JsonPrimitive(false)) to emptyList<String>(), activeOf("vi" to "manager", on = AnchoredPeople(engine, reads, "org-1")))
+        reads.collections["organizations/org-1/managers"] = listOf(StoredDocument("mg1", figuresObj("userId" to "vi", "isActive" to true)))
+        assertEquals(mapOf("vi" to JsonPrimitive(true)) to emptyList<String>(), activeOf("vi" to "manager", on = AnchoredPeople(engine, reads, "org-1")))
+    }
+
+    /** Not read: they are among those who could not be read, never on or off by a guess; and asked for again next time. */
+    @Test fun aStatusThatCannotBeReadIsNotGuessed() = runTest {
+        reads.documentFailures["users/vi/orgMemberships/org-1"] = "unavailable"
+        assertEquals(emptyMap<String, Any>() to listOf("vi"), activeOf("vi" to "manager"))
+        reads.documentFailures.clear()
+        reads.failing += "organizations/org-1/operatives"
+        assertEquals("no membership, and the entries not read", emptyMap<String, Any>() to listOf("vi"), activeOf("vi" to "manager"))
+        reads.failing.clear()
+        assertEquals(mapOf("vi" to JsonPrimitive(true)) to emptyList<String>(), activeOf("vi" to "manager"))
+    }
+
+    /** Send invitation does not ask who is active: it reads nothing for it. */
+    @Test fun aPageThatDoesNotAskWhoIsActiveReadsNothingForIt() = runTest {
+        assertEquals(mapOf("vi" to JsonPrimitive(false)) to emptyList<String>(), activeOf("vi" to "manager", on = AnchoredPeople(engine, reads, "org-1", readsStatus = false)))
+        assertEquals(listOf("users/vi"), reads.asked)
     }
 
     /** As web: an admin away from their home company is refused these people for good, so the page goes on without them. */
@@ -133,7 +168,7 @@ class AnchoredPeopleTest {
     }
 
     @Test fun noAnswerFromTheRulesIsNeverGuessed() = runTest {
-        for (function in listOf("rosterMembersForOrganization", "organizationLineManagerFields", "organizationLevelFor", "effectivePermissions", "organizationPayPerson")) {
+        for (function in listOf("rosterMembersForOrganization", "organizationLineManagerFields", "organizationLevelFor", "effectivePermissions", "organizationPayPerson", "isActiveHere", "ownStaffRows")) {
             val broken = ReportEngine(*rosterAnswers).apply { answers -= function }
             assertEquals(function, AnchoredPeopleRead.RulesUnavailable, AnchoredPeople(broken, reads, "org-1").read(listOf(ada), organization("vi" to "manager"), "ada"))
         }
