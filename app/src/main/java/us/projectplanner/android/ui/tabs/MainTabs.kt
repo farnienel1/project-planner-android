@@ -93,8 +93,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MenuDetails
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -201,8 +201,8 @@ fun MainTabs(
     onSignOut: () -> Unit = {},
     /** The "Quick create" tiles besides User ([QuickCreateViewModel.kinds]), in order; empty shows no card. */
     quickCreate: List<String> = emptyList(),
-    /** The menu rows' details (`mainMenuRowDetails`), collected only while a menu sheet is open. */
-    details: Flow<MenuDetails> = NoMenuDetails,
+    /** The menu rows' details (`mainMenuRowDetails`), collected while a menu sheet is open; what is known is there in its first frame. */
+    details: StateFlow<MenuDetails> = NoMenuDetails,
     /** Asks the details again after their "Couldn't load the rules — try again". */
     onDetailsRetry: () -> Unit = {},
     /** The page open inside the selected tab, drawn above the bar in place of [content]. */
@@ -258,7 +258,7 @@ fun MainTabs(
     }
 
     openSheet?.let { kind ->
-        val shownDetails by details.collectAsStateWithLifecycle(MenuDetails.Loading)
+        val shownDetails by details.collectAsStateWithLifecycle()
         MenuSheet(
             kind = kind,
             menu = menu,
@@ -560,4 +560,4 @@ private fun EditDoneButton(onDone: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /** No row details (the sheet shown without a session, as in tests). */
-private val NoMenuDetails: Flow<MenuDetails> = flowOf(MenuDetails.Loading)
+private val NoMenuDetails: StateFlow<MenuDetails> = MutableStateFlow(MenuDetails.Loading)
