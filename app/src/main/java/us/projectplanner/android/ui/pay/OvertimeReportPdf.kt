@@ -312,10 +312,11 @@ object OvertimeReportPdf {
             canvas.translate(x, y)
             layout.draw(canvas)
             canvas.restore()
+            val drawn = layout.text.toString()
             val shown = (0 until layout.lineCount).joinToString("") { line ->
                 val start = layout.getLineStart(line)
                 val cut = layout.getEllipsisCount(line)
-                if (cut > 0) text.substring(start, start + layout.getEllipsisStart(line)) + "…" else text.substring(start, layout.getLineEnd(line))
+                if (cut > 0) drawn.substring(start, start + layout.getEllipsisStart(line)) + "…" else drawn.substring(start, layout.getLineEnd(line))
             }
             texts += OvertimeReportPdfText(page, shown, x, y, width, layout.height.toFloat(), paint.textSize)
         }

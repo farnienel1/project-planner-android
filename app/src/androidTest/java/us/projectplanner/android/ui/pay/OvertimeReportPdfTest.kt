@@ -128,4 +128,16 @@ class OvertimeReportPdfTest {
             assertEquals(text, Layout.DIR_LEFT_TO_RIGHT, lines.getParagraphDirection(0))
         }
     }
+
+    /** The whole report with names in Arabic and Hebrew: made, and every word of them on its pages. */
+    @Test fun aReportWithArabicAndHebrewNamesIsMadeWhole() {
+        val name = "\u0645\u062d\u0645\u062f 12"
+        val site = "\u05d0\u05ea\u05e8 7 J-1"
+        val texts = texts(content(companyName = "$name $company", personName = name, job = site, rows = 40), brand)
+        assertTrue(texts.any { it.shown == asWritten(name) })
+        assertEquals(40, texts.count { it.shown == asWritten(site) })
+        assertTrue(texts.any { it.shown == asWritten("$name $company") })
+        assertTrue(texts.none { "…" in it.shown })
+        assertNothingOverlaps(texts)
+    }
 }
