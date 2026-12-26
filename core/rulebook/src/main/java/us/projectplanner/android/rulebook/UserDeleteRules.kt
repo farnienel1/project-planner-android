@@ -154,8 +154,11 @@ private fun deleteWriteJson(write: UserDeleteWrite) = JsonObject(buildMap {
     if (write.optional) put("optional", JsonPrimitive(true))
 })
 
-/** One document of a step as the server has it: [state], and its [fields] when it was found. */
-data class UserDeleteLook(val write: UserDeleteWrite, val state: State, val fields: JsonObject? = null) {
+/**
+ * One document of a step as the server has it: [state], and its [fields] when it was found. [unsent]: this phone still holds a
+ * write of its own to it, so what is read may be that write and not the server's copy (`ServerCopy.unsent`).
+ */
+data class UserDeleteLook(val write: UserDeleteWrite, val state: State, val fields: JsonObject? = null, val unsent: Boolean = false) {
     /** [REFUSED]: the security rules do not show it, as they often do for one that is gone. [UNREACHED]: no answer. */
     enum class State(val token: String) { FOUND("found"), MISSING("missing"), REFUSED("refused"), UNREACHED("unreached") }
 }
@@ -170,7 +173,8 @@ suspend fun RulebookEngine.userDeleteLookBack(writes: List<UserDeleteWrite>): Li
 /** `userDeleteStepOutcome(looked)`: what became of the step, from what was found for each write of [userDeleteLookBack]. */
 suspend fun RulebookEngine.userDeleteStepOutcome(looked: List<UserDeleteLook>): UserDeleteStepOutcome? {
     val input = JsonArray(looked.map { look ->
-        val read = JsonObject(mapOf("state" to JsonPrimitive(look.state.token)) + look.fields?.let { mapOf("fields" to it) }.orEmpty())
+        val read = JsonObject(mapOf("state" to JsonPrimitive(look.state.token)) + look.fields?.let { mapOf("fields" to it) }.orEmpty() +
+            if (look.unsent) mapOf("unsent" to JsonPrimitive(true)) else emptyMap())
         JsonObject(mapOf("write" to deleteWriteJson(look.write), "read" to read))
     })
     val token = call("userDeleteStepOutcome", JsonArray(listOf(input))).valueOrNull().udText()

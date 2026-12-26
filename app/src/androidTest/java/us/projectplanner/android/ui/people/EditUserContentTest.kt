@@ -826,7 +826,7 @@ class EditUserContentTest {
         val left = "Olly Operative was deleted, but removing their future bookings failed: no signal. Check the schedule."
         val admin = Session("a1", null, "org1", "Test Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
         val deleting = object : UserDeleting {
-            override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult = UserDeleteResult.Deleted(left, complete = false)
+            override suspend fun delete(session: Session, loaded: EditUserState.Ready, stillShown: suspend () -> Boolean): UserDeleteResult = UserDeleteResult.Deleted(left, complete = false)
         }
         val notices = UserDeleteNotices()
         val told = UserDeleteNoticesViewModel(notices)

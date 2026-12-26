@@ -535,7 +535,7 @@ private fun RowEmailButton(row: PersonRowUi, binding: RowResetBinding, label: St
 
 /**
  * The question before a delete, in the rulebook's words (iOS `ManageUsersView` and `OperativesView` ask in their own), and
- * iOS's "Could not delete", without that title while it is not known whether they were deleted.
+ * iOS's "Could not delete".
  */
 @Composable
 private fun RowDeleteDialogs(binding: RowDeleteBinding, tag: String) {
@@ -548,7 +548,7 @@ private fun RowDeleteDialogs(binding: RowDeleteBinding, tag: String) {
     binding.ui.error?.takeUnless { LocalAppLockCovering.current }?.let { message ->
         AlertDialog(
             onDismissRequest = binding.onErrorShown,
-            title = if (binding.ui.unsure) null else { { Text(stringResource(R.string.manage_users_delete_failed_title)) } },
+            title = { Text(stringResource(R.string.manage_users_delete_failed_title)) },
             text = { Text(message, modifier = Modifier.testTag("$tag.deleteError")) },
             confirmButton = {
                 TextButton(onClick = binding.onErrorShown, modifier = Modifier.testTag("$tag.deleteErrorOk")) { Text(stringResource(R.string.edit_user_ok)) }
@@ -559,15 +559,16 @@ private fun RowDeleteDialogs(binding: RowDeleteBinding, tag: String) {
 
 /**
  * What a delete left behind, or could not keep, under the title of iOS's two alerts for it, "Deleted" (`PersonDeleteStopped`,
- * `userStore.deleteNotice`). [UserDeleteNoticeHost] shows it over whatever page is open.
+ * `userStore.deleteNotice`). [UserDeleteNoticeHost] shows it over whatever page is open. [unsure]: it is not known yet whether
+ * they were deleted, so the words stand without that title.
  */
 @Composable
-internal fun ManageUsersDeleteNotice(notice: String, onShown: () -> Unit) {
+internal fun ManageUsersDeleteNotice(notice: String, unsure: Boolean = false, onShown: () -> Unit) {
     if (LocalAppLockCovering.current) return
     AlertDialog(
         onDismissRequest = onShown,
         // iOS `.alert("Deleted", …)`.
-        title = { Text(stringResource(R.string.manage_users_deleted_title)) },
+        title = if (unsure) null else { { Text(stringResource(R.string.manage_users_deleted_title)) } },
         text = { Text(notice, modifier = Modifier.testTag("manageUsers.deleteNotice")) },
         confirmButton = {
             TextButton(onClick = onShown, modifier = Modifier.testTag("manageUsers.deleteNoticeOk")) { Text(stringResource(R.string.edit_user_ok)) }

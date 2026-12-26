@@ -2,9 +2,11 @@ package us.projectplanner.android.ui.people
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -641,7 +643,7 @@ class EditUserControllerTest {
 
     private class FakeDeleting(var answer: UserDeleteResult = UserDeleteResult.Deleted()) : UserDeleting {
         val deleted = mutableListOf<String>()
-        override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult {
+        override suspend fun delete(session: Session, loaded: EditUserState.Ready, stillShown: suspend () -> Boolean): UserDeleteResult {
             deleted += loaded.stored["id"].toString()
             return answer
         }
@@ -759,6 +761,40 @@ class EditUserControllerTest {
     }
 
     /**
+     * Review of one-email: Firestore leaves the person out while the server has not answered, so the page says "Person not found" by
+     * the time the words come. They are told over whatever page is open, and Delete is not pointed at once it is not there.
+     */
+    @Test
+    fun wordsAboutADeleteNobodyKnowsTheEndOfAreToldWithoutThePage() = runTest {
+        for (left in listOf("there", "not found", "closed")) {
+            val notices = UserDeleteNotices()
+            val states = MutableStateFlow<EditUserState>(ready().copy(canDelete = true))
+            var open = true
+            val asked = mutableListOf<Boolean>()
+            val deleting = object : UserDeleting {
+                override suspend fun delete(session: Session, loaded: EditUserState.Ready, stillShown: suspend () -> Boolean): UserDeleteResult {
+                    if (left == "not found") states.value = EditUserState.NotFound(offline = false)
+                    if (left == "closed") open = false
+                    delay(1)
+                    asked += stillShown()
+                    return UserDeleteResult.Unknown("NOT KNOWN YET")
+                }
+            }
+            val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states, deleting, notices, pageOpen = { open })
+            runCurrent()
+            controller.askDelete()
+            runCurrent()
+            controller.confirmDelete()
+            advanceTimeBy(2)
+            runCurrent()
+            assertEquals(left, listOf(left == "there"), asked)
+            val told = notices.first(session).first()
+            assertEquals(left, "NOT KNOWN YET" to true, told?.text to told?.unsure)
+            assertFalse(left, controller.closed.value)
+        }
+    }
+
+    /**
      * Review of #315: the delete removes `users/{id}`, so the page's state turns NotFound while it runs. The page still
      * closes; a delete with nothing to say leaves no notice.
      */
@@ -767,7 +803,7 @@ class EditUserControllerTest {
         val notices = UserDeleteNotices()
         val states = MutableStateFlow<EditUserState>(ready().copy(canDelete = true))
         val gone = object : UserDeleting {
-            override suspend fun delete(session: Session, loaded: EditUserState.Ready): UserDeleteResult {
+            override suspend fun delete(session: Session, loaded: EditUserState.Ready, stillShown: suspend () -> Boolean): UserDeleteResult {
                 states.value = EditUserState.NotFound(offline = false)
                 return UserDeleteResult.Deleted()
             }

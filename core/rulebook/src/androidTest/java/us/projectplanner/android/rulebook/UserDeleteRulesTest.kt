@@ -202,13 +202,18 @@ class UserDeleteRulesTest {
         for (call in contract("userDeleteStepOutcome")) {
             val looked = call.getValue("input").jsonArray.map { it.jsonObject }.map { look ->
                 val read = look.getValue("read").jsonObject
-                UserDeleteLook(write(look.getValue("write")), UserDeleteLook.State.entries.single { it.token == read.text("state") }, read["fields"] as? JsonObject)
+                UserDeleteLook(write(look.getValue("write")), UserDeleteLook.State.entries.single { it.token == read.text("state") }, read["fields"] as? JsonObject, unsent = read["unsent"] == JsonPrimitive(true))
             }
             val outcome = answered(engine.userDeleteStepOutcome(looked))
             assertEquals("${call["name"]}", call.text("expected"), outcome.token)
             outcomes += outcome
         }
         assertEquals("each of the three", UserDeleteStepOutcome.entries.toSet(), outcomes)
+        // This phone's own delete, not sent yet, reads as gone: nobody knows.
+        val gone = UserDeleteLook(UserDeleteWrite(UserDeleteWrite.DELETE, "users/o1"), UserDeleteLook.State.MISSING)
+        assertEquals(UserDeleteStepOutcome.DONE, engine.userDeleteStepOutcome(listOf(gone)))
+        assertEquals(UserDeleteStepOutcome.UNKNOWN, engine.userDeleteStepOutcome(listOf(gone.copy(unsent = true))))
+        assertEquals(UserDeleteStepOutcome.UNKNOWN, engine.userDeleteStepOutcome(listOf(gone.copy(state = UserDeleteLook.State.UNREACHED, unsent = true))))
         for (call in contract("userDeleteLeftMessage")) {
             val input = call.getValue("input").jsonObject
             val said = engine.userDeleteLeftMessage(

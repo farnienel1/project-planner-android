@@ -224,7 +224,9 @@ class UserEditorIdentityTest {
         assertEquals(JsonArray(emptyList()), asked!!["sameEmailAccounts"])
     }
 
-    /** 1.186.0: who has the address could not be read. The rule refuses a new one; another change is saved, and the claim left alone. */
+    /** 1.186.0: who has the address could not be read. The rule refuses a new one. It would let another change go on, with this name on the row
+     * of a colleague who shares the address: that save stops as any whose reads failed.
+     */
     @Test fun anAddressThatCouldNotBeCheckedIsRefusedByTheRule() = runTest {
         val documents = mapOf(claim to json("""{"userId":"kim"}"""), "organizations/org1" to json("""{"members":{"far":"manager"}}"""))
         val kims = listOf(kim(""""passwordSet":true"""))
@@ -233,9 +235,10 @@ class UserEditorIdentityTest {
             assertEquals(failing, UserEditSave.Refused(EMAIL_UNREAD), save(UserEdit(loaded(), email = "Sam.Lee@x.test"), reads = unread))
             assertEquals(failing, JsonPrimitive(true) to null, asked!!["emailUnread"] to asked!!["emailClaimUserId"])
         }
-        assertTrue(sink.written.isEmpty())
-        assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(), mobile = "07700 900002"), reads = AddressReads(failing = setOf("users"))))
-        assertEquals(listOf("users/U1"), sink.batches.single().map { it.path })
+        for (edit in listOf(UserEdit(loaded(), mobile = "07700 900002"), UserEdit(loaded(), firstName = "Samuel"))) {
+            assertEquals(UserEditSave.Failed(UserEditor.ADDRESS_UNREAD), save(edit, reads = AddressReads(failing = setOf("users"))))
+        }
+        assertTrue(sink.written.isEmpty() && sink.batches.isEmpty())
     }
 
     /** A read that fails is never "nobody": nothing at all is saved, and the page says so. */
