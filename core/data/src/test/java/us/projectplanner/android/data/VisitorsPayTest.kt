@@ -71,34 +71,63 @@ class VisitorsPayTest {
         }
         val booking = EditableBooking("bookings", "b1", figuresObj("operativeId" to "vi"))
         suspend fun paye() = BookingPersonPay(engine, reader).isPaye("org-1", figuresObj("id" to "ada"), booking, "2026-11-17", listOf(vi()), emptyList(), "Europe/London")
-        assertEquals("private pay off", false, paye())
-        documents["platformConfig/app"] = DocumentRead.Found(mapOf("privatePay" to true), fromCache = false)
-        assertEquals("no pay profile here", false, paye())
-        documents["organizations/org-1/payProfiles/vi"] = DocumentRead.Found(mapOf("employmentType" to "paye"), fromCache = false)
-        assertEquals("a pay profile here", true, paye())
+        // The same with private pay off and on: this company keeps her pay on her profile here (RULEBOOK §8, 1.189.0).
+        for (private in listOf(false, true)) {
+            documents.clear()
+            documents["platformConfig/app"] = DocumentRead.Found(mapOf("privatePay" to private), fromCache = false)
+            assertEquals("nobody chose a type here, which is not self-employed (private: $private)", null, paye())
+            documents["organizations/org-1/payProfiles/vi"] = DocumentRead.Found(mapOf("dayRate" to 150), fromCache = false)
+            assertEquals("a rate and no type (private: $private)", null, paye())
+            for ((type, answer) in listOf("paye" to true, "self_employed" to false)) {
+                documents["organizations/org-1/payProfiles/vi"] = DocumentRead.Found(mapOf("employmentType" to type), fromCache = false)
+                assertEquals("$type here (private: $private)", answer, paye())
+            }
+            documents["organizations/org-1/payProfiles/vi"] = DocumentRead.Failed(IllegalStateException("offline"))
+            assertEquals("her profile could not be read (private: $private)", null, paye())
+        }
     }
 
-    /** One day of Vi's in this company. The change's answers are the website's own rule's, asked with these sheets and rates. */
+    private fun payOf(input: JsonObject) = ((input["payProfile"] as? JsonObject)?.getValue("fields")?.jsonObject ?: input.getValue("person").jsonObject)["dayRate"]
+
+    /** What the person signed B-1 at, from the signed copy or their own signature; null: nothing kept. */
+    private fun signedAmount(sheet: JsonObject): Double? = (sheet["weeklyReportOverride"] as? JsonObject)?.get("lines")?.jsonArray?.first()?.jsonObject?.get("amount")?.jsonPrimitive?.doubleOrNull
+        ?: sheet["operativeSignedBookings"]?.jsonArray?.first()?.jsonObject?.get("amountPence")?.jsonPrimitive?.doubleOrNull?.div(100)
+
+    /**
+     * One day of Vi's in this company. No pay change here covers the day, so its line carries `payNotCompared`; the change's and
+     * the signed lines' answers are the contract's for such a day (`OtherCompanyPayRulesTest` asks the real rules).
+     */
     private val sheetRules: Map<String, (JsonArray) -> JsonElement> = rules + mapOf<String, (JsonArray) -> JsonElement>(
         "timesheetSnapshotReady" to { figuresObj("ready" to true, "failed" to false, "message" to null) },
         "parsePayrollTimePolicyState" to { figuresObj("current" to figuresObj("standardPaidHours" to 8)) },
         "timesheetPayrollLines" to { a ->
-            val rate = ((a[0].jsonObject["payProfile"] as? JsonObject)?.getValue("fields")?.jsonObject ?: a[0].jsonObject.getValue("person").jsonObject)["dayRate"]
+            val rate = payOf(a[0].jsonObject)
+            val visiting = a[0].jsonObject["otherCompanyPerson"] == JsonPrimitive(true)
             val line = figuresObj(
-                "id" to "op-B-1-normal", "dayKey" to "2026-11-02", "jobNumber" to "J-1", "projectName" to "Station Rd", "details" to "FULL DAY", "paidHours" to 8,
+                "id" to "op-B-1-normal", "bookingId" to "B-1", "dayKey" to "2026-11-02", "jobNumber" to "J-1", "projectName" to "Station Rd", "details" to "FULL DAY", "paidHours" to 8,
                 "payrollBasis" to "dayRate", "dayRate" to (rate ?: 0), "amount" to (rate ?: 0), "hasRate" to (rate != null), "isPayeDay" to false, "isOvertimeLine" to false, "isOverlapping" to false,
             )
-            figuresObj("lines" to listOf(line), "calculationFailed" to false)
+            val marks = listOfNotNull("rateMissing".takeIf { rate == null }, "payNotCompared").filter { visiting }.associateWith { JsonPrimitive(true) }
+            figuresObj("lines" to listOf(JsonObject(line + marks)), "calculationFailed" to false)
         },
         "signedTimesheetChangeForPeriod" to { a ->
             val sheet = a[0].jsonObject.getValue("sheet").jsonObject
-            val live = ((a[0].jsonObject["payProfile"] as? JsonObject)?.getValue("fields")?.jsonObject ?: a[0].jsonObject.getValue("person").jsonObject)["dayRate"]
-            val reopened = sheet["exportedAt"] == null && live != JsonPrimitive(999)
+            val exported = sheet["exportedAt"] != null
+            // Signed above 0 it stands; signed with no rate it is asked again once this company sets one.
+            val reopened = a[0].jsonObject["otherCompanyPerson"] == JsonPrimitive(true) && !exported && signedAmount(sheet) == 0.0 && payOf(a[0].jsonObject) != null
             figuresObj(
-                "changed" to reopened, "exported" to (sheet["exportedAt"] != null), "reopened" to reopened, "bookingsChanged" to reopened,
+                "changed" to reopened, "exported" to exported, "reopened" to reopened, "bookingsChanged" to reopened,
                 "waitingFor" to if (!reopened) null else if (sheet["managerSignedAt"] == null) "person" else "lineManager",
                 "message" to if (reopened && sheet["managerSignedAt"] == null) "Your pay for one or more days changed after you signed." else null,
             )
+        },
+        "timesheetLinesAsSigned" to { a ->
+            val input = a[0].jsonObject
+            val signed = signedAmount(input.getValue("sheet").jsonObject)
+            JsonArray(input.getValue("lines").jsonArray.map { it.jsonObject }.map { line ->
+                if ((input["change"] as? JsonObject)?.get("waitingFor") == JsonPrimitive("person") || line["payNotCompared"] == null || signed == null || signed <= 0) line
+                else JsonObject(line - "rateMissing" + mapOf("amount" to JsonPrimitive(signed), "dayRate" to JsonPrimitive(signed), "hasRate" to JsonPrimitive(true)))
+            })
         },
         "signedTimesheetActions" to { a ->
             val open = a[0].jsonObject["reopened"] == JsonPrimitive(true)
@@ -127,30 +156,42 @@ class VisitorsPayTest {
     )
 
     /**
-     * What happens today to a timesheet signed while Vi was priced at the 999 of her own company (known issue #594). Exported:
-     * it keeps its figures. Not exported yet: it reads as changed, whoever signed last signs again, and until then it shows
-     * this company's pay. The website does not take the 999 off yet, so there the same sheet stays as it was signed.
+     * A timesheet signed while Vi was priced at the 999 of her own company keeps its figures, whatever this company pays her now
+     * (known issue #594, settled by rulebook 1.189.0 §8). One signed with no rate stays as it is until this company sets one:
+     * then whoever signed last signs again. Failed before: the first read as changed and showed this company's pay.
      */
-    @Test fun aSignedTimesheetIsSignedAgainAndAnExportedOneKeepsItsFigures() = runTest {
-        val bySigned = mapOf("operativeSignedAt" to 1)
-        val signedOff = bySigned + mapOf("managerSignedAt" to 2, "weeklyReportOverride" to figuresObj("lines" to listOf(figuresObj("bookingId" to "B-1", "amount" to 999))))
-        val exported = signedOff + ("exportedAt" to 3)
-        for ((profile, pays) in listOf(null to "£0.00", paidHere to "£150.00")) {
+    @Test fun whatWasSignedStandsUntilARateIsSetForADaySignedWithNone() = runTest {
+        fun signedAt(pounds: Int, off: Boolean): Map<String, Any?> = mapOf("operativeSignedAt" to 1, "operativeSignedBookings" to listOf(figuresObj("bookingId" to "B-1", "amountPence" to pounds * 100))) +
+            if (off) mapOf("managerSignedAt" to 2, "weeklyReportOverride" to figuresObj("lines" to listOf(figuresObj("bookingId" to "B-1", "amount" to pounds)))) else emptyMap()
+        val note = "Rate not set for 1 day, so the total does not include it."
+        for (profile in listOf(null, paidHere)) {
             val inputs = OwnLabourInputs(
                 person = vi(), payProfile = profile, aliasUserIds = null, roster = emptyList(), bookings = listOf(figuresObj("id" to "B-1", "operativeId" to "vi")),
                 managerSiteBookings = emptyList(), operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = JsonObject(emptyMap()),
-                bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
+                bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true, otherCompanyPerson = true,
             )
-            suspend fun shown(sheet: Map<String, Any?>): Triple<Boolean, Boolean, String> {
-                val ready = OwnTimesheetLabour(CannedEngine(sheetRules), "Europe/London").build(
-                    inputs, figuresObj(*sheet.toList().toTypedArray()), "2026-11-01", "2026-11-15", "GBP", managerSigned = "managerSignedAt" in sheet, operativeSigned = true,
-                    selfSigned = false, decisions = TimesheetDecisionsApply(onLines = false, inTotals = false), documentId = "timesheet_vi_1",
-                ) as SheetLabour.Ready
-                return Triple(ready.mustSignAgain, ready.reopened, ready.totals.labour)
+            suspend fun ready(sheet: Map<String, Any?>) = OwnTimesheetLabour(CannedEngine(sheetRules), "Europe/London").build(
+                inputs, figuresObj(*sheet.toList().toTypedArray()), "2026-11-01", "2026-11-15", "GBP", managerSigned = "managerSignedAt" in sheet, operativeSigned = "operativeSignedAt" in sheet,
+                selfSigned = false, decisions = TimesheetDecisionsApply(onLines = false, inTotals = false), documentId = "timesheet_vi_1",
+            ) as SheetLabour.Ready
+            suspend fun shown(sheet: Map<String, Any?>) = ready(sheet).let { listOf(it.mustSignAgain, it.reopened, it.totals.labour, it.rateNote) }
+            val stands = listOf(false, false, "£999.00", null)
+            assertEquals("signed by her", stands, shown(signedAt(999, off = false)))
+            assertEquals("signed off", stands, shown(signedAt(999, off = true)))
+            assertEquals("exported", stands, shown(signedAt(999, off = true) + ("exportedAt" to 3)))
+            assertEquals("the line itself, as signed", listOf("£999.00" to SheetLineRate.PerDay("£999.00")), ready(signedAt(999, off = false)).lines.map { it.amount to it.rate })
+
+            // Signed with no rate here.
+            val byHer = shown(signedAt(0, off = false))
+            val signedOff = shown(signedAt(0, off = true))
+            if (profile == null) {
+                assertEquals(listOf(listOf(false, false, "£0.00", note), listOf(false, false, "£0.00", note)), listOf(byHer, signedOff))
+                assertEquals("not signed yet: said before she signs", listOf(false, false, "£0.00", note), shown(emptyMap()))
+                assertEquals("the line says there is no rate, never £0.00 a day", listOf(SheetLineRate.NotSet to "1.00 day · Rate not set"), ready(emptyMap()).lines.map { it.rate to it.overtimeText })
+            } else {
+                assertEquals("she signs again", listOf(true, true, "£150.00", null), byHer)
+                assertEquals("her line manager signs again", listOf(false, true, "£150.00", null), signedOff)
             }
-            assertEquals("signed by her: she signs again", Triple(true, true, pays), shown(bySigned))
-            assertEquals("signed off: her line manager signs again", Triple(false, true, pays), shown(signedOff))
-            assertEquals("exported: as it was", Triple(false, false, "£999.00"), shown(exported))
         }
     }
 
@@ -165,7 +206,7 @@ class VisitorsPayTest {
         val inputs = OwnLabourInputs(
             person = vi(), payProfile = paidHere, aliasUserIds = null, roster = emptyList(), bookings = listOf(figuresObj("id" to "B-1", "operativeId" to "vi")),
             managerSiteBookings = emptyList(), operatives = emptyList(), jobs = emptyList(), payRateHistory = rates, organization = JsonObject(emptyMap()),
-            bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
+            bookingsLoaded = true, bookingsFailed = false, bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true, otherCompanyPerson = true,
         )
         val asked = mutableListOf<JsonObject>()
         val rule = sheetRules.getValue("signedTimesheetChangeForPeriod")
@@ -181,6 +222,7 @@ class VisitorsPayTest {
             assertEquals(sheet, input["sheet"])
             assertEquals(paidHere, input["payProfile"])
             assertEquals(JsonArray(rates), input["payRateHistory"])
+            assertEquals("whose own company is another one", JsonPrimitive(true), input["otherCompanyPerson"])
         }
     }
 }

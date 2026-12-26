@@ -49,6 +49,8 @@ class OvertimeReopenNotifierTest {
     private val answers = canned.getValue("calls").jsonArray.map { it.jsonObject }
         .associate { (it.getValue("function").jsonPrimitive.content to it.getValue("args").jsonArray) to it.getValue("answer") }
 
+    /** Where a person's pay is kept (1.189.0). */
+    private val otherCompany = otherCompanyAnswers.toMap()
     private val silent = mutableSetOf<String>()
     private val unanswered = mutableListOf<String>()
     private val engine = object : RulebookEngine {
@@ -56,7 +58,7 @@ class OvertimeReopenNotifierTest {
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
             if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
-            cannedWriteRules[function]?.let { return RuleAnswer.Value(it(args)) }
+            (cannedWriteRules[function] ?: otherCompany[function])?.let { return RuleAnswer.Value(it(args)) }
             val hit = answers[function to args]
             if (hit == null) unanswered += "$function $args"
             return hit?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: $function $args")

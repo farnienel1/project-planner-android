@@ -39,6 +39,7 @@ class TeamTimesheetFactsTest {
         name to { a -> asked += name to a[0].jsonObject; answer(a[0].jsonObject) }
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+        *otherCompanyAnswers,
         "TIMESHEET_CHANGE_SCAN_RUNS" to { JsonPrimitive(2) },
         "timesheetPaymentRunPeriodsFromWindow" to { a ->
             assertEquals("the run before the current one", 1, a[0].jsonObject.getValue("lookbackCount").jsonPrimitive.content.toInt())
