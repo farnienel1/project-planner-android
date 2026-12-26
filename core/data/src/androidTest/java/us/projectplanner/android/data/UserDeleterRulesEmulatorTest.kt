@@ -73,7 +73,8 @@ class UserDeleterRulesEmulatorTest {
     }
 
     private object NoJobs : ManagedJobsRemoval {
-        override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail): UserEditSave = UserEditSave.NothingToSave
+        override suspend fun remove(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail, only: Set<String>?): UserEditSave = UserEditSave.NothingToSave
+        override suspend fun naming(session: Session, loaded: EditUserState.Ready, change: JsonObject, onEmail: AccountsOnEmail) = emptySet<String>()
     }
 
     /** The company's `members`: the three above, and the operative [id]. */
