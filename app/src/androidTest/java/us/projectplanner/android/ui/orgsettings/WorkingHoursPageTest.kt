@@ -57,6 +57,7 @@ import us.projectplanner.android.data.WeekendExample
 import us.projectplanner.android.data.WeekendHours
 import us.projectplanner.android.data.WorkingHoursView
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.AppEnded
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -261,6 +262,36 @@ class WorkingHoursPageTest {
         rule.onNodeWithTag(tag("scheduleDate.ok")).assertIsDisplayed().performClick()
         rule.onNodeWithTag(tag("scheduleConfirm")).assertIsEnabled().performClick()
         assertEquals(listOf("openSchedule", "schedule"), asked)
+    }
+
+    private val changed = OrgEditState(hours = JsonObject(policy + ("standardDayEnd" to JsonPrimitive("17:00"))), hoursPreview = preview, hoursFrom = "2027-01-04", firstScheduleDay = "2026-12-25")
+
+    /** Known issue #1546: Android ended the app over the question and the changed hours went with it, so the question does too. */
+    @Test fun theQuestionAboutChangedHoursGoesWithThem() {
+        val app = AppEnded<OrgEditState>(rule) { edit -> page(edit = edit ?: OrgEditState(hoursPreview = preview))() }
+        app.open(changed)
+        rule.onNodeWithTag(tag("save")).performClick()
+        rule.onNodeWithTag(tag("applyFromToday")).assertExists()
+        app.end()
+        rule.onNodeWithTag(tag("applyFromToday")).assertDoesNotExist()
+        // Changed again, it waits for Save.
+        app.open(changed)
+        rule.onNodeWithTag(tag("applyFromToday")).assertDoesNotExist()
+        rule.onNodeWithTag(tag("save")).performClick()
+        rule.onNodeWithTag(tag("scheduleForLaterDate")).performClick()
+        rule.onNodeWithTag(tag("scheduleConfirm")).assertExists()
+        // The hours in use would have been scheduled in place of the changed ones.
+        app.end()
+        rule.onNodeWithTag(tag("scheduleConfirm")).assertDoesNotExist()
+    }
+
+    /** "Schedule change" with nothing changed is about the hours in use, which are still there. */
+    @Test fun theDayAskedForHoursAsTheyAreStays() {
+        val app = AppEnded<OrgEditState>(rule) { edit -> page(edit = edit ?: OrgEditState(hoursPreview = preview))() }
+        reach("schedule").performClick()
+        rule.onNodeWithTag(tag("scheduleConfirm")).assertExists()
+        app.end()
+        rule.onNodeWithTag(tag("scheduleConfirm")).assertExists()
     }
 
     /** The day hours start to count takes its room from "Effective from" only as far as its words allow. */

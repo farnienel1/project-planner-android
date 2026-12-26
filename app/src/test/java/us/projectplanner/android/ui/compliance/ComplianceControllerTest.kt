@@ -1,11 +1,13 @@
 package us.projectplanner.android.ui.compliance
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -103,7 +105,7 @@ class ComplianceControllerTest {
 
     private class Store : ObjectStore {
         val puts = mutableListOf<String>()
-        /** Holds each upload until completed (a save mid-upload). */
+        /** Holds each upload until completed (a save mid-upload). The clock stands meanwhile (`runCurrent`): a minute with nothing sent ends it. */
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         /** Whether each uploaded file was still on disk when its bytes were sent. */
         val present = mutableListOf<Boolean>()
@@ -133,6 +135,7 @@ class ComplianceControllerTest {
 
     private var validation: String? = null
     private val zipped = mutableListOf<String>()
+    private var downloadsTakeMs = 0L
 
     /** False: the offline table has no answer. */
     private var tableAnswers = true
@@ -228,7 +231,7 @@ class ComplianceControllerTest {
         val counter = AtomicInteger()
         val zipper = ComplianceZipper(
             engine, { path -> "https://files.test/$path" },
-            { url, into -> zipped += url; into.writeText("x${counter.incrementAndGet()}"); DownloadAnswer(200, null) },
+            { url, into -> zipped += url; if (downloadsTakeMs > 0) delay(downloadsTakeMs); into.writeText("x${counter.incrementAndGet()}"); DownloadAnswer(200, null) },
             gate, onlineFlow, { File(tmp, "work") }, { File(tmp, "share") }, io = StandardTestDispatcher(testScheduler),
         )
         val sharer = ComplianceSharer(engine, gate, onlineFlow) { request, _ ->
@@ -304,7 +307,7 @@ class ComplianceControllerTest {
         r.controller.pick(pick())
         advanceUntilIdle()
         r.controller.save()
-        advanceUntilIdle()
+        runCurrent()
         r.controller.pageClosed()
         assertTrue("the upload goes on", r.controller.ui.value.form!!.saving)
         r.store.gate!!.complete(Unit)
@@ -495,11 +498,11 @@ class ComplianceControllerTest {
         r.controller.pick(first)
         advanceUntilIdle()
         r.controller.save()
-        advanceUntilIdle()
+        runCurrent()
         assertTrue("held mid-upload", r.controller.ui.value.form!!.saving)
         val second = pick("PL-2027.pdf")
         r.controller.pick(second)
-        advanceUntilIdle()
+        runCurrent()
         assertEquals("the newer pick shows in the form, as iOS", second, r.controller.ui.value.form!!.file)
         assertTrue("the file being uploaded is still there", first.source.file.exists())
         r.store.gate!!.complete(Unit)
@@ -525,10 +528,10 @@ class ComplianceControllerTest {
         r.controller.pick(first)
         advanceUntilIdle()
         r.controller.save()
-        advanceUntilIdle()
+        runCurrent()
         val second = pick("PL-2027.pdf")
         r.controller.pick(second)
-        advanceUntilIdle()
+        runCurrent()
         r.store.gate!!.complete(Unit)
         advanceUntilIdle()
         assertEquals("the upload had its file", listOf(true), r.store.present)
@@ -594,6 +597,28 @@ class ComplianceControllerTest {
         assertEquals(listOf("https://files.test/${pl.path}", "https://files.test/${other.path}"), zipped)
         r.controller.zipShared()
         assertNull(r.controller.ui.value.zip)
+    }
+
+    /** Known issue #1547: big files on a weak signal take as long as they need, so leaving the page stops them. */
+    @Test
+    fun closingThePageStopsAZipOnItsWay() = runTest {
+        val r = rig()
+        downloadsTakeMs = 60 * 60_000L
+        r.controller.toggle(pl)
+        r.controller.downloadZip(onePage)
+        advanceTimeBy(5_000)
+        assertTrue(r.controller.ui.value.zipping)
+        r.controller.pageClosed()
+        assertFalse(r.controller.ui.value.zipping)
+        advanceUntilIdle()
+        assertNull("no share sheet over another page", r.controller.ui.value.zip)
+        assertTrue("it did not go on for the hour", testScheduler.currentTime < 60_000L)
+        // Nothing of it is in the way when the page is opened again.
+        downloadsTakeMs = 0
+        r.controller.toggle(pl)
+        r.controller.downloadZip(onePage)
+        advanceUntilIdle()
+        assertEquals("Insurance-and-accreditations-2026-12-11.zip", r.controller.ui.value.zip!!.name)
     }
 
     private val onePage = us.projectplanner.android.data.CompliancePage(

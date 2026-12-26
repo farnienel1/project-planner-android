@@ -35,6 +35,7 @@ import us.projectplanner.android.data.ClientInput
 import us.projectplanner.android.data.ClientSave
 import us.projectplanner.android.data.JobTypeSave
 import us.projectplanner.android.data.JobTypesEditing
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
@@ -193,9 +194,9 @@ class ClientEditContentTest {
             override val connection = MutableStateFlow(true)
             override suspend fun blocked(): JobTypeSave? = null
             override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave = error("not here")
-            override suspend fun remove(session: Session, name: String): JobTypeSave = error("not here")
+            override suspend fun remove(session: Session, name: String, jobs: Live?): JobTypeSave = error("not here")
         }
-        val c = JobTypesController(nothingSaved, CoroutineScope(Dispatchers.Unconfined), session, shown = { names })
+        val c = JobTypesController(nothingSaved, CoroutineScope(Dispatchers.Unconfined), session, shown = { names }, jobs = { null })
         rule.setContent { JobTypesPage(PageState.Ready(names), c, onBack = {}) }
         rule.onNodeWithTag("jobTypes.page").performScrollToNode(hasTestTag("jobTypes.more.Type 30"))
         rule.onNodeWithTag("jobTypes.add").performClick()
@@ -250,14 +251,18 @@ class ClientEditContentTest {
             override val connection = MutableStateFlow(true)
             override suspend fun blocked(): JobTypeSave? = null
             override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave = error("nothing is added here")
-            override suspend fun remove(session: Session, name: String): JobTypeSave { removed += name; return JobTypeSave.Saved }
+            override suspend fun remove(session: Session, name: String, jobs: Live?): JobTypeSave {
+                if (name == "CAT A") return JobTypeSave.Stays("\"CAT A\" was not deleted", "This is a standard job type. It always stays in the list.")
+                removed += name
+                return JobTypeSave.Saved
+            }
         }
-        val c = JobTypesController(editing, CoroutineScope(Dispatchers.Unconfined), session, shown = { listOf("CAT A", "Heritage") })
+        val c = JobTypesController(editing, CoroutineScope(Dispatchers.Unconfined), session, shown = { listOf("CAT A", "Heritage") }, jobs = { null })
         rule.setContent { JobTypesPage(types, c, onBack = {}) }
-        fun askToDelete() {
-            rule.onNodeWithTag("jobTypes.more.Heritage").performClick()
-            rule.onNodeWithTag("jobTypes.delete.Heritage").performClick()
-            rule.onNodeWithTag("jobTypes.deleteConfirm").assertTextEquals("Delete “Heritage”?")
+        fun askToDelete(name: String = "Heritage") {
+            rule.onNodeWithTag("jobTypes.more.$name").performClick()
+            rule.onNodeWithTag("jobTypes.delete.$name").performClick()
+            rule.onNodeWithTag("jobTypes.deleteConfirm").assertTextEquals("Delete “$name”?")
         }
         askToDelete()
         rule.onNodeWithTag("jobTypes.deleteConfirm.cancel").performClick()
@@ -267,9 +272,17 @@ class ClientEditContentTest {
         rule.onNodeWithTag("jobTypes.deleteConfirm.delete").performClick()
         rule.onNodeWithTag("jobTypes.deleteConfirm").assertDoesNotExist()
         assertEquals(listOf("Heritage"), removed)
+        // Point 132: one that would only come back stays, and an alert says why until OK.
+        askToDelete("CAT A")
+        rule.onNodeWithTag("jobTypes.deleteConfirm.delete").performClick()
+        rule.onNodeWithText("\"CAT A\" was not deleted").assertIsDisplayed()
+        rule.onNodeWithTag("jobTypes.alert.message").assertTextEquals("This is a standard job type. It always stays in the list.")
+        rule.onNodeWithTag("jobTypes.alert.ok").performClick()
+        rule.onNodeWithTag("jobTypes.alert.message").assertDoesNotExist()
+        assertEquals(listOf("Heritage"), removed)
     }
 
-    /** iOS: swipe and Delete on every row: a default or a name on a job too, which then shows again (P566). */
+    /** Delete is on every row: a default or a name on a job too, which then stays and says why (point 132). */
     @Test fun aJobTypeIsDeletedFromItsRow() {
         val removed = mutableListOf<String>()
         rule.setContent { JobTypesContent(types, {}, onRemove = { removed += it }) }

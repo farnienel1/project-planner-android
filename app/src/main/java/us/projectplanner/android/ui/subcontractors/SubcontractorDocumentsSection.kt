@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.runtime.key
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -286,7 +287,10 @@ private fun ExpiryField(label: String, day: String?, enabled: Boolean, viewModel
     }
 }
 
-/** Files picked, an optional expiry for all of them, then Upload (iOS `SubcontractorDocumentUploadSheet`). */
+/**
+ * Files picked, an optional expiry for all of them, then Upload (iOS `SubcontractorDocumentUploadSheet`). The day is kept under
+ * these files: they come back with it after Android ended the app (known issue #810), and others never get it (#1542).
+ */
 @Composable
 internal fun UploadDocumentsDialog(
     pending: PendingUpload,
@@ -295,8 +299,8 @@ internal fun UploadDocumentsDialog(
     viewModel: ExpiryDays,
     onCancel: () -> Unit,
     onUpload: (String?) -> Unit,
-) {
-    var day by rememberSaveable(pending) { mutableStateOf<String?>(null) }
+) = key(pending.kind, pending.files.map { it.source.file.path }) {
+    var day by rememberSaveable { mutableStateOf<String?>(null) }
     val count = pending.files.size
     AlertDialog(
         onDismissRequest = { if (!uploading) onCancel() },
@@ -327,10 +331,13 @@ internal fun UploadDocumentsDialog(
     )
 }
 
-/** "Edit expiry": set, change or clear one document's expiry (iOS `SubcontractorDocumentExpirySheet`). */
+/**
+ * "Edit expiry": set, change or clear one document's expiry (iOS `SubcontractorDocumentExpirySheet`). What is set is kept under
+ * its document, so it is never another one's after Android ended the app (known issue #1542).
+ */
 @Composable
-internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: ExpiryDays, onCancel: () -> Unit, onSave: (String?) -> Unit) {
-    var day by rememberSaveable(edit.kind, edit.document.id) { mutableStateOf(edit.document.expiresOn) }
+internal fun EditExpiryDialog(edit: ExpiryEdit, expiryLabel: String, viewModel: ExpiryDays, onCancel: () -> Unit, onSave: (String?) -> Unit) = key(edit.kind, edit.document.id) {
+    var day by rememberSaveable { mutableStateOf(edit.document.expiresOn) }
     AlertDialog(
         onDismissRequest = onCancel,
         modifier = Modifier.testTag("subdocs.editExpiry"),

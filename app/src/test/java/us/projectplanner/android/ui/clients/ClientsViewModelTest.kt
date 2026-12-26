@@ -34,6 +34,7 @@ import us.projectplanner.android.data.ClientInput
 import us.projectplanner.android.data.ClientSave
 import us.projectplanner.android.data.JobTypeSave
 import us.projectplanner.android.data.JobTypesEditing
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlannedRows
@@ -114,7 +115,7 @@ class ClientsViewModelTest {
         override val connection = MutableStateFlow(true)
         override suspend fun blocked(): JobTypeSave? = null
         override suspend fun add(session: Session, name: String, shown: List<String>) = error("not here")
-        override suspend fun remove(session: Session, name: String) = error("not here")
+        override suspend fun remove(session: Session, name: String, jobs: Live?) = error("not here")
     }
 
     private val session = Session(

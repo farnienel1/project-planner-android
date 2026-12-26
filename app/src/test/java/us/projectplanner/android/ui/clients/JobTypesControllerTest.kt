@@ -16,6 +16,7 @@ import org.junit.Test
 import us.projectplanner.android.data.JobTypeSave
 import us.projectplanner.android.data.JobTypesEditing
 import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
 
 /** "Add New Job Type" and a row's Delete: what the page shows for each answer. The writes are `JobTypesEditorTest`'s. */
@@ -30,7 +31,8 @@ class JobTypesControllerTest {
         /** A slow connection: when set, an add answers with it, once it is completed. */
         var hold: CompletableDeferred<JobTypeSave>? = null
         override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave { calls += "add $name to $shown"; return hold?.await() ?: answers.removeFirst() }
-        override suspend fun remove(session: Session, name: String): JobTypeSave { calls += "remove $name"; return answers.removeFirst() }
+        override suspend fun remove(session: Session, name: String, jobs: Live?): JobTypeSave { calls += "remove $name"; askedWith += jobs; return answers.removeFirst() }
+        val askedWith = mutableListOf<Live?>()
     }
 
     private val session = Session(
@@ -39,7 +41,8 @@ class JobTypesControllerTest {
     )
 
     private var shown: List<String>? = listOf("CAT A")
-    private fun TestScope.controller(editing: FakeEditing) = JobTypesController(editing, backgroundScope, session, shown = { shown })
+    private fun TestScope.controller(editing: FakeEditing) = JobTypesController(editing, backgroundScope, session, shown = { shown }, jobs = { jobs })
+    private var jobs: Live? = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
 
     @Test fun aSavedNameClosesTheForm() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply { answers += JobTypeSave.Saved }
@@ -154,6 +157,22 @@ class JobTypesControllerTest {
         c.remove("CAT A")
         assertNull(c.ui.value.removing)
         assertEquals(listOf("remove CAT A"), editing.calls)
+    }
+
+    /** Point 132: a standard job type, or one a job has, stays, and the page says why; asked with the jobs as they are when Delete is pressed. */
+    @Test fun aNameThatStaysSaysWhy() = runTest(UnconfinedTestDispatcher()) {
+        val title = "\"CAT A\" was not deleted"
+        val why = "This is a standard job type. It always stays in the list."
+        val editing = FakeEditing().apply { answers += JobTypeSave.Stays(title, why) }
+        val c = controller(editing)
+        c.askRemove("CAT A")
+        jobs = null
+        c.remove("CAT A")
+        assertEquals(listOf<Live?>(null), editing.askedWith)
+        assertEquals(JobTypeProblem.Stays(title, why), c.ui.value.removeProblem)
+        assertEquals("said over the app once the page has closed", LateReason.Words("$title. $why"), c.failed.first())
+        c.dismissRemoveProblem()
+        assertNull(c.ui.value.removeProblem)
     }
 
     @Test fun aRemovedNameSaysNothingAndARefusalSaysWhy() = runTest(UnconfinedTestDispatcher()) {

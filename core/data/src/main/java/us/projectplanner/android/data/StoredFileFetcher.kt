@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -71,7 +72,7 @@ fun interface Downloader {
 
 /**
  * Copies [this] into [output] a chunk at a time, stopping with [CancellationException] as soon as the coroutine is
- * cancelled (Done, a rotation, the time limit), so a stopped viewer never keeps downloading.
+ * cancelled (Done, a rotation, nothing arriving any more), so a stopped viewer never keeps downloading.
  */
 suspend fun InputStream.copyToCancellable(output: OutputStream) {
     val buffer = ByteArray(16 * 1024)
@@ -82,6 +83,28 @@ suspend fun InputStream.copyToCancellable(output: OutputStream) {
         output.write(buffer, 0, read)
     }
 }
+
+/**
+ * [download]'s answer, or null once nothing more of [into] has arrived for [quietMs]: a big file on a weak signal takes as long
+ * as it needs, one that stands still does not (known issue #1547). Cancelled (the viewer closed), the download stops at once.
+ */
+internal suspend fun <T> whileItArrives(into: File, quietMs: Long, download: suspend () -> T): T? = coroutineScope {
+    val work = async { download() }
+    var arrived = 0L
+    var quiet = 0L
+    while (quiet < quietMs) {
+        val look = minOf(ARRIVED_LOOK_MS, quietMs - quiet)
+        withTimeoutOrNull(look) { work.join() }
+        if (work.isCompleted) return@coroutineScope work.await()
+        val now = into.length()
+        quiet = if (now == arrived) quiet + look else 0
+        arrived = now
+    }
+    work.cancelAndJoin()
+    null
+}
+
+private const val ARRIVED_LOOK_MS = 1_000L
 
 /**
  * [Downloader] over `HttpURLConnection` (the same client the app's profile photos use). The blocking work runs on the IO
@@ -128,6 +151,7 @@ class StoredFileFetcher(
     private val downloader: Downloader,
     private val folder: () -> File,
     private val now: () -> Long = System::currentTimeMillis,
+    /** How long nothing of the file may arrive ([whileItArrives]). */
     private val downloadTimeoutMs: Long = DOWNLOAD_TIMEOUT_MS,
 ) {
     suspend fun fetch(ref: String, mode: FetchMode): FetchOutcome {
@@ -168,7 +192,7 @@ class StoredFileFetcher(
         sweepStale()
         val target = File(dir, "view-${UUID.randomUUID()}")
         val answer = try {
-            withTimeoutOrNull(downloadTimeoutMs) { downloader.download(url, target) }
+            whileItArrives(target, downloadTimeoutMs) { downloader.download(url, target) }
         } catch (e: CancellationException) {
             target.delete()
             throw e

@@ -457,12 +457,16 @@ class ComplianceController(
         _ui.update { it.copy(form = null) }
     }
 
-    /** The page has closed: the form, the Remove question, the ticks and the links go with it. A form being saved stays until its answer has come. */
+    /**
+     * The page has closed: the form, the Remove question, the ticks, the links and a zip still on its way go with it (its files can
+     * take as long as they need, known issue #1547). A form being saved stays until its answer has come.
+     */
     fun pageClosed() {
         visit++
         loadingLinks?.cancel()
+        zipping?.cancel()
         if (_ui.value.form != null && saving?.isActive != true) closeForm()
-        _ui.update { it.copy(removing = null, selected = emptySet(), createdLink = null, links = emptyList(), linksRead = false, linksHeading = null, linksProblem = null) }
+        _ui.update { it.copy(removing = null, zipping = false, zip = null, selected = emptySet(), createdLink = null, links = emptyList(), linksRead = false, linksHeading = null, linksProblem = null) }
     }
 
     /** The page is gone ([scope] is cancelled): stop a save and delete the picks on this thread. */
@@ -516,12 +520,14 @@ class ComplianceController(
     fun chosen(page: CompliancePage): List<ComplianceEntryView> =
         page.sections.flatMap { section -> section.entries.filter { key(it) in _ui.value.selected } }
 
-    /** Download zip: the ticked documents through [ComplianceZipper]; a ready zip goes to the share sheet once. */
+    private var zipping: Job? = null
+
+    /** Download zip: the ticked documents through [ComplianceZipper]; a ready zip goes to the share sheet once. Closing the page stops it. */
     fun downloadZip(page: CompliancePage) {
         val chosen = chosen(page)
         if (chosen.isEmpty() || _ui.value.zipping || _ui.value.sharing) return
         _ui.update { it.copy(zipping = true, problem = null) }
-        scope.launch {
+        zipping = scope.launch {
             val outcome = zipper.zip(chosen.map { ComplianceZipItem(it.path, it.fileName, it.title) }, page.todayKey)
             _ui.update {
                 when (outcome) {

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.pay
 
+import androidx.compose.runtime.key
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
@@ -491,13 +492,17 @@ private fun RequestCard(card: OvertimeCardView, page: OvertimePage, ui: Overtime
 
 // MARK: - The ⚙ sheet
 
-/** iOS `OvertimeCogSheet`: start and finish in quarter hours, the rate, and the rulebook's before / after. */
+/**
+ * iOS `OvertimeCogSheet`: start and finish in quarter hours, the rate, and the rulebook's before / after. What is picked is kept
+ * under its booking: when Android ends the app the view model's open ⚙ is gone and what the page kept is not, so the next
+ * booking's sheet would open on it (known issue #1540).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) {
-    var start by rememberSaveable(target.bookingId) { mutableStateOf(target.start.start) }
-    var end by rememberSaveable(target.bookingId) { mutableStateOf(target.start.end) }
-    var multiplier by rememberSaveable(target.bookingId) { mutableStateOf(target.start.multiplier) }
+private fun OvertimeCogSheet(target: OvertimeCogTarget, c: OvertimePageActions) = key(target.bookingId) {
+    var start by rememberSaveable { mutableStateOf(target.start.start) }
+    var end by rememberSaveable { mutableStateOf(target.start.end) }
+    var multiplier by rememberSaveable { mutableStateOf(target.start.multiplier) }
     var preview by remember(target) { mutableStateOf<JsonObject?>(null) }
     LaunchedEffect(target, start, end, multiplier) { preview = c.preview(target, start, end, multiplier) }
     val error = preview?.text("error")

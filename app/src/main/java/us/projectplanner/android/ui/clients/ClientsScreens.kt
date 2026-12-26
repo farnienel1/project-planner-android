@@ -294,7 +294,10 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditi
         if (data.value != null) return
         data.value = catalogue
         _editor.value = ClientEditorController(clientEditor, viewModelScope, session, user = { signedInSubject(engine, listener, session) })
-        _jobTypesEditing.value = JobTypesController(jobTypesEditor, viewModelScope, session, shown = { (jobTypes.value as? PageState.Ready)?.takeIf { it.unread == null }?.value })
+        _jobTypesEditing.value = JobTypesController(
+            jobTypesEditor, viewModelScope, session,
+            shown = { (jobTypes.value as? PageState.Ready)?.takeIf { it.unread == null }?.value }, jobs = catalogue::jobsNow,
+        )
         if (fromJobForm) {
             jobTypesGate.value = PageGate.Open
             return
@@ -548,8 +551,8 @@ internal fun JobTypesPage(ui: PageState<List<String>>, c: JobTypesController, on
 
 /**
  * Job types for one state, with no live data (tests). Every name has "…" › Delete, the iPhone's swipe and Delete
- * ([JobTypeDeleteConfirm] then asks). A default, or a name a job still holds, shows again at once, with nothing said
- * (RULEBOOK §1, P566, P655; known issue #633).
+ * ([JobTypeDeleteConfirm] then asks). A default, or a name a job still holds, is not deleted and an alert says why
+ * (RULEBOOK §1, 1.197.0, point 132).
  */
 @Composable
 internal fun JobTypesContent(
@@ -667,6 +670,7 @@ private fun problemText(problem: JobTypeProblem): String = when (problem) {
     JobTypeProblem.AlreadyThere -> stringResource(R.string.job_type_exists)
     JobTypeProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
     is JobTypeProblem.Message -> problem.text
+    is JobTypeProblem.Stays -> problem.text
 }
 
 /** Web `JobTypesScreen`'s question before a delete. [mayDelete] false: the connection went meanwhile. */
@@ -687,7 +691,7 @@ internal fun JobTypeDeleteConfirm(name: String, mayDelete: Boolean, onDelete: ()
 
 @Composable
 internal fun JobTypeNotDeleted(problem: JobTypeProblem, onDismiss: () -> Unit) =
-    JobTypeAlert(stringResource(R.string.job_types_not_deleted), problem, onDismiss)
+    JobTypeAlert((problem as? JobTypeProblem.Stays)?.title ?: stringResource(R.string.job_types_not_deleted), problem, onDismiss)
 
 /** A job type not added once its form had closed: the title names it. */
 @Composable

@@ -148,7 +148,7 @@ object FeedbackOutcomes {
     fun jobType(result: JobTypeSave, adding: Boolean): SaveFeedback? = when (result) {
         JobTypeSave.Saved -> saved
         JobTypeSave.NothingToSave -> if (adding) refused else null
-        is JobTypeSave.OnlineOnly, JobTypeSave.RulesUnavailable, is JobTypeSave.Failed -> refused
+        is JobTypeSave.OnlineOnly, JobTypeSave.RulesUnavailable, is JobTypeSave.Failed, is JobTypeSave.Stays -> refused
     }
 
     /** A sub contractor firm or its operative saved (iOS `SubcontractorFirmEditorView.save`, `SubcontractorFirmDetailView.save`). */
