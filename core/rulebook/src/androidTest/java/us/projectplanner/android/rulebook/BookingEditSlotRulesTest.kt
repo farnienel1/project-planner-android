@@ -100,6 +100,22 @@ class BookingEditSlotRulesTest {
         }
     }
 
+    /** 1.188.0 (point 145): what the lunch question is asked about. */
+    @Test fun everyContractBreakWarningHoursReadsThroughTheWrapper() = runTest {
+        val entries = contract("editSlotBreakWarningHours")
+        assertTrue("editSlotBreakWarningHours entries: ${entries.size}", entries.size >= 2)
+        for (e in entries) {
+            val input = e.getValue("input").jsonObject
+            val hours = input.getValue("hours").jsonObject
+            val saved = EditSlotSave(
+                EditSlotFields(hours.text("timeSlot"), hours.text("workStartTime"), hours.text("workEndTime"), hours.flag("isBreakRemoved")!!),
+                input.flag("hoursChanged")!!,
+            )
+            val name = e.getValue("name").jsonPrimitive.content
+            assertEquals(name, CanonicalJson.write(e["expected"]), CanonicalJson.write(engine.editSlotBreakWarningHours(input.text("chip")!!, saved)!!))
+        }
+    }
+
     @Test fun everyContractHoursOnlySaveReadsThroughTheWrapper() = runTest {
         val entries = contract("editHoursOnlySave")
         assertTrue("editHoursOnlySave entries: ${entries.size}", entries.size >= 2)

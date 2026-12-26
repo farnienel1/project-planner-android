@@ -53,6 +53,10 @@ suspend fun RulebookEngine.payePagesCopy(): PayePagesCopy? {
 suspend fun RulebookEngine.payeRangeText(start: String, end: String): String? =
     call("payeRangeText", range(start, end), memo = true).valueOrNull().words()
 
+/** `payeRangeButtonLabel(page)` (1.188.0): "View Overtime", "View Price work" or "View Expenses" under Custom date range; [page] as `payePageLines`'. */
+suspend fun RulebookEngine.payeRangeButtonLabel(page: String): String? =
+    call("payeRangeButtonLabel", JsonArray(listOf(JsonPrimitive(page))), memo = true).valueOrNull().words()
+
 /** `payePayrunPaidText(payDate)`: "Paid 25 Nov". iOS: the subtitle of `OvertimePastPayrunsView` and `PayeClaimsPastPayrunsView`. */
 suspend fun RulebookEngine.payePayrunPaidText(payDate: String): String? =
     call("payePayrunPaidText", JsonArray(listOf(JsonPrimitive(payDate))), memo = true).valueOrNull().words()

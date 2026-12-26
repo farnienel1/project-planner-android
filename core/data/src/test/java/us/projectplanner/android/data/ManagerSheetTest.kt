@@ -95,7 +95,7 @@ class ManagerSheetTest {
                 json("""{"hours":14,"standardLabour":255,"overtimeLabour":191.25,"labour":446.25,"priceWork":100,"expenses":40,"extras":140,"submittedExtras":140,"total":586.25,"pendingEntries":$waiting,"source":"live"}""")
             },
             // Asked by the lines' own reader, whose figures this page does not show.
-            "timesheetTotalsShown" to { _ -> json("""{"totals":{"labour":446.25,"priceWork":100,"expenses":40,"extras":140,"submittedExtras":140,"total":586.25},"extrasLabel":"Extras","extras":140,"extrasWas":null,"note":null}""") },
+            "timesheetTotalsShown" to { _ -> json("""{"totals":{"labour":446.25,"priceWork":100,"expenses":40,"extras":140,"submittedExtras":140,"total":586.25},"extrasLabel":"Extras","extras":140,"extrasShown":true,"extrasWas":null,"note":null}""") },
             "timesheetSnapshotMoneyRowsCurrent" to { _ -> JsonArray(emptyList()) },
             "timesheetSignedLiveLines" to { a -> JsonArray((a[0] as JsonArray).map { JsonObject(mapOf("live" to it.jsonObject.getValue("id"))) }) },
             "timesheetSnapshotNeedsRebuild" to { _ -> flag(false) },

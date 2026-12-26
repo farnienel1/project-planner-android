@@ -25,13 +25,18 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.BookingAccess
+import us.projectplanner.android.data.BookingMove
+import us.projectplanner.android.data.BookingMoveChoices
 import us.projectplanner.android.data.EditableBooking
+import us.projectplanner.android.data.SiteAuditJob
+import us.projectplanner.android.data.SiteAuditJobChoice
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.EditSlotChip
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.components.PageState
 
 /**
  * Edit booking's slot chips and exactly what a save writes for each (rulebook 1.144.0 §4.3 `editSlotChoices` and
@@ -82,7 +87,7 @@ class BookingEditorSlotsTest {
                 "bookingBreakDeductionText" -> base["deduction"]!!
                 "bookingHoursBreakdownDays" -> base["breakdown"]!!
                 "customHoursBookingFields" -> args[0].jsonObject.let { byKey("customFields", "${text(it["startTime"])}-${text(it["endTime"])}-${text(it["isBreakRemoved"])}") }
-                "customHoursBreakWarning" -> byKey("warn", times(args[2].jsonObject))
+                "customHoursBreakWarning" -> args[2].jsonObject.let { warnedAbout += text(it["timeSlot"]); byKey("warn", times(it)) }
                 "formatOverviewHours" -> base["overviewHours"]!!.jsonObject.entries
                     .firstOrNull { it.key.toDouble() == text(args[0])!!.toDouble() }?.value ?: JsonNull
                 else -> return RuleAnswer.NoAnswer("not canned: $function")
@@ -92,6 +97,9 @@ class BookingEditorSlotsTest {
     }
 
     private val requests = mutableListOf<BookingEditRequest?>()
+
+    /** The slot word each lunch question was asked about. */
+    private val warnedAbout = mutableListOf<String?>()
     private val scopes = mutableListOf<CoroutineScope>()
 
     @After fun closeEditors() = scopes.forEach { it.cancel() }
@@ -305,11 +313,23 @@ class BookingEditorSlotsTest {
         }
     }
 
-    /** An Evening with its own times is on screen as custom hours, so its break moved saves it as custom hours (1.160.0, as web). */
-    @Test fun anEveningWhoseBreakMovedBecomesCustomHours() = runTest {
+    /** RULEBOOK 1.188.0 (point 145): an Evening keeps its word when only its break moves; the lunch question sees custom hours. */
+    @Test fun anEveningWhoseBreakMovedStaysAnEvening() = runTest {
         val c = editor("evening")
         c.setBreak(false)
-        assertEquals(fields("timeSlot" to "CUSTOM_HOURS", "isBreakRemoved" to true), saved(c))
+        assertEquals(fields("isBreakRemoved" to true), saved(c))
+        assertEquals(listOf<String?>("CUSTOM_HOURS"), warnedAbout)
+    }
+
+    /** RULEBOOK 1.188.0 `editSlotBreakWarningHours`: an Evening that only moves to another job is asked about as stored. */
+    @Test fun anEveningNobodyChangedIsAskedAboutAsAnEvening() = runTest {
+        val job = SiteAuditJob("job-2", "projects", "J200", "Mill Lane")
+        val choice = SiteAuditJobChoice(allowed = true, jobs = listOf(job))
+        val c = editor("evening")
+        c.offerJobs(PageState.Ready(BookingMoveChoices(choice, moves = mapOf(("projects" to "job-2") to BookingMove(JsonObject(emptyMap()), JsonObject(emptyMap()), "J200 Mill Lane")))))
+        c.pickJob(job)
+        assertEquals(fields(), saved(c))
+        assertEquals(listOf<String?>("Evening"), warnedAbout)
     }
 
     /** Owner, 23 Dec (1.160.0): a booking opened and saved, nothing changed, keeps its slot, times and break, so its pay. */

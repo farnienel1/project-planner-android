@@ -31,6 +31,14 @@ class PayePagesRulesTest {
         assertEquals("Paid 25 Nov", engine.payePayrunPaidText("2026-11-25"))
     }
 
+    /** The button under Custom date range (1.188.0, point 148): every sample of the contract. */
+    @Test fun theCustomRangeButtonSaysWhatItOpens() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"]?.jsonPrimitive?.content == "payeRangeButtonLabel" }
+        assertEquals(3, samples.size)
+        for (sample in samples) assertEquals(sample.getValue("expected").jsonPrimitive.content, engine.payeRangeButtonLabel(sample.getValue("input").jsonPrimitive.content))
+    }
+
     /** Newest first; a report whose server time is not back yet is last (P276). */
     @Test fun savedOvertimeReportsAreNewestFirst() = runTest {
         fun report(id: String, atMs: Long?) = JsonObject(mapOf("id" to JsonPrimitive(id), "generatedAtMs" to JsonPrimitive(atMs)))

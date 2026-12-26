@@ -65,7 +65,7 @@ class BookingEditorFirmPeopleTest {
                 "subcontractorBookingPeopleWriteFields" -> if (!peopleAnswer || args[1] != firm || args[2] != storedPeople) null
                 else canned["write"]!!.jsonObject[args[0].jsonArray.joinToString(",") { it.jsonPrimitive.content }]
                 "isWeekendDayKey" -> by("weekendDay", DAY)
-                "editSlotChoices", "editSlotSave", "editHoursOnlySave" -> EditSlotAnswers.answer(function, args)
+                "editSlotChoices", "editSlotSave", "editSlotBreakWarningHours", "editHoursOnlySave" -> EditSlotAnswers.answer(function, args)
                 "unpaidBreakAppliesOnDay" -> by("breakApplies", DAY)
                 "bookingBreakText" -> by("breakText", DAY)
                 "payrollBreakOnDay" -> by("dayBreak", DAY)

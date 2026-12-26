@@ -144,7 +144,7 @@ class OperativeSheetReadsTest {
         // The amounts here are whole pence already.
         "roundPennies" to { a -> a[0] },
         "timesheetTotals" to { json("""{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"}""") },
-        "timesheetTotalsShown" to { json("""{"totals":{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"},"extrasLabel":"Extras (price work & expenses)","extras":0,"extrasWas":null,"note":null}""") },
+        "timesheetTotalsShown" to { json("""{"totals":{"labour":255,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":255,"source":"live"},"extrasLabel":"Extras (price work & expenses)","extras":0,"extrasShown":false,"extrasWas":null,"note":null}""") },
         "isTimesheetOperativeSigned" to { JsonPrimitive(false) },
         "isTimesheetManagerSigned" to { JsonPrimitive(false) },
         "timesheetSheetIsRevision" to { JsonPrimitive(false) },
@@ -525,7 +525,7 @@ class OperativeSheetReadsTest {
         "timesheetLineAmountShown" to { a -> obj("amount" to a[0].jsonObject.getValue("amount"), "was" to JsonNull) },
         "timesheetTotalsShown" to { a ->
             val pay = a[0].jsonObject.getValue("payrollLines").jsonArray.size * 100
-            json("""{"totals":{"labour":$pay,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":$pay,"source":"live"},"extrasLabel":"Extras","extras":0,"extrasWas":null,"note":null}""")
+            json("""{"totals":{"labour":$pay,"priceWork":0,"expenses":0,"extras":0,"submittedExtras":0,"total":$pay,"source":"live"},"extrasLabel":"Extras","extras":0,"extrasShown":false,"extrasWas":null,"note":null}""")
         },
         "formatMoney" to { a -> JsonPrimitive("£" + a[0].jsonPrimitive.content) },
         "signedTimesheetBookingRecord" to { a -> a[0] },

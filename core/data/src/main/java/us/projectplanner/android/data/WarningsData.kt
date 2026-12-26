@@ -339,14 +339,14 @@ class WarningsData(
         return Maybe(jobKeys[key])
     }
 
-    /** Each job's `materials` and `materialSendRecords` (`projectId in jobIdQueryValues([job])`), through their readers. */
+    /** Each job's `materials` and `materialSendRecords` (`projectId in jobRecordIds(job)`), through their readers. */
     private fun materialReads(jobIds: List<String>): Flow<MaterialReads> {
         if (jobIds.isEmpty()) return flowOf(MaterialReads.Ready(emptyList(), emptyList(), emptySet()))
         val organizationId = sources.session.organizationId
         val perJob = jobIds.map { id ->
             combine(
-                listener.readRows(organizationId, jobQueries(engine, "materials", id)) { engine.parseMaterialLines(it, zone) },
-                listener.readRows(organizationId, jobQueries(engine, "materialSendRecords", id)) { engine.parseMaterialSendRecords(it, zone) },
+                listener.readRows(organizationId, jobRecordQueries(engine, "materials", id)) { engine.parseMaterialLines(it, zone) },
+                listener.readRows(organizationId, jobRecordQueries(engine, "materialSendRecords", id)) { engine.parseMaterialSendRecords(it, zone) },
             ) { lines, records -> Triple(id, lines, records) }
         }
         return combine(perJob) { reads -> materialReadsOf(reads.asList()) }

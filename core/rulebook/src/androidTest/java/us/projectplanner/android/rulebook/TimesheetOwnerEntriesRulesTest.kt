@@ -97,6 +97,7 @@ class TimesheetOwnerEntriesRulesTest {
             engine.timesheetTotalsShown(JsonObject(input - "managerHasSigned"), input.getValue("managerHasSigned").jsonPrimitive.booleanOrNull!!)?.let {
                 obj(
                     "totals" to it.totals, "extrasLabel" to text(it.extrasLabel), "extras" to number(it.extras),
+                    "extrasShown" to JsonPrimitive(it.extrasShown),
                     "extrasWas" to (it.extrasWas?.let(::number) ?: JsonNull), "note" to text(it.note),
                 )
             }

@@ -1643,11 +1643,16 @@ private fun PayCustomRangePage(vm: PayViewModel, person: String, kind: String, o
     val endKey = end ?: today
     val startText by produceState<String?>(null, startKey) { value = startKey?.let { vm.dayText(it) } }
     val endText by produceState<String?>(null, endKey) { value = endKey?.let { vm.dayText(it) } }
+    var labelAsked by remember { mutableStateOf(0) }
+    val viewLabel by produceState<PageState<String>>(PageState.Loading, kind, labelAsked) {
+        value = PageState.Loading
+        value = vm.rangeButtonLabel(kind)?.let { PageState.Ready(it) } ?: PageState.RulesUnavailable
+    }
     var rulesMissing by rememberSaveable { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     PayCustomRangeContent(
-        state, kind, startKey, endKey, startText, endText, rulesMissing,
+        state, kind, startKey, endKey, startText, endText, viewLabel, rulesMissing,
         onStart = { start = it; rulesMissing = false },
         onEnd = { end = it; rulesMissing = false },
         onView = {
@@ -1664,10 +1669,14 @@ private fun PayCustomRangePage(vm: PayViewModel, person: String, kind: String, o
             }
         },
         onBack = onBack,
+        onRetryLabel = { labelAsked++ },
     )
 }
 
-/** What [PayCustomRangePage] shows; the days are `YYYY-MM-DD` and their words the rulebook's ([PayViewModel.dayText]). */
+/**
+ * What [PayCustomRangePage] shows; the days are `YYYY-MM-DD` and their words the rulebook's ([PayViewModel.dayText]).
+ * [viewLabel]: the button's words, the rulebook's too ([PayViewModel.rangeButtonLabel]); [onRetryLabel] asks for them again.
+ */
 @Composable
 internal fun PayCustomRangeContent(
     state: PageState<PayRanges>,
@@ -1676,11 +1685,13 @@ internal fun PayCustomRangeContent(
     endKey: String?,
     startText: String?,
     endText: String?,
+    viewLabel: PageState<String>,
     rulesMissing: Boolean,
     onStart: (String) -> Unit,
     onEnd: (String) -> Unit,
     onView: () -> Unit,
     onBack: () -> Unit,
+    onRetryLabel: () -> Unit = {},
 ) {
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
     PPPage(
@@ -1699,7 +1710,8 @@ internal fun PayCustomRangeContent(
                     CustomDayRow(ranges.words.rangeEnd, endText ?: endKey.orEmpty(), "pay.custom.end") { picking = "end" }
                 }
             }
-            item {
+            if (viewLabel == PageState.RulesUnavailable) item { RulesUnavailableRow("pay.custom.view", onRetry = onRetryLabel) }
+            if (viewLabel is PageState.Ready) item {
                 // iOS: a green button, `.headline`, the width of the page, 12 above and below, corner 12.
                 Button(
                     onClick = onView,
@@ -1708,14 +1720,7 @@ internal fun PayCustomRangeContent(
                     colors = ButtonDefaults.buttonColors(containerColor = PPInk.GreenFill, contentColor = Color.White),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().heightIn(min = 48.dp).testTag("pay.custom.view"),
                 ) {
-                    Text(
-                        stringResource(when (kind) {
-                            "expense" -> R.string.pay_custom_view_expenses
-                            "priceWork" -> R.string.pay_custom_view_price_work
-                            else -> R.string.pay_custom_view_overtime
-                        }),
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Text(viewLabel.value, fontWeight = FontWeight.SemiBold)
                 }
             }
             // The button above asked for these days: Try again asks the same.

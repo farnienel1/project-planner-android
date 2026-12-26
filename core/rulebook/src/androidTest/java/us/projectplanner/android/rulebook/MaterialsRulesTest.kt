@@ -39,6 +39,14 @@ class MaterialsRulesTest {
         assertEquals(emptyList<String>(), engine.jobIdQueryValues(emptyList()))
     }
 
+    /** 1.188.0 (point 138): every `jobRecordIds` entry of the contract, also a job whose id is not a UUID and a blank one. */
+    @Test fun aJobsMaterialsAreAskedForUnderEveryIdTheyMayBeFiledUnder() = runTest {
+        val entries = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("function").jsonPrimitive.content == "jobRecordIds" }
+        assertEquals(3, entries.size)
+        for (e in entries) assertEquals(e.getValue("expected").jsonArray.map { it.jsonPrimitive.content }, engine.jobRecordIds(e.getValue("input").jsonPrimitive.content))
+    }
+
     @Test fun theWeekRunsMondayToSundayInTheOrganisationZone() = runTest {
         val week = listOf("2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13")
         assertEquals(week, engine.organizationWeek("2026-12-12", zone)?.let(::organizationWeekDayKeysOf))
