@@ -145,9 +145,12 @@ class OrganizationRosterRulesTest {
         assertEquals(obj("materials" to false, "siteAudit" to true), held)
         val level = obj("role" to "manager", "isSuperAdmin" to false)
         val byLevel = engine.effectivePermissions(level)!!
-        val here = engine.effectivePermissions(JsonObject(level + ("permissions" to held)), "manager")!!
-        assertEquals(listOf(false, true), listOf("materials", "siteAudit").map { (here[it] as JsonPrimitive).content.toBoolean() })
-        assertEquals("the others as the level has them", byLevel - "materials" - "siteAudit", here - "materials" - "siteAudit")
+        val changed = engine.membershipTogglesHeld(obj("role" to "manager", "permissions" to obj("dailyOverview" to false, "annualLeaveSelfBook" to true, "materials" to false)))!!
+        val here = engine.effectivePermissions(JsonObject(level + ("permissions" to changed)), "manager")!!
+        fun on(permissions: JsonObject, vararg keys: String) = keys.map { (permissions[it] as JsonPrimitive).content.toBoolean() }
+        assertEquals("the level's own", listOf(true, false, true), on(byLevel, "dailyOverview", "annualLeaveSelfBook", "materials"))
+        assertEquals("theirs here; Materials is always on for a manager", listOf(false, true, true), on(here, "dailyOverview", "annualLeaveSelfBook", "materials"))
+        assertEquals("the others as the level has them", byLevel - "dailyOverview" - "annualLeaveSelfBook", here - "dailyOverview" - "annualLeaveSelfBook")
         assertEquals("nothing held: the level's own", byLevel, engine.effectivePermissions(level, "manager"))
     }
 
