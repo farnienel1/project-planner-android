@@ -1,8 +1,14 @@
 package us.projectplanner.android.walk
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /** Steps 44 to 48 of docs/release/PHONE_WALKTHROUGH.md: the settings and every row of More, as the admin. */
 @RunWith(AndroidJUnit4::class)
@@ -35,10 +41,10 @@ class WalkAdminRestTest : WalkHands() {
             chooseFile("orgCompliance.form.chooseFile", name)
             await(20) { "orgCompliance.form.fileName" in it.tags }
             type("orgCompliance.form.title", "Public liability")
-            whole("a certificate, the form", cutOff = NO_LINKS)
+            whole("a certificate, the form")
             tap("orgCompliance.form.save")
             await(60) { s -> s.tags.any { it.startsWith("orgCompliance.row.insurance.") } }
-            whole("insurance and accreditations", cutOff = NO_LINKS)
+            whole("insurance and accreditations")
             tap(tagLike("orgCompliance\\.menu\\.insurance\\..*"))
             tap(tagLike("orgCompliance\\.view\\.insurance\\..*"))
             val browser = browserOpens("the certificate")
@@ -66,11 +72,17 @@ class WalkAdminRestTest : WalkHands() {
             tap("subdocs.editExpiry.expiry.day.ok")
             tap("subdocs.editExpiry.save")
             await(30) { "subdocs.editExpiry" !in it.tags }
-            val key = day.removePrefix(DAY)
-            awaitStored("the expiry date $key", read = { WalkStore.read("subcontractors/SUB-1").toString() }) { key in it || key.replace("-", "") in it || "\"expir" in it }
-            val after = whole("the subcontractor's new expiry date")
-            if ("$row.expiry" !in after.tags) fault("The new expiry date does not show")
-            "The certificate went to the phone's browser ($browser), as on the iPhone; the subcontractor's PDF opened inside the app. Expiry $key: ${after.texts.filter { "xpir" in it }.take(3)}"
+            val picked = day.removePrefix(DAY)
+            val stored = awaitStored("the expiry date $picked, and no other", read = { storedExpiry(row.substringAfterLast('.')) }) { it == picked }
+            whole("the subcontractor's new expiry date")
+            // The rulebook says it one way or the other, by how far off it is; both name the picked date exactly.
+            val date = LocalDate.parse(picked)
+            val right = setOf("Expires in ${ChronoUnit.DAYS.between(LocalDate.now(WalkStore.ZONE), date)} days", "Expires ${date.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))}")
+            find("$row.expiry")
+            await(20) { wordsOf("$row.expiry") in right }
+            val says = wordsOf("$row.expiry")
+            if (says !in right) fault("The picked date is $picked, but the row says \"$says\", not one of $right")
+            "The certificate went to the phone's browser ($browser), as on the iPhone; the subcontractor's PDF opened inside the app. Picked $picked, stored $stored, the row says \"$says\""
         }
         step("46", "My Profile: Take Photo, Choose; a mobile number, Save. My notifications: one off, away and back") {
             settings("settings.personFill")
@@ -151,6 +163,12 @@ class WalkAdminRestTest : WalkHands() {
         byHand("57 to 60, 64 to 70", "An older and a cheap phone, and the shrunk build", "Needs those phones: the virtual one is a fast Android 16")
     }
 
+    /** The expiry stored on the subcontractor's insurance document [id]. */
+    private fun storedExpiry(id: String): String {
+        val insurance = (WalkStore.read("subcontractors/SUB-1")?.get("documents") as? JsonObject)?.get("insurance") as? JsonArray
+        return insurance.orEmpty().map { it as JsonObject }.singleOrNull { it.said("id") == id }.said("expiresOn")
+    }
+
     private fun settings(row: String) {
         home()
         listOf("tab.more", "menu.settings", row).forEach(::open)
@@ -171,8 +189,6 @@ class WalkAdminRestTest : WalkHands() {
     }
 
     private companion object {
-        /** Under "Active share links": the website keeps them, and it cannot be reached from here. */
-        const val NO_LINKS = "That did not work. Try again."
         /** The cut-off as the company's document has it: the hour, then the minutes. */
         val CUT_OFF = Regex("\"materialCutOffHour\":\"?(\\d+)\"?,\"materialCutOffMinute\":\"?(\\d+)")
         val ROW = Regex("firm\\.documents\\.row\\.[^.]+")

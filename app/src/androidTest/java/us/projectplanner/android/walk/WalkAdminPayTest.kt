@@ -17,6 +17,7 @@ class WalkAdminPayTest : WalkHands() {
             listOf("tab.more", "menu.timesheets", "pay.landing.mine", "pay.mine.current").forEach(::open)
             val sheet = whole("the operative's timesheet")
             keep("total", figures(sheet))
+            if (figures(sheet).isEmpty()) fault("There is no figure in pounds on the timesheet that is signed")
             tap("pay.sheet.sign")
             sign("pay.sign.pad")
             tap("pay.sign.confirm")
@@ -83,9 +84,12 @@ class WalkAdminPayTest : WalkHands() {
             shot("signed off")
             open(tagLike("pay\\.users\\.row\\.[^.]+"))
             val sheet = whole("the signed-off timesheet")
-            val missing = keptBy("total").filter { it !in sheet }
+            val signed = keptBy("total")
+            val here = figures(sheet)
+            if (signed.isEmpty()) fault("No figures were noted when the operative signed, so there is nothing to compare with")
+            val missing = signed - here.toSet()
             if (missing.isNotEmpty()) fault("The operative saw other figures: $missing are not here")
-            "The same figures as the operative signed: ${keptBy("total")}"
+            "The operative signed $signed; here: $here"
         }
         step("35 overtime", "Users' overtime, the manager, Current PAYE payrun: ✓ on every line, Return overtime") {
             actAs(WalkSeed.ADMIN)
@@ -153,7 +157,7 @@ class WalkAdminPayTest : WalkHands() {
     }
 
     /** The money on a timesheet: what the next person must see too. */
-    private fun figures(s: Seen) = s.texts.mapNotNull { MONEY.find(it)?.value }.distinct().sorted()
+    private fun figures(s: Seen) = s.texts.flatMap { MONEY.findAll(it).map { m -> m.value } }.distinct().sorted()
 
     private companion object {
         val MONEY = Regex("£[\\d,]+\\.\\d\\d")

@@ -1,6 +1,7 @@
 package us.projectplanner.android.walk
 
 import android.accessibilityservice.AccessibilityService
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.OnBackPressedDispatcher
@@ -61,6 +62,7 @@ abstract class WalkRig {
         private set
     internal var person = ""
     private val found = mutableListOf<String>()
+    private val shut = linkedSetOf<String>()
 
     @Before
     fun onlyAgainstTheEmulators() {
@@ -100,6 +102,7 @@ abstract class WalkRig {
     internal fun step(id: String, did: String, body: () -> String) {
         if (book.isDone(id) || (ONLY.isNotEmpty() && id !in ONLY)) return
         found.clear()
+        shut.clear()
         book.start(id, person, did)
         var broken = false
         val saw = try {
@@ -112,8 +115,8 @@ abstract class WalkRig {
             runCatching { seen().let { File(book.folder, "${fileName(id)}-stopped.txt").writeText("tags:\n${it.tags.sorted().joinToString("\n")}\n\nwords:\n${it.texts.joinToString("\n")}\n") } }
             runCatching { "on the page: ${seen().texts.take(12)}" }.getOrDefault("")
         }
-        val result = when { found.isEmpty() -> WalkBook.OK; broken -> WalkBook.CRASH; else -> WalkBook.FAULT }
-        book.finish(WalkBook.Line(id, person, did, (found + saw).filter { it.isNotBlank() }.joinToString(" / ").take(900), result))
+        val result = when { broken -> WalkBook.CRASH; found.isNotEmpty() -> WalkBook.FAULT; shut.isNotEmpty() -> WalkBook.BLOCKED; else -> WalkBook.OK }
+        book.finish(WalkBook.Line(id, person, did, (found + shut.map { "blocked here: $it" } + saw).filter { it.isNotBlank() }.joinToString(" / ").take(2_000), result))
         // An exception out of the app's own drawing leaves nothing to go on with: the script starts the app again after this step.
         if (broken && runCatching { seen() }.isFailure) throw IllegalStateException("The app cannot go on after step $id")
     }
@@ -139,6 +142,13 @@ abstract class WalkRig {
     internal fun swipeAway(): Nothing = throw SwipedAway()
 
     private class SwipedAway : Exception("Closed on purpose: the script opens the app again and goes on")
+
+    /** How the phone tells the app to look now: its text size, bold text, light or dark, which way up. */
+    internal fun configuration(): Configuration {
+        val now = Configuration()
+        scenario?.onActivity { now.setTo(it.resources.configuration) }
+        return now
+    }
 
     // MARK: - Signing in and out
 
@@ -175,11 +185,14 @@ abstract class WalkRig {
 
     // MARK: - Eyes
 
-    /** What is on the screen now, dialogs and sheets included. */
-    internal class Seen(val tags: Set<String>, val texts: List<String>, val turning: Boolean, val layers: Int) {
+    /**
+     * What is on the screen now, dialogs and sheets included. [shut]: what the page could not show because it comes from the
+     * internet, which nothing here may reach (scripts/whole-app-walk-lock.sh); the app's words about that are not in [texts].
+     */
+    internal class Seen(val tags: Set<String>, val texts: List<String>, val turning: Boolean, val layers: Int, val shut: Set<String> = emptySet()) {
         val loading get() = turning || tags.any { it.endsWith(".loading") } || texts.any { it.startsWith("Loading") }
         operator fun contains(words: String) = texts.any { it.contains(words, ignoreCase = true) }
-        operator fun plus(more: Seen) = Seen(tags + more.tags, (texts + more.texts).distinct(), more.turning, more.layers)
+        operator fun plus(more: Seen) = Seen(tags + more.tags, (texts + more.texts).distinct(), more.turning, more.layers, shut + more.shut)
     }
 
     internal fun nodes(matcher: SemanticsMatcher = SemanticsMatcher("anything") { true }): List<SemanticsNode> =
@@ -187,13 +200,21 @@ abstract class WalkRig {
 
     internal fun seen(): Seen {
         val all = nodes()
+        val shut = linkedSetOf<String>()
         val texts = all.flatMap { node ->
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+            val said = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
                 listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText)?.text)
+            // Only there, and only in those words: the same words anywhere else on the page, or others there, are a fault.
+            if (node.config.getOrNull(SemanticsProperties.TestTag) == SHARE_LINKS && said == listOf(NO_ANSWER)) {
+                shut += "the active share links, which the website keeps (\"$NO_ANSWER\")"
+                emptyList()
+            } else said
         }
+        val tags = all.mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.toSet()
+        if (tags.any { it.endsWith(MAP) }) shut += "the map's pictures, which are openstreetmap.org's"
         return Seen(
-            all.mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.toSet(), texts.filter { it.isNotBlank() }.distinct(),
-            all.any { it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo) == ProgressBarRangeInfo.Indeterminate }, all.count { it.isRoot },
+            tags, texts.filter { it.isNotBlank() }.distinct(),
+            all.any { it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo) == ProgressBarRangeInfo.Indeterminate }, all.count { it.isRoot }, shut,
         )
     }
 
@@ -223,15 +244,16 @@ abstract class WalkRig {
 
     /**
      * The page, looked at as a person would: wait until it has loaded, a picture named [name], down to its end, another picture.
-     * Writes down a rules message, an error, an endless wait; not the words [cutOff], which are what the app rightly says on
-     * this page when the website does not answer (nothing here may reach it, scripts/whole-app-walk-lock.sh).
+     * Writes down a rules message, an error, an endless wait, and what could not be seen because it is on the internet
+     * ([Seen.shut]: the step is then "blocked here", not OK). [eachScreen] looks at every screen of the page on the way down.
      */
-    internal fun whole(name: String?, cutOff: String? = null): Seen {
+    internal fun whole(name: String?, eachScreen: () -> Unit = {}): Seen {
         await { !it.loading }
         // A tab keeps the place it was scrolled to.
         toTheTop()
         val top = await(5) { !it.loading }
         if (name != null) shot(name)
+        eachScreen()
         var all = top
         var down = false
         var ends = 0
@@ -240,15 +262,17 @@ abstract class WalkRig {
         while (ends < 2 && looks++ < 16) {
             if (pageDown()) { down = true; ends = 0 } else { ends++; pass(500) }
             all += seen()
+            eachScreen()
         }
         if (name != null) {
             if (down) shot("$name-end")
-            File(book.folder, "${fileName(name)}.txt").writeText("tags:\n${all.tags.sorted().joinToString("\n")}\n\nwords:\n${all.texts.joinToString("\n")}\n")
+            File(book.folder, "${fileName(name)}.txt").writeText("tags:\n${all.tags.sorted().joinToString("\n")}\n\nwords:\n${all.texts.joinToString("\n")}\n${all.shut.joinToString("") { "\nblocked here: $it\n" }}")
             if (top.loading) {
                 val still = await(5) { !it.loading }
                 if (still.loading) fault("Still loading after 25 s: ${still.tags.filter { it.endsWith(".loading") }} ${still.texts.filter { it.startsWith("Loading") }}${if (still.turning) " a turning circle" else ""}")
             }
-            problems(all).filter { cutOff == null || it != "says \"$cutOff\"" }.forEach(::fault)
+            problems(all).forEach(::fault)
+            shut += all.shut
         }
         return all
     }
@@ -446,7 +470,10 @@ abstract class WalkRig {
         tap("tab.home")
     }
 
-    /** Taps [tag], once its page has stopped moving, and waits until another page is on the screen. */
+    /**
+     * Taps [tag], once its page has stopped moving, and waits until another page is on the screen: other words on the same page
+     * are no answer to the tap. (For what works on its own page, a filter or a switch, there is [tap].)
+     */
     internal fun open(tag: String) {
         find(hasTestTag(tag), tag, 20)
         var before = seen()
@@ -457,16 +484,17 @@ abstract class WalkRig {
             if (now.tags == before.tags && now.texts == before.texts && !now.loading) break
             before = now
         }
-        fun pages(s: Seen) = s.tags.filter { it.endsWith(".page") }
+        // Home and the lists of jobs have no such tag; Home's Main Menu button is on Home alone, however far down it is.
+        fun pages(s: Seen) = s.tags.filter { it.endsWith(".page") || it == "home.mainMenu" }.toSet()
         fun stillThere(s: Seen) = tag in s.tags && s.layers == before.layers && pages(s) == pages(before)
         press(one(tag))
         var after = await(8) { !stillThere(it) }
-        if (stillThere(after) && after.tags != before.tags) {
+        if (stillThere(after) && (after.tags != before.tags || after.texts != before.texts)) {
             // The page got more of its own meanwhile, and the finger missed the row.
             press(one(tag))
             after = await(8) { !stillThere(it) }
         }
-        if (stillThere(after) && after.tags == before.tags && after.texts == before.texts) throw NotThere("Tapping $tag opened nothing")
+        if (stillThere(after)) throw NotThere("Tapping $tag opened nothing: the page is still ${pages(after).ifEmpty { after.texts.take(6) }}")
     }
 
     // MARK: - The phone's other apps
@@ -531,6 +559,13 @@ abstract class WalkRig {
         /** Only these steps, when the run names any (`-e only "31;33"`); else all. */
         val ONLY: Set<String> = InstrumentationRegistry.getArguments().getString("only").orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val WRONG = Regex("couldn['’]t|could not|can['’]t be (shown|opened|read|loaded)|something went wrong|try again|may be offline|permission.denied|not opened|failed to|no answer", RegexOption.IGNORE_CASE)
+
+        /** Under "Active share links" on Insurance & accreditations, and what stands there when the website does not answer. */
+        const val SHARE_LINKS = "orgCompliance.links.message"
+        const val NO_ANSWER = "That did not work. Try again."
+
+        /** Every map of the app credits its pictures (ui/map/OsmMap.kt). */
+        const val MAP = ".map.credit"
 
         val BAD_ENDS = listOf(".notRead", ".notOpened", ".notFound", ".error", ".failed", ".unavailable", ".notVisible")
     }

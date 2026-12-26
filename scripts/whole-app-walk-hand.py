@@ -143,6 +143,11 @@ def running():
     return shell(f"pidof {APP}")
 
 
+def among_the_open_apps():
+    """Whether the phone's list of open apps has the app's card."""
+    return re.search(r"Recent #\d+: Task\{[^\n]*\b" + re.escape(APP) + r"(?![\w.])", shell("dumpsys activity recents")) is not None
+
+
 def start_the_app():
     print(shell(f"monkey -p {APP} -c android.intent.category.LAUNCHER 1")[-200:], file=log, flush=True)
     time.sleep(4)
@@ -253,6 +258,18 @@ def confirm(known):
     return asked
 
 
+def the_phones_question(title, seconds=12):
+    """The words of the phone's own question [title] over the app (a window of the phone's, not the app's); [] when it does not come."""
+    end = time.time() + seconds
+    while True:
+        asked = words([n for n in screen() if n.app and n.app != APP])
+        if title in asked:
+            return asked
+        if time.time() > end:
+            return []
+        time.sleep(1)
+
+
 def step_52(wrong):
     known = a_finger_the_phone_knows()
     how = "fingerprint" if known else "screen lock"
@@ -269,6 +286,8 @@ def step_52(wrong):
     if not on:
         wrong.append("The switch is not on")
     # Swiped away, from the list of open apps.
+    if not among_the_open_apps():
+        wrong.append("The app is not in the phone's list of open apps, so nothing says whether the swipe takes it away")
     shell("input keyevent HOME")
     time.sleep(1.5)
     shell("input keyevent APP_SWITCH")
@@ -276,13 +295,19 @@ def step_52(wrong):
     shot("the-open-apps")
     shell("input swipe 540 1200 540 100 250")
     time.sleep(3)
+    if among_the_open_apps():
+        wrong.append("The app is still among the open apps after the swipe")
     away = "swiped away"
     if running():
+        # Android may keep the process of an app that is gone from the list, until it needs the room: that end is brought on here.
         shell("input keyevent HOME")
         time.sleep(2)
         shell(f"am kill {APP}")
         time.sleep(1)
-        away = "swiped away; its process stayed, so it was closed as Android does" if not running() else "still running after the swipe"
+        away = "swiped away; its process stayed, so it was closed as Android does"
+        if running():
+            away = "swiped"
+            wrong.append("The app is still running after the swipe")
     shell("input keyevent HOME")
     start_the_app()
     shot("opened-again")
@@ -300,6 +325,9 @@ def step_52(wrong):
         raise NotThere(f"There is no Unlock button: {words(nodes)[:10]}")
     label = button.text or button.said
     press(button)
+    question = the_phones_question("Unlock Project Planner")
+    if not question:
+        wrong.append(f"{label} did not make the phone ask for the {how}: {words(screen())[:8]}")
     confirm(known)
     try:
         home_page(40)
@@ -313,7 +341,7 @@ def step_52(wrong):
     if on:
         wrong.append("The switch did not go off again")
     shot("the-lock-is-off-again")
-    return f"With the {how}{'' if known else ' (this phone took no finger: hand.log)'}. {away}. Opened again it asked {asked[:4]}, then the page: {words(nodes)[:5]}. {label} opened Home. The switch is off again"
+    return f"With the {how}{'' if known else ' (this phone took no finger: hand.log)'}. {away}. Opened again it asked {asked[:4]}, then the page: {words(nodes)[:5]}. {label} asked {question[:4]}, then opened Home. The switch is off again"
 
 
 def step_62(wrong):

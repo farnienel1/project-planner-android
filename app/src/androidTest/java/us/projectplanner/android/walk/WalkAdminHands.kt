@@ -316,12 +316,28 @@ abstract class WalkHands : WalkRig() {
         return now
     }
 
-    /** The words on the page that do not fit where they stand (cut off, or ended with "…"). */
-    internal fun cutWords(): List<String> = nodes().mapNotNull { node ->
+    /** The texts on the screen as they are drawn (not what somebody typed in a box, which moves along in it). */
+    internal fun texts(): List<TextLayoutResult> = nodes().filter { SemanticsProperties.EditableText !in it.config }.flatMap { node ->
         val layouts = mutableListOf<TextLayoutResult>()
         node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.let { ask -> rule.runOnUiThread { ask(layouts) } }
-        layouts.firstOrNull { it.hasVisualOverflow }?.layoutInput?.text?.text?.take(60)
-    }.distinct()
+        layouts
+    }.filter { it.layoutInput.text.isNotBlank() }
+
+    /** The words on the screen that are cut, and how. */
+    internal fun cutWords(): List<String> = texts().mapNotNull { text -> howCut(text)?.let { "\"${text.layoutInput.text.text.take(60)}\" ($it)" } }.distinct()
+
+    /** As `assertTextNotCut` measures it (PhoneConditions.kt; why not `hasVisualOverflow` is written there), a pixel of slack. */
+    private fun howCut(text: TextLayoutResult): String? {
+        val last = text.lineCount - 1
+        val widest = (0..last).maxOf { text.getLineRight(it) - text.getLineLeft(it) }
+        return when {
+            text.isLineEllipsized(last) -> "ends in …"
+            text.multiParagraph.didExceedMaxLines || text.getLineEnd(last, visibleEnd = true) < text.layoutInput.text.trimEnd().length -> "its end is missing"
+            widest > text.size.width + 1f -> "wider than its place"
+            text.multiParagraph.height > text.size.height + 1f -> "taller than its place"
+            else -> null
+        }
+    }
 
     // MARK: - Files the app made
 

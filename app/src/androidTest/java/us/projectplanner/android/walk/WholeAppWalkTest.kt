@@ -52,8 +52,8 @@ class WholeAppWalkTest : WalkRig() {
             // Only PAYE people have it: the operative is self-employed.
             page("overtime", timesheets + "pay.landing.overtime", emptyList(), Regex("pay\\.overtime\\.(mine|users)"))
             page("my overtime", timesheets + listOf("pay.landing.overtime", "pay.overtime.mine"), emptyList(), Regex("overtime\\.person\\..+"))
-            // Nobody has signed yet (the walkthrough's part 2 does that), so the list is empty.
-            page("user timesheets", timesheets + "pay.landing.users", listOf("Awaiting sign-off"), Regex("pay\\.users\\.row\\.[^.]+"), 2)
+            // Nobody has signed yet, and the page must say so. One with a row in it, and that row opened, is step 35.
+            page("user timesheets", timesheets + "pay.landing.users", listOf("Awaiting sign-off", "No timesheets awaiting sign-off"))
             page("clients", listOf("tab.more", "menu.clients"), listOf("Northgate Homes"))
             page("client", listOf("tab.more", "menu.clients", "clients.row.client-north"), listOf("Northgate Homes"))
             page("wholesalers", listOf("tab.more", "menu.wholesalers"), listOf("Builders Supplies"))
@@ -79,15 +79,20 @@ class WholeAppWalkTest : WalkRig() {
 
     /**
      * Home, then each of [path] in turn; the last one is the page: it must show [words], and Back must leave it. Then each
-     * thing on it whose tag matches [inside] is opened from Home the same way, at most [most].
+     * thing on it whose tag matches [inside] is opened from Home the same way; there must be one.
      */
-    private fun page(name: String, path: List<String>, words: List<String> = emptyList(), inside: Regex? = null, most: Int = 40) {
+    private fun page(name: String, path: List<String>, words: List<String> = emptyList(), inside: Regex? = null) {
         step(name, if (path.isEmpty()) "Home" else path.joinToString(" > ")) {
             home()
-            path.forEach(::open)
+            // A filter works on its own page: that it did shows in the [words] under it, or in the row opened next.
+            for (tag in path) if (".filter." in tag) tap(tag) else open(tag)
             val s = whole(name)
             for (word in words) if (word !in s) fault("\"$word\" is not on the page")
-            if (inside != null) keep(name, s.tags.filter(inside::matches).sorted())
+            if (inside != null) {
+                val rows = s.tags.filter(inside::matches).sorted()
+                keep(name, rows)
+                if (rows.isEmpty()) fault("Nothing on the page is like ${inside.pattern}, so nothing on it was opened")
+            }
             if (path.isNotEmpty()) {
                 val before = seen()
                 back()
@@ -96,6 +101,6 @@ class WholeAppWalkTest : WalkRig() {
             }
             s.texts.take(6).joinToString(", ").take(200)
         }
-        if (inside != null) for (tag in keptBy(name).take(most)) page("$name > ${tag.substringAfter('.')}", path + tag)
+        if (inside != null) for (tag in keptBy(name)) page("$name > ${tag.substringAfter('.')}", path + tag)
     }
 }

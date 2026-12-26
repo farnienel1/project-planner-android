@@ -24,10 +24,12 @@ for path in parts:
     for step in started:
         if step not in done:
             done[step] = started[step] + ["The app stopped (or hung) during this step", "CRASH"]
-    wrong = sum(1 for d in done.values() if d[3] not in ("OK", "BY HAND"))
+    # "BLOCKED HERE": right as far as it can be seen, but a part of it is on the internet, which the walk may not reach.
+    blocked = sum(1 for d in done.values() if d[3] == "BLOCKED HERE")
+    wrong = sum(1 for d in done.values() if d[3] not in ("OK", "BY HAND", "BLOCKED HERE"))
     ended = (path.parent / "finished").exists()
     bad += wrong + (0 if ended else 1)
-    out += [f"### {path.parent.name}: {len(done)} steps, {wrong} with something wrong" + ("" if ended else ", NOT finished"), "",
+    out += [f"### {path.parent.name}: {len(done)} steps, {wrong} with something wrong" + (f", {blocked} blocked here in part" if blocked else "") + ("" if ended else ", NOT finished"), "",
             "| Step | Person | Done | Seen | Result |", "|---|---|---|---|---|"]
     out += ["| " + " | ".join(c.replace("|", "/") for c in (step, d[0], d[1], d[2], d[3])) + " |" for step, d in done.items()] + [""]
 if not parts:

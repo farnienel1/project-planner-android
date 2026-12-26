@@ -55,7 +55,7 @@ internal class WalkBook(context: Context, val part: String) {
     /** Every step was tried: the script stops starting this part again. */
     fun close() = File(folder, "finished").writeText("yes")
 
-    fun table() = lines.joinToString("\n") { "${it.result.padEnd(8)} ${it.id} | ${it.person} | ${it.did} | ${it.saw}" }
+    fun table() = lines.joinToString("\n") { "${it.result.padEnd(12)} ${it.id} | ${it.person} | ${it.did} | ${it.saw}" }
 
     private fun write(vararg cells: String) =
         file.appendText(cells.joinToString("\t") { it.replace(Regex("[\\t\\n\\r]+"), " ").trim() } + "\n")
@@ -67,7 +67,10 @@ internal class WalkBook(context: Context, val part: String) {
 
         /** A virtual phone cannot do this step: a person has to. */
         const val BY_HAND = "BY HAND"
-        private val FINE = setOf(OK, BY_HAND)
+
+        /** Everything there was to see is right, but a part of it comes from the internet, which nothing here may reach: that part was not seen. */
+        const val BLOCKED = "BLOCKED HERE"
+        private val FINE = setOf(OK, BY_HAND, BLOCKED)
         private const val START = "start"
         private const val DONE = "done"
         private const val KEPT = "kept"

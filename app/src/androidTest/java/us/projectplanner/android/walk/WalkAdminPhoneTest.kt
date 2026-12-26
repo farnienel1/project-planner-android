@@ -1,6 +1,8 @@
 package us.projectplanner.android.walk
 
 import android.app.UiAutomation
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasTestTag
@@ -116,27 +118,45 @@ class WalkAdminPhoneTest : WalkHands() {
             "\"${s.texts.firstOrNull { "This file can" in it }}\", then the photo. Stored: the end 15:00; the undone deletion did not happen"
         }
         step("53", "The largest text and bold text: Home, My Schedule, Warnings, Timesheets") {
+            home()
+            val before = lineHeights()
             shell("settings put system font_scale 2.0")
             shell("settings put secure font_weight_adjustment 300")
             pass(4_000)
-            val cut = fourPages("largest text")
+            home()
+            val now = configuration()
+            if (now.fontScale != LARGEST) fault("The largest text is not on in the app: its text size is ${now.fontScale}")
+            if (now.fontWeightAdjustment != 300) fault("Bold text is not on in the app: ${now.fontWeightAdjustment}")
+            // Drawn so, not only told so: the same words on Home, each a good deal taller than a moment ago.
+            val taller = lineHeights().filter { (words, height) -> before[words]?.let { height > it * 1.2f } == true }.keys
+            if (taller.size < 5) fault("Home is not drawn larger: only $taller are taller, of ${before.size} texts")
+            fourPages("largest text") { page ->
+                if (texts().none { it.layoutInput.density.fontScale == LARGEST }) fault("$page is not drawn in the largest text")
+            }
             shell("settings put system font_scale 1.0")
             shell("settings put secure font_weight_adjustment 0")
             pass(4_000)
             home()
-            "Pictures of the four pages. Words that do not fit: ${cut.ifEmpty { listOf("none") }}"
+            if (configuration().fontScale != 1f) fault("The text did not go back to its normal size")
+            "Text size ${now.fontScale}, bold ${now.fontWeightAdjustment}; ${taller.size} texts of Home drawn taller. The four pages looked at from top to end for cut words"
         }
         step("54", "Appearance, Dark mode: the same four pages, once on its side; then System, with the phone dark") {
+            home()
+            drawn(dark = false, "Home, before")
+            // The phone itself stays light: it is the app's own choice that makes these dark.
             appearance(1)
-            val cut = fourPages("dark")
+            if (phoneIsDark()) fault("The phone was dark already")
+            fourPages("dark") { page -> drawn(dark = true, page) }
             instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90)
             pass(3_000)
             home()
+            if (configuration().orientation != Configuration.ORIENTATION_LANDSCAPE) fault("The app is not on its side")
             var scrolls = 0
             while (scrolls < 12 && pageDown()) scrolls++
             launch() // At its top again.
             await(30) { "tab.bar" in it.tags }
-            val sideways = whole("dark, on its side, home")
+            val sideways = notCut("dark, on its side", "home")
+            drawn(dark = true, "Home on its side")
             if (scrolls == 0) fault("On its side the page does not scroll")
             instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
             pass(3_000)
@@ -145,12 +165,16 @@ class WalkAdminPhoneTest : WalkHands() {
             shell("cmd uimode night yes")
             pass(3_000)
             home()
+            if (!phoneIsDark()) fault("The app does not see that the phone is dark")
             whole("system, the phone dark, home")
+            drawn(dark = true, "Home, on System with the phone dark")
             shell("cmd uimode night no")
             pass(3_000)
             home()
+            if (phoneIsDark()) fault("The app does not see that the phone is light again")
             shot("system, the phone light, home")
-            "Pictures of the four pages in dark mode and Home on its side (${sideways.texts.size} words, $scrolls screens). Words that do not fit: ${cut.ifEmpty { listOf("none") }}"
+            drawn(dark = false, "Home, on System with the phone light")
+            "Light, then dark by the colours of the four pages, looked at from top to end for cut words, and of Home on its side (${sideways.texts.size} words, $scrolls screens); on System as the phone, dark and light"
         }
         step("55", "The phone's time zone to New York, and to Auckland: Daily overview and My Schedule as before") {
             zoneBefore = shell("getprop persist.sys.timezone")
@@ -240,12 +264,11 @@ class WalkAdminPhoneTest : WalkHands() {
         }
     }
 
-    /** Home, My Schedule, Warnings and Timesheets, from top to bottom; the words that are cut on them. */
-    private fun fourPages(how: String): List<String> {
-        val cut = mutableListOf<String>()
+    /** Home, My Schedule, Warnings and Timesheets, from top to bottom, with no word cut on them; [proof] says that a page is drawn as [how]. */
+    private fun fourPages(how: String, proof: (String) -> Unit) {
         fun page(name: String) {
-            whole("$how, $name")
-            cut += cutWords().map { "$name: $it" }
+            notCut(how, name)
+            proof(name)
         }
         home()
         page("home")
@@ -259,7 +282,38 @@ class WalkAdminPhoneTest : WalkHands() {
         listOf("tab.more", "menu.timesheets").forEach(::open)
         page("timesheets")
         home()
-        return cut
+    }
+
+    /** The page [name], from top to bottom: a word that is cut anywhere on it is a fault. */
+    private fun notCut(how: String, name: String): Seen {
+        val cut = linkedSetOf<String>()
+        val page = whole("$how, $name") { cut += cutWords() }
+        if (cut.isNotEmpty()) fault("$how, words cut on $name: ${cut.joinToString()}")
+        return page
+    }
+
+    /** How tall the first line of each text on the page is drawn, by its words. */
+    private fun lineHeights(): Map<String, Float> = texts().associate { it.layoutInput.text.text to it.getLineBottom(0) - it.getLineTop(0) }
+
+    private fun phoneIsDark() = configuration().uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    /**
+     * Whether the page is drawn [dark] or light, by its colours: under the header, which is navy in both, a light page is
+     * nearly white in most places (over 60 of 100) and a dark one nearly black, with hardly a white spot.
+     */
+    private fun drawn(dark: Boolean, page: String) {
+        pass(400)
+        rule.waitForIdle()
+        Thread.sleep(250)
+        val picture = instrumentation.uiAutomation.takeScreenshot() ?: return fault("There is no picture of $page to see its colours by")
+        val spots = (0 until 1_600).map { i ->
+            val colour = picture.getPixel(picture.width * (i % 40) / 40, (picture.height * (0.40 + 0.45 * (i / 40) / 40)).toInt())
+            0.30 * Color.red(colour) + 0.59 * Color.green(colour) + 0.11 * Color.blue(colour)
+        }
+        val white = spots.count { it > 200 } / 16
+        val black = spots.count { it < 70 } / 16
+        val right = if (dark) black > 60 && white < 5 else white > 60 && black < 10
+        if (!right) fault("$page is not drawn in ${if (dark) "dark" else "light"} mode: $white of 100 spots nearly white, $black nearly black")
     }
 
     private fun appearance(row: Int) {
@@ -322,6 +376,10 @@ class WalkAdminPhoneTest : WalkHands() {
         const val FAR = "WALK-FAR"
         const val SPARES = "WALK-SPARE"
         const val CALENDAR = "dateOverview.calendar.day."
+
+        /** The phone's largest text size, as step 53 sets it. */
+        const val LARGEST = 2f
+
         val QUEUED = Regex("offlineSyncQueue\\.row\\.[^.]+")
         val OFFLINE = listOf("pending sync", "offline", "last updated", "will ")
     }
