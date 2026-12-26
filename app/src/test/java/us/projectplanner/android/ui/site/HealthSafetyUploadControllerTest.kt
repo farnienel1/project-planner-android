@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -96,6 +97,46 @@ class HealthSafetyUploadControllerTest {
         )
         scope.launch { controller.page.collect {} }
         return controller
+    }
+
+    /** Known issue #1392: another company opens while a document is sent, and its page's own scope ends. */
+    @Test fun aSaveGoesOnWhenThePageIsGone() = runTest {
+        for (end in listOf(HsUploadOutcome.Saved, HsUploadOutcome.Failed("refused"))) {
+            uploads.saved.clear()
+            discarded.clear()
+            uploads.outcome = end
+            val gate = CompletableDeferred<Unit>().also { uploads.gate = it }
+            val page = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+            val c = HealthSafetyUploadController(
+                Canned(), "Europe/London", page, uploads, redraw = redraw, discard = { discarded += it }, nowMs = { 0L }, newId = { "ID-1" },
+                sendScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+            )
+            page.launch { c.page.collect {} }
+            c.open(HsUploadKind.Rams)
+            c.edit { it.copy(title = "Roof RAMS") }
+            val pdf = file("roof.pdf").also { c.pick(it) }
+            val told = mutableListOf<HsUploadOutcome>()
+            c.save { told += it }
+            page.cancel()
+            c.pageGone()
+            assertTrue("$end: still going", c.saving.value)
+            assertEquals("its file is still needed", emptyList<UploadSource>(), discarded)
+            gate.complete(Unit)
+            assertEquals(listOf(end), told)
+            assertEquals("the copy goes, whatever came of it", listOf(pdf), discarded)
+            assertFalse(c.saving.value)
+        }
+    }
+
+    /** With nothing being saved the page takes its picked file's copy with it, as before. */
+    @Test fun aPageThatIsGoneTakesItsPickedFile() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Rams)
+        val pdf = file("roof.pdf").also { c.pick(it) }
+        c.pageGone()
+        assertNull(c.form.value)
+        assertEquals(listOf(pdf), discarded)
+        assertEquals(emptyList<Any>(), uploads.saved)
     }
 
     private suspend fun HealthSafetyUploadController.pick(source: UploadSource) = picked(pickStarted()!!, source)

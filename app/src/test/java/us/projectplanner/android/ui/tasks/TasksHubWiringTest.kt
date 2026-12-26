@@ -107,7 +107,7 @@ class TasksHubWiringTest {
         val leave = MutableStateFlow<LeaveApprovalsState>(LeaveApprovalsState.Loading)
         val hub = MutableStateFlow<TaskHubState>(hubOf(board))
         private fun <T> never() = Provider<T> { error("only the app's own open makes these") }
-        val model = TasksHubViewModel(NoFilters, never(), never(), never())
+        val model = TasksHubViewModel(NoFilters, never(), never(), never(), never())
 
         init {
             val engine = TaskEditControllerTest.Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + extra)

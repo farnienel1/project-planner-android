@@ -81,6 +81,8 @@ class SubcontractorDocumentsController(
     private val words: DocumentWords,
     /** Draws a picked photo again, so where it was taken does not go up with it ([preparePick]). */
     private val redraw: LogoRedraw,
+    /** Runs an upload to its end, also when another of the person's companies opens meanwhile, as the iPhone's (known issue #1392). */
+    private val sendScope: CoroutineScope = scope,
     private val discard: (PendingFile) -> Unit = { it.source.file.delete() },
 ) {
     private val mutable = MutableStateFlow(DocumentsUiState())
@@ -237,7 +239,7 @@ class SubcontractorDocumentsController(
         if (mutable.value.uploading) return
         _failed.value = null
         mutable.update { it.copy(uploading = true, busyKind = pending.kind) }
-        scope.launch {
+        sendScope.launch {
             val failures = mutableListOf<String>()
             try {
                 for (file in pending.files) {

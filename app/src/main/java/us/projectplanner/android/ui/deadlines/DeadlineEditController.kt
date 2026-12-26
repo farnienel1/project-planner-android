@@ -288,6 +288,8 @@ class DeadlineEditController(
     private val attaching: DeadlineAttaching? = null,
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]): what had no answer is asked again. */
     asked: Flow<Unit>? = null,
+    /** Runs Save, its file first, to its end: one that outlives the page ([pageGone]). */
+    private val sendScope: CoroutineScope = scope,
 ) {
     /** The job's site audits to attach, read while the choice is open; null: not offered. */
     val audits: StateFlow<AttachableAudits>? = attaching?.audits?.stateIn(scope, SharingStarted.WhileSubscribed(5_000), AttachableAudits.Loading)
@@ -336,6 +338,9 @@ class DeadlineEditController(
 
     /** Counts forms and Reschedule pages closed, so a late answer changes only the page that saved. */
     private var formsClosed = 0
+
+    /** The page is gone for good ([pageGone]): nobody presses Save again. */
+    private var gone = false
     private var movesClosed = 0
 
     private fun job(state: DeadlinesState.Ready) =
@@ -650,7 +655,7 @@ class DeadlineEditController(
     /** [ui]'s picked file is not wanted any more: the app's copy goes, and the uploaded one unless a deadline may name it. */
     private fun dropFile(ui: DeadlineFormUi) {
         val from = attaching ?: return
-        ui.picked?.let { scope.launch { from.intake.drop(it.source) } }
+        ui.picked?.let { sendScope.launch { from.intake.drop(it.source) } }
         ui.stored?.takeIf { it.url !in perhapsSaved }?.let { from.uploads.takeBack(session, listOf(it)) }
     }
 
@@ -687,6 +692,14 @@ class DeadlineEditController(
     }
 
     /**
+     * The page is gone, perhaps because another of the person's companies opened: a save on its way goes on to its end, its file
+     * first, for the job it was opened on (iOS `commit`, a `Task` that carries on; known issue #1392).
+     */
+    fun pageGone() {
+        gone = true
+    }
+
+    /**
      * The cross and back: closes the form. While its file is going up that is stopped, and nothing is saved. A save on its
      * way carries on (iOS's cross is never greyed out; owner decision 17 Nov: a save never sticks on "Saving…"), and says so
      * when it did not go through ([tellClosed]).
@@ -710,18 +723,21 @@ class DeadlineEditController(
         if (ui.busy || ui.overtaken != null || _fileComing.value) return
         _form.value = ui.copy(busy = true)
         val mine = formsClosed
-        saving = scope.launch {
+        saving = sendScope.launch {
             // The file first (iOS `commit`): a deadline is never saved naming a file that is not up.
             val sent = uploaded(ui)
             if (sent == null) {
-                if (formsClosed == mine) _form.update { it?.copy(busy = false) }
+                if (formsClosed == mine) {
+                    if (gone) dropFile(ui)
+                    _form.update { it?.copy(busy = false) }
+                }
                 return@launch
             }
             val draft = sent.draft
             val result = if (ui.opened == null) editing.create(session, ui.job, ui.id, draft) else editing.edit(session, ui.job, ui.opened, draft)
             Feedback.saved(FeedbackOutcomes.deadline(result))
             if (result is DeadlineSave.Unconfirmed) draft.file?.let { perhapsSaved += it.url }
-            if (formsClosed != mine) {
+            if (formsClosed != mine || gone) {
                 if (result is DeadlineSave.Saved || result == DeadlineSave.NothingToSave) draft.file?.let { perhapsSaved += it.url }
                 dropFile(sent)
                 tellClosed(result, ui.fields.title)
