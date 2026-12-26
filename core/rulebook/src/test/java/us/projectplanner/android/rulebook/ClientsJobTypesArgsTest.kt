@@ -89,6 +89,7 @@ class ClientsJobTypesArgsTest {
         engine.clientCreatedNotices("NEW", "Acme", "org1", actor = user, roster = listOf(user))
         engine.jobTypesRecoveredFromJobs(listOf(StoredDocument("p1", obj("""{"worksType":"Snagging"}"""))))
         engine.jobTypeNameRefusal(" Roofing ", listOf("CAT A", "CAT B"))
+        engine.jobTypeDeleteRefusal("Heritage", listOf("Snagging"))
         engine.jobTypesChangeWriteFields(listOf("CAT A"), add = listOf("Roofing"))
         engine.jobTypesChangeWriteFields(listOf("CAT A"), remove = listOf("CAT A"))
         val person = user.toString()
@@ -102,6 +103,7 @@ class ClientsJobTypesArgsTest {
                 "clientCreatedNotices" to """[{"id":"NEW","name":"Acme"},{"organizationId":"org1","actor":$person,"roster":[$person]}]""",
                 "jobTypesRecoveredFromJobs" to """[[{"id":"p1","data":{"worksType":"Snagging"}}]]""",
                 "jobTypeNameRefusal" to """[" Roofing ",["CAT A","CAT B"]]""",
+                "jobTypeDeleteRefusal" to """["Heritage",["Snagging"]]""",
                 "jobTypesChangeWriteFields" to """[["CAT A"],{"add":["Roofing"],"remove":[]}]""",
                 "jobTypesChangeWriteFields" to """[["CAT A"],{"add":[],"remove":["CAT A"]}]""",
             ).map { (function, args) -> Asked(function, json(args) as JsonArray) },
@@ -117,6 +119,15 @@ class ClientsJobTypesArgsTest {
         )
         for (field in whole.keys) assertNull(field, Recording(JsonObject(whole - field)).clientEditFields(acme, acme))
         assertNull(Recording(null).clientEditFields(acme, acme))
+    }
+
+    /** null from the rulebook is "it can be deleted"; without both texts, or without an answer, nobody can say. */
+    @Test fun whyAJobTypeStaysIsReadWholeOrNotAtAll() = runTest {
+        val whole = obj("""{"reason":"onAJob","title":"T","message":"M"}""")
+        assertEquals(Answered(JobTypeStays("T", "M")), Recording(whole).jobTypeDeleteRefusal("Heritage", listOf("Heritage")))
+        assertEquals(Answered<JobTypeStays>(null), Recording(JsonNull).jobTypeDeleteRefusal("Heritage", emptyList()))
+        for (field in listOf("title", "message")) assertNull(field, Recording(JsonObject(whole - field)).jobTypeDeleteRefusal("Heritage", emptyList()))
+        assertNull(Recording(null).jobTypeDeleteRefusal("Heritage", emptyList()))
     }
 
     /** null from the rulebook is "nothing to write"; no answer is no answer. */

@@ -122,6 +122,21 @@ suspend fun RulebookEngine.jobTypeNameRefusal(typed: String, shown: List<String>
     return (answer as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { Answered(it) }
 }
 
+/** `jobTypeDeleteRefusal`'s answer: why a job type stays, as the alert's [title] and [message]. */
+data class JobTypeStays(val title: String, val message: String)
+
+/**
+ * `jobTypeDeleteRefusal(name, onJobs)` (1.197.0, point 132): why a job type is not deleted, a standard one or one a job still
+ * has, or `Answered(null)` when it can be. [onJobs]: [jobTypesRecoveredFromJobs] of the jobs as they are now. iOS:
+ * `jobTypeStays` (`Rulebook+OperationsDocuments.swift`).
+ */
+suspend fun RulebookEngine.jobTypeDeleteRefusal(name: String, onJobs: List<String>): Answered<JobTypeStays>? {
+    val answer = call("jobTypeDeleteRefusal", JsonArray(listOf(JsonPrimitive(name), JsonArray(onJobs.map(::JsonPrimitive))))).valueOrNull() ?: return null
+    if (answer is JsonNull) return Answered(null)
+    val stays = answer as? JsonObject ?: return null
+    return Answered(JobTypeStays(stays.text("title") ?: return null, stays.text("message") ?: return null))
+}
+
 /** What a job type save writes: [Change] to `settings/jobTypes`, or [Nothing] when the stored list stays as it is. */
 sealed interface JobTypesWrite {
     data object Nothing : JobTypesWrite

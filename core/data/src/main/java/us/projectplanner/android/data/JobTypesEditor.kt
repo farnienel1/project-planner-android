@@ -11,8 +11,10 @@ import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.rulebook.JobTypesWrite
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.jobTypeDeleteRefusal
 import us.projectplanner.android.rulebook.jobTypeNameRefusal
 import us.projectplanner.android.rulebook.jobTypesChangeWriteFields
+import us.projectplanner.android.rulebook.jobTypesRecoveredFromJobs
 import us.projectplanner.android.rulebook.parseJobTypesDocument
 import us.projectplanner.android.rulebook.textConstant
 
@@ -31,6 +33,9 @@ sealed interface JobTypeSave {
 
     /** Refused, or it could not be sent; [message] is the rulebook's (a name that may not be added, no permission) or Firestore's. */
     data class Failed(val message: String) : JobTypeSave
+
+    /** Not deleted: a standard job type, or one a job still has (`jobTypeDeleteRefusal`), in the rulebook's words. Nothing was written. */
+    data class Stays(val title: String, val message: String) : JobTypeSave
 }
 
 /** The Job types page's view of [JobTypesEditor], so its controller is tested with a fake. */
@@ -42,7 +47,9 @@ interface JobTypesEditing {
 
     /** [shown]: the names the page shows now (stored, on a job, or a default). One of them is refused in the rulebook's words. */
     suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave
-    suspend fun remove(session: Session, name: String): JobTypeSave
+
+    /** [jobs]: the company's jobs as they are now ([WorkCatalogueData.jobsNow]); when they were not read, nothing is deleted. */
+    suspend fun remove(session: Session, name: String, jobs: Live?): JobTypeSave
 }
 
 /**
@@ -51,8 +58,9 @@ interface JobTypesEditing {
  * (`offlineAvailability('settings.job_types')`).
  *
  * A name to add goes to `jobTypeNameRefusal` with the names shown first (1.175.0, P655; iOS `AddJobTypeView.addJobType`).
- * A removed name that is a default, or still on a job, shows again at once, with nothing said, as on the iPhone
- * (RULEBOOK §1).
+ * A name to delete that would only come back, a default or one still on a job, is not deleted and the page says why
+ * (`jobTypeDeleteRefusal`, 1.197.0, point 132; RULEBOOK §1). Without the jobs nobody can say, and nothing is deleted
+ * ([OFFLINE_MESSAGE]).
  *
  * One transaction: the list as stored now (`parseJobTypesDocument`) goes to `jobTypesChangeWriteFields` with this one
  * name, so a name somebody else saved meanwhile stays. Its `jobTypes` alone is written, with the write metadata; the
@@ -79,7 +87,17 @@ class JobTypesEditor(
         return change(session, add = listOf(name))
     }
 
-    override suspend fun remove(session: Session, name: String): JobTypeSave = change(session, remove = listOf(name))
+    override suspend fun remove(session: Session, name: String, jobs: Live?): JobTypeSave {
+        blocked()?.let { return it }
+        if (jobs is Live.RulesUnavailable) return JobTypeSave.RulesUnavailable
+        // Some of the jobs, or none this phone knows of, is not "no job has it".
+        val read = (jobs as Live.Rows?)?.takeIf { it.failedSources == 0 && it.notRead() == null }
+            ?: return engine.textConstant(OFFLINE_MESSAGE)?.let(JobTypeSave::OnlineOnly) ?: JobTypeSave.RulesUnavailable
+        val onJobs = engine.jobTypesRecoveredFromJobs(read.stored) ?: return JobTypeSave.RulesUnavailable
+        val refusal = engine.jobTypeDeleteRefusal(name, onJobs) ?: return JobTypeSave.RulesUnavailable
+        refusal.value?.let { return JobTypeSave.Stays(it.title, it.message) }
+        return change(session, remove = listOf(name))
+    }
 
     private suspend fun change(session: Session, add: List<String> = emptyList(), remove: List<String> = emptyList()): JobTypeSave {
         blocked()?.let { return it }
@@ -113,6 +131,7 @@ class JobTypesEditor(
     companion object {
         /** `OFFLINE_ACTIONS` (1.158.0, P567). */
         const val ACTION = "settings.job_types"
+        private const val OFFLINE_MESSAGE = "OFFLINE_ONLINE_ONLY_MESSAGE"
         private const val DOCUMENT_ID = "JOB_TYPES_DOCUMENT_ID"
         private const val PERMISSION_MESSAGE = "OFFLINE_SYNC_RESULT_DETAIL_PERMISSION"
         private const val PERMISSION_DENIED = "permission-denied"

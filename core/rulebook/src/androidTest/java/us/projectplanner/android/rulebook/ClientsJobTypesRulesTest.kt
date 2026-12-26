@@ -182,6 +182,19 @@ class ClientsJobTypesRulesTest {
         assertEquals(JobTypesWrite.Nothing, engine.jobTypesChangeWriteFields(listOf("Heritage"), add = listOf("heritage")))
     }
 
+    /** 1.197.0 (point 132): why a job type stays, or that it can be deleted, as the contract has it. */
+    @Test fun whyAJobTypeStays() = runTest {
+        val all = samples("jobTypeDeleteRefusal").filter { (it.arg(0) as? JsonPrimitive)?.isString == true && it.arg(1) is JsonArray }
+        assertTrue("the contract has samples", all.size >= 5)
+        all.forEach { sample ->
+            val stays = (sample.getValue("expected") as? JsonObject)?.let { JobTypeStays(it.getValue("title").jsonPrimitive.content, it.getValue("message").jsonPrimitive.content) }
+            assertEquals(
+                sample.name(), Answered(stays),
+                engine.jobTypeDeleteRefusal(sample.arg(0).jsonPrimitive.content, sample.arg(1).jsonArray.map { it.jsonPrimitive.content }),
+            )
+        }
+    }
+
     /** The contract has no sample of `jobTypesChangeWriteFields`: one name in, one out, and nothing to write. */
     @Test fun oneJobTypeInOrOut() = runTest {
         fun list(vararg names: String) = JobTypesWrite.Change(JsonObject(mapOf("jobTypes" to JsonArray(names.map(::JsonPrimitive)))))
