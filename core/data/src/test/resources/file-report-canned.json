@@ -11,6 +11,8 @@
     { "function": "FILE_REPORT_REASONS", "args": [], "answer": ["copyright", "personal_data", "offensive", "wrong_file", "other"] },
     { "function": "FILE_REPORT_DETAILS_MAX", "args": [], "answer": 1000 },
     { "function": "FILE_REPORT_SENT_COPY", "args": [], "answer": "Thanks — an admin will review this." },
+    { "function": "FILE_REPORT_NOT_SENT_MESSAGE", "args": [], "answer": "The report could not be sent. Try again." },
+    { "function": "FILE_REPORT_UNKNOWN_MESSAGE", "args": [], "answer": "It is not known whether your report was sent. You can send it again: the same report is never made twice." },
     { "function": "OFFLINE_PENDING_SYNC_LABEL", "args": [], "answer": "Pending sync" },
     { "function": "OFFLINE_ONLINE_ONLY_MESSAGE", "args": [], "answer": "Connect to the internet to change this" },
     { "function": "fileReportReasonCopy", "args": ["copyright"], "answer": "Copyright or someone else’s work" },

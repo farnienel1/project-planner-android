@@ -435,7 +435,7 @@ class OvertimeController(
     override fun generate() = run {
         val p = ready() ?: return@run null
         val visit = visits
-        val made = actions.generateReport(p)
+        val made = actions.generateReport(p, onScreen = { visit == visits })
         // Guide §4 `timesheetSaved`: the overtime report is saved (iOS `generateReport`).
         Feedback.play(FeedbackOutcomes.overtime(made.result, FeedbackEvent.TIMESHEET_SAVED))
         say(message(made.result, OvertimeMessage.Kind.ReportSaved))
@@ -464,6 +464,7 @@ class OvertimeController(
         OvertimeWriteResult.NotAllowed -> OvertimeMessage.Kind.NotAllowed
         OvertimeWriteResult.RulesUnavailable -> OvertimeMessage.Kind.RulesUnavailable
         is OvertimeWriteResult.Failed -> OvertimeMessage.Text(result.message)
+        is OvertimeWriteResult.Unknown -> OvertimeMessage.Text(result.message)
     }
 
     private companion object {

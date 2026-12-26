@@ -107,6 +107,8 @@ class FileReportContentTest {
         detailsMax = 1000,
         sentCopy = "Thanks — an admin will review this.",
         pendingLabel = "Pending sync",
+        notSentMessage = "The report could not be sent. Try again.",
+        unknownMessage = "It is not known whether your report was sent. You can send it again: the same report is never made twice.",
     )
 
     private class FakeReports(
@@ -190,6 +192,17 @@ class FileReportContentTest {
     @Test fun aReportNotSentSaysSo() {
         rule.setContent { FileReportContent(formPhase(reason = "other", failed = true), FileReportActions()) }
         rule.onNodeWithTag("fileReport.failed").assertTextEquals("The report could not be sent. Try again.")
+    }
+
+    /** RULEBOOK §1 (1.186.0): nobody can tell whether it was sent. Said as that, and the same report may be sent again. */
+    @Test fun aReportNobodyCanTellAboutSaysSoAndMayBeSentAgain() {
+        var sent = 0
+        rule.setContent { FileReportContent(formPhase(reason = "other").copy(unknown = true), FileReportActions(onSend = { sent++ })) }
+        rule.onNodeWithTag("fileReport.unknown").assertTextEquals("It is not known whether your report was sent. You can send it again: the same report is never made twice.")
+        rule.onNodeWithTag("fileReport.failed").assertDoesNotExist()
+        rule.onNodeWithTag("fileReport.cancel").assertIsEnabled()
+        rule.onNodeWithTag("fileReport.send").assertIsEnabled().performClick()
+        assertEquals(1, sent)
     }
 
     @Test fun offlineSendIsGreyedWithTheRulebooksMessage() {

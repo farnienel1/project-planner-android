@@ -11,6 +11,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -26,6 +28,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriteSink
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.FileReportInput
@@ -133,7 +136,7 @@ class FileReportRulesEmulatorTest {
     private fun reporter(db: FirebaseFirestore): FileReporter {
         val engine = TestEngine.engine
         val writer = FirestoreWriter(engine, FirestoreWriteSink(db), PendingWrites())
-        return FileReporter(engine, writer, OfflineGate(engine), MutableStateFlow(true))
+        return FileReporter(engine, NewRecordSaver(engine, writer, CoroutineScope(Dispatchers.IO)), OfflineGate(engine), MutableStateFlow(true))
     }
 
     private val target = FileReportTarget("task_attachment", "task1", "organizations/$ORG/tasks/task1/files/quote.pdf", "quote.pdf")
@@ -148,9 +151,10 @@ class FileReportRulesEmulatorTest {
         assertEquals(FileReportOutcome.Sent, reporter(firestore()).send(ORG, uid, image, "personal_data", ""))
     }
 
+    /** Refused, and so is the look at whether it is there: nobody can tell (RULEBOOK §1, 1.186.0). */
     @Test fun aReportForAnotherOrganisationIsRefused() = runBlocking<Unit> {
         val other = FileReportTarget("task_attachment", "task1", "organizations/org-not-mine/tasks/task1/files/quote.pdf")
-        assertEquals(FileReportOutcome.NotSent("permission-denied"), reporter(firestore()).send("org-not-mine", uid, other, "other", ""))
+        assertEquals(FileReportOutcome.Unknown, reporter(firestore()).send("org-not-mine", uid, other, "other", ""))
     }
 
     /** Why the writer is told `withMetadata = false` here: the rules list the only keys, so metadata is refused. */

@@ -423,12 +423,18 @@ class PayrunSnapshotDataTest {
      * and when it does not answer the page stops in the rulebook's words, never a row worked out from them.
      */
     @Test fun bookingsOrJobsOnlyFromThePhonesCopyStopThePage() = runTest(timeout = 120.seconds) {
-        for (collections in listOf(setOf("projects"), setOf("bookings"))) {
+        for ((collections, what) in listOf(setOf("projects") to "bookings and jobs", setOf("bookings") to "bookings and jobs", setOf("operatives") to "the operatives list")) {
             val data = snapshot("ada", Listener(stored, cached = collections), waitMs = slowServerMs)
             assertEquals("$collections", false, ready(data).snapshot.bookingsAnswered)
             val stopped = first(data) { it is PayrunSnapshotLoad.Stopped } as PayrunSnapshotLoad.Stopped
-            assertEquals("$collections", "Could not load bookings and jobs, so this report cannot be built yet. Try again.", stopped.message)
+            assertEquals("$collections", "Could not load $what, so this report cannot be built yet. Try again.", stopped.message)
         }
+    }
+
+    /** The company's settings (1.186.0): the payruns come from them, so without them the page names them and stops. */
+    @Test fun withoutTheCompanysSettingsThePageStops() = runTest(timeout = 120.seconds) {
+        val load = first(snapshot("ada", Listener(stored - "organization"))) { it !is PayrunSnapshotLoad.Loading }
+        assertEquals(PayrunSnapshotLoad.Stopped("Could not load company settings, so this report cannot be built yet. Try again."), load)
     }
 
     /**

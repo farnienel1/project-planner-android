@@ -41,6 +41,7 @@ import us.projectplanner.android.data.StorageUploader
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
@@ -83,7 +84,9 @@ class ClaimsControllerTest {
         override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = onComplete(null)
         /** False: the server never answers the claim's write (known issue #128: the form then waits for it). */
         var answerAtOnce = true
-        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { sets += path to fields; if (answerAtOnce) onComplete(null) }
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { sets += path to fields; lastAnswer = onComplete; if (answerAtOnce) onComplete(null) }
+        /** Answers the last [set]. */
+        var lastAnswer: ((Throwable?) -> Unit)? = null
         override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = onComplete(null)
         /** Set: a batch's answer waits here until the test gives it. */
         var held: MutableList<(Throwable?) -> Unit>? = null
@@ -145,11 +148,16 @@ class ClaimsControllerTest {
         },
     ) + extra
 
+    private fun records(engine: RulebookEngine, sink: Sink): NewRecordSaver {
+        var id = 0
+        return NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites()), CoroutineScope(Dispatchers.Unconfined), newId = { "r${++id}" })
+    }
+
     private fun editor(engine: RulebookEngine, sink: Sink, store: Store = Store(), online: Boolean = true, afterwards: CoroutineScope? = null) =
         if (afterwards == null) editorWith(engine, sink, store, online) else editorWith(engine, sink, store, online, afterwards)
 
     private fun editorWith(engine: RulebookEngine, sink: Sink, store: Store, online: Boolean, afterwards: CoroutineScope) = PayeClaimEditor(
-        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), records(engine, sink),
         object : DocumentReader {
             override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
             override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Found(mapOf("generatedBy" to "u1"), false)
@@ -159,7 +167,7 @@ class ClaimsControllerTest {
     )
 
     private fun editorWith(engine: RulebookEngine, sink: Sink, store: Store, online: Boolean) = PayeClaimEditor(
-        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000),
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), records(engine, sink),
         object : DocumentReader {
             override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
             override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Found(mapOf("generatedBy" to "u1"), false)
@@ -236,6 +244,36 @@ class ClaimsControllerTest {
         c.share(row, words)
         advanceUntilIdle()
         assertEquals(SharedFile(file, "application/pdf"), c.ui.value.share)
+    }
+
+    /**
+     * RULEBOOK §1 "A save whose answer was lost" (1.186.0): not known is said in the rulebook's words, and no PDF is made;
+     * Generate for the same report, after the page was closed and its answer came, makes the PDF of the one saved.
+     */
+    @Test
+    fun aReportWhoseAnswerWasLostIsNeverSavedTwice() = runTest {
+        val file = File.createTempFile("report", ".pdf").apply { deleteOnExit() }
+        val sink = Sink().apply { answerAtOnce = false }
+        val words = mapOf<String, (JsonArray) -> JsonElement>(
+            "newRecordSaveOutcome" to { _ -> s("saved") },
+            "CLAIM_REPORT_UNKNOWN_MESSAGE" to { _ -> s("Not known yet") }, "payeClaimReportNotice" to { _ -> s("ready") },
+        )
+        val c = claimsController(Engine(answers(words)), sink, ClaimPdfMaker { _, _, _ -> ClaimPdf(file) })
+        fun generate() = c.generate(claims, "priceWork", "2026-12-01", "2026-12-24", this@ClaimsControllerTest.words)
+        generate()
+        advanceUntilIdle()
+        assertEquals(listOf(ClaimNotice.Text("Not known yet"), false, null), c.ui.value.let { listOf(it.notice, it.busy, it.share) })
+        c.startAgain()
+        sink.lastAnswer!!(null)
+        sink.answerAtOnce = true
+        generate()
+        advanceUntilIdle()
+        assertEquals(ClaimNotice.Text("ready"), c.ui.value.notice)
+        assertTrue("the PDF is offered", c.ui.value.share != null)
+        assertEquals("nothing was written again", listOf("organizations/org1/payeClaimReports/r1"), sink.sets.map { it.first })
+        generate()
+        advanceUntilIdle()
+        assertEquals("seen: a new report", "organizations/org1/payeClaimReports/r2", sink.sets.last().first)
     }
 
     /** Approve on Ann's claims, Back while it waits, and it fails: Bob's page opened and closed meanwhile takes none of it along. */

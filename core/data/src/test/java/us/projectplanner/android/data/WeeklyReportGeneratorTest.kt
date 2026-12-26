@@ -456,13 +456,9 @@ class WeeklyReportGeneratorTest {
     /** A list still the phone's copy, refused in part, or not covering the pay run is not the whole answer. */
     @Test fun aListThatIsNotWholeStopsTheReport() = runTest {
         val cached = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
-        val refused = Live.Rows(emptyList(), fromCache = false, failedSources = 1)
         val breaks: List<Pair<String, ReportWorld.() -> Unit>> = listOf(
-            "organisation" to { organization.value = cached },
             "users" to { users.value = PlannedRows(listOf(ollie), fromCache = true, failedSources = 0) },
             "users refused" to { users.value = PlannedRows(listOf(ollie), fromCache = false, failedSources = 1) },
-            "operatives" to { operatives.value = refused },
-            "subcontractors" to { subcontractors.value = refused },
         )
         for ((name, breaking) in breaks) {
             val broken = ReportWorld().apply(breaking)
@@ -499,6 +495,43 @@ class WeeklyReportGeneratorTest {
         assertEquals(WeeklyReportResult.Stopped("generate failed"), through.generate())
         world.generate()
         assertEquals(JsonPrimitive(false), world.engine.input("reportReadsCheck")["bookingsFailed"])
+    }
+
+    /**
+     * The company's settings, the operatives or the sub contractor names (1.186.0): `reportReadsCheck` is told which, and
+     * its sentence is shown. These said only that something failed before.
+     */
+    @Test fun settingsOperativesAndFirmNamesThatDidNotLoadAreNamedByTheRulebook() = runTest {
+        val cached = Live.Rows(listOf(figuresObj("id" to "x1")), fromCache = true, failedSources = 0)
+        val refused = Live.Rows(emptyList(), fromCache = false, failedSources = 1)
+        val breaks: List<Pair<String, ReportWorld.() -> Unit>> = listOf(
+            "settingsFailed" to { organization.value = cached },
+            "settingsFailed" to { organization.value = refused },
+            "settingsFailed" to { organization.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0) },
+            "operativesFailed" to { operatives.value = refused },
+            "operativesFailed" to { operatives.value = cached },
+            "subcontractorsFailed" to { subcontractors.value = refused },
+            "subcontractorsFailed" to { subcontractors.value = cached },
+        )
+        for ((name, breaking) in breaks) {
+            val broken = ReportWorld().apply(breaking)
+            val result = broken.generate()
+            assertTrue("$name: $result", (result as WeeklyReportResult.Stopped).message.startsWith("Could not load:"))
+            val check = broken.engine.input("reportReadsCheck")
+            assertEquals(name, setOf(name), check.filterValues { it == JsonPrimitive(true) }.keys)
+            assertTrue(name, broken.engine.called("weeklyReportFigures").isEmpty())
+        }
+        // Several at once are one message.
+        val both = ReportWorld().apply { operatives.value = refused; subcontractors.value = refused; jobs.value = cached }
+        both.generate()
+        assertEquals(
+            setOf("operativesFailed", "subcontractorsFailed", "bookingsFailed"),
+            both.engine.input("reportReadsCheck").filterValues { it == JsonPrimitive(true) }.keys,
+        )
+        // The rulebook would let it through: still never a report without the firms' names.
+        val through = ReportWorld().apply { subcontractors.value = cached }
+        through.engine.answers["reportReadsCheck"] = { figuresObj("ready" to true, "failedNames" to JsonArray(emptyList()), "message" to null) }
+        assertEquals(WeeklyReportResult.Stopped("generate failed"), through.generate())
     }
 
     /** Leave the server did not give whole (1.176.0): the report said only that something failed. */

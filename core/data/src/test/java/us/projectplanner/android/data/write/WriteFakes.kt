@@ -14,6 +14,8 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.ServerCopy
+import us.projectplanner.android.rulebook.ServerCopyState
 
 /*
  * Stand-ins for the writer's tests. The canned answers copy web lib/canonical (writeMetadata.ts, liveSources.ts) for
@@ -93,9 +95,16 @@ internal class FakeSink : WriteSink {
         finish = onComplete
         answerAtOnce?.let { onComplete(it.exceptionOrNull()) }
     }
-    /** What the server holds, for [readFromServer]; a path that is not here is missing, or not shown. */
+    /** What the server holds, for [serverCopy]; a path that is not here is missing there. */
     val onServer = mutableMapOf<String, JsonObject>()
-    override fun readFromServer(path: String, onRead: (JsonObject?) -> Unit) = onRead(onServer[path])
+    /** The answer to every look at the server, whatever [onServer] holds (refused, unreached). */
+    var serverSays: ServerCopy? = null
+    /** Each look at the server: the path, and how it was looked for. */
+    val looked = mutableListOf<Pair<String, LookBy?>>()
+    override fun serverCopy(path: String, by: LookBy?, onRead: (ServerCopy) -> Unit) {
+        looked += path to by
+        onRead(serverSays ?: onServer[path]?.let { ServerCopy(ServerCopyState.FOUND, it) } ?: ServerCopy(ServerCopyState.MISSING))
+    }
     override fun errorCode(error: Throwable): String? = (error as? Refusal)?.code
 
     /** Each batch handed over, in order. Its sets and updates are also listed in [written]. */
@@ -230,6 +239,21 @@ internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
                 (input["exists"] as? JsonPrimitive)?.content == "false" ||
                     input["code"]?.let { (it as? JsonPrimitive)?.content } == "not-found"
                 ),
+        )
+    },
+    // RULEBOOK §1 "A save whose answer was lost" (lostAnswer.ts, 1.186.0).
+    "newRecordSaveOutcome" to { a ->
+        val input = a[0].jsonObject
+        val read = input.getValue("read").jsonObject
+        val stored = read["fields"] as? JsonObject ?: JsonObject(emptyMap())
+        fun plain(value: JsonElement?): Any? = (value as? JsonPrimitive)?.let { if (it.isString) it.content else it.content.toDoubleOrNull() ?: it.content }
+        JsonPrimitive(
+            when {
+                read["unsent"] == JsonPrimitive(true) || read["state"]?.jsonPrimitive?.content in setOf("refused", "unreached") -> "unknown"
+                read["state"]?.jsonPrimitive?.content == "missing" -> "notSaved"
+                input.getValue("sent").jsonObject.all { (key, value) -> value !is JsonPrimitive || value is JsonNull || plain(stored[key]) == plain(value) } -> "saved"
+                else -> "otherSaved"
+            },
         )
     },
     "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to { _ -> JsonPrimitive("This was deleted on another device.") },

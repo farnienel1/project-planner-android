@@ -332,16 +332,21 @@ class ClaimsController(
         _ui.update { it.copy(busy = true, notice = null) }
         val visit = visits
         scope.launch {
-            val saved = editor.saveReport(session, kind, claims.subject, currency, start, end, claims.items)
-                .let { if (it is ClaimReportOutcome.WaitingForServer) awaitServer(it.confirmation) else it }
+            val saved = editor.saveReport(session, kind, claims.subject, currency, start, end, claims.items, onScreen = { visit == visits })
             // Guide §4 `timesheetSaved`: the report is saved (iOS plays it once the copy is stored).
-            Feedback.play(if (saved is ClaimReportOutcome.NotSaved) FeedbackEvent.ACTION_REFUSED else FeedbackEvent.TIMESHEET_SAVED)
+            Feedback.play(
+                when (saved) {
+                    is ClaimReportOutcome.NotSaved -> FeedbackEvent.ACTION_REFUSED
+                    is ClaimReportOutcome.Unknown -> null
+                    else -> FeedbackEvent.TIMESHEET_SAVED
+                },
+            )
             when (saved) {
                 is ClaimReportOutcome.Saved -> draw(saved.report, nameOf(claims, saved.report), words, visit)
                 ClaimReportOutcome.SavedNotReadBack -> made(null, visit)
                 is ClaimReportOutcome.NotSaved -> _ui.update { it.copy(busy = false, notice = notice(saved.outcome) { generate(claims, kind, start, end, words) }) }
-                // [awaitServer] never gives another WaitingForServer; listed so every answer has one.
-                is ClaimReportOutcome.WaitingForServer -> _ui.update { it.copy(busy = false) }
+                // Not a failure: Generate may be pressed again, for the same report.
+                is ClaimReportOutcome.Unknown -> _ui.update { it.copy(busy = false, notice = ClaimNotice.Text(saved.message)) }
             }
         }
     }

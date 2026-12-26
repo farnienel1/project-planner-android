@@ -206,6 +206,13 @@ class PayrunRecordsTest {
         assertEquals(JsonPrimitive(false), check["payrunRecordsFailed"])
         assertEquals(JsonPrimitive(true), check["bookingsFailed"])
 
+        // The operatives (1.186.0): named with the rest, and waited for the same way.
+        assertEquals(PayrunSnapshotLoad.Loading, engine.payrunStopped(lacking, bookingsFailed = true, operativesFailed = null))
+        assertTrue(engine.payrunStopped(whole, bookingsFailed = false, operativesFailed = true) is PayrunSnapshotLoad.Stopped)
+        assertEquals(setOf("operativesFailed"), engine.input("reportReadsCheck").filterValues { it == JsonPrimitive(true) }.keys)
+        assertTrue(engine.payrunStopped(lacking, bookingsFailed = true, operativesFailed = true) is PayrunSnapshotLoad.Stopped)
+        assertEquals(setOf("bookingsFailed", "operativesFailed"), engine.input("reportReadsCheck").filterValues { it == JsonPrimitive(true) }.keys)
+
         // No words, or no answer: the rules could not be loaded, never a Snapshot.
         engine.answers["reportReadsCheck"] = { figuresObj("ready" to true, "failedNames" to JsonArray(emptyList()), "message" to null) }
         assertEquals(PayrunSnapshotLoad.RulesUnavailable, engine.payrunStopped(whole, bookingsFailed = true))

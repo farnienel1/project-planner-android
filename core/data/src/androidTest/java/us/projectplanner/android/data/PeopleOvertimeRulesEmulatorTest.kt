@@ -29,6 +29,7 @@ import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.data.offline.SessionListsReplayReads
 import us.projectplanner.android.data.write.BatchWrite
+import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.EditUserSections
@@ -567,8 +568,10 @@ class PeopleOvertimeRulesEmulatorTest {
         }
 
     private val removed = mutableListOf<CancelledBooking>()
+    private fun App.records() = NewRecordSaver(engine, writer, CoroutineScope(Dispatchers.IO))
+
     private fun App.overtimeActions() = OvertimeActions(
-        engine, session, writer, OfflineGate(engine), MutableStateFlow(true),
+        engine, session, writer, records(), OfflineGate(engine), MutableStateFlow(true),
         cancelled = object : BookingCancelledNotices { override fun bookingCancelled(removed: CancelledBooking) { this@PeopleOvertimeRulesEmulatorTest.removed += removed } },
     )
 
@@ -670,7 +673,7 @@ class PeopleOvertimeRulesEmulatorTest {
     }
 
     private fun App.claimEditor() =
-        PayeClaimEditor(engine, writer, reader, StorageUploader(engine, NoStore), OfflineGate(engine), MutableStateFlow(true), signedInUid = { who.uid })
+        PayeClaimEditor(engine, writer, records(), reader, StorageUploader(engine, NoStore), OfflineGate(engine), MutableStateFlow(true), signedInUid = { who.uid })
 
     private suspend fun App.claims(person: WriterRulesRig.Person, kind: String, rows: Int): PayeClaims =
         found("$kind claims of ${person.key}", pay.claims(person.uid, kind, monday.toString(), sunday.toString())) { load ->
