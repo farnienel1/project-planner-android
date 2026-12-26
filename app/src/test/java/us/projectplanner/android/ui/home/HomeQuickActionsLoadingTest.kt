@@ -58,9 +58,7 @@ class HomeQuickActionsLoadingTest {
                     creators += creator
                     JsonPrimitive(creator == "u1")
                 }
-                "HOME_QUICK_ACTION_TILES" -> JsonArray(listOf("staff-tasks", "staff-billing").map { id ->
-                    JsonObject(mapOf("id" to JsonPrimitive(id), "title" to JsonPrimitive("Title $id")))
-                })
+                "homeQuickActionTitle" -> JsonPrimitive("Title ${(args[0] as JsonPrimitive).content}")
                 // Stand-in: the organisation's creator also gets the billing tile.
                 "homeQuickActionLayout", "homeQuickActionChoices" -> {
                     val user = args[if (function == "homeQuickActionLayout") 1 else 0].jsonObject
@@ -108,22 +106,24 @@ class HomeQuickActionsLoadingTest {
 
     private fun tiles(model: HomeQuickActionsViewModel) = (model.state.value as HomeQuickActionsState.Ready).tiles.map { it.id }
 
-    /** iOS `displayTitleForQuickAction`: the tile's own words for somebody who may add operatives and not manage users. */
+    /** A tile's words are `homeQuickActionTitle`'s for this person (1.188.0, point 83), whatever other tiles they have; the line break stays. */
     @Test fun addUsersTileSaysAddOperativeToAnOperativesManager() = runBlocking<Unit> {
-        suspend fun title(vararg may: String): String {
+        val manager = JsonObject(mapOf("role" to JsonPrimitive("manager")))
+        val admin = JsonObject(mapOf("role" to JsonPrimitive("admin")))
+        suspend fun title(user: JsonObject): String {
             val rules = object : RulebookEngine by Engine() {
                 override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = when (function) {
-                    "HOME_QUICK_ACTION_TILES" -> RuleAnswer.Value(JsonArray(may.map { JsonObject(mapOf("id" to JsonPrimitive(it), "title" to JsonPrimitive("Add\nuser"))) }))
+                    "homeQuickActionTitle" -> RuleAnswer.Value(JsonPrimitive(if (args[1] == manager) "Add\noperative" else "Add\nuser"))
                     "homeQuickActionRemovable" -> RuleAnswer.Value(JsonPrimitive(true))
-                    else -> RuleAnswer.Value(JsonArray(may.map(::JsonPrimitive)))
+                    else -> RuleAnswer.Value(JsonArray(listOf("staff-add-user", "staff-manage-users").map(::JsonPrimitive)))
                 }
                 override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
             }
-            val ready = HomeQuickActionsViewModel.build(rules, JsonObject(emptyMap()), JsonObject(emptyMap()), saved = null) as HomeQuickActionsState.Ready
+            val ready = HomeQuickActionsViewModel.build(rules, user, JsonObject(emptyMap()), saved = null) as HomeQuickActionsState.Ready
             return ready.tiles.first { it.id == "staff-add-user" }.title
         }
-        assertEquals("Add\noperative", title("staff-add-user"))
-        assertEquals("Add\nuser", title("staff-add-user", "staff-manage-users"))
+        assertEquals("Add\noperative", title(manager))
+        assertEquals("Add\nuser", title(admin))
     }
 
     @Test fun theGridIsDrawnBeforeTheOrganisationDocumentAnswers() {
@@ -165,7 +165,7 @@ class HomeQuickActionsLoadingTest {
         val model = HomeQuickActionsViewModel(Engine(silent = setOf("isOrganizationSuperAdmin")), Listener(MutableSharedFlow()), Store())
         model.open(session)
         assertEquals(HomeQuickActionsState.RulesUnavailable, model.state.value)
-        val noWords = HomeQuickActionsViewModel(Engine(silent = setOf("HOME_QUICK_ACTION_TILES")), Listener(MutableSharedFlow()), Store())
+        val noWords = HomeQuickActionsViewModel(Engine(silent = setOf("homeQuickActionTitle")), Listener(MutableSharedFlow()), Store())
         noWords.open(session)
         assertTrue(noWords.state.value is HomeQuickActionsState.RulesUnavailable)
     }

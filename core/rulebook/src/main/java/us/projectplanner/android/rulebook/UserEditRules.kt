@@ -184,8 +184,9 @@ suspend fun RulebookEngine.canChangeSuperAdmin(viewer: JsonObject, target: JsonO
 /**
  * `superAdminSuccessors(roster, currentUserId, { organizationId })` (1.170.0, P695): who may take over, in the order shown.
  * [roster] is the folded roster (`rosterPeople`), as `parseUserDocument` reads it; [organizationId] the open company, so that
- * nobody whose own company is another one is among them (1.179.0, P796). iOS: `EditUserView.superAdminTransferCandidates`
- * in Swift.
+ * nobody whose own company is another one is among them (1.179.0, P796). Since 1.188.0 (point 129) by name, somebody
+ * without one by their email, so the rows keep their `firstName` and `surname`. iOS:
+ * `EditUserView.superAdminTransferCandidates` in Swift.
  */
 suspend fun RulebookEngine.superAdminSuccessors(roster: List<JsonObject>, currentUserId: String, organizationId: String): List<JsonObject>? =
     answer("superAdminSuccessors", JsonArray(roster), JsonPrimitive(currentUserId), JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId)))).asObjects()
@@ -202,6 +203,26 @@ suspend fun RulebookEngine.superAdminChangedText(person: JsonObject): String? =
 
 /** `SUPER_ADMIN_SUCCESSOR_EMPTY`: what the list says when nobody may take over. */
 suspend fun RulebookEngine.superAdminSuccessorEmptyMessage(): String? = textConstant("SUPER_ADMIN_SUCCESSOR_EMPTY")
+
+/** What is asked before something that cannot be undone, as the rulebook words it. */
+data class SuperAdminQuestion(val title: String, val message: String, val cancel: String, val confirm: String)
+
+/**
+ * `superAdminChangeQuestion(person)` (1.188.0, point 130) for each of [people], as [superAdminSuccessors] answers them: what
+ * is asked before Super Admin passes to them. Its `makeAdmin` (somebody made an administrator by the same press) is not
+ * passed: whom Android offers is one already. Null: no answer. iOS has no wrapper yet
+ * (`EditUserView.pendingSuperAdminConfirmationMessage`).
+ */
+suspend fun RulebookEngine.superAdminChangeQuestions(people: List<JsonObject>): List<SuperAdminQuestion>? {
+    if (people.isEmpty()) return emptyList()
+    return batch(people.map { RuleCall("superAdminChangeQuestion", JsonArray(listOf(it))) }).map { answer ->
+        val words = answer.valueOrNull() as? JsonObject ?: return null
+        SuperAdminQuestion(
+            title = words["title"].asText() ?: return null, message = words["message"].asText() ?: return null,
+            cancel = words["cancel"].asText() ?: return null, confirm = words["confirm"].asText() ?: return null,
+        )
+    }
+}
 
 /**
  * `superAdminTransferWrites({ organizationId, fromUserId, toUserId, previousCreatorUserId, roster })`: Super Admin passed

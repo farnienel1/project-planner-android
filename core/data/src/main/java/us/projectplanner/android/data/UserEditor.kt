@@ -269,7 +269,7 @@ class UserEditor(
         }
         val leaveFields = edit.leave?.let { change ->
             val current = loaded.entitlement ?: return UserEditSave.RulesUnavailable
-            when (val fields = leaveEntitlementFields(engine, current, change)) {
+            when (val fields = leaveEntitlementFields(engine, current, change, loaded.leaveDefaults)) {
                 null -> return UserEditSave.RulesUnavailable
                 is LeaveEntitlementFields.Refused -> return UserEditSave.Refused(fields.message)
                 is LeaveEntitlementFields.Fields -> fields.next

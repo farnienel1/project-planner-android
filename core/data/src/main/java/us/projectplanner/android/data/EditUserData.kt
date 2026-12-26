@@ -195,6 +195,8 @@ sealed interface EditUserState {
         val linkedRow: LinkedRowInputs? = null,
         /** The person's own leave figures (parity A64), where [EditUserSections.allowance] lets the viewer change them; else null. */
         val entitlement: LeaveEntitlement? = null,
+        /** The company's stored `annualLeaveDefaults` map, for the days a blank box stands for (`addUserLeaveDaysCheck`). */
+        val leaveDefaults: JsonObject? = null,
         /** The person's pay, employment type and previous rates, where the viewer may see them (`canViewPersonPay`); else null. */
         val pay: EditPay? = null,
         /** The open company's name, for the note under the person's name (§11). */
@@ -603,6 +605,7 @@ class EditUserData(
             tradeTypes = tradeTypes,
             linkedRow = linkedRow,
             entitlement = if (access.sections.allowance) LeaveEntitlement.of(person) ?: return unavailable else null,
+            leaveDefaults = organizationAnnualLeaveDefaultsMap(creatorDoc),
             pay = pay,
             organizationName = session.organizationName,
             canChangePhoto = canChangePhoto,

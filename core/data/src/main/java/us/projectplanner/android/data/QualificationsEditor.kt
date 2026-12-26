@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.newQualificationCertificatePath
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseOperatives
 import us.projectplanner.android.rulebook.parseQualificationDocument
+import us.projectplanner.android.rulebook.parseRemovedQualification
 import us.projectplanner.android.rulebook.permissionLevelOf
 import us.projectplanner.android.rulebook.photoPrepareRefusal
 import us.projectplanner.android.rulebook.qualificationLibraryWrite
@@ -60,6 +61,7 @@ import java.io.File
 import java.time.Instant
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import us.projectplanner.android.rulebook.qualificationLibraryDelete
 
 /** The offline action ids of a person's qualifications and of the company's library (RULEBOOK §2: both online only). */
 const val QUALIFICATIONS_SAVE_ACTION = "qualifications.save"
@@ -282,13 +284,19 @@ class QualificationsEditor(
 
     /**
      * Deletes library entry [id] (`organizations/{org}/qualifications/{id}`). Staff who hold it keep it (iOS's own words
-     * on the page). The page offers it only to whom `canManageOrganisationQualifications` allows.
+     * on the page). The page offers it only to whom `canManageOrganisationQualifications` allows. A ready-made one leaves
+     * `qualificationLibraryDelete`'s mark in its place, the whole document, so [fillStarterLibrary] does not bring it back; one
+     * that is a mark already stays as it is.
      */
     suspend fun deleteLibraryEntry(session: Session, id: String): QualificationOutcome {
         gateOutcome(QUALIFICATIONS_LIBRARY_ACTION)?.let { return it }
+        val path = "organizations/${session.organizationId}/qualifications/$id"
         return writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            delete("organizations/${session.organizationId}/qualifications/$id")
-            Unit
+            val stored = read(path)
+            if (stored != null && (engine.parseRemovedQualification(id, stored) ?: noAnswer()).value != null) return@transaction
+            val mark = (engine.qualificationLibraryDelete(id, stored?.text("name"), nowMs()) ?: noAnswer()).value ?: return@transaction delete(path)
+            val (fields, tokens) = libraryEntryFields(mark)
+            create(path, fields, withMetadata = false, tokens = tokens)
         }.let { outcomeOf(it) }
     }
 
@@ -299,8 +307,8 @@ class QualificationsEditor(
     /**
      * Adds a library entry called [name] ([id] null), or renames entry [id] (iOS `AddQualificationView`,
      * `EditOrganisationQualificationView`): [libraryNameCheck], then `qualificationLibraryWrite` as a merge write. A rename is
-     * built from the entry as the server has it, so nothing saved meanwhile is dropped, and one deleted meanwhile is not made
-     * again. The page offers it only to whom `canManageOrganisationQualifications` allows.
+     * built from the entry as the server has it, so nothing saved meanwhile is dropped, and one deleted meanwhile, its mark
+     * left or not, is not made again. The page offers it only to whom `canManageOrganisationQualifications` allows.
      */
     suspend fun saveLibraryEntry(session: Session, id: String?, name: String, library: List<QualificationRecord>): QualificationOutcome {
         gateOutcome(QUALIFICATIONS_LIBRARY_ACTION)?.let { return it }
@@ -309,7 +317,11 @@ class QualificationsEditor(
         val entryId = id ?: newId()
         val path = "organizations/${session.organizationId}/qualifications/$entryId"
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = if (id == null) null else (engine.parseQualificationDocument(id, read(path) ?: return@transaction null) ?: noAnswer()).value
+            val stored = if (id == null) null else {
+                val server = read(path) ?: return@transaction null
+                if ((engine.parseRemovedQualification(id, server) ?: noAnswer()).value != null) return@transaction null
+                (engine.parseQualificationDocument(id, server) ?: noAnswer()).value
+            }
             val write = engine.qualificationLibraryWrite(entryId, name, stored, nowMs()) ?: noAnswer()
             val (fields, tokens) = libraryEntryFields(write)
             setMerge(path, fields, withMetadata = false, tokens = tokens)

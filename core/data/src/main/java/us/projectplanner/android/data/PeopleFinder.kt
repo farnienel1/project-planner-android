@@ -98,7 +98,7 @@ internal class PeopleFinder(private val engine: RulebookEngine, private val orga
     suspend fun find(rows: List<RosterRow>, ask: PeopleAsk, sheet: PeopleFilterSheet?, facts: FilterFacts): FoundPeople {
         val searched = ask.search?.let { query -> pick(rows, FilterFacts.NotNeeded) { engine.peopleSearch(it, query) } ?: return FoundPeople.RulesUnavailable } ?: rows
         if (ask.text.isEmpty()) return FoundPeople.Ready(searched)
-        val field = ask.field ?: sheet?.fields?.firstOrNull()?.field ?: return FoundPeople.RulesUnavailable
+        val field = ask.field ?: sheet?.offered(ask.segment == PENDING)?.firstOrNull()?.field ?: return FoundPeople.RulesUnavailable
         if (facts == FilterFacts.Loading) return FoundPeople.Loading
         if (facts == FilterFacts.RulesUnavailable) return FoundPeople.RulesUnavailable
         val found = pick(searched, facts) { engine.peopleFilter(it, field, ask.text, pending = ask.segment == PENDING) } ?: return FoundPeople.RulesUnavailable

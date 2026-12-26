@@ -97,7 +97,7 @@ class OrgHubPeopleContentTest {
     }
 
     @Test fun theRoleCountsAreWholeAtTheLargestTextInDarkModeAndOnASmallPhone() {
-        val text = "12 admin · 134 managers · 1208 ops"
+        val text = "12 admins · 134 managers · 1208 ops"
         rule.showUnderEachCondition(content = { Hub(people.copy(roleCounts = AccountLoad.Ready(text))) }) { condition ->
             rule.onNodeWithTag(page).performScrollToNode(hasTestTag(countsRow))
             val line = rule.onNodeWithText(text, useUnmergedTree = true)

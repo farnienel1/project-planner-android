@@ -157,6 +157,21 @@ class QualificationsEditorTest {
                 "set" to JsonObject(mapOf("name" to asked["name"]!!, "hasEndDate" to JsonPrimitive(false), "createdAt" to (old["createdAtMs"] ?: asked["nowMs"]!!), "updatedAt" to asked["nowMs"]!!) + old.filterKeys { it == "code" }),
             ))
         },
+        "parseRemovedQualification" to { a ->
+            val data = a[1].jsonObject
+            if (data["removed"].string() == "true" && data["name"] == null) JsonObject(mapOf("id" to a[0], "name" to (data["removedName"] ?: JsonNull))) else JsonNull
+        },
+        // As the rulebook: an entry of the ready-made library (here [STARTER]) leaves a mark, any other is deleted.
+        "qualificationLibraryDelete" to { a ->
+            val asked = a[0].jsonObject
+            val mark = mapOf("removed" to JsonPrimitive(true), "removedName" to asked["name"]!!, "removedAt" to asked["nowMs"]!!, "updatedAt" to asked["nowMs"]!!)
+            JsonObject(mapOf(
+                "documentId" to asked["documentId"]!!,
+                "write" to if (asked["documentId"].string() !in STARTER) JsonNull else JsonObject(mapOf(
+                    "set" to JsonObject(mark), "timestampFields" to JsonArray(listOf("removedAt", "updatedAt").map(::JsonPrimitive)),
+                )),
+            ))
+        },
         "isPushTokenPlaceholderUserId" to { _ -> JsonPrimitive(false) },
         // As the rulebook, over a library of 120 rows.
         "starterQualificationWrites" to { a ->
@@ -423,6 +438,43 @@ class QualificationsEditorTest {
         assertEquals(QualificationOutcome.Saved, r.editor.deleteLibraryEntry(session, "Q1"))
         assertEquals(listOf(listOf("organizations/org1/qualifications/Q1" to null)), r.sink.committed.map { it.toList() })
         assertEquals(stored, r.sink.docs[row])
+    }
+
+    /** 1.188.0 (point 131, known issue #932): the whole document becomes the mark, so the starter library does not make it again. */
+    @Test
+    fun aReadyMadeEntryLeavesAMarkAndDoesNotComeBack() = runTest {
+        val r = rig()
+        r.sink.docs[entry("S7")] = json("""{"name":"Our own name","code":"S7","section":"Cards"}""")
+        assertEquals(QualificationOutcome.Saved, r.editor.deleteLibraryEntry(session, "S7"))
+        val mark = mapOf("removed" to true, "removedName" to "Our own name", "removedAt" to "TIMESTAMP(1000)", "updatedAt" to "TIMESTAMP(1000)")
+        assertEquals(listOf(listOf(entry("S7") to mark)), r.sink.committed.map { it.toList() })
+        assertTrue("never merged over the entry", r.sink.committedMerges.isEmpty() && r.sink.committedUpdates.isEmpty())
+        // The id stays in the library's list, so the fill leaves it out.
+        r.sink.docs[entry("S7")] = json("""{"removed":true,"removedName":"Our own name"}""")
+        r.editor.fillStarterLibrary(session, MutableStateFlow(setOf("S7")))
+        assertEquals("the mark is as it was", json("""{"removed":true,"removedName":"Our own name"}"""), r.sink.docs[entry("S7")])
+    }
+
+    /** Deleted on another phone a moment before: its mark keeps the name it was given, and a rename does not bring it back. */
+    @Test
+    fun aMarkIsNeitherWrittenAgainNorRenamed() = runTest {
+        val mark = json("""{"removed":true,"removedName":"Our own name"}""")
+        val r = rig()
+        r.sink.docs[entry("S7")] = mark
+        assertEquals(QualificationOutcome.Saved, r.editor.deleteLibraryEntry(session, "S7"))
+        assertTrue(r.editor.saveLibraryEntry(session, "S7", "New name", library) !is QualificationOutcome.Saved)
+        assertEquals(mark, r.sink.docs[entry("S7")])
+        assertTrue(r.sink.committed.flatten().isEmpty() && r.sink.committedMerges.isEmpty())
+    }
+
+    @Test
+    fun withoutTheRuleNoEntryIsDeleted() = runTest {
+        for (missing in listOf("qualificationLibraryDelete", "parseRemovedQualification")) {
+            val r = rig(without = missing)
+            r.sink.docs[entry("S7")] = json("""{"name":"Starter S7"}""")
+            assertEquals(missing, QualificationOutcome.RulesUnavailable, r.editor.deleteLibraryEntry(session, "S7"))
+            assertTrue(r.sink.committed.flatten().isEmpty())
+        }
     }
 
     // MARK: - Somebody with no row yet

@@ -128,7 +128,7 @@ class OrganizationRosterRulesTest {
         assertEquals(false, engine.ownDocumentCountsIn("ORG", JsonPrimitive("OTHER")))
     }
 
-    /** 1.172.0, P23: who Organisation settings counts, over the people Manage users lists (an unclaimed invite and the inactive left out). */
+    /** 1.172.0, P23 (one reads "1 op" and none "0 admins" since 1.188.0, point 140): who Organisation settings counts, over the people Manage users lists (an unclaimed invite and the inactive left out). */
     @Test fun roleCounts() = runTest {
         fun person(id: String, role: String, flag: String, active: Boolean = true, passwordSet: Boolean = true, email: String = "$id@x.test") = JsonObject(mapOf(
             "id" to JsonPrimitive(id), "email" to JsonPrimitive(email), "role" to JsonPrimitive(role), "organizationId" to JsonPrimitive("ORG"),
@@ -140,8 +140,8 @@ class OrganizationRosterRulesTest {
         ).map { StoredDocument((it["id"] as JsonPrimitive).content, it) }
         val people = engine.rosterPeople(engine.parseUsers(stored, null, "Europe/London")!!)!!.people!!
         val listed = engine.listedRosterUsers(people, listOf("a1@x.test", "m1@x.test", "m2@x.test", "o1@x.test", "gone@x.test"))!!
-        assertEquals("1 admin · 2 managers · 1 ops", engine.organisationRoleCountsText(listed))
-        assertEquals("0 admin · 0 managers · 0 ops", engine.organisationRoleCountsText(emptyList()))
+        assertEquals("1 admin · 2 managers · 1 op", engine.organisationRoleCountsText(listed))
+        assertEquals("0 admins · 0 managers · 0 ops", engine.organisationRoleCountsText(emptyList()))
     }
 
     private fun obj2(flag: String) = JsonObject(mapOf(flag to JsonPrimitive(true)))
