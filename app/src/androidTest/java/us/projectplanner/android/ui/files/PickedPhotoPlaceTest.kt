@@ -97,17 +97,43 @@ class PickedPhotoPlaceTest {
         assertEquals("Site.jpg", (ready as PreparedPick.Ready).source.fileName)
     }
 
-    @Test fun aHeicGoesUpAsAJpegWithoutItsPlaceOrNotAtAll() {
+    /** The HEIC [asset] made ready; null on a phone with no HEIC decoder, which refuses it: [unproven] is then said in the test's output. */
+    private fun preparedHeic(asset: String, unproven: String): PreparedPick? {
         val file = File(folder, "Site.HEIC")
-        InstrumentationRegistry.getInstrumentation().context.assets.open("logo/gps.heic").use { input -> file.outputStream().use { input.copyTo(it) } }
+        InstrumentationRegistry.getInstrumentation().context.assets.open(asset).use { input -> file.outputStream().use { input.copyTo(it) } }
+        val place = ExifInterface(file.path).latLong
         val ready = prepared(UploadSource(file, "Site.HEIC", "image/heic", photo = true), "image/heic")
         assertFalse("the photo as picked is gone from the app", file.exists())
-        // A phone with no HEIC decoder refuses it.
-        if (ready == PreparedPick.Unreadable) return
+        if (ready != PreparedPick.Unreadable) {
+            assertNotNull("the photo picked has a place", place)
+            return ready
+        }
+        println("NOT PROVEN HERE: this phone cannot read a HEIC, so it was refused. Not shown: $unproven.")
+        return null
+    }
+
+    @Test fun aHeicGoesUpAsAJpegWithoutItsPlaceOrNotAtAll() {
+        val ready = preparedHeic("logo/gps.heic", "a HEIC goes up without its place") ?: return
         assertNoPlace(ready)
         val source = (ready as PreparedPick.Ready).source
         assertEquals("Site.jpg", source.fileName)
         assertArrayEquals(byteArrayOf(0xFF.toByte(), 0xD8.toByte()), source.file.readBytes().copyOf(2))
+    }
+
+    /**
+     * A HEIC as an iPhone held upright writes it: stored on its side (128 by 96, red left and blue right), the quarter turn in the
+     * file's container (`irot`) and in its EXIF too. Turned once it is 96 by 128 with red on top; turned twice or not at all it lies.
+     */
+    @Test fun aHeicStoredSidewaysIsTurnedUprightOnce() {
+        val ready = preparedHeic("logo/sideways.heic", "a HEIC stored sideways is turned upright once") ?: return
+        assertNoPlace(ready)
+        val file = (ready as PreparedPick.Ready).source.file
+        assertEquals("nothing is left to turn", 0, ExifInterface(file.path).rotationDegrees)
+        val photo = BitmapFactory.decodeFile(file.path)
+        assertEquals("turned once", 96 to 128, photo.width to photo.height)
+        val (top, bottom) = photo.getPixel(48, 10) to photo.getPixel(48, 118)
+        assertTrue("red is on top", Color.red(top) > 200 && Color.blue(top) < 60)
+        assertTrue("blue is at the foot", Color.blue(bottom) > 200 && Color.red(bottom) < 60)
     }
 
     @Test fun whatIsNoPhotoIsRefused() {

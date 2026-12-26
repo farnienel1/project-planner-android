@@ -739,7 +739,10 @@ object DataModule {
         signedIn = { auth.currentUid },
         retryDelayMs = { pass -> engine.offlineRetryDelaySeconds(pass)?.let { (it * 1000).toLong() } },
         redraw = { file, spec, stamp -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec, stamp) } },
-        photoUnreadable = context.getString(R.string.upload_photo_unreadable),
+        // The photo as the audit's own list numbers it, "#2 Loose hinge".
+        photoUnreadable = { number, title ->
+            context.getString(R.string.site_audit_item_number, number, title.ifBlank { context.getString(R.string.site_audit_untitled_item) }) + ": " + context.getString(R.string.personal_audit_photo_failed)
+        },
     )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */

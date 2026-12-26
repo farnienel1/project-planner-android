@@ -230,8 +230,8 @@ class SiteAuditSender(
     retryDelayMs: suspend (pass: Int) -> Long? = { null },
     /** Draws the photo in [file] again as a new audit's is kept ([madeJpeg]); false: it cannot, so the photo is not sent. */
     private val redraw: suspend (file: File, spec: SiteAuditPhotoSpec, stamp: String) -> Boolean = { _, _, _ -> false },
-    /** What is said of a photo that cannot be drawn again. */
-    private val photoUnreadable: String? = null,
+    /** What is said of a photo that cannot be drawn again, naming it: its number in the audit's list, from 1, and its item's title. */
+    private val photoUnreadable: (number: Int, title: String) -> String? = { _, _ -> null },
 ) : SiteAuditSending, AlsoWaiting {
     private val _states = MutableStateFlow<Map<String, SiteAuditSendState>>(emptyMap())
     override val states: StateFlow<Map<String, SiteAuditSendState>> = _states
@@ -378,7 +378,7 @@ class SiteAuditSender(
         for ((index, item) in draft.items.withIndex()) {
             if (item.imageUrl != null) continue
             say(id, SiteAuditSendState.Uploading(index + 1, draft.items.size))
-            val sent = sendPhoto(session, id, id, created, item)
+            val sent = sendPhoto(session, id, id, created, item, index + 1)
             val url = sent.url ?: return sent.refusal
             draft = store.update(owner, id) { kept ->
                 kept.copy(items = kept.items.map { if (it.id == item.id) it.copy(imageUrl = url, imagePath = sent.path) else it })
@@ -393,12 +393,12 @@ class SiteAuditSender(
     /** A photo that went up: its name and its link; no [url]: why not. */
     private class PhotoSent(val path: String?, val url: String?, val refusal: SiteAuditSendState.NotSent)
 
-    /** Sends the photo of [item], kept in the [folder] of a draft, for the audit [id]. */
-    private suspend fun sendPhoto(session: Session, folder: String, id: String, created: Long, item: SiteAuditDraftItem): PhotoSent {
+    /** Sends the photo of [item], the [number]th of its list and kept in the [folder] of a draft, for the audit [id]. */
+    private suspend fun sendPhoto(session: Session, folder: String, id: String, created: Long, item: SiteAuditDraftItem, number: Int): PhotoSent {
         val file = store.photo(SiteAuditDraftOwner(session), folder, item.photo)
         when (madeJpeg(session, file, item)) {
             true -> Unit
-            false -> return PhotoSent(null, null, SiteAuditSendState.NotSent(photoUnreadable))
+            false -> return PhotoSent(null, null, SiteAuditSendState.NotSent(photoUnreadable(number, item.title)))
             null -> return PhotoSent(null, null, SiteAuditSendState.NotSent(rulesUnavailable = true))
         }
         val source = UploadSource(file, sentName(item), JPEG, photo = true)
@@ -593,9 +593,10 @@ class SiteAuditSender(
         val result = try {
             val links = mutableMapOf<String, String>()
             var refusal: SiteAuditSendState.NotSent? = null
-            for (item in draft.items.filter { it.photo.isNotEmpty() }) {
+            for ((index, item) in draft.items.withIndex()) {
+                if (item.photo.isEmpty()) continue
                 if (signedIn() != session.uid) return SiteAuditSubmit.NotSaved(null)
-                val photo = sendPhoto(session, draft.id, opened.id, now, item)
+                val photo = sendPhoto(session, draft.id, opened.id, now, item, index + 1)
                 photo.path?.let { sent[it] = photo.url }
                 if (photo.url == null) { refusal = photo.refusal; break }
                 links[item.id] = photo.url

@@ -56,6 +56,8 @@ For every type marked **Collected**, Play asks the same follow-up questions. Ans
 
 A PDF goes as it was picked. The app adds no place to one, and does not look inside a PDF made by another app.
 
+**Share**, and opening a file in another app, in the file viewer (`ui/viewer/FileViewer.kt:566`, :584), and the zip of Insurance & accreditations (`ui/compliance/InsuranceAccreditationsScreen.kt:306`) pass on the stored file unchanged, to the app the person picks. A photo stored by this version has no place in it. **HEIC photos uploaded by earlier test builds keep theirs until those test files are deleted** [Certain].
+
 ### Personal info
 
 | Play type | Answer | Evidence | Tag | iPhone |

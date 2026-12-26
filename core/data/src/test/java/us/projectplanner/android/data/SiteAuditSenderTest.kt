@@ -204,7 +204,7 @@ class SiteAuditSenderTest {
             },
             StorageUploader(engine, objects, dispatcher), { link(it) ?: throw IllegalStateException("no such object") }, OfflineGate(engine), this.online,
             drafts, CoroutineScope(test.backgroundScope.coroutineContext + dispatcher), { signedIn }, nowMs = { 5_000L }, photoLimitMs = photoLimitMs, retryDelayMs = retry,
-            redraw = { file, _, stamp -> stamps += stamp; drawable.also { if (it) file.writeBytes(byteArrayOf(-1, -40, 7)) } }, photoUnreadable = "This photo could not be read.",
+            redraw = { file, _, stamp -> stamps += stamp; drawable.also { if (it) file.writeBytes(byteArrayOf(-1, -40, 7)) } }, photoUnreadable = { number, title -> "#$number $title: This photo could not be read." },
         )
 
         fun state(id: String = "A1") = sender.states.value[id]
@@ -271,24 +271,25 @@ class SiteAuditSenderTest {
         val r = Rig(this)
         val old = File.createTempFile("photo", ".heic").apply { deleteOnExit(); writeText("GPS 51.5") }
         val name = r.drafts.addPhoto(owner, "A1", "I1", old)!!
-        val item = r.item("I2", 1, "Window").let { new -> new.copy(id = "I1", photo = name, fileName = "wall.heic", declaredType = "image/heic", place = 0) to new }
+        val new = r.item("I2", 0, "Door")
+        val kept = new.copy(id = "I1", photo = name, fileName = "wall.heic", declaredType = "image/heic", place = 1, title = "Window")
         r.drawable = false
-        r.sender.submit(session, r.draft(item.first, item.second))
-        assertEquals(SiteAuditSendState.NotSent("This photo could not be read."), r.state())
-        assertEquals(emptyList<String>(), r.objects.puts)
+        r.sender.submit(session, r.draft(new, kept))
+        assertEquals("which photo is said", SiteAuditSendState.NotSent("#2 Window: This photo could not be read."), r.state())
+        assertEquals(listOf("u1_5000.jpg"), r.objects.puts.map { it.substringAfterLast('/') })
         assertEquals("the photo is still on the phone", "GPS 51.5", r.drafts.photo(owner, "A1", name).readText())
         r.drawable = true
         r.sender.retry(session, "A1")
         assertEquals(SiteAuditSendState.Saved, r.state())
         assertEquals("only the old one is drawn", List(2) { "stamp 1798100000001 Europe/London" }, r.stamps)
         assertEquals(listOf("u1_5000.jpg", "u1_5001.jpg"), r.objects.puts.map { it.substringAfterLast('/') })
-        assertEquals(listOf<Byte>(-1, -40, 7), r.objects.bytes.first())
+        assertEquals(listOf<Byte>(-1, -40, 7), r.objects.bytes.last())
         assertEquals("nothing of it stays on the phone", 0, folder.walkTopDown().count { it.isFile })
 
         unanswered = setOf("SITE_AUDIT_PHOTO_SPEC")
         val silent = Rig(this)
-        val kept = silent.drafts.addPhoto(owner, "A1", "I1", File.createTempFile("photo", ".heic").apply { deleteOnExit(); writeText("GPS 51.5") })!!
-        silent.sender.submit(session, silent.draft(item.first.copy(photo = kept)))
+        val old2 = silent.drafts.addPhoto(owner, "A1", "I1", File.createTempFile("photo", ".heic").apply { deleteOnExit(); writeText("GPS 51.5") })!!
+        silent.sender.submit(session, silent.draft(kept.copy(photo = old2)))
         assertEquals(SiteAuditSendState.NotSent(rulesUnavailable = true), silent.state())
         assertEquals(emptyList<String>(), silent.objects.puts)
     }
