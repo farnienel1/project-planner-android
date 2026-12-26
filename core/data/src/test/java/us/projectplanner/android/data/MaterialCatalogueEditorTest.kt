@@ -206,6 +206,19 @@ class MaterialCatalogueEditorTest {
         assertFalse("materialContentError" in engine.asked)
     }
 
+    /** Known issue #1583: somebody saved a brand and a code while the sheet was open. Only the name is this person's, so theirs stay. */
+    @Test fun whatAColleagueSavedMeanwhileStays() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val now = JsonObject(stored + mapOf("brand" to JsonPrimitive("Prysmian"), "productCode" to JsonPrimitive("C1")))
+        val reader = FakeReader(DocumentRead.Found(plain(now) as Map<String, Any?>, fromCache = false))
+        val result = editor(engine, sink, reader).update(session(), "id1", cable.copy(name = "Cable 2.5mm"), opened = cable)
+        assertEquals(engine.missed.toString(), CatalogueSave.Saved, result)
+        assertEquals(setOf("name", "updatedBy", "updatedFrom", "updatedAt"), sink.written.single().second.keys)
+        assertEquals("nothing of theirs is put back", CatalogueSave.NothingToSave, editor(engine, sink, reader).update(session(), "id1", cable, opened = cable))
+        assertEquals(1, sink.written.size)
+    }
+
     @Test fun anUnchangedEditWritesNothing() = runTest {
         val sink = FakeSink()
         assertEquals(CatalogueSave.NothingToSave, editor(engine(), sink).update(session(), "id1", cable, opened = cable))

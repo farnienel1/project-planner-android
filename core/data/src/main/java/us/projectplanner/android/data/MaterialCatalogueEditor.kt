@@ -141,8 +141,10 @@ interface CatalogueEditing {
  *   the server as iOS awaits `setData`) with
  *   `writeMetadataFields(uid, 'android')`, the server `updatedAt` and the server `createdAt` (iOS writes the phone's
  *   time: known issue #68; the rules ask nothing of it).
- * - **Edit**: the stored document read from the server only ([DocumentReader.serverOnly]), then `materialCatalogueItemWriteFields(stored, fields)`: only the
- *   changed fields, a partial update with the write metadata. A missing document is refused with the rulebook's
+ * - **Edit**: `materialCatalogueItemWriteFields(as opened, typed)`: only what this person changed. It is never compared
+ *   with the item as stored now, or what a colleague saved meanwhile would be put back (RULEBOOK §1 "Two people edit one
+ *   document"). A partial update with the write metadata, once the server is known to have the item
+ *   ([DocumentReader.serverOnly]). A missing document is refused with the rulebook's
  *   `EDIT_OF_MISSING_DOCUMENT_MESSAGE`, never re-created (iOS `RecordWritePlan.refuseDeletedElsewhere`).
  * - **What's in one** is checked with `materialContentError` only when the unit or what is in one changed (iOS
  *   `attemptSave`). A catalogue item has no quantity, so `materialQuantityError` is not asked (iOS neither).
@@ -217,27 +219,25 @@ class MaterialCatalogueEditor(
     }
 
     /**
-     * Edit item (iOS `MaterialCatalogStore.save(item, mode: .update)`). [opened] is the item as the sheet opened it:
-     * "What's in one" is checked only when the unit or what is in one differs from it.
+     * Edit item (iOS `MaterialCatalogStore.save(item, mode: .update)`). [opened] is the item as the sheet opened it: only
+     * what differs from it is written, and "What's in one" is checked only when the unit or what is in one does.
      */
     override suspend fun update(session: Session, id: String, input: CatalogueItemInput, opened: CatalogueItemInput): CatalogueSave {
         gate(session)?.let { return it }
         invalid(input, opened)?.let { return it }
         val path = path(session, id)
-        // iOS reads the server copy only: a copy from this phone could be out of date, so no write is built on it.
-        val stored = when (val read = reader.serverOnly(path)) {
-            is DocumentRead.Found -> {
-                if (read.fromCache) return CatalogueSave.Failed(RETRY_MESSAGE)
-                FirestoreJson.document(read.data)
-            }
+        // The item must still be there. iOS reads the server copy only: this phone's could be out of date.
+        when (val read = reader.serverOnly(path)) {
+            is DocumentRead.Found -> if (read.fromCache) return CatalogueSave.Failed(RETRY_MESSAGE)
             DocumentRead.Missing -> {
                 val message = engine.textConstant(MISSING_MESSAGE) ?: return CatalogueSave.RulesUnavailable
                 return CatalogueSave.Failed(message)
             }
             is DocumentRead.Failed -> return CatalogueSave.Failed(read.error.localizedMessage?.ifBlank { null } ?: RETRY_MESSAGE)
         }
+        val asOpened = engine.materialCatalogueItemFields(opened.json(id, creator = null)) ?: return CatalogueSave.RulesUnavailable
         val fields = engine.materialCatalogueItemFields(input.json(id, creator = null)) ?: return CatalogueSave.RulesUnavailable
-        val write = RulebookWrite.fromAnswer(engine.materialCatalogueItemWriteFields(stored, fields))
+        val write = RulebookWrite.fromAnswer(engine.materialCatalogueItemWriteFields(asOpened, fields))
             ?: return CatalogueSave.RulesUnavailable
         val late = LateServerAnswer()
         return outcome(

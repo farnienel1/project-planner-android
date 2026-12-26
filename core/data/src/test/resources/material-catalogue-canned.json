@@ -338,8 +338,8 @@
      "sizeOrLength": "50",
      "lengthUnit": "M",
      "category": "Other",
-     "createdByUserId": "u1",
-     "createdByName": "Admin"
+     "productCode": null,
+     "size": null
     },
     {
      "id": "id1",
@@ -410,8 +410,8 @@
      "sizeOrLength": "50",
      "lengthUnit": "M",
      "category": "Other",
-     "createdByUserId": "u1",
-     "createdByName": "Admin"
+     "productCode": null,
+     "size": null
     },
     {
      "id": "id1",
