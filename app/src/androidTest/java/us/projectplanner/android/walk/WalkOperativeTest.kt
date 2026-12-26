@@ -16,6 +16,8 @@ import java.util.Locale
 @RunWith(AndroidJUnit4::class)
 class WalkOperativeTest : WalkRig() {
     @Test fun steps() = part("part-1-operative", WalkSeed.OPERATIVE) {
+        // Only the start that follows "aeroplane mode on" is without a network; one after a crash is not.
+        if (phone.isInAeroplaneMode() && OFFLINE.none { isDone("$it off") && !isDone(it) }) phone.aeroplaneMode(false)
         step("1", "Sign in as the operative") {
             signIn(WalkSeed.OPERATIVE)
             expect("Hi,")
@@ -87,7 +89,7 @@ class WalkOperativeTest : WalkRig() {
             s.texts.filter { '£' in it }.take(6).joinToString(", ")
         }
         // Nothing of this timesheet is stored yet, so the page is the iPhone's `TimesheetPeriodLoadFailedView`, in its words.
-        withoutANetwork("11a", "Couldn't check older timesheets — try again.")
+        withoutANetwork(OFFLINE[0], "Couldn't check older timesheets — try again.")
         step("12", "Under Add to this timesheet, Expenses: fill it in, Take photo, Add expense; open the photo") {
             val camera = addAnExpense("Harbour parking", "42.50")
             val file = whole(null).tags.firstOrNull(EXPENSE_FILE::matches) ?: throw NotThere("The expense has no file to open: ${seen().texts.takeLast(12)}")
@@ -99,7 +101,7 @@ class WalkOperativeTest : WalkRig() {
             "Harbour parking, £42.50, with its photo ($camera)"
         }
         // With the expense the timesheet is stored, and the phone has it: only its bookings cannot be checked.
-        withoutANetwork("11a again, the timesheet stored", "you may be offline")
+        withoutANetwork(OFFLINE[1], "you may be offline")
         step("13", "Continue to sign, sign, Confirm and send") {
             myTimesheet()
             signMyTimesheet()
@@ -174,6 +176,7 @@ class WalkOperativeTest : WalkRig() {
 
     /** Aeroplane mode, the app swiped away and opened again, the same timesheet: it says [words]. Then the network again, and Retry. */
     private fun withoutANetwork(id: String, words: String) {
+        if (isDone(id)) return
         var swipedAway = false
         step("$id off", "Aeroplane mode on, then the app swiped away") {
             phone.aeroplaneMode(true)
@@ -190,6 +193,7 @@ class WalkOperativeTest : WalkRig() {
     private fun offlineTimesheet(words: String): String {
         val total = "pay.sheet.grandTotal"
         val retries = listOf("pay.sheet.retry", "pay.sheet.unread.retry")
+        if (!phone.isInAeroplaneMode()) throw NotThere("The phone is not in aeroplane mode, so this would prove nothing")
         myTimesheet()
         val s = await(75) { now -> retries.any { it in now.tags } }
         shot("timesheet without a network")
@@ -211,6 +215,7 @@ class WalkOperativeTest : WalkRig() {
         }
         shot("timesheet with a network again")
         if (total !in after.tags) fault("The total did not come back after Retry: ${after.texts.takeLast(15)}")
+        if (phone.isInAeroplaneMode()) fault("The phone is still in aeroplane mode")
         if ("Harbour Street" !in after) fault("The days worked did not come back")
         find(total)
         return "\"${offline.texts.firstOrNull { words in it }.orEmpty()}\"; Retry tapped $tapped times; then ${wordsOf(total)}"
@@ -223,6 +228,8 @@ class WalkOperativeTest : WalkRig() {
     private fun aWorkingDay(day: DayOfWeek) = LocalDate.now(ZoneId.of("Europe/London")).plusMonths(1).withDayOfMonth(1).with(TemporalAdjusters.dayOfWeekInMonth(2, day))
 
     private companion object {
+        /** Step 11a, before the timesheet is stored and after. */
+        val OFFLINE = listOf("11a", "11a again, the timesheet stored")
         val EXPENSE_FILE = Regex("pay\\.sheet\\.expenses\\..+\\.file\\.0")
     }
 }

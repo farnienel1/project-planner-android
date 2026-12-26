@@ -52,12 +52,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Only what was not right in run 51937942963, with the steps it needs before it (`only`; without it, every step).
-          - { part: steps-admin-core, class: WalkAdminCoreTest, method: steps, only: "30;31;33" }
-          - { part: steps-admin-pay, class: WalkAdminPayTest, method: steps, only: "before 35: the operative;before 35: the manager signs off;35 timesheet;36" }
-          - { part: steps-admin-files, class: WalkAdminFilesTest, method: steps, only: "39;41;42" }
-          - { part: steps-admin-rest, class: WalkAdminRestTest, method: steps, only: "45;48 More, annualLeave" }
-          - { part: steps-admin-phone, class: WalkAdminPhoneTest, method: steps, only: "53;54;63" }
+          # `only: "31;33"` walks just those steps; without it, every step.
+          - { part: steps-operative, class: WalkOperativeTest, method: steps }
+          - { part: steps-manager, class: WalkManagerTest, method: steps }
     name: ${{ matrix.part }}
     env:
       FIREBASE_PROJECT: demo-pp-walk
