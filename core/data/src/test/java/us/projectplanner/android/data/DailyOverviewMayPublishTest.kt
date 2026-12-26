@@ -52,6 +52,9 @@ class DailyOverviewMayPublishTest {
         /** Where the page's own question was asked from. */
         val askedOn = mutableSetOf<ContinuationInterceptor?>()
         val missed = mutableSetOf<String>()
+        /** `rosterPeople`'s answer to the people given; null: each is somebody. */
+        var roster: ((JsonElement) -> JsonElement)? = null
+        val daysAsked = mutableListOf<JsonObject>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
@@ -60,6 +63,7 @@ class DailyOverviewMayPublishTest {
                 askedOn += currentCoroutineContext()[ContinuationInterceptor]
                 return mayPublish?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("off")
             }
+            if (function == "dailyOverviewDay") daysAsked += args.single().jsonObject
             return answer(function, args)?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: $function").also { missed += function }
         }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
@@ -90,7 +94,7 @@ class DailyOverviewMayPublishTest {
             "parseCompanyDetails" -> obj("bankHolidayRegionId" to "GB")
             "bankHolidayNagerCountry" -> JsonPrimitive("GB")
             "bankHolidaysForRegion" -> json(emptyList<Any>())
-            "rosterPeople" -> obj("people" to a[0], "userIdAliases" to obj())
+            "rosterPeople" -> roster?.invoke(a[0]) ?: obj("people" to a[0], "userIdAliases" to obj())
             "dailyOverviewSettings" -> obj("payrollPolicy" to null)
             "dailyOverviewDay" -> obj("dayKey" to a[0].jsonObject.text("dayKey"), "unbookedNames" to listOf("Una Booked"))
             else -> null
@@ -119,7 +123,7 @@ class DailyOverviewMayPublishTest {
 
     private class Shown(var state: DailyOverviewState = DailyOverviewState.Loading)
 
-    private fun TestScope.show(engine: Engine, listener: Listener, dayKey: String = "2026-12-24", buildsOn: CoroutineContext = EmptyCoroutineContext): Shown {
+    private fun TestScope.show(engine: Engine, listener: PlannedListener, dayKey: String = "2026-12-24", buildsOn: CoroutineContext = EmptyCoroutineContext): Shown {
         val org = OrganizationData(engine, listener, session, flowOf(null), MutableStateFlow(listOf(dayKey)), backgroundScope, nowMs = { now })
         val data = DailyOverviewData(engine, org, listener, session, BankHolidays(engine, NoHolidays), backgroundScope, nowMs = { now }, buildsOn = buildsOn)
         return Shown().also { shown -> backgroundScope.launch { data.day(dayKey).collect { shown.state = it } }; runCurrent() }
@@ -151,6 +155,25 @@ class DailyOverviewMayPublishTest {
 
     @Test fun withoutTheRulesAnswerNothingIsGuessed() = runTest {
         assertEquals(DailyOverviewState.RulesUnavailable, show(Engine().apply { mayPublish = null }, Listener(server(booking))).state)
+    }
+
+    /**
+     * Ann has two profiles on one email. Fails without the fix: the day was given both, so the one without her bookings counted
+     * as somebody with missing hours. The page's own list still has every profile.
+     */
+    @Test fun theDayIsAskedForOnePersonPerEmail() = runTest {
+        val kept = obj("id" to "u1", "sameEmailUserIds" to listOf("u1", "u1-old"))
+        val engine = Engine().apply { roster = { obj("people" to listOf(kept), "userIdAliases" to obj("u1-old" to "u1")) } }
+        val listener = object : PlannedListener by Listener(server(booking)) {
+            override fun listenUsers(organizationId: String): Flow<PlannedRows> =
+                flowOf(server(StoredDocument("u1", obj("email" to "ann@example.test")), StoredDocument("u1-old", obj("email" to "ann@example.test"))))
+        }
+        val shown = show(engine, listener)
+        assertEquals(json(listOf(kept)), engine.daysAsked.last()["users"])
+        assertEquals(obj("u1-old" to "u1"), engine.daysAsked.last()["userIdAliases"])
+        assertEquals(listOf("u1", "u1-old"), (shown.state as DailyOverviewState.Ready).users.map { it.text("id") }.sortedBy { it })
+        engine.roster = { obj("userIdAliases" to obj()) }
+        assertEquals("no people in the answer: nothing is guessed", DailyOverviewState.RulesUnavailable, show(engine, listener).state)
     }
 
     /** The day is worked out where the app says: away from the main thread. */
