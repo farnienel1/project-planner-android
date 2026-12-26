@@ -168,12 +168,11 @@ class OrgSettingsLogoTest {
     }
 
     /** The host is never there: the first try fails, and the card says so rather than that there is no logo. */
-    @Test fun aLogoThatDoesNotComeSaysSo() {
-        rule.setContent {
-            OrgSettingsEditContent(
-                OrgSection.Company, settings.copy(logoUrl = "http://127.0.0.1:1/logo.png"), OrgEditState(mayEdit = true, logoHint = hint), OrgEditActions(), onBack = {},
-            )
-        }
+    @Test fun aLogoThatDoesNotComeSaysSo() = rule.showUnderEachCondition(content = {
+        OrgSettingsEditContent(
+            OrgSection.Company, settings.copy(logoUrl = "http://127.0.0.1:1/logo.png"), OrgEditState(mayEdit = true, logoHint = hint), OrgEditActions(), onBack = {},
+        )
+    }) { _ ->
         scrollTo("$tag.logoCard")
         rule.waitUntil(20_000) { rule.onAllNodesWithTag("$tag.logoPreview.notLoaded").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("$tag.logoPreview.notLoaded").assertTextEquals("Couldn't load")

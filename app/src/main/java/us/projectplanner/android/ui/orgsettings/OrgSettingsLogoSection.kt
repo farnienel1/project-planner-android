@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -157,7 +158,7 @@ private fun LogoLabel(icon: ImageVector, tint: Color, text: String, tag: String)
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Text(
-            text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, maxLines = 2,
+            text, fontSize = 11.sp, lineHeight = 1.2.em, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, maxLines = 2,
             autoSize = IosLineLimitShrink(11.sp, minScale = 0.5f), modifier = Modifier.weight(1f, fill = false),
         )
     }
