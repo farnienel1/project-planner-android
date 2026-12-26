@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -17,6 +18,7 @@ import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.parseSubcontractorBookings
 import us.projectplanner.android.rulebook.subcontractorBookingUnknownMessage
 import us.projectplanner.android.rulebook.text
+import java.util.Date
 
 /**
  * A new firm booking ([SubcontractorBookingSaver], parity A33) against **web's real security rules** on the Firebase
@@ -27,6 +29,9 @@ import us.projectplanner.android.rulebook.text
 @RunWith(AndroidJUnit4::class)
 class SubcontractorBookingRulesEmulatorTest {
     companion object {
+        /** 1 March 2027, a fortnight after the day booked: well outside the days a press reads. */
+        private const val LATER_MS = 1_803_859_200_000L
+
         private var rig: WriterRulesRig? = null
         private lateinit var admin: WriterRulesRig.Person
         private lateinit var operative: WriterRulesRig.Person
@@ -126,6 +131,12 @@ class SubcontractorBookingRulesEmulatorTest {
         }
         assertEquals(TestEngine.engine.subcontractorBookingUnknownMessage(), first.notKnown)
         lost = false
+        // It reaches the server, and a colleague moves it to another week: the press still finds it, by its id.
+        admin.db.waitForPendingWrites().await()
+        val folder = "organizations/${rig.org}/subcontractorBookings"
+        admin.db.document("$folder/LOST-${rig.run}").update("date", Timestamp(Date(LATER_MS))).await()
+        val moved = (real.between(rig.org, LATER_MS, LATER_MS + 1, emptyList()) as ServerRead.Found).value.map { it.document.id }
+        assertEquals("the move itself is seen", listOf("LOST-${rig.run}"), moved)
         val again = saver.save(session, request)
         assertEquals(BookingSaveOutcomeText.CONFIRMED to null, again.outcome.kind to again.notKnown)
         admin.db.waitForPendingWrites().await()
