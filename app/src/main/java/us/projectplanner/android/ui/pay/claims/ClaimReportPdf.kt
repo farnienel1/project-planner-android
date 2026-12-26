@@ -12,7 +12,6 @@ import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import androidx.exifinterface.media.ExifInterface
 import android.os.ParcelFileDescriptor
-import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +27,8 @@ import us.projectplanner.android.rulebook.payeClaimReportRows
 import us.projectplanner.android.rulebook.siteAuditReportPageLabels
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.pay.PayReportBrand
+import us.projectplanner.android.ui.pdf.asWritten
+import us.projectplanner.android.ui.pdf.linesAsWritten
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.min
@@ -62,7 +63,7 @@ internal class PdfPages(private val footer: String) {
         val open = page ?: return
         val c = open.canvas
         val paint = text(8f, SLATE)
-        c.drawText(footer, MARGIN, HEIGHT - MARGIN / 2, paint)
+        c.drawText(asWritten(footer), MARGIN, HEIGHT - MARGIN / 2, paint)
         val n = number.toString()
         c.drawText(n, WIDTH - MARGIN - paint.measureText(n), HEIGHT - MARGIN / 2, paint)
         document.finishPage(open)
@@ -125,9 +126,7 @@ internal class PdfPages(private val footer: String) {
         }
 
         fun layout(value: String, paint: TextPaint, width: Float): StaticLayout =
-            StaticLayout.Builder.obtain(value, 0, value.length, paint, width.toInt().coerceAtLeast(1))
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .build()
+            linesAsWritten(value, paint, width, fontPadding = true)
 
         /**
          * Decodes an image no larger than [maxSide] on its longer side (sampled), turned upright by its EXIF orientation

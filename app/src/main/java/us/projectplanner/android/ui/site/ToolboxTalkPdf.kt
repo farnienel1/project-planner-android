@@ -21,6 +21,7 @@ import us.projectplanner.android.data.HealthSafetyPage
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsTalkPdf
+import us.projectplanner.android.ui.pdf.asWritten
 import java.io.ByteArrayOutputStream
 
 /**
@@ -177,7 +178,7 @@ object ToolboxTalkPdf {
         private fun text(text: String, x: Float, top: Float, paint: TextPaint) {
             if (text.isEmpty()) return
             val baseline = top - paint.fontMetrics.ascent
-            canvas.drawText(text, x, baseline, paint)
+            canvas.drawText(asWritten(text), x, baseline, paint)
             texts += ToolboxTalkPdfText(number, text, x, baseline, paint.measureText(text))
         }
 

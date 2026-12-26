@@ -1,5 +1,7 @@
 # Web prompt: P750, a timesheet kept under a login that is gone can't be read by its owner
 
+**Done in rulebook 1.194.1 (26 Dec 2026).** Kept as the record of what was asked.
+
 Paste this into a web session (`project-planner-web`). Android changes nothing on web or the iPhone itself.
 
 **What happens today.** A person's timesheet can be stored under an older login (`timesheet_{oldId}_…`, `userId` the old id),

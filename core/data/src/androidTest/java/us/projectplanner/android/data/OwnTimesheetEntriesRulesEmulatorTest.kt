@@ -268,19 +268,16 @@ class OwnTimesheetEntriesRulesEmulatorTest {
         assertEquals("Skirting", saved.rows("priceWorkEntries").single()["title"])
     }
 
-    /**
-     * Known issue #760 (P750): with private pay on, the rules let nobody but an admin read a sheet whose login no longer has
-     * a `users` document. The save says it failed, never that it was saved. When web lets the person read it, this
-     * test fails: change it then to expect [OwnEntryOutcome.Saved].
-     */
-    @Test fun aSheetUnderALoginThatIsGoneIsNotSaidToBeSaved() = runBlocking<Unit> {
+    /** Known issue #760 (P750): the same once that login no longer has a `users` document, private pay on (the rules of 1.194.1). */
+    @Test fun aSheetUnderALoginThatIsGoneTakesEntriesToo() = runBlocking<Unit> {
         rig()
         val gone = "gone-${sam.uid}"
         rig().seed("users", sam.uid, JsonObject(sam.document + rigObj("formerUserIds" to listOf(gone))))
         val sheet = olderSheet(gone)
-        val outcome = save(sam, sheet, priceWork, skirting.copy(dateKey = "2026-09-02", endDateKey = null))
-        assertTrue("$outcome", outcome is OwnEntryOutcome.Failed)
-        assertNull(rig().stored(ada.db, path(sheet.documentId))!!["priceWorkEntries"])
+        assertEquals(OwnEntryOutcome.Saved(), save(sam, sheet, priceWork, skirting.copy(dateKey = "2026-09-02", endDateKey = null)))
+        val saved = fields(sam, sheet.documentId)
+        assertEquals(listOf(gone, sam.uid), listOf(saved["userId"], saved["updatedBy"]))
+        assertEquals("Skirting", saved.rows("priceWorkEntries").single()["title"])
     }
 
     /** The line manager signed: the signed entries are closed, a late extra is written on its own, and none after the export. */

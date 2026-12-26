@@ -16,6 +16,7 @@ import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.rulebook.PayeClaimReportCaptions
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.pay.PayReportBrand
+import us.projectplanner.android.ui.pdf.linesAsWritten
 import java.io.File
 import java.util.Locale
 import kotlin.math.min
@@ -437,7 +438,7 @@ internal class ClaimReportPages(
         private val TOTAL_LABEL = Color.rgb(158, 184, 209)
 
         private fun layout(value: String, style: TextPaint, width: Float, align: Layout.Alignment = LEFT): StaticLayout =
-            StaticLayout.Builder.obtain(value, 0, value.length, style, width.toInt().coerceAtLeast(1)).setAlignment(align).setIncludePad(false).build()
+            linesAsWritten(value, style, width, align)
 
         private fun height(value: String, style: TextPaint, width: Float): Float = if (value.isBlank()) 0f else layout(value, style, width).height.toFloat()
 

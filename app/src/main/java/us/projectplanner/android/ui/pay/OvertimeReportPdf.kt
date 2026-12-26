@@ -18,6 +18,7 @@ import androidx.core.content.FileProvider
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.pay.claims.ClaimReportPages
 import us.projectplanner.android.ui.pay.claims.PdfPages
+import us.projectplanner.android.ui.pdf.linesAsWritten
 import java.io.File
 import java.util.Locale
 
@@ -159,10 +160,7 @@ object OvertimeReportPdf {
     }
 
     private fun build(text: String, paint: TextPaint, width: Float, align: Layout.Alignment): StaticLayout =
-        StaticLayout.Builder.obtain(text, 0, text.length, paint, maxOf(width.toInt(), 1))
-            .setAlignment(align)
-            .setIncludePad(false)
-            .build()
+        linesAsWritten(text, paint, width, align)
 
     private fun height(text: String, paint: TextPaint, width: Float): Float =
         build(text.ifEmpty { " " }, paint, width, Layout.Alignment.ALIGN_NORMAL).height.toFloat()
