@@ -44,8 +44,8 @@ import us.projectplanner.android.ui.showUnderEachCondition
 class HealthSafetySearchContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val roof = HsRamsView("R1", "Roof RAMS", "Roofing", "1", "live", null, null, "roof.pdf", null)
-    private val weld = HsRamsView("R2", "Hot works", "Plumbing", "1", "live", null, null, "weld.pdf", null)
+    private val roof = HsRamsView("R1", "Roof RAMS", "Roofing", "1", "live", null, null, "roof.pdf", null, active = true)
+    private val weld = HsRamsView("R2", "Hot works", "Plumbing", "1", "live", null, null, "weld.pdf", null, active = true)
     private val permit = HsOtherView("O1", "Permit", "Electrical", "trade", null, null, null, null)
     private val page = HealthSafetyPage(SiteJob("p1", "projects", "P1", "High Street"), false, emptyList(), listOf(roof, weld), listOf(permit))
     private val message = "Try a different title, trade, or file name."

@@ -105,6 +105,14 @@ class DailyOverviewContentTest {
         rule.onNodeWithTag("dailyOverview.annualLeave").assertDoesNotExist()
     }
 
+    /** RULEBOOK §6: while a booking list is still coming the unbooked figure is "…", and what has come shows. */
+    @Test fun theUnbookedFigureWaitsForTheBookings() {
+        show(OverviewUi.Ready(view().copy(unbookedKnown = false, unbookedCount = 0, unbookedNames = emptyList())))
+        rule.onNodeWithTag("dailyOverview.bookedUnbooked").assertTextEquals("2 booked · … unbooked")
+        rule.onNodeWithTag("dailyOverview.unbooked").assertDoesNotExist()
+        rule.onNodeWithText("Ollie Op").performScrollTo().assertIsDisplayed()
+    }
+
     /** iOS `overtimeStatText`: the rulebook's sum, else its clock hours; the hint shows on a set-window weekend day. */
     @Test fun theOvertimeAndWeekendWindowFigures() {
         var shown by mutableStateOf(view())

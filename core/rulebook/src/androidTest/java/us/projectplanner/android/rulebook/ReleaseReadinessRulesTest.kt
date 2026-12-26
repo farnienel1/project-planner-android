@@ -56,6 +56,21 @@ class ReleaseReadinessRulesTest {
         }
     }
 
+    /** 1.185.0 `APP_UPDATE_REQUIRED_TITLE` / `APP_UPDATE_REQUIRED_MESSAGE` (P148). */
+    @Test fun theUpdateScreensWordsAreTheRulebooks() = runTest {
+        assertEquals(
+            AppUpdateWords("Update required", "This version of Project Planner is no longer supported. Update the app to keep using it."),
+            engine.appUpdateRequiredWords(),
+        )
+    }
+
+    /** 1.185.0 `APP_CHECK_HEADER` on `APP_CHECK_PHONE_ROUTES` (P149). */
+    @Test fun theAppCheckHeaderIsForThePhonesOwnRequests() = runTest {
+        assertEquals("X-Firebase-AppCheck", engine.appCheckPhoneHeader("sendEmail"))
+        assertEquals("X-Firebase-AppCheck", engine.appCheckPhoneHeader("/api/account/delete"))
+        assertEquals(null, engine.appCheckPhoneHeader("/api/account"))
+    }
+
     /**
      * The wrapper answers false when the engine has no answer too, so the false above could hide a broken call.
      * Here the rulebook itself answers false (a value, not "no answer") for Android, with the same input the wrapper

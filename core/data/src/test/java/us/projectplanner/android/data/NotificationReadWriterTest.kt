@@ -53,6 +53,21 @@ class NotificationReadWriterTest {
         assertTrue(sink.written.isEmpty())
     }
 
+    private fun row(id: String, isRead: Boolean) =
+        InboxRow(id, type = "booked_onto_job", title = "Title", message = "Message", detail = null, createdAtMs = null, isRead = isRead, destination = null)
+
+    /** "Mark all read": only the rows not read yet, each as a tap writes it. */
+    @Test fun markAllReadWritesEveryUnreadRow() = runTest {
+        val rows = listOf(row("n1", isRead = false), row("n2", isRead = true), row("n3", isRead = false))
+        assertEquals(NotificationReadWriter.Result.Sending, reads().markAllRead("o1", rows, uid = "u1"))
+        testScheduler.runCurrent()
+        assertEquals(listOf("n1", "n3").map { "organizations/o1/notifications/$it" to mapOf("isRead" to true) }, sink.written)
+        assertEquals(NotificationReadWriter.Result.AlreadyRead, reads().markAllRead("o1", listOf(row("n2", isRead = true)), uid = "u1"))
+        assertEquals(NotificationReadWriter.Result.RulesUnavailable, reads(CannedEngine(cannedWriteRules)).markAllRead("o1", rows, uid = "u1"))
+        testScheduler.runCurrent()
+        assertEquals(2, sink.written.size)
+    }
+
     @Test fun offlineTheRowIsMarkedReadAsTheRulebookAllows() = runTest {
         // P39 (1.124.0): `notifications.mark_read` is allowed offline; Firestore holds the write until it can send it.
         online.value = false

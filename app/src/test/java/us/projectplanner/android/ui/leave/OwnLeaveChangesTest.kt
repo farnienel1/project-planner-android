@@ -35,6 +35,8 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TeamLeaveSoon
+import kotlinx.coroutines.launch
+import us.projectplanner.android.data.LateReason
 
 /** The half day editor on My leave (parity A61) while its change is on its way. The changes themselves are `OwnLeaveChangerTest`'s. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -110,6 +112,22 @@ class OwnLeaveChangesTest {
         d.startAgain()
         saving.complete(Unit)
         assertEquals(LeaveChangeMessage.Error(null), d.ui.value.message)
+    }
+
+    /** For the app to say once another tab is open: why a change was not saved, never that one was. */
+    @Test fun onlyAChangeThatWasNotSavedIsTheAppsToSay() = runTest(UnconfinedTestDispatcher()) {
+        val saving = CompletableDeferred<Unit>()
+        val c = changes(saving)
+        val seen = mutableListOf<LateReason?>()
+        backgroundScope.launch { c.failed.collect { seen += it } }
+        c.openEditor("H1")
+        c.pickSlot("PM")
+        c.saveSlot()
+        assertEquals(listOf<LateReason?>(null), seen)
+        saving.complete(Unit)
+        assertEquals(LateReason.NoRules(), seen.last())
+        c.messageShown()
+        assertNull(seen.last())
     }
 
     /** Answers nothing, and only once [slow] is completed. */

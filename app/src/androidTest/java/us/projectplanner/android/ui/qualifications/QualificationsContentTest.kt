@@ -692,7 +692,7 @@ class QualificationsContentTest {
         rule.showUnderEachCondition(content = {
             MyQualificationsContent(listed(form(gold, ipaf).copy(hasChanges = true, problem = "Could not save qualifications. Please try again.")), onBack = {}, mine = mine)
         }) { _ ->
-            for ((page, bar) in listOf("personQualifications" to listOf("save", "cancel", "filter"), "myQualifications" to listOf("save", "cancel", "barAdd", "filter"))) {
+            for ((page, bar) in listOf("personQualifications" to listOf("save", "cancel", "filter"), "myQualifications" to listOf("back", "save", "cancel", "barAdd", "filter"))) {
                 mine = page == "myQualifications"
                 rule.waitForIdle()
                 for (tag in listOf("problem", "row.Q1.expires.yes", "row.Q1.expiry", "row.Q1.upload", "row.Q2.view", "row.Q2.removeCertificate", "add")) reach(page, tag).assertUsable()

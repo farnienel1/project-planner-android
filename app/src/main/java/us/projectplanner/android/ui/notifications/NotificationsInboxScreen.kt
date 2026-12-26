@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.notifications
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -107,6 +108,10 @@ class NotificationsInboxViewModel @Inject constructor(
     /** Rows whose mark-as-read is being handed over, so a double tap writes once. */
     private val marking = mutableSetOf<String>()
 
+    private val noRules = MutableStateFlow(false)
+    /** "Mark all read" had no answer from the rules, and wrote nothing. */
+    val markAllNoRules: StateFlow<Boolean> = noRules
+
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         this.session = session
@@ -122,6 +127,20 @@ class NotificationsInboxViewModel @Inject constructor(
                 reads.markRead(s.organizationId, row.id, wasRead = row.isRead, uid = s.uid)
             } finally {
                 marking.remove(row.id)
+            }
+        }
+    }
+
+    /** "Mark all read": every row the inbox shows that is not read yet, as a tap on it would. */
+    fun markAllRead() {
+        val s = session ?: return
+        val rows = (inbox.value as? AccountLoad.Ready)?.value?.filter { !it.isRead && marking.add(it.id) }.orEmpty()
+        if (rows.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                noRules.value = reads.markAllRead(s.organizationId, rows, uid = s.uid) == NotificationReadWriter.Result.RulesUnavailable
+            } finally {
+                marking.removeAll(rows.map { it.id }.toSet())
             }
         }
     }
@@ -212,7 +231,8 @@ fun NotificationsInboxScreen(
     // iOS `.refreshable { notificationService.loadNotifications() }`: the inbox is asked for again when its live
     // read failed, and kept when it works (known issue #85); what is waiting is sent (online only) and the rows stay.
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
-    NotificationsInboxContent(inbox, session.timeZone, onBack, PageRefresh(refreshing) { refresher.refresh() }) { row ->
+    val noRules by viewModel.markAllNoRules.collectAsStateWithLifecycle()
+    NotificationsInboxContent(inbox, session.timeZone, onBack, PageRefresh(refreshing) { refresher.refresh() }, onMarkAllRead = viewModel::markAllRead, markAllNoRules = noRules) { row ->
         // iOS `NotificationsView.open`: a tap marks the row read, closes the inbox (`dismiss()`) and routes the row as a
         // tapped push (`openNotificationDeepLink` → `ContentView.routeNotificationTap`: Home first, then the page).
         viewModel.markRead(row)
@@ -254,6 +274,8 @@ internal fun NotificationsInboxContent(
     onBack: () -> Unit,
     refresh: PageRefresh? = null,
     twentyFourHour: Boolean = DateFormat.is24HourFormat(LocalContext.current),
+    onMarkAllRead: () -> Unit = {},
+    markAllNoRules: Boolean = false,
     onOpen: (InboxRow) -> Unit,
 ) {
     // iOS `createdAt.formatted(date: .abbreviated, time: .shortened)` in British English ("8 Dec 2026 at 09:00"), in the
@@ -288,6 +310,17 @@ internal fun NotificationsInboxContent(
             } else {
                 // iOS: 18 above the first card inside the sheet, 10 between cards (each card has 5 above and below).
                 item { Spacer(Modifier.height(13.dp)) }
+                // Web `NotificationsPopover`: only while a row is unread. The iPhone has no button for it yet.
+                if (rows.any { !it.isRead }) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                            TextButton(onClick = onMarkAllRead, modifier = Modifier.testTag("notifications.markAllRead")) {
+                                Text(stringResource(R.string.inbox_mark_all_read), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    if (markAllNoRules) item { Text(stringResource(R.string.engine_failed), Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("notifications.markAllNoRules"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                }
                 rows.forEach { row ->
                     item(key = row.id) { InboxRowCard(row, row.createdAtMs?.let { format.format(Instant.ofEpochMilli(it)) }) { onOpen(row) } }
                 }

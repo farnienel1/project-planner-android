@@ -52,6 +52,7 @@ import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
+import us.projectplanner.android.data.LateRefusals
 
 /**
  * "Add this week to Calendar" from the page to the file through [MyScheduleViewModel]: which week it takes, in whose
@@ -151,7 +152,7 @@ class MyScheduleCalendarWiringTest {
         init {
             val outbox = OutboxStore(engine, NoFile, Dispatchers.Unconfined)
             val editor = BookingEditor(engine, FirestoreWriter(engine, NoSink, PendingWrites()), outbox, MutableStateFlow(true))
-            model = MyScheduleViewModel(engine, editor, SignedTimesheetSheets(engine, NoReads), outbox, { name, _ -> File(name) }, connection)
+            model = MyScheduleViewModel(engine, editor, SignedTimesheetSheets(engine, NoReads), outbox, { name, _ -> File(name) }, connection, LateRefusals())
             test.backgroundScope.launch(UnconfinedTestDispatcher(test.testScheduler)) { model.ui.collect {} }
         }
 

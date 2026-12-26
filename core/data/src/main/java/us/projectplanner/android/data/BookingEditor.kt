@@ -100,7 +100,7 @@ sealed interface BookingEditResult {
     /** The booking was created offline and deleted before it was sent: nothing is sent (RULEBOOK §2 `dropLocal`). */
     data object DroppedLocal : BookingEditResult
 
-    /** `canWriteBooking` / `canDeleteBooking` said no: nothing was written or queued. */
+    /** `canWriteBooking` / `canDeleteBooking` said no, or another account is signed in now: nothing was written or queued. */
     data object NotAllowed : BookingEditResult
 
     /** The rulebook says the value is not valid; [message] is its text (`overtimeMultiplierValidationError`). */
@@ -188,10 +188,18 @@ class BookingEditor(
     private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
     /** The overtime reopen notice once the server confirmed an edit or a delete (RULEBOOK §25). */
     private val reopened: OvertimeReopenNotices = OvertimeReopenNotices.None,
+    /** The account signed in now, as [BookingSaver]'s; null: not checked. */
+    private val signedInUid: (() -> String?)? = null,
 ) {
     private val json = Json { encodeDefaults = true }
 
     // MARK: - Who may
+
+    /**
+     * Another account has signed in, or nobody is, since the change was asked for: it runs on once its page is left, and is
+     * neither sent under the next person's login nor put in their queue. Asked just before each write.
+     */
+    private fun accountChanged(session: Session): Boolean = signedInUid != null && signedInUid.invoke() != session.uid
 
     /**
      * `canWriteBooking` for this booking: whether the screen offers Edit. Null without a rulebook answer, or when the
@@ -331,6 +339,7 @@ class BookingEditor(
             session.organizationId, session.uid, booking.collection, booking.id,
             before = booking.stored, after = storedAfter(booking.stored, write.set, write.remove), timeZone = zone,
         )
+        if (accountChanged(session)) return BookingEditResult.NotAllowed
         return when (val result = writer.update(
             path = path,
             write = write,
@@ -373,6 +382,7 @@ class BookingEditor(
             summary = summary,
         )
         val entry = entry(session, EDIT_ACTION, OutboxOperation.BOOKING_SAVE, booking.id, json.encodeToJsonElement(payload) as JsonObject)
+        if (accountChanged(session)) return BookingEditResult.NotAllowed
         return enqueued(outbox.enqueueBookingSave(entry))
     }
 
@@ -423,6 +433,7 @@ class BookingEditor(
         val tombstoneAt = tombstonePath.value ?: return BookingEditResult.Unreadable
         val tombstoneFields = tombstone.value ?: return BookingEditResult.Unreadable
         val path = bookingPath(session, booking)
+        if (accountChanged(session)) return BookingEditResult.NotAllowed
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             // What the server holds, for the "Booking cancelled" and overtime reopen notices: none when it is already gone
             // (RULEBOOK §13, §25).
@@ -487,6 +498,7 @@ class BookingEditor(
             ?: return BookingEditResult.RulesUnavailable
         val payload = BookingDeletePayload(booking.collection, booking.id, fingerprint, session.timeZone, summary, booking.stored)
         val entry = entry(session, actionId, OutboxOperation.BOOKING_DELETE, booking.id, json.encodeToJsonElement(payload) as JsonObject)
+        if (accountChanged(session)) return BookingEditResult.NotAllowed
         return enqueued(outbox.enqueueBookingDelete(entry))
     }
 

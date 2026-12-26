@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
@@ -62,6 +63,18 @@ import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.schedule.askedWhileShown
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.data.BookingAccess
+import us.projectplanner.android.data.DecisionsState
+import us.projectplanner.android.data.EditableBooking
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.ui.booking.BookingNotices
+import us.projectplanner.android.ui.booking.lateReason
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 
 sealed interface WarningsUi {
     data object Loading : WarningsUi
@@ -134,7 +147,8 @@ class WarningsViewModel @Inject constructor(
     private val bookingEditor: BookingEditor,
     private val signedTimesheets: SignedTimesheetSheets,
     private val readRetries: ReadRetries,
-) : ViewModel(), WarningsCommands {
+    private val lateRefusals: LateRefusals,
+) : ViewModel(), WarningsCommands, SaysWhatFailed {
     private enum class Gate { Asking, Unanswered, Open, Locked }
 
     private val gate = MutableStateFlow(Gate.Asking)
@@ -167,7 +181,7 @@ class WarningsViewModel @Inject constructor(
 
     /** Refresh is running: its button spins. */
     val refreshing: StateFlow<Boolean> = refreshModel.refreshing
-    private var session: Session? = null
+    internal var session: Session? = null
     private val visits = PageVisit(viewModelScope)
 
     /** The last list shown, for the actions (they act on what the person saw). */
@@ -175,10 +189,16 @@ class WarningsViewModel @Inject constructor(
 
     /** The clash bookings whose delete is running: a second tap does nothing. */
     private val deleting = java.util.Collections.synchronizedSet(HashSet<String>())
-    private val _bookingNotice = MutableStateFlow<BookingEditRouting.Notice?>(null)
+    private val notices = BookingNotices()
 
-    /** What the last trash came to, until the screen has shown it (iOS shows only the signed-timesheet alert). */
-    val bookingNotice: StateFlow<BookingEditRouting.Notice?> = _bookingNotice
+    /** What the trash came to, one at a time, until the screen has shown it (iOS shows only the signed-timesheet alert). */
+    val bookingNotice: StateFlow<BookingEditRouting.Notice?> = notices.shown
+
+    /**
+     * Where an approve, an un-approve, a dismissal and the trash run: a changed access or another company clears this view
+     * model, and the change goes on to its end all the same (as My profile's saves).
+     */
+    private val sends = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /** The visit shown; the screen shows Loading until its own visit has started. */
     val visit: StateFlow<String?> = visits.visit
@@ -187,16 +207,36 @@ class WarningsViewModel @Inject constructor(
 
     private val dismissGate = offlineGate.watch(WarningDismissals.DISMISS_ACTION, connectivity.isOnline, readRetries.asked)
 
-    private val dismissModel = WarningDismissModel(
+    internal val dismissModel = WarningDismissModel(
         dismissals,
         message = { kind, text -> messageOf(kind, text) },
-        show = { _message.value = it },
+        show = ::tell,
         dismissed = { result, remaining -> Feedback.play(FeedbackOutcomes.warningDismissal(result, remaining)) },
         qualificationDismissed = { result -> Feedback.saved(FeedbackOutcomes.qualificationDismissal(result)) },
     )
 
     /** The Dismiss question on screen; null when none is open. */
     val question: StateFlow<DismissQuestion?> = dismissModel.question.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): a message, the trash's notice, or why the question's dismissal failed. */
+    override val failed: Flow<LateReason?>
+        get() = combine(_message, notices.failed(), dismissModel.question) { said, trash, question -> said?.lateReason() ?: trash ?: question?.late() }
+
+    override fun failedTold() {
+        if (_message.value?.lateReason() != null) _message.value = null
+        else if (!notices.failedTold()) dismissModel.problemTold()
+    }
+
+    override val unread: Flow<LateReason?> get() = failed
+
+    /** Why this question's dismissal failed, under the warning it asked about. */
+    private fun DismissQuestion.late(): LateReason? = problem?.copy(about = detail)?.lateReason()
+
+    /** The page's to say, or the app's once this view model has been cleared and nothing listens to [failed] any more. */
+    private fun tell(message: WarningsMessage) {
+        if (viewModelScope.isActive) _message.value = message
+        else message.lateReason()?.let { why -> session?.let { lateRefusals.refusedFor(it, why) } }
+    }
 
     /** The busy states together: the approves, the un-approve and the qualification dismissals running. */
     private val busy = combine(approving, unapproving, dismissModel.busyCards) { a, u, d -> Triple(a, u, d) }
@@ -307,13 +347,18 @@ class WarningsViewModel @Inject constructor(
         }
         // The other active warnings on screen, for `allWarningsClear` (iOS counts its list after the approve).
         val remaining = shown?.active?.count { (it as? ClashCard)?.cardId != key } ?: 0
-        viewModelScope.launch {
+        approve(session, card, remaining)
+    }
+
+    /** Approves [card] and says what came of it; [remaining]: the other active warnings. */
+    internal fun approve(session: Session, card: ClashCard, remaining: Int) {
+        sends.launch {
             try {
                 val result = approvals.approve(session, card)
                 Feedback.play(FeedbackOutcomes.clashApproval(result, remaining))
-                say(WarningsActions.approveMessage(result))
+                say(WarningsActions.approveMessage(result), card)
             } finally {
-                approving.update { it - key }
+                approving.update { it - card.cardId }
             }
         }
     }
@@ -325,12 +370,17 @@ class WarningsViewModel @Inject constructor(
         val card = state.approved.clash(key) ?: return
         val decisions = state.decisions ?: return
         if (!unapproving.compareAndSet(null, key)) return
-        viewModelScope.launch {
+        unapprove(session, card, decisions)
+    }
+
+    /** Un-approves [card] and says what came of it. */
+    internal fun unapprove(session: Session, card: ClashCard, decisions: DecisionsState.Ready) {
+        sends.launch {
             try {
                 val result = approvals.unapprove(session, card, decisions)
                 // iOS `Feedback.saved(error:)`: saved → the success haptic, otherwise the refusal.
                 Feedback.saved(FeedbackOutcomes.clashUnapproval(result))
-                say(WarningsActions.unapproveMessage(result))
+                say(WarningsActions.unapproveMessage(result), card)
             } finally {
                 unapproving.value = null
             }
@@ -352,36 +402,42 @@ class WarningsViewModel @Inject constructor(
         if (!deleting.add(bookingId)) return
         // The last clash's last pair: nothing is left (iOS `playClashBookingDeleted`).
         val success = if (card.bookings.size == 2 && state.active.size == 1) FeedbackEvent.ALL_WARNINGS_CLEAR else FeedbackEvent.BOOKING_DELETED
-        viewModelScope.launch {
+        val place = listOfNotNull(row.jobNumber, row.title).joinToString(" ")
+        deleteBooking(session, card, booking, access, place, success) { signedTimesheets.sheets(session.organizationId, booking, context.users, context.operatives, session.timeZone) }
+    }
+
+    /** Deletes [booking] of the clash [card] and says what came of it; [sheets]: the person's timesheets, for the signed one's warning. */
+    internal fun deleteBooking(
+        session: Session, card: ClashCard, booking: EditableBooking, access: BookingAccess, place: String, success: FeedbackEvent, sheets: suspend () -> List<JsonObject>?,
+    ) {
+        sends.launch {
             try {
-                val place = listOfNotNull(row.jobNumber, row.title).joinToString(" ")
                 val outcome = BookingDeleteWarning.deleteOutcome(
                     delete = { bookingEditor.delete(session, access, booking, MyScheduleEditing.deleteSummary(booking, card.dayKey, place)).withFeedback(success) },
                     outcome = { BookingEditRouting.deleteOutcome(it, labour = booking.collection == BookingCollection.LABOUR, reportsRefusal = false) },
-                    sheets = { signedTimesheets.sheets(session.organizationId, booking, context.users, context.operatives, session.timeZone) },
+                    sheets = sheets,
                     warning = { sheets -> bookingEditor.deleteWarning(booking, session.timeZone, sheets)?.value },
                 )
                 // A refusal says why at the foot of the page (iOS `playClashBookingDeleted`: `refreshMessage = message`).
                 val refused = (outcome as? BookingEditRouting.Outcome.Message)?.takeIf { it.kind in BookingEditRouting.REFUSED }
-                if (refused != null) _message.value = messageOf(WarningsMessageKind.BOOKING_NOT_DELETED, refused.text)
-                else _bookingNotice.value = BookingEditRouting.Notice(ids.incrementAndGet(), outcome)
+                if (refused != null) tell(messageOf(WarningsMessageKind.BOOKING_NOT_DELETED, refused.text).copy(about = card.about))
+                else if (viewModelScope.isActive) notices.post(outcome, card.about)
+                else outcome.lateReason(card.about)?.let { lateRefusals.refusedFor(session, it) }
             } finally {
-                deleting.remove(bookingId)
+                deleting.remove(booking.id)
             }
         }
     }
 
     /** The screen has shown the trash's notice [id]. */
-    fun bookingNoticeShown(id: Long) {
-        _bookingNotice.update { if (it?.id == id) null else it }
-    }
+    fun bookingNoticeShown(id: Long) = notices.done(id)
 
     /** Dismiss on the card [key]: asks first, or dismisses an expired qualification straight away (iOS). */
     override fun dismiss(key: String) {
         val session = session ?: return
         val state = shown ?: return
         val (card, qualification) = dismissModel.press(state, key) ?: return
-        viewModelScope.launch { dismissModel.qualification(session, card, qualification, state.cards.copy?.failed) }
+        sends.launch { dismissModel.qualification(session, card, qualification, state.cards.copy?.failed) }
     }
 
     /** "Keep warning". */
@@ -390,7 +446,13 @@ class WarningsViewModel @Inject constructor(
     /** "Dismiss permanently". */
     override fun confirmDismiss() {
         val session = session ?: return
-        viewModelScope.launch { dismissModel.confirm(session) { shown } }
+        sends.launch {
+            dismissModel.confirm(session) { shown }
+            // No page left to keep the question open on: the app says why it failed.
+            if (viewModelScope.isActive) return@launch
+            dismissModel.question.first()?.late()?.let { lateRefusals.refusedFor(session, it) }
+            dismissModel.problemTold()
+        }
     }
 
     /** The screen has shown the message [id] (a newer one stays). */
@@ -398,8 +460,11 @@ class WarningsViewModel @Inject constructor(
         _message.update { if (it?.id == id) null else it }
     }
 
-    private suspend fun say(kind: WarningsMessageKind?) {
-        _message.value = messageOf(kind ?: return)
+    /** Whose clash and which day ("Pat Lee, Tue 17 Nov"). */
+    private val ClashCard.about: String get() = listOfNotNull(personName, dayText).filter { it.isNotBlank() }.joinToString(", ")
+
+    private suspend fun say(kind: WarningsMessageKind?, card: ClashCard) {
+        tell(messageOf(kind ?: return).copy(about = card.about))
     }
 
     /** [kind] with the rulebook's text: its offline words, or [text]. */

@@ -165,6 +165,18 @@ class PeopleContentTest {
         badge("pat", "Pending invite", true)
     }
 
+    /** As the website's list: the company's Super Admin is not called an administrator like the others. */
+    @Test fun theSuperAdminsBadgeSaysSo() {
+        val rows = listOf(ollie.copy(id = "sam", superAdmin = true), ollie.copy(id = "ada"))
+        rule.setContent { ManageUsersContent(PageState.Ready(manage(rows = rows).copy(tab = RoleTab.Admins)), {}, {}, {}, {}) }
+        for ((row, says) in listOf("sam" to "Super Admin", "ada" to "Administrator")) {
+            rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.$row"))
+            for (badge in listOf("Super Admin", "Administrator")) {
+                rule.onAllNodes(hasText(badge) and hasAnyAncestor(hasTestTag("manageUsers.row.$row")), useUnmergedTree = true).assertCountEquals(if (badge == says) 1 else 0)
+            }
+        }
+    }
+
     /** iOS `keyActionButton`: the key only where it is offered, its own tap and not the row's; off offline or while one is sent. */
     @Test fun aRowsKeySendsTheResetEmailAndSaysWhatCameOfIt() {
         val sent = mutableListOf<String>()

@@ -103,6 +103,18 @@ class ExportedTimesheetsTest {
         assertTrue(shown(ExportedFilter(search = "nobody")).isEmpty())
     }
 
+    /** The website finds a run by its month in full as well as by the short form the row shows. */
+    @Test fun theSearchFindsThePaymentRunByItsMonthInFull() = runTest {
+        val asked = mutableListOf<JsonArray>()
+        val engine = CannedEngine(mapOf("paymentRunPeriodText" to { a: JsonArray -> asked += a; JsonPrimitive("${a[0].jsonPrimitive.content} to ${a[1].jsonPrimitive.content} November 2026") }))
+        val named = ExportedTimesheets(engine).withPeriodTexts(rows)!!
+        assertEquals("each run once", 2, asked.size)
+        fun found(typed: String) = exportedRowsShown(named, ExportedFilter(search = typed)) { "16–30 Nov 2026" }.map { it.key }
+        assertEquals(listOf("u1", "u2", "u3"), found("november"))
+        assertEquals(listOf("u2"), found("2026-11-15 November"))
+        assertNull("no answer", ExportedTimesheets(CannedEngine(emptyMap())).withPeriodTexts(rows))
+    }
+
     @Test fun aPaymentRunNarrowsTheListToIt() {
         val run = RunChoice("2026-11-16", "2026-11-30").key
         assertEquals(listOf("u1", "u3"), shown(ExportedFilter(run = run)))

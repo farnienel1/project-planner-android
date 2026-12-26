@@ -65,6 +65,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.ui.booking.EditorMessage
 import us.projectplanner.android.ui.dates.OrganizationCalendar
+import us.projectplanner.android.R
 
 /**
  * The Schedule booking wizard without Android (S5; iOS `ScheduleOperativeView` / `SelectOperativesView`): picking days
@@ -445,6 +446,26 @@ open class ScheduleBookingModelTest {
             assertEquals(case, 1, saver.saved.size)
             assertEquals(case, if (closes && outcome == refused) listOf<LateReason>(LateReason.Words("This booking could not be saved.")) else emptyList(), refusals)
             assertEquals("$case: the page says it itself while it is open", !closes && outcome == refused, h.model.alert.value != null)
+        }
+    }
+
+    /** A Replace that worked on a day of a signed timesheet: its warning was the page's only, so it was lost with the page. */
+    @Test
+    fun aReplacesSignedTimesheetWarningIsSaidOverTheAppOnceThePageHasClosed() = runTest(UnconfinedTestDispatcher()) {
+        for (closes in listOf(true, false)) {
+            val told = mutableListOf<LateReason>()
+            var open = true
+            val saver = Saver(plan = { plan(it) }, report = { BookingSaveReport(CONFIRMED, replaceWarning = "This day is on a signed timesheet.") }).apply { hold = CompletableDeferred() }
+            val h = backgroundScope.harness(Source(), saver, pageOpen = { open }, refusedAfterLeaving = { told += it })
+            choose(h, listOf(MONDAY), listOf(ann))
+            h.model.ready()
+            h.model.confirm()
+            advanceUntilIdle()
+            open = !closes
+            saver.hold!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Warning(R.string.booking_deleted, "This day is on a signed timesheet.")) else emptyList(), told)
+            assertEquals("closed $closes: the page says it itself while it is open", !closes, h.model.alert.value != null)
         }
     }
 

@@ -7,11 +7,16 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.write.CannedEngine
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -43,8 +48,19 @@ class WebAccountDeletionRouteTest {
 
     private var asked: FakeConnection? = null
 
-    private fun route(failure: IOException? = null, appCheckWaitMs: Long = 5_000, appCheckToken: suspend () -> String?) =
-        WebAccountDeletionRoute({ url -> FakeConnection(url, failure).also { asked = it } }, appCheckWaitMs, appCheckToken)
+    private fun route(
+        failure: IOException? = null,
+        appCheckWaitMs: Long = 5_000,
+        engine: CannedEngine = CannedEngine(appCheckRules()),
+        appCheckToken: suspend () -> String?,
+    ) = WebAccountDeletionRoute({ url -> FakeConnection(url, failure).also { asked = it } }, appCheckWaitMs, PhoneAppCheck(engine, appCheckToken)::header)
+
+    /** The rulebook's `APP_CHECK_HEADER` and `APP_CHECK_PHONE_ROUTES`; [header] and [routes] stand in for its values. */
+    private fun appCheckRules(header: String = "X-Firebase-AppCheck", routes: String = """["sendEmail","/api/account/delete"]""") =
+        mapOf<String, (JsonArray) -> JsonElement>(
+            "APP_CHECK_HEADER" to { _ -> JsonPrimitive(header) },
+            "APP_CHECK_PHONE_ROUTES" to { _ -> Json.parseToJsonElement(routes) },
+        )
 
     private val withoutAppCheck = mapOf("Content-Type" to "application/json", "Authorization" to "Bearer id-token")
 
@@ -69,6 +85,21 @@ class WebAccountDeletionRouteTest {
             assertEquals(DeletionHttpAnswer.Response(200, OK), route(appCheckToken = token).post("id-token", BODY))
             assertEquals(withoutAppCheck, checkNotNull(asked).headers)
         }
+    }
+
+    /** Rulebook 1.185.0: which header, and which requests carry it, are the rulebook's. Neither is Android's own copy. */
+    @Test fun theRulebookNamesTheHeaderAndItsRequests() = runBlocking {
+        val expected = listOf(
+            appCheckRules(header = "X-Other-Header") to withoutAppCheck + ("X-Other-Header" to "app-check"),
+            appCheckRules(routes = """["sendEmail"]""") to withoutAppCheck,
+            emptyMap<String, (JsonArray) -> JsonElement>() to withoutAppCheck,
+        )
+        for ((rules, headers) in expected) {
+            assertEquals(DeletionHttpAnswer.Response(200, OK), route(engine = CannedEngine(rules)) { "app-check" }.post("id-token", BODY))
+            assertEquals(headers, checkNotNull(asked).headers)
+        }
+        val email = PhoneAppCheck(CannedEngine(appCheckRules())) { "app-check" }.header("sendEmail")
+        assertEquals(AppCheckHeader("X-Firebase-AppCheck", "app-check"), email)
     }
 
     /** Without the limit on the wait, "Deleting…" would stay up for ever with nothing sent. */

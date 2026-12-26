@@ -69,6 +69,7 @@
     <string name="people_empty_admin">There are no %1$s %2$s right now. Try another filter or add someone new.</string>
     <string name="people_empty_other">There are no %1$s %2$s right now. Ask an admin if someone is missing.</string>
     <string name="people_badge_administrator">Administrator</string>
+    <string name="people_badge_super_admin">Super Admin</string>
     <string name="people_badge_manager">Manager</string>
     <string name="people_badge_operative">Operative</string>
     <string name="people_badge_pending_invite">Pending invite</string>
@@ -119,7 +120,7 @@
     <string name="clients_empty_body">Add clients to your organisation. Clients are the companies or individuals you work for.</string>
     <string name="clients_group">Clients</string>
     <string name="client_details_title">Client Details</string>
-    <string name="client_projects">Projects (%1$d)</string>
+    <string name="client_projects">Projects and small works (%1$d)</string>
     <string name="client_not_found">Client not found</string>
     <string name="client_details_edit">Edit</string>
     <string name="client_new_title">New Client</string>
@@ -155,6 +156,7 @@
     <string name="job_types_add_first">Add Your First Job Type</string>
     <string name="job_types_more">More for %1$s</string>
     <string name="job_types_delete">Delete</string>
+    <string name="job_types_delete_question">Delete “%1$s”?</string>
     <string name="job_types_not_deleted">Could not delete job type</string>
     <!-- Android: the form was closed while its name was being added. -->
     <string name="job_types_not_added">Could not add job type</string>

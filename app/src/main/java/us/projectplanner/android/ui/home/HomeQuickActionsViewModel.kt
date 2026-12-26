@@ -28,6 +28,7 @@ import us.projectplanner.android.rulebook.homeQuickActionRemovable
 import us.projectplanner.android.rulebook.homeQuickActionTiles
 import us.projectplanner.android.rulebook.isOrganizationSuperAdmin
 import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
+import us.projectplanner.android.ui.nav.MenuCatalog
 import javax.inject.Inject
 
 /** One quick-action tile as Home draws it: the stored id and the rulebook's words (`HOME_QUICK_ACTION_TILES`). */
@@ -238,6 +239,9 @@ class HomeQuickActionsViewModel @Inject constructor(
     }
 
     companion object {
+        /** iOS `displayTitleForQuickAction`: Add user's tile for somebody who may add operatives only. */
+        private const val ADD_OPERATIVE = "Add\noperative"
+
         /**
          * The grid for [saved] (null: nothing saved) from the rulebook: the layout, the choices, the removable tiles and
          * the words. Null answers are [HomeQuickActionsState.RulesUnavailable].
@@ -248,7 +252,8 @@ class HomeQuickActionsViewModel @Inject constructor(
             val layout = engine.homeQuickActionLayout(saved, user, options) ?: return no
             val choices = engine.homeQuickActionChoices(user, options) ?: return no
             val removable = layout.filter { id -> engine.homeQuickActionRemovable(id, user, options) ?: return no }.toSet()
-            fun tile(id: String): HomeQuickTile? = words[id]?.let { HomeQuickTile(id, it) }
+            val operativesOnly = MenuCatalog.addsOperativesOnly(choices)
+            fun tile(id: String): HomeQuickTile? = words[id]?.let { HomeQuickTile(id, if (operativesOnly && id == MenuCatalog.ADD_USER_TILE) ADD_OPERATIVE else it) }
             return HomeQuickActionsState.Ready(
                 tiles = layout.map { tile(it) ?: return no },
                 addable = choices.filter { it !in layout }.map { tile(it) ?: return no },

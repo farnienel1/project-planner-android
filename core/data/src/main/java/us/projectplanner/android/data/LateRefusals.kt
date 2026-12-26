@@ -19,6 +19,12 @@ sealed interface LateReason {
 
     /** No rulebook answer: "Couldn't load the rules — try again". */
     data class NoRules(val about: String? = null) : LateReason
+
+    /**
+     * The change did go through, with a warning to read (a signed timesheet's day): its page's own title, the string
+     * [title], in place of "Change not saved" (iOS `OfflineStatusBanner`'s app-wide "Booking deleted").
+     */
+    data class Warning(val title: Int, val text: String) : LateReason
 }
 
 /**
@@ -31,8 +37,13 @@ sealed interface LateReason {
 class LateRefusals(
     /** The account signed in now; null: not checked. */
     private val signedInUid: (() -> String?)? = null,
+    /** The organisation open now; null when not known (between two sessions, say). */
+    private val openOrganizationId: () -> String? = { null },
 ) {
     private val unseen = MutableStateFlow<List<LateReason>>(emptyList())
+
+    /** The organisation each of [unseen] was asked in, for [opened]. */
+    private val askedIn = java.util.concurrent.ConcurrentHashMap<LateReason, String>()
 
     /** What has not been said yet, oldest first. */
     val pending: StateFlow<List<LateReason>> = unseen.asStateFlow()
@@ -40,9 +51,28 @@ class LateRefusals(
     /** A late refusal of a booking was heard. */
     fun refused() = add(LateReason.Booking)
 
-    /** A save of [uid]'s did not go through once they had left its page. Not told to another account that has signed in since. */
-    fun refusedFor(uid: String, why: LateReason = LateReason.Booking) {
-        if (signedInUid == null || signedInUid.invoke() == uid) add(why)
+    /**
+     * A save made in [session] did not go through once its page had been left. Not told to another account that has signed in
+     * since, nor in another company opened since: it names that company's people and jobs.
+     */
+    fun refusedFor(session: Session, why: LateReason = LateReason.Booking) {
+        if (signedInUid != null && signedInUid.invoke() != session.uid) return
+        if (anotherOrganizationIsOpen(session)) return
+        if (why != LateReason.Booking) askedIn[why] = session.organizationId.trim()
+        add(why)
+    }
+
+    /**
+     * [organizationId] is open now: what another company's save left to be said goes, as [refusedFor] would not take it any
+     * more. It came while none was open. The rulebook's own sentence names nobody, and stays.
+     */
+    fun opened(organizationId: String) = unseen.update { waiting -> waiting.filter { why -> askedIn[why]?.let { it == organizationId.trim() } ?: true } }
+
+    /** As [BookingSaver]'s own check: the save's organisation and the open one, trimmed, both known and different. */
+    private fun anotherOrganizationIsOpen(session: Session): Boolean {
+        val open = openOrganizationId()?.trim().orEmpty()
+        val asked = session.organizationId.trim()
+        return open.isNotEmpty() && asked.isNotEmpty() && open != asked
     }
 
     private fun add(why: LateReason) = unseen.update { if (why in it) it else it + why }

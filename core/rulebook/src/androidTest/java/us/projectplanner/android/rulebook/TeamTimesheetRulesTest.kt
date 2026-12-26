@@ -36,6 +36,14 @@ class TeamTimesheetRulesTest {
         assertEquals(emptyList<JsonObject>(), engine.timesheetPayrollLinesEach(emptyList()))
     }
 
+    @Test fun aPaymentRunWithItsMonthInFull() = runTest {
+        assertEquals(
+            listOf("16 – 30 November 2026", "26 October – 25 November 2026", ""),
+            engine.paymentRunPeriodTexts(listOf("2026-11-16" to "2026-11-30", "2026-10-26" to "2026-11-25", "2026-11-16" to "")),
+        )
+        assertEquals(emptyList<String>(), engine.paymentRunPeriodTexts(emptyList()))
+    }
+
     /** RULEBOOK §37 (P200): hours to the nearest half hour, a declined expense counts nothing. */
     @Test fun aRowsFigures() = runTest {
         val sheets = listOf(

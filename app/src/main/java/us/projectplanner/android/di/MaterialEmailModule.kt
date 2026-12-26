@@ -9,6 +9,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
+import us.projectplanner.android.data.phoneAppCheck
 import us.projectplanner.android.data.FirebaseMaterialEmailTransport
 import us.projectplanner.android.data.MaterialEmailSending
 import us.projectplanner.android.data.MaterialRequestSender
@@ -32,7 +33,7 @@ object MaterialEmailModule {
                 Firebase.auth,
                 projectId = { runCatching { com.google.firebase.FirebaseApp.getInstance().options.projectId }.getOrNull() },
                 // iOS `MaterialRequestEmailClient`: the App Check token when one comes, else no header.
-                appCheckToken = { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } },
+                appCheck = phoneAppCheck(engine) { Firebase.appCheck.getAppCheckToken(false).continueWith { it.result.token } }::header,
             ),
             online = connectivity.isOnline,
             log = { Log.w("MaterialEmail", it) },

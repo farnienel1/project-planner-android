@@ -526,6 +526,16 @@ class MainTabsTest {
         rule.onNodeWithTag("menu.settings").assertIsDisplayed()
     }
 
+    /** As the website's menu: somebody who may add operatives only reads "Add operative", an administrator "Add user". */
+    @Test fun addUsersRowNamesWhatThePersonMayAdd() {
+        var menu by mutableStateOf(everyPage.copy(tiles = everyPage.tiles - "staff-manage-users"))
+        rule.setContent { Shell(menu) }
+        openMoreAndScrollTo("menu.addUser")
+        rule.onNodeWithTag("menu.addUser").assertTextContains("Add operative")
+        menu = everyPage
+        rule.onNodeWithTag("menu.addUser").assertTextContains("Add user")
+    }
+
     /** An operative's answer: no Help row. */
     @Test fun anOperativeHasNoHelpRow() {
         show(operative)

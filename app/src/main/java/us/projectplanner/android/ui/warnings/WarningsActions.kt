@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.warnings
 
 import us.projectplanner.android.data.ClashApprovalResult
 import us.projectplanner.android.rulebook.WarningDismissCopy
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 
 /** What Warnings says after Approve, Un-approve or Dismiss. Words only: no rule (JVM-tested). */
 enum class WarningsMessageKind {
@@ -39,12 +41,31 @@ enum class WarningsMessageKind {
     STILL_LOADING,
 }
 
-/** One message; a new [id] each time, so the same words twice show twice. [ofRefresh]: Refresh said it, about the list on screen then. */
+/**
+ * One message; a new [id] each time, so the same words twice show twice. [ofRefresh]: Refresh said it, about the list on screen
+ * then. [about]: whose card and which day ("Pat Lee, Tue 17 Nov"), for the app to say with it once the page has closed.
+ */
 data class WarningsMessage(
     val id: Long, val kind: WarningsMessageKind, val text: String? = null, val updated: WarningsUpdated? = null, val ofRefresh: Boolean = false,
+    val about: String? = null,
 ) {
     /** What a new visit of the page still says: what an approve or a dismissal came to, never the last visit's Refresh (iOS `refreshMessage` goes with its page). */
     fun forNextVisit(): WarningsMessage? = takeUnless { ofRefresh }
+
+    /**
+     * What the app says of it once the page has closed, in the words the page has for it ([warningsMessageText]). Null: nothing
+     * was refused, or Refresh said it, about a list nobody looks at any more.
+     */
+    fun lateReason(): LateReason? = if (ofRefresh) null else when (kind) {
+        WarningsMessageKind.APPROVE_REFUSED -> LateReason.Own(R.string.warnings_approve_refused, about)
+        WarningsMessageKind.APPROVE_FAILED -> LateReason.Own(R.string.warnings_approve_failed, about)
+        WarningsMessageKind.UNAPPROVE_REFUSED -> LateReason.Own(R.string.warnings_unapprove_refused, about)
+        WarningsMessageKind.UNAPPROVE_FAILED -> LateReason.Own(R.string.warnings_unapprove_failed, about)
+        WarningsMessageKind.BOOKING_NOT_DELETED -> text?.let { LateReason.Words(it, about) } ?: LateReason.Own(R.string.booking_not_deleted_fallback, about)
+        WarningsMessageKind.DISMISS_FAILED, WarningsMessageKind.ONLINE_ONLY -> text?.let { LateReason.Words(it, about) } ?: LateReason.NoRules(about)
+        WarningsMessageKind.RULES_UNAVAILABLE -> LateReason.NoRules(about)
+        WarningsMessageKind.PENDING_SYNC, WarningsMessageKind.UPDATED, WarningsMessageKind.STILL_LOADING -> null
+    }
 }
 
 object WarningsActions {

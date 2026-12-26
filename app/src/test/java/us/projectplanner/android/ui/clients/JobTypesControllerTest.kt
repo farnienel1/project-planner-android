@@ -141,6 +141,21 @@ class JobTypesControllerTest {
         assertTrue(c.ui.value.canChange)
     }
 
+    /** As the website: a row's Delete asks, and only the question's own Delete takes the name off. */
+    @Test fun aNameIsDeletedOnlyOnceTheQuestionIsAnswered() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += JobTypeSave.Saved }
+        val c = controller(editing)
+        c.askRemove("CAT A")
+        assertEquals("CAT A", c.ui.value.removing)
+        c.cancelRemove()
+        assertNull(c.ui.value.removing)
+        assertTrue(editing.calls.isEmpty())
+        c.askRemove("CAT A")
+        c.remove("CAT A")
+        assertNull(c.ui.value.removing)
+        assertEquals(listOf("remove CAT A"), editing.calls)
+    }
+
     @Test fun aRemovedNameSaysNothingAndARefusalSaysWhy() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing().apply {
             answers += JobTypeSave.Saved

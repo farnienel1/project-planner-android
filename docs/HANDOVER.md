@@ -9,13 +9,17 @@ reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "St
 it is history.
 
 **Where it stands.** With batches 30 and 31, **81 of the 82 screens** are ✅. The last one, A78 (error reports), waits for the owner to switch Crashlytics
-on. Rulebook **1.184.0** is in, the newest on web's main on 26 Dec. The ✅ rows were first compared with the iPhone of 23 Dec; on 26 Dec every
+on. Rulebook **1.185.0** is in, the newest on web's main on 26 Dec. The ✅ rows were first compared with the iPhone of 23 Dec; on 26 Dec every
 change it made since (`cd9b924` to `ffb6a1c`, 137 files) was read against Android and the ten real differences built (branch `iphone-sync`).
-**When the iPhone's main moves again, compare from `ffb6a1c`.** **The owner has tried none of it on a real phone yet**, so what is left on the launch
+Its version of 26 Dec (`970d14b8`, 116 files) was read the same way: five small differences built (branch `last-small-faults`). **When the iPhone's main moves again, compare from `970d14b8`.** **The owner has tried none of it on a real phone yet**, so what is left on the launch
 checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 104 of 134 lines (78%). Launch stays 1 January. What a user would miss is
 `docs/reports/NOT_FINISHED_25DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 
-**What to do next, in this order:** (1) faults the owner finds on a phone; (2) a new rulebook version once it is on web's main; (3) after launch, what
+**The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android on 26 Dec: 100 were right already, 17 were fixed
+(batch 32), 31 wait for a rulebook function, 20 for the owner's yes, and the rest need nothing here. Each new rulebook version from 1.186.0 on brings the functions; four
+cures (13, 46, 63, 164) were built and taken out again, because the rulebook has no answer for them yet.
+
+**What to do next, in this order:** (1) faults the owner or the whole-app walk (`whole-app-walk.yml`) finds; (2) a new rulebook version once it is on web's main, with what waits for it; (3) after launch, what
 the known issues list says "after the launch".
 
 **When the chat's usage runs out, work stops by itself and does not start again.** Keep one `send_later` check-in set, one of them just after
@@ -45,7 +49,8 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 | #437 (batch 28), #438 (batch 29) | Rulebooks 1.182.0 and 1.183.0: where a notice opens, deleting on a shared email, somebody's own email, a manager's own days, hiding and changing a site audit, a first qualification by a manager |
 | #439 (batch 30) | Rulebook 1.184.0 and the owner's five answers: "Send for signatures", the lines of share links, the company map, the staff entry of an old login, no other company's pay; the photos of a saved site audit |
 | #440 (batch 31, with batch 30 in it) | A quote or order that fails after its page was left is said over the app; a delete whose answer was lost is no longer told as failed; every row file applied to the two tables; the final not-finished list |
-| `lost-answer-creates` | The same for a new record: extra leave days saved with the answer lost can no longer be added twice |
+| #441 | The same for a new record: extra leave days saved with the answer lost can no longer be added twice |
+| batch 32 | Rulebook 1.185.0 (#444) and its five functions; the 189 list's plain faults: a delete cut off by the signal is finished, hourly rates on an invitation, quarter hours in Quick Add, Daily Overview shows what has come; a failed save of a page that was left is said over the app |
 
 ### Open with the website, none needed for launch
 

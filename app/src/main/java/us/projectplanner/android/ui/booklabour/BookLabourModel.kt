@@ -90,6 +90,7 @@ import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetInput
 import us.projectplanner.android.ui.schedulewizard.WizardSlot
 import us.projectplanner.android.ui.schedulewizard.WizardSlotUi
 import us.projectplanner.android.ui.schedulewizard.planRows
+import us.projectplanner.android.R
 
 /** Where Book labour is (iOS `BookLabourFlowView.Phase`); the custom-hours phases are the Hours sheet over [Slot]. */
 sealed interface BookLabourStep {
@@ -1211,10 +1212,11 @@ class BookLabourModel(
             }
         }
         Feedback.play(FeedbackDecision.bookingSave(report.outcome))
-        // Back meanwhile: what was not saved is said over the app, with the reason. A page opened since is another visit's,
-        // so it is left alone (it does not close).
+        // Back meanwhile: what was not saved is said over the app, with the reason, and so is a Replace's signed-timesheet
+        // warning. A page opened since is another visit's, so it is left alone (it does not close).
         if (!(page.isActive && pageOpen())) {
             (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
+            report.replaceWarning?.let { refusedAfterLeaving(LateReason.Warning(R.string.booking_deleted, it)) }
             return
         }
         val input = saved ?: run {

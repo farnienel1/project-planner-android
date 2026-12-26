@@ -142,6 +142,19 @@ class OrgSettingsCompanyPostcodeTest {
         rule.onNodeWithTag("orgSettings.company.region").assertTextEquals("No bank-holiday calendar is listed for this country.")
     }
 
+    /** iOS: "Map default: Dublin, Ireland" under Country, only while there is no office address (P837). */
+    @Test fun withoutAnOfficeAddressTheMapDefaultIsNamed() {
+        val choices = CompanyChoices(listOf(OrgChoice("IE", "Ireland")), listOf(OrgChoice("IE", "Ireland")), null, mapDefault = "Map default: Dublin, Ireland")
+        val without = OrgEditState(mayEdit = true, company = base.company.copy(countryCode = "IE", hasOfficeAddress = false), companyChoices = choices)
+        var edit by mutableStateOf(without)
+        rule.setContent { OrgSettingsEditContent(OrgSection.Company, settings, edit, OrgEditActions(), onBack = {}) }
+        rule.onNodeWithTag("orgSettings.company.page").performScrollToNode(hasTestTag("orgSettings.company.mapDefault"))
+        rule.onNodeWithTag("orgSettings.company.mapDefault").assertTextEquals("Map default: Dublin, Ireland")
+        edit = without.copy(company = base.company)
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.company.mapDefault").assertDoesNotExist()
+    }
+
     // MARK: After a save (iOS `dismiss()`)
 
     /** iOS `CompanyDetailsEditView.save`: "Saved." for 0.6 s, then the page closes. */
