@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.OvertimeRateChoice
@@ -59,11 +60,25 @@ object BookingEditRouting {
 
     /**
      * Whether Save asks the leave clash gate first (known issue #56): a labour or manager schedule booking whose slot or
-     * times change, as iOS's five edit saves do. A subcontractor booking never (iOS `SubcontractorBookingEditSheet` has
-     * no gate).
+     * times change, as iOS's five edit saves do. On My Schedule, which shows a named slot (AM, PM, Full day) as a start and
+     * a finish with no chips, any change to such a booking asks, the break or the rate alone too (iOS
+     * `ScheduleBookingEditSave.asksAboutLeave`, `slotsOnWheels`). A subcontractor booking never (iOS
+     * `SubcontractorBookingEditSheet` has no gate).
      */
-    fun leaveGateRuns(collection: String, next: JsonObject): Boolean =
-        (collection == BookingCollection.LABOUR || collection == BookingCollection.MANAGER_SCHEDULE) && timesChanged(next)
+    fun leaveGateRuns(target: BookingEditTarget, request: BookingEditRequest.Save): Boolean {
+        val collection = target.booking.collection
+        if (collection != BookingCollection.LABOUR && collection != BookingCollection.MANAGER_SCHEDULE) return false
+        if (timesChanged(request.next)) return true
+        val slot = (target.booking.stored["timeSlot"] as? JsonPrimitive)?.contentOrNull
+        return !target.options.showsSlotChips && slot != CUSTOM_HOURS && (request.next.isNotEmpty() || rateChanged(target, request.rate))
+    }
+
+    /** The rate [rate] saves is not the stored one (iOS `BookingWritePatch.changedLabourFields`); null saves none. */
+    private fun rateChanged(target: BookingEditTarget, rate: OvertimeRateChoice?): Boolean =
+        rate != null && rate.multiplier != (target.booking.stored["otMultiplierOverride"] as? JsonPrimitive)?.doubleOrNull
+
+    /** The stored slot word of custom hours. */
+    private const val CUSTOM_HOURS = "CUSTOM_HOURS"
 
     private val SLOT_FIELDS = listOf("timeSlot", "workStartTime", "workEndTime")
 
@@ -82,8 +97,8 @@ object BookingEditRouting {
     /**
      * What a finished save or delete comes to on Daily Overview, My Schedule and the job grid. Owner decision 14 Dec
      * (Q23, match the iPhone): a [Outcome.Message] is the outcome's kind only; iOS plays its sound and haptic and shows no
-     * message (`Feedback.play`, `DailyOverviewView.swift:1292`, `MyScheduleView.swift:1929`), and so does Android (the
-     * feedback is played by the save itself, `withFeedback`). Only [shows] says which message still shows.
+     * message (`Feedback.play`), and so does Android (the feedback is played by the save itself, `withFeedback`). Only
+     * [shows] says which message still shows. A refused save is an alert since the iPhone's 24 Dec version ([NotSaved]).
      */
     sealed interface Outcome {
         /** Nothing to show (nothing changed). */
@@ -91,6 +106,12 @@ object BookingEditRouting {
 
         /** A short message: one of the fixed texts, or the result's own text. */
         data class Message(val kind: MessageKind, val text: String? = null) : Outcome
+
+        /**
+         * iOS's alert "Booking not saved" (`BookingNotSavedOnceUncovered`): [about] is whose booking and which day ("Sam Lee,
+         * Wed 9 Dec"), as a slow answer can show after another booking was opened; [why] is the reason.
+         */
+        data class NotSaved(val about: String, val why: Message) : Outcome
 
         /** iOS's alert "Booking not deleted" with the result's text, or "This booking could not be deleted.". */
         data class NotDeleted(val text: String?) : Outcome
@@ -120,7 +141,21 @@ object BookingEditRouting {
             Outcome.DeletedWithWarning(warning)
         } else outcome
 
-    /** A save's outcome (iOS: feedback only; the message is not shown, [shows]). */
+    /**
+     * Edit booking's save on Daily Overview and My Schedule: [saveOutcome], a refused one as the "Booking not saved" alert (iOS
+     * `if case .refused(let message)`, `DailyOverviewView.swift:1312`, `MyScheduleView.swift:1213`). No rulebook answer stays
+     * "Couldn't load the rules — try again".
+     */
+    fun editOutcome(result: BookingEditResult, target: BookingEditTarget): Outcome {
+        val outcome = saveOutcome(result)
+        if (outcome !is Outcome.Message || outcome.kind !in REFUSED) return outcome
+        return Outcome.NotSaved(listOf(target.personName, target.dayLabel).filter { it.isNotBlank() }.joinToString(", "), outcome)
+    }
+
+    /** The kinds of a save or delete the app or the server refused: nothing was changed. */
+    val REFUSED = setOf(MessageKind.TEXT, MessageKind.NOT_ALLOWED, MessageKind.UNREADABLE, MessageKind.NOT_SAVED)
+
+    /** A save's outcome (the message is not shown, [shows]). */
     fun saveOutcome(result: BookingEditResult): Outcome = when (result) {
         BookingEditResult.Confirmed -> Outcome.Message(MessageKind.SAVED)
         BookingEditResult.PendingSync, BookingEditResult.Queued -> Outcome.Message(MessageKind.PENDING_SYNC)

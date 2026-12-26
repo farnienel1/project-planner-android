@@ -166,7 +166,7 @@ class BookingLeaveGate {
         rulesUnavailable: () -> Unit,
         save: () -> Unit,
     ) {
-        if (!BookingEditRouting.leaveGateRuns(target.booking.collection, request.next)) return save()
+        if (!BookingEditRouting.leaveGateRuns(target, request)) return save()
         if (people == null) return rulesUnavailable()
         val answer = check.check(
             booking = target.booking,

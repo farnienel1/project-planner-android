@@ -913,7 +913,9 @@ class ScheduleBookingModel(
     private suspend fun inputOn(snap: ScheduleBookingSnapshot, d: Draft): BookingSaveInput? {
         val picked = d.people.mapNotNull { key -> snap.people.firstOrNull { it.key == key } }
         val shared = shared(d) ?: return null
+        // Somebody ticked has left the people list since: the rest is booked, and the outcome says so (iOS `resolve`).
         return source.input(snap, session, ScheduleBookingSelection(d.days, picked, shared, overridesOf(d, picked)), d.decisions, saver)
+            ?.copy(notListed = NO_LONGER_LISTED.takeIf { picked.size < d.people.size })
     }
 
     private fun finished(report: BookingSaveReport, d: Draft) {
@@ -954,6 +956,8 @@ class ScheduleBookingModel(
     }
 
     companion object {
+        /** iOS `ScheduleBookingSavePeople.noLongerListedMessage`. */
+        internal const val NO_LONGER_LISTED = "Someone you picked is no longer on the people list. Pick the people again."
         private const val REPLACE_ACTION = "booking.replace"
         private const val SMALL_WORKS = "smallWorks"
         private const val BOOKING_TIME_SLOTS = "BOOKING_TIME_SLOTS"

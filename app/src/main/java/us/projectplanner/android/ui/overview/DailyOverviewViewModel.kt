@@ -502,6 +502,7 @@ class DailyOverviewViewModel @Inject constructor(
             canDelete = remove == BookingRemoveAction.DELETE,
             options = if (subcontractor) BookingEditOptions.SUBCONTRACTOR else BookingEditOptions(),
             firm = firm,
+            dayLabel = dayLabel,
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]))
         lateinit var controller: BookingEditorController
@@ -571,9 +572,10 @@ class DailyOverviewViewModel @Inject constructor(
                     rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)) },
                 ) {
                     viewModelScope.launch {
-                        post(BookingEditRouting.saveOutcome(
+                        post(BookingEditRouting.editOutcome(
                             bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
+                            target,
                         ))
                     }
                 }

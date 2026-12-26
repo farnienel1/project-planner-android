@@ -339,7 +339,7 @@ class WarningsViewModel @Inject constructor(
 
     /**
      * The trash on a booking of the clash [key]: deletes it at once, as the iPhone ([BookingEditor.delete] asks
-     * `canDeleteBooking` itself). A refusal plays its sound with no alert; a delete on a day of the person's signed
+     * `canDeleteBooking` itself). A refusal says why at the foot of the page; a delete on a day of the person's signed
      * timesheet is iOS's "Booking deleted" alert. The clash is never dismissed: it goes when it is no longer one.
      */
     override fun deleteBooking(key: String, bookingId: String) {
@@ -361,7 +361,10 @@ class WarningsViewModel @Inject constructor(
                     sheets = { signedTimesheets.sheets(session.organizationId, booking, context.users, context.operatives, session.timeZone) },
                     warning = { sheets -> bookingEditor.deleteWarning(booking, session.timeZone, sheets)?.value },
                 )
-                _bookingNotice.value = BookingEditRouting.Notice(ids.incrementAndGet(), outcome)
+                // A refusal says why at the foot of the page (iOS `playClashBookingDeleted`: `refreshMessage = message`).
+                val refused = (outcome as? BookingEditRouting.Outcome.Message)?.takeIf { it.kind in BookingEditRouting.REFUSED }
+                if (refused != null) _message.value = messageOf(WarningsMessageKind.BOOKING_NOT_DELETED, refused.text)
+                else _bookingNotice.value = BookingEditRouting.Notice(ids.incrementAndGet(), outcome)
             } finally {
                 deleting.remove(bookingId)
             }

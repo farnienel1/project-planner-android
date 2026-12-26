@@ -1050,6 +1050,21 @@ open class ScheduleBookingModelTest {
         assertEquals(listOf(listOf(MONDAY)), h.closed)
     }
 
+    /** Max is ticked, then leaves the people list: Ann is booked and the save is told of the refusal (iOS `noLongerListedMessage`). */
+    @Test
+    fun aTickedPersonWhoLeftTheListIsToldToTheSave() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val source = Source()
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY), listOf(ann, max))
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(people = listOf(ann)))
+        advanceUntilIdle()
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals("Someone you picked is no longer on the people list. Pick the people again.", saver.saved.single().notListed)
+        assertEquals(listOf(ann), source.inputs.last().first.people)
+    }
+
     @Test
     fun notSavedKeepsTheChoicesAndItsOkLeavesTheScreenOpen() = runTest(UnconfinedTestDispatcher()) {
         val report = BookingSaveReport(BookingSaveOutcome.Finished(BookingSaveOutcomeText(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Refused", clearsSelection = false, closesScreen = false)))

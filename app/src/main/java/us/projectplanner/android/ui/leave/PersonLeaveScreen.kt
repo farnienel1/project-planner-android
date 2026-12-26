@@ -301,12 +301,12 @@ internal fun PersonLeaveContent(
     blocked?.let { why -> DayBlockedAlert(why) { blocked = null } }
 }
 
-/** "Remove" on a list's rows: which records have it, whether it can be pressed now, and what it does. */
-private class RowRemove(val ids: Set<String>, val enabled: Boolean, val onRemove: (String) -> Unit)
+/** "Remove" on a list's rows: which records have it, whether it can be pressed now, the online-only words, and what it does. */
+private class RowRemove(val ids: Set<String>, val enabled: Boolean, val onlineOnly: String?, val onRemove: (String) -> Unit)
 
 /** iOS's ✕ on a booked row (`canDecide(booking)`): offered while the day panel would offer it, with the same confirm. */
 private fun PersonLeavePage.Shown.remove(onRemove: (String) -> Unit): RowRemove? =
-    bookPanel?.takeIf { it.removeCopy != null }?.let { RowRemove(removable, it.removeEnabled, onRemove) }
+    bookPanel?.takeIf { it.removeCopy != null }?.let { RowRemove(removable, it.removeEnabled, it.removeOnlineOnlyMessage, onRemove) }
 
 /** A titled list of the person's leave ([LeaveListCard]; as the iPhone's page, no word on who a cancellation waits for), or its empty sentence. */
 private fun LazyListScope.leaveList(list: LeaveListUi, tag: String, emptyTag: String = "$tag.empty", remove: RowRemove? = null) {
@@ -314,6 +314,10 @@ private fun LazyListScope.leaveList(list: LeaveListUi, tag: String, emptyTag: St
     if (list.rows.isEmpty()) {
         item { EmptyCard(list.empty, emptyTag) }
     } else {
+        // iOS `OnlineOnlyNotice` over the rows: why their ✕ is off.
+        remove?.onlineOnly?.takeIf { list.rows.any { row -> row.id in remove.ids } }?.let { words ->
+            item { Text(words, style = MaterialTheme.typography.bodySmall, color = LeavePalette.Ink2, modifier = Modifier.padding(vertical = 4.dp).testTag("$tag.offline")) }
+        }
         items(list.rows, key = { "$tag.${it.id}" }) { row ->
             LeaveListCard(
                 row, "$tag.${row.id}", actionEnabled = remove?.enabled == true,

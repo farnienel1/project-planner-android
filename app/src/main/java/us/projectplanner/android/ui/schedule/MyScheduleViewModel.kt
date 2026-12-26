@@ -605,9 +605,10 @@ class MyScheduleViewModel @Inject constructor(
                     rulesUnavailable = { post(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.RULES_UNAVAILABLE)) },
                 ) {
                     viewModelScope.launch {
-                        post(BookingEditRouting.saveOutcome(
+                        post(BookingEditRouting.editOutcome(
                             bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
+                            target,
                         ))
                     }
                 }

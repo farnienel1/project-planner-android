@@ -608,6 +608,7 @@ internal fun warningsMessageText(message: WarningsMessage): String = when (messa
     WarningsMessageKind.UNAPPROVE_FAILED -> stringResource(R.string.warnings_unapprove_failed)
     WarningsMessageKind.PENDING_SYNC -> stringResource(R.string.warnings_pending_sync)
     WarningsMessageKind.ONLINE_ONLY, WarningsMessageKind.DISMISS_FAILED -> message.text ?: stringResource(R.string.engine_failed)
+    WarningsMessageKind.BOOKING_NOT_DELETED -> message.text ?: stringResource(R.string.booking_not_deleted_fallback)
     WarningsMessageKind.RULES_UNAVAILABLE -> stringResource(R.string.engine_failed)
     WarningsMessageKind.STILL_LOADING -> stringResource(R.string.warnings_still_loading)
     WarningsMessageKind.UPDATED -> message.updated?.let { updated ->

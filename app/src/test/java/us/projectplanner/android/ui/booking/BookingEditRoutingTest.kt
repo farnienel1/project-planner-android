@@ -8,8 +8,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditResult
+import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.OvertimeRateChoice
+import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.EditSlotFields
 import us.projectplanner.android.rulebook.EditSlotSave
 import us.projectplanner.android.ui.booking.BookingEditRouting.MessageKind
@@ -134,6 +137,30 @@ class BookingEditRoutingTest {
             BookingEditRouting.deleteOutcome(BookingEditResult.Failed("Denied", "permission-denied"), labour = true, reportsRefusal = false),
         )
         assertEquals(Outcome.Message(MessageKind.NOT_ALLOWED), BookingEditRouting.deleteOutcome(BookingEditResult.NotAllowed, labour = true, reportsRefusal = false))
+    }
+
+    /**
+     * The iPhone's 24 Dec version says why a refused edit was not saved, after whose booking and which day (iOS
+     * `BookingNotSavedOnceUncovered.text`); a save that went through, or that the rulebook gave no answer for, is as before.
+     */
+    @Test fun aRefusedEditIsTheBookingNotSavedAlert() {
+        val target = BookingEditTarget(
+            booking = EditableBooking(BookingCollection.LABOUR, "b1", JsonObject(emptyMap())),
+            access = BookingAccess(JsonObject(emptyMap()), null, emptyList()),
+            dayKey = "2026-12-09", personName = "Sam Lee", initials = "SL", subtitle = "", place = "",
+            policy = JsonObject(emptyMap()), organization = JsonObject(emptyMap()), canDelete = false, dayLabel = "Wed 9 Dec",
+        )
+        val about = "Sam Lee, Wed 9 Dec"
+        assertEquals(
+            Outcome.NotSaved(about, Outcome.Message(MessageKind.TEXT, "Missing or insufficient permissions.")),
+            BookingEditRouting.editOutcome(BookingEditResult.Refused("Missing or insufficient permissions."), target),
+        )
+        assertEquals(Outcome.NotSaved(about, Outcome.Message(MessageKind.NOT_ALLOWED)), BookingEditRouting.editOutcome(BookingEditResult.NotAllowed, target))
+        assertEquals(Outcome.NotSaved("Sam Lee", Outcome.Message(MessageKind.NOT_ALLOWED)), BookingEditRouting.editOutcome(BookingEditResult.NotAllowed, target.copy(dayLabel = "")))
+        assertEquals(Outcome.Message(MessageKind.SAVED), BookingEditRouting.editOutcome(BookingEditResult.Confirmed, target))
+        assertEquals(Outcome.Message(MessageKind.PENDING_SYNC), BookingEditRouting.editOutcome(BookingEditResult.Queued, target))
+        assertEquals(Outcome.Silent, BookingEditRouting.editOutcome(BookingEditResult.NothingToSave, target))
+        assertEquals(Outcome.Message(MessageKind.RULES_UNAVAILABLE), BookingEditRouting.editOutcome(BookingEditResult.RulesUnavailable, target))
     }
 
     /** Owner decision 14 Dec (Q23): only "Couldn't load the rules — try again" is still shown; the rest is iOS's sound only. */

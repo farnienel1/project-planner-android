@@ -304,6 +304,27 @@ class PersonLeaveBookContentTest {
         rule.onNodeWithTag("personLeave.change.remove").assertIsNotEnabled()
     }
 
+    private fun bookedRow(page: PageState.Ready<PersonLeavePage>, removable: Set<String>) = PageState.Ready(
+        (page.value as PersonLeavePage.Shown).copy(
+            booked = LeaveListUi("Booked annual leave", "No booked annual leave.", listOf(LeaveListRow("h-am", "Mon 21 Dec · AM", "AM", "approved", "Approved", "green"))),
+            removable = removable,
+        ),
+    )
+
+    /** iOS `OnlineOnlyNotice` over the rows (24 Dec): why their ✕ is off; nothing when no row could be removed anyway. */
+    @Test fun offlineAListWithRemoveSaysWhyItIsOff() {
+        val offline = removablePage(BookPanelUi("Ollie Op", mayBook = true, removeCopy = removeCopy, removeOnlineOnlyMessage = "Connect to the internet to change this"))
+        val page = mutableStateOf<PageState<PersonLeavePage>>(bookedRow(offline, setOf("h-am")))
+        rule.setContent { PersonLeaveContent(page.value, onBack = {}, onMonth = {}, onReport = {}, book = PersonLeaveBookActions(onRemove = { removed += it })) }
+        scrollTo("personLeave.booked.h-am.remove")
+        rule.onNodeWithTag("personLeave.booked.offline").assertTextEquals("Connect to the internet to change this")
+        rule.onNodeWithTag("personLeave.booked.h-am.remove").assertIsNotEnabled()
+        rule.runOnIdle { page.value = bookedRow(offline, emptySet()) }
+        rule.onNodeWithTag("personLeave.booked.offline").assertDoesNotExist()
+        rule.runOnIdle { page.value = bookedRow(removablePage(), setOf("h-am")) }
+        rule.onNodeWithTag("personLeave.booked.offline").assertDoesNotExist()
+    }
+
     @Test fun withoutTheRulebooksWordsThePanelSaysSo() {
         showRemovable(removablePage(BookPanelUi("Ollie Op", mayBook = true, removeCopy = null, removeRulesUnavailable = true)))
         tapDay("2026-12-21")

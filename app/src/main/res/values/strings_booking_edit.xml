@@ -86,6 +86,7 @@
     <string name="booking_pending_replace">Replaced by: %1$s</string>
     <string name="booking_pending_delete">Will be deleted</string>
     <string name="booking_deleted">Booking deleted</string>
+    <string name="booking_not_saved_title">Booking not saved</string>
     <string name="booking_not_deleted">Booking not deleted</string>
     <string name="booking_not_deleted_fallback">This booking could not be deleted.</string>
     <!-- Kotlin-side texts (no rulebook words for these yet; proposal P38): a refusal with no message of its own. -->

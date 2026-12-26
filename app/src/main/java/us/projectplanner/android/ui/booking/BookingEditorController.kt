@@ -94,6 +94,8 @@ data class BookingEditTarget(
     val firm: JsonObject? = null,
     /** Opened from inside a group on the job's day list: the saved edit also leaves the group (`BookingEditor.saveEdit`). */
     val leaveGroup: Boolean = false,
+    /** "Wed 9 Dec" (`timesheetChangeDayLabel`), for "Booking not saved". */
+    val dayLabel: String = "",
 )
 
 /** What the editor asks its screen to write once it has closed. */
