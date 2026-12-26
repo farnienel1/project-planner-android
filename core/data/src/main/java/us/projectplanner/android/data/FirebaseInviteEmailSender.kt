@@ -33,12 +33,13 @@ class FirebaseInviteEmailSender internal constructor(
     constructor(auth: FirebaseAuth, projectId: () -> String?, appCheck: suspend (route: String) -> AppCheckHeader? = { null }) :
         this(PhoneSignIn.of(auth), projectId, appCheck)
 
-    override suspend fun send(organizationId: String, email: String, invitationId: String): String? {
-        val orgId = organizationId.trim()
+    override suspend fun send(invite: UnsentInvite): String? {
+        val orgId = invite.organizationId.trim()
         if (orgId.isEmpty()) return "no organisation is open"
         val project = projectId()?.trim().orEmpty()
         if (project.isEmpty()) return "the email service is not configured"
-        val user = signedIn() ?: return SIGN_IN_AGAIN
+        // Looking the person up and saving took a while: a colleague signed in on this phone meanwhile does not send it.
+        val user = signedIn()?.takeIf { it.uid == invite.senderUid } ?: return SIGN_IN_AGAIN
         val token = try {
             user.idToken()
         } catch (e: CancellationException) {
@@ -57,8 +58,8 @@ class FirebaseInviteEmailSender internal constructor(
             mapOf(
                 "orgId" to JsonPrimitive(orgId),
                 "template" to JsonPrimitive(TEMPLATE),
-                "to" to JsonArray(listOf(JsonPrimitive(email.trim().lowercase()))),
-                "data" to JsonObject(mapOf("invitationId" to JsonPrimitive(invitationId.trim()))),
+                "to" to JsonArray(listOf(JsonPrimitive(invite.email.trim().lowercase()))),
+                "data" to JsonObject(mapOf("invitationId" to JsonPrimitive(invite.invitationId.trim()))),
             ),
         ).toString()
         val connection = try {

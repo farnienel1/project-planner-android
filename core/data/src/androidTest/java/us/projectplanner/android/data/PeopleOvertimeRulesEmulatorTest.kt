@@ -307,7 +307,7 @@ class PeopleOvertimeRulesEmulatorTest {
             val invitation = id("invitation")
             val email = "$ghost@example.test"
             val given = adder(invitation).giveAppAccess(session, ghostDocument(ghost), " ${email.uppercase()} ")
-            assertEquals(AppAccessResult.Given(email, null, UnsentInvite(session.organizationId, email, invitation)), given)
+            assertEquals(AppAccessResult.Given(email, null, UnsentInvite(session.organizationId, email, invitation, session.uid)), given)
             assertEquals(email, stored("users/$ghost")!!.text("email"))
             assertEquals(who.uid, stored("users/$ghost")!!.text("updatedBy"))
             assertEquals(ghost, stored("organizations/${session.organizationId}/userEmails/$email")!!.text("userId"))

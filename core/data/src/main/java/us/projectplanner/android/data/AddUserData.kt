@@ -339,13 +339,13 @@ sealed interface FormerLink {
  */
 data class UnlinkedRecords(val userId: String, val offer: FormerPersonOffer, val why: String)
 
-/** An invitation just written whose set-up email did not go. */
-data class UnsentInvite(val organizationId: String, val email: String, val invitationId: String)
+/** An invitation whose set-up email is to go, or did not. [senderUid]: who asked for it; it goes under their sign-in only. */
+data class UnsentInvite(val organizationId: String, val email: String, val invitationId: String, val senderUid: String)
 
 /** Sends the invitation's set-up email through the same `sendEmail` function iOS calls (template `invite_setup`). */
 fun interface InviteEmailSender {
     /** Null when sent; else why not, in plain words (iOS `AppEmailClient.message`). */
-    suspend fun send(organizationId: String, email: String, invitationId: String): String?
+    suspend fun send(invite: UnsentInvite): String?
 }
 
 interface UserAdding {
@@ -580,7 +580,8 @@ class UserAdder(
             val notLinked = linking?.let { link(session, userId, it) }
 
             // 9. The set-up email. The invitation stands either way; a failed send is shown, with Send again ([resendSetupEmail]).
-            val emailProblem = email.send(organizationId, emailLower, invitationId)
+            val setupEmail = UnsentInvite(organizationId, emailLower, invitationId, session.uid)
+            val emailProblem = email.send(setupEmail)
             // 10. "Operative added" to the admins (iOS `notifyOperativeInvited`, web `notifyOperativeCreated`): only for an
             // operative-only invitation, the rulebook's `invitationIsOperativeOnly` (iOS: operative mode, no manager or admin access).
             if (engine.invitationIsOperativeOnly(invitation) == true) {
@@ -591,7 +592,7 @@ class UserAdder(
                     "email" to JsonPrimitive(emailLower),
                 )))
             }
-            AddUserResult.Created(emailProblem, notSaved, if (emailProblem == null) null else UnsentInvite(organizationId, emailLower, invitationId), notLinked)
+            AddUserResult.Created(emailProblem, notSaved, if (emailProblem == null) null else setupEmail, notLinked)
         }
     }
 
@@ -670,7 +671,7 @@ class UserAdder(
         Answered(people.zip(everyone) { person, stored -> (stored.data[SAME_EMAIL_IDS] as? JsonArray)?.let { JsonObject(person + (SAME_EMAIL_IDS to it)) } ?: person })
     }
 
-    override suspend fun resendSetupEmail(invite: UnsentInvite): String? = email.send(invite.organizationId, invite.email, invite.invitationId)
+    override suspend fun resendSetupEmail(invite: UnsentInvite): String? = email.send(invite)
 
     /**
      * iOS `UserStore.giveGhostAppAccess`: `ghostUpgradeRefusal` with the email, the live-claim check of Add user, then
@@ -755,8 +756,8 @@ class UserAdder(
         )
         return when (val failed = failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)) {
             null -> {
-                val unsent = UnsentInvite(organizationId, emailLower, invitationId)
-                AppAccessResult.Given(emailLower, this.email.send(organizationId, emailLower, invitationId), unsent)
+                val unsent = UnsentInvite(organizationId, emailLower, invitationId, session.uid)
+                AppAccessResult.Given(emailLower, this.email.send(unsent), unsent)
             }
             is AddUserResult.Failed -> AppAccessResult.Refused(failed.message)
             else -> rules
@@ -802,16 +803,20 @@ class UserAdder(
             is NewRecordSave.Answer -> save
         }
         if (answer.outcome == NewRecordOutcome.UNKNOWN) {
-            return AddUserResult.Unconfirmed(GHOST_UNCONFIRMED_MESSAGE) { answer.later()?.let { ghostResult(it, rest) } }
+            return AddUserResult.Unconfirmed(GHOST_UNCONFIRMED_MESSAGE) { answer.later()?.let { ghostResult(it, rest, plan.user.fields) } }
         }
-        return ghostResult(answer, rest).also { answer.seen() }
+        return ghostResult(answer, rest, plan.user.fields).also { answer.seen() }
     }
 
-    /** What a press says of [answer], which is known. */
-    private suspend fun ghostResult(answer: NewRecordSave.Answer, rest: GhostRest): AddUserResult {
+    /**
+     * What a press that [asked] for these fields says of [answer], which is known. `newRecordSaveOutcome` compares every text,
+     * number and yes/no, but no list: other line managers than the ones stored are an earlier try's as well.
+     */
+    private suspend fun ghostResult(answer: NewRecordSave.Answer, rest: GhostRest, asked: JsonObject): AddUserResult {
         if (!answer.saved) return AddUserResult.Failed(GHOST_NOT_ADDED_MESSAGE, partly = false)
         val notSaved = withContext(NonCancellable) { rest.finish(answer) }
-        val earlier = GHOST_EARLIER_SAVED_MESSAGE.takeIf { answer.outcome == NewRecordOutcome.OTHER_SAVED }
+        val otherLists = asked.any { (field, value) -> value !is JsonPrimitive && answer.stored?.get(field) != value }
+        val earlier = GHOST_EARLIER_SAVED_MESSAGE.takeIf { answer.outcome == NewRecordOutcome.OTHER_SAVED || otherLists }
         return AddUserResult.Created(null, listOfNotNull(earlier, notSaved).joinToString(" ").ifEmpty { null })
     }
 

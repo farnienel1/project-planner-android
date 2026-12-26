@@ -158,8 +158,9 @@ class UserAdderTest {
         var problem: String? = null
         /** A slow connection: when set, a send waits for it. */
         var hold: CompletableDeferred<Unit>? = null
-        override suspend fun send(organizationId: String, email: String, invitationId: String): String? {
-            sent += Triple(organizationId, email, invitationId)
+        override suspend fun send(invite: UnsentInvite): String? {
+            assertEquals("under the sign-in of whoever asked", "a1", invite.senderUid)
+            sent += Triple(invite.organizationId, invite.email, invite.invitationId)
             hold?.await()
             return problem
         }
@@ -325,7 +326,7 @@ class UserAdderTest {
     fun aFailedSetUpEmailStillCreatesTheInvitationAndSaysWhy() = runTest {
         val s = setup()
         s.emails.problem = "the email service answered 500"
-        val unsent = UnsentInvite("org1", "nia@x.test", "id2")
+        val unsent = UnsentInvite("org1", "nia@x.test", "id2", "a1")
         assertEquals(AddUserResult.Created("the email service answered 500", unsent = unsent), s.adder.invite(session(), context(), invite(), nameConfirmed = false))
         assertEquals(1, s.sink.batches.size)
 
@@ -676,7 +677,7 @@ class UserAdderTest {
     fun appAccessWritesTheEmailInvitationAndClaimInOneBatchThenSendsTheEmail() = runTest {
         val s = setup(first = upgradeAnswers())
         val result = s.adder.giveAppAccess(session(), storedGhost, "Nia@X.test ")
-        assertEquals(s.engine.missed.toString(), AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1")), result)
+        assertEquals(s.engine.missed.toString(), AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1")), result)
         val ops = s.sink.batches.single()
         assertEquals(listOf("users/g1", "invitations/id1", "organizations/org1/userEmails/nia@x.test"), ops.map { it.path })
         assertEquals(
@@ -700,7 +701,7 @@ class UserAdderTest {
         runCurrent()
         assertEquals("both still wait for the one email", listOf(false, false), listOf(first.isCompleted, second.isCompleted))
         s.emails.hold!!.complete(Unit)
-        val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1"))
+        val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1"))
         assertEquals(s.engine.missed.toString(), listOf(given, given), listOf(first.await(), second.await()))
         assertEquals("the last to ask tells it", listOf("first"), passedOn)
         assertEquals(1, s.sink.batches.size)
@@ -721,7 +722,7 @@ class UserAdderTest {
         assertEquals(listOf(false, false, false), asked.map { it.isCompleted })
         s.server.hold!!.complete(Unit)
         val refused = AppAccessResult.Refused(EMAIL_ALREADY_USED)
-        val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1"))
+        val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1"))
         assertEquals(s.engine.missed.toString(), listOf(refused, given, refused), asked.awaitAll())
         assertEquals("the first one's refusal is the third one's to tell; the second has its own answer", listOf(0), passedOn)
         assertEquals(1, s.sink.batches.size)
@@ -737,7 +738,7 @@ class UserAdderTest {
             s.server.hold = CompletableDeferred()
             val asked = listOf("Nia@X.test ", "other@x.test").map { email -> async { s.adder.giveAppAccess(session(), storedGhost, email) }.also { runCurrent() } }
             s.server.hold!!.complete(Unit)
-            val first = if (confirmed) AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1")) else AppAccessResult.Refused(UserAdder.NOT_CONFIRMED_MESSAGE)
+            val first = if (confirmed) AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1")) else AppAccessResult.Refused(UserAdder.NOT_CONFIRMED_MESSAGE)
             assertEquals("confirmed $confirmed: ${s.engine.missed}", listOf(first, first), asked.awaitAll())
             assertEquals(1, s.sink.batches.size)
         }
@@ -895,6 +896,41 @@ class UserAdderTest {
         assertEquals(listOf("users/id1" to LookBy("organizationId", "org1")), s.sink.looked)
         s.sink.onServer["users/id1"] = JsonObject(stored + ("surname" to JsonPrimitive("Goose")))
         assertEquals(AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE), s.addGhost())
+    }
+
+    /** The ghost with another line manager as well, which the rulebook's comparison leaves out: it is a list. */
+    private val withTwoManagers = ghost.copy(lineManagerIds = listOf("m1", "m2"))
+
+    private fun twoManagersSetup(): Setup {
+        val plan = ghostPlan(privatePay = false)
+        val input = plan["args"]!!.jsonArray[0].jsonObject
+        val two = json("""{"ids":["m1","m2"]}""").getValue("ids")
+        val user = plan["answer"]!!.jsonObject.getValue("user").jsonObject
+        val fields = JsonObject(user.getValue("fields").jsonObject + ("assignedManagerUserIds" to two))
+        val asked = JsonObject(input + ("draft" to JsonObject(input.getValue("draft").jsonObject + ("lineManagerIds" to two))))
+        return setup(first = listOf(JsonObject(plan + ("args" to JsonArray(listOf(asked))) + ("answer" to JsonObject(plan["answer"]!!.jsonObject + ("user" to JsonObject(user + ("fields" to fields))))))))
+    }
+
+    /** The first try was saved after all, and the second asked for one more line manager: that one is not saved, and it is said. */
+    @Test
+    fun aLineManagerAddedAfterALostAnswerIsNotLostWithoutAWord() = runTest {
+        val s = twoManagersSetup()
+        s.sink.answerAtOnce = null
+        s.adder.createGhost(session(), context(), ghost, nameConfirmed = false) as AddUserResult.Unconfirmed
+        s.sink.finish!!(null)
+        val again = s.adder.createGhost(session(), context(), withTwoManagers, nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE), again)
+        assertEquals(listOf("users/id1"), s.paths())
+    }
+
+    /** The same for a manager, whose second write of one ghost the security rules refuse. */
+    @Test
+    fun aLineManagerAddedOnARefusedSecondTryIsNotLostWithoutAWord() = runTest {
+        val s = twoManagersSetup()
+        s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        s.sink.onServer["users/id1"] = ghostPlan(privatePay = false)["answer"]!!.jsonObject.getValue("user").jsonObject.getValue("fields").jsonObject
+        val again = s.adder.createGhost(session(), context(), withTwoManagers, nameConfirmed = false)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE), again)
     }
 
     @Test

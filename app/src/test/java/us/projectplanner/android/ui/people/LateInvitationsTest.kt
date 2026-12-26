@@ -23,7 +23,7 @@ import us.projectplanner.android.data.UnsentInvite
 @OptIn(ExperimentalCoroutinesApi::class)
 class LateInvitationsTest {
     private val ada = Session("a1", "a@x.test", "org1", "Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
-    private val gus = UnsentInvite("org1", "gus@x.test", "i1")
+    private val gus = UnsentInvite("org1", "gus@x.test", "i1", "a1")
     private val giving = AccountActionsControllerTest.Giving(AppAccessResult.Offline)
     private val late = LateInvitations()
 

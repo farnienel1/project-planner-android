@@ -124,7 +124,7 @@ class SignUpEmailTest {
         val rows = pickedFrom.single().map { it.jsonObject }
         assertEquals(listOf("older", "newer", "undated").map(::JsonPrimitive), rows.map { it["id"] })
         assertEquals(listOf(JsonPrimitive(1797000000000), JsonPrimitive(1797500000000), null), rows.map { it.getValue("data").jsonObject["createdAt"] })
-        assertEquals(listOf(UnsentInvite("org1", "sam@x.test", "newer")), sent)
+        assertEquals(listOf(UnsentInvite("org1", "sam@x.test", "newer", "a1")), sent)
     }
 
     /** An Operatives manager may list only what they sent themselves, by their uid or their sign-in email; the rulebook is told. */
@@ -187,7 +187,7 @@ class SignUpEmailTest {
         assertEquals("invitations/NEW", sink.written.single().first)
         assertEquals("the server's time, and no metadata", "SERVER_TIME" to false, sink.written.single().second.let { it["createdAt"] to ("updatedFrom" in it) })
         assertEquals("operative", sink.written.single().second["role"])
-        assertEquals(listOf(UnsentInvite("org1", "sam@x.test", "NEW")), sent)
+        assertEquals(listOf(UnsentInvite("org1", "sam@x.test", "NEW", "a1")), sent)
         val ask = plannedFrom.single()
         assertEquals(json("""{"id":"sam","data":{"email":"sam@x.test","role":"operative","createdAt":1797500000000}}"""), ask["person"])
         assertEquals(listOf("sam"), ask.getValue("accounts").jsonArray.map { it.jsonObject.text("id") })

@@ -328,7 +328,7 @@ class AddUserContentTest {
     }
 
     @Test fun aSetupEmailThatDidNotGoIsSentAgainFromTheSuccessPage() {
-        val failed = AddUserResult.Created("no connection", unsent = UnsentInvite("org1", "mia@x.test", "inv1"))
+        val failed = AddUserResult.Created("no connection", unsent = UnsentInvite("org1", "mia@x.test", "inv1", "a1"))
         var form by mutableStateOf(filled.copy(step = 4, created = failed))
         val actions = Recorder()
         rule.setContent { AddUserContent(PageState.Ready(ui(form)), actions, onClose = {}) }

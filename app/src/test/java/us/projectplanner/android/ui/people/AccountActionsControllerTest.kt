@@ -141,7 +141,7 @@ class AccountActionsControllerTest {
         val ui get() = controller.ui.value
     }
 
-    private val given = AppAccessResult.Given("gus@x.test", null, UnsentInvite("org1", "gus@x.test", "i1"))
+    private val given = AppAccessResult.Given("gus@x.test", null, UnsentInvite("org1", "gus@x.test", "i1", "a1"))
 
     private fun TestScope.start(state: EditUserState, upgradable: Boolean? = true, answer: AppAccessResult = given, reset: AuthResult = AuthResult.Done, passing: Passing? = null, states: MutableStateFlow<EditUserState> = MutableStateFlow(state), signUp: SignUpEmailResending? = null, silent: Set<String> = emptySet()): Run {
         val resets = mutableListOf<String>()
