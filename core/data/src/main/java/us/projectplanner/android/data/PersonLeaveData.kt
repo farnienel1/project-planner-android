@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -164,6 +163,31 @@ internal data class PersonBalanceAccess(
     }
 }
 
+/** The pay record of the person [access] opens (null: nobody yet): nothing is read for a person with no account (iOS `employment` self-employed; here no type). */
+internal fun LeavePayRecords.payRecordFor(access: Flow<PersonBalanceAccess?>): Flow<LeavePayRecord> =
+    access.map { it?.payIds to (it != null) }.distinctUntilChanged()
+        .answerStandsFor(LeavePayRecord.Loading, { it != LeavePayRecord.RulesUnavailable }) { (ids, open) ->
+            when {
+                !open -> flowOf(LeavePayRecord.Loading)
+                ids == null -> flowOf(LeavePayRecord.Off)
+                else -> payRecord(ids)
+            }
+        }
+
+/**
+ * Their adjustments. Not the viewer's to see (`canViewAnnualLeaveAdjustments`, no [PersonBalanceAccess.adjustmentIds]): never read,
+ * the balance counts without them.
+ */
+internal fun LeavePayRecords.adjustmentsFor(access: Flow<PersonBalanceAccess?>): Flow<LeaveAdjustments> =
+    access.map { it?.adjustmentIds to (it != null) }.distinctUntilChanged()
+        .answerStandsFor(LeaveAdjustments.Loading, { it is LeaveAdjustments.Rows }) { (ids, open) ->
+            when {
+                !open -> flowOf(LeaveAdjustments.Loading)
+                ids == null -> flowOf(LeaveAdjustments.Rows(emptyList(), failed = false))
+                else -> adjustments(ids)
+            }
+        }
+
 /** What a person's leave page reads: [PersonLeaveData], or a stand-in in its tests. */
 interface PersonLeaveReads {
     /** Somebody pressed Try again ([PlannedListener.retryAsks]), for what the page itself asks the rulebook. */
@@ -242,7 +266,7 @@ class PersonLeaveData(
 
     /**
      * The balance's own reads for a person, kept across month taps (the listeners and their waits are not restarted). When the
-     * page was away for some seconds they start again, and what they last answered stands until then ([answerStands], #1241).
+     * page was away for some seconds they start again, and what they last answered stands until then ([answerStands], for the same ids: [answerStandsFor], #1241).
      */
     private class BalanceReads(val access: Flow<Access>, val pay: Flow<LeavePayRecord>, val adjustments: Flow<LeaveAdjustments>)
 
@@ -256,30 +280,9 @@ class PersonLeaveData(
             .distinctUntilChanged()
             .answerStands(Access.Waiting) { it != Access.RulesUnavailable }
             .shareIn(scope, sharing, 1)
-        val pay = access.map { (it as? Access.Open)?.access?.payIds to (it is Access.Open) }
-            .distinctUntilChanged()
-            .flatMapLatest { (ids, open) ->
-                when {
-                    !open -> flowOf(LeavePayRecord.Loading)
-                    // A catalogue person with no account: nothing to read (iOS `employment` self-employed; here no type).
-                    ids == null -> flowOf(LeavePayRecord.Off)
-                    else -> reads.payRecord(ids)
-                }
-            }
-            .answerStands(LeavePayRecord.Loading) { it != LeavePayRecord.RulesUnavailable }
-            .shareIn(scope, sharing, 1)
-        val adjustments = access.map { (it as? Access.Open)?.access?.adjustmentIds to (it is Access.Open) }
-            .distinctUntilChanged()
-            .flatMapLatest { (ids, open) ->
-                when {
-                    !open -> flowOf(LeaveAdjustments.Loading)
-                    // Not the viewer's to see (`canViewAnnualLeaveAdjustments`): never read, the balance counts without them.
-                    ids == null -> flowOf(LeaveAdjustments.Rows(emptyList(), failed = false))
-                    else -> reads.adjustments(ids)
-                }
-            }
-            .answerStands(LeaveAdjustments.Loading) { it is LeaveAdjustments.Rows }
-            .shareIn(scope, sharing, 1)
+        val opened = access.map { (it as? Access.Open)?.access }
+        val pay = reads.payRecordFor(opened).shareIn(scope, sharing, 1)
+        val adjustments = reads.adjustmentsFor(opened).shareIn(scope, sharing, 1)
         BalanceReads(access, pay, adjustments)
     }
 

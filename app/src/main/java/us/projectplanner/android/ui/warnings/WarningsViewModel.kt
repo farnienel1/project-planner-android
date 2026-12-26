@@ -48,7 +48,6 @@ import us.projectplanner.android.data.WarningLinkRules
 import us.projectplanner.android.data.WarningLinks
 import us.projectplanner.android.data.WarningRow
 import us.projectplanner.android.data.WarningsData
-import us.projectplanner.android.data.WarningsKept
 import us.projectplanner.android.data.WarningsNotChecked
 import us.projectplanner.android.data.WarningsState
 import us.projectplanner.android.data.WarningsWords
@@ -124,7 +123,7 @@ sealed interface WarningsUi {
         val dismissing: Set<String> = emptySet(),
         /** What the cards' other buttons may open or delete ([WarningLinkRules]). */
         val links: WarningLinks = WarningLinks(),
-        /** The newest scan could not be made: why, over the last whole list, or over nothing when there is none ([WarningsKept]). */
+        /** No scan could be made, and why ([WarningsState.Ready.notChecked]): the reason stands alone. */
         val notChecked: WarningsNotChecked? = null,
     ) : WarningsUi {
         /** The hero's and the All chip's figure: the rulebook's total, else the rows listed. */
@@ -168,9 +167,6 @@ class WarningsViewModel @Inject constructor(
 
     /** A new scan with its own reads attached afresh; null until the page may show one. */
     private var newScan: (() -> WarningsData)? = null
-
-    /** The last whole list of this visit: it stays while a newer one can't be made, as on the iPhone. */
-    private val kept = WarningsKept()
 
     /** The last answer of the scan on screen, "loading" included, for Refresh. */
     private val scanned = MutableStateFlow<Pair<WarningsData, WarningsState>?>(null)
@@ -277,7 +273,6 @@ class WarningsViewModel @Inject constructor(
         data.clashes(direction, connectivity.isOnline, cards = true)
             .onEach { scanned.value = data to it }
             .let(refreshModel::keepingTheList)
-            .let(kept::over)
             .onEach { shown = it as? WarningsState.Ready },
         data.storedUsers.onStart { emit(emptyList()) },
     ) { state, users -> state to users }.mapLatest { (state, users) ->
@@ -299,7 +294,6 @@ class WarningsViewModel @Inject constructor(
             data.value = null
             newScan = null
             scanned.value = null
-            kept.forget()
             direction.value = null
             shown = null
             _message.update { it?.forNextVisit() }
@@ -511,7 +505,7 @@ class WarningsViewModel @Inject constructor(
                 dismissGate = gates.second,
                 dismissing = busy.third,
                 links = links,
-                notChecked = state.notChecked?.also { if (it is WarningsNotChecked.Rules) WarningsDiagnostics.logged(it.failed) },
+                notChecked = state.notChecked,
             )
         }
 

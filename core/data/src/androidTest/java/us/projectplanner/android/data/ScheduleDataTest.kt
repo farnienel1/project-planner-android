@@ -683,6 +683,17 @@ class ScheduleDataTest {
         assertEquals(WarningsState.RulesUnavailable("organisation document"), warnings(sources("ada", failing = setOf("organization"))).clashes("oldest", flowOf(true)).settled())
     }
 
+    /** Known issue #360: nobody is "unbooked" because the bookings could not be read. Nothing is listed, and why is said. */
+    @Test fun bookingsThatCantBeReadMakeNoWarnings() = runTest(timeout = 120.seconds) {
+        for ((collection, why) in listOf("bookings" to WarningsNotChecked.Bookings, "managerSiteBookings" to WarningsNotChecked.ManagerSchedules)) {
+            val state = warnings(sources("ada", failing = setOf(collection)), BankHolidays(engine, FakeNagerDate())).clashes("oldest", flowOf(true)).settled()
+            assertTrue("got $state", state is WarningsState.Ready)
+            state as WarningsState.Ready
+            assertEquals(why, state.notChecked)
+            assertEquals(emptyList<WarningRow>() to emptyList<ClashCard>(), state.active to state.approved)
+        }
+    }
+
     @Test fun approvalsThatCantBeReadAreNotAnEndlessSpinner() = runTest(timeout = 120.seconds) {
         val state = warnings(sources("ada", failing = setOf("warningResolutions"))).clashes("oldest", flowOf(true)).settled()
         assertEquals(WarningsState.RulesUnavailable("approvals (warningResolutions / acceptedBookingClashes read)"), state)

@@ -229,9 +229,18 @@ sealed interface WarningsState {
         val cards: NoticeCards = NoticeCards(),
         /** What the cards' buttons need ([WarningLinkRules]). */
         val context: WarningsContext? = null,
-        /** The newest scan could not be made, and why: [active] is then the last whole list ([WarningsKept]), or empty when there is none. */
+        /** No scan could be made, and why: nothing is listed then, never the list from before (known issue #360). */
         val notChecked: WarningsNotChecked? = null,
     ) : WarningsState
+}
+
+/** Why no scan could be made (iOS `WarningsDataCompleteness.blockingReason`): what could not be read. */
+sealed interface WarningsNotChecked {
+    /** The labour bookings: without them everybody would look unbooked. */
+    data object Bookings : WarningsNotChecked
+
+    /** The managers' own bookings. */
+    data object ManagerSchedules : WarningsNotChecked
 }
 
 /** What a scan covers, as iOS's Refresh message says it: `clashLookaheadMode` (its id) and `coverageWindow`'s first and last day. */
