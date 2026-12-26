@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -62,6 +63,7 @@ import us.projectplanner.android.data.TimesheetClaim
 import us.projectplanner.android.data.TimesheetClaims
 import us.projectplanner.android.data.TimesheetsLanding
 import us.projectplanner.android.data.UserTimesheets
+import us.projectplanner.android.rulebook.OvertimeReportCheck
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.rulebook.TimesheetEntryListTitles
 import us.projectplanner.android.ui.PhoneCondition
@@ -498,7 +500,8 @@ class PayContentTest {
     /** `PAYE_PAGES_COPY` as the rulebook has it. */
     private val pagesCopy get() = PayePagesCopy(
         "Current PAYE payrun", "Past PAYE payruns", "Custom date range", "No past PAYE payruns yet.", "Start", "End", "Saved overtime reports",
-        "Saved reports for this range", "Saved reports could not be loaded.", "saving…", "Waiting for approval",
+        "Saved reports for this range", "Saved reports could not be loaded.", "saving…", "Checking for changes…",
+        "We could not check whether bookings have changed since these reports were made. You can still download them.", "Waiting for approval",
     )
 
     private val payeRanges get() = PayRanges(
@@ -735,7 +738,7 @@ class PayContentTest {
     @Test fun savedOvertimeReportsListUnderThePayruns() {
         val shared = mutableListOf<String>()
         val rows = JsonObject(mapOf("totalValue" to JsonPrimitive("2.5h")))
-        var saved by mutableStateOf(SavedReports(listOf(OvertimeReportItem("r1", "26 Oct – 25 Nov", rows, "8 Dec 2026, 10:00 by Pat Paye"))))
+        var saved by mutableStateOf(SavedReports(listOf(OvertimeReportItem("r1", "26 Oct – 25 Nov", rows, "8 Dec 2026, 10:00 by Pat Paye", check = OvertimeReportCheck.UpToDate))))
         rule.setContent {
             PastPayrunsContent(PageState.Ready(payeRanges.copy(past = emptyList())), "overtime", onBack = {}, onRange = { _, _ -> }, reports = {
                 overtimeReportItems(PageState.Ready(saved), it, busy = false, shareFailed = false) { shared += it.toString() }
@@ -749,6 +752,50 @@ class PayContentTest {
         saved = SavedReports(emptyList(), failed = true)
         rule.onNodeWithText("Saved reports could not be loaded.").assertIsDisplayed()
         rule.onNodeWithText("SAVED OVERTIME REPORTS").assertDoesNotExist()
+    }
+
+    /**
+     * 1.194.2 (`overtimeReportCheck`), as on the range's own page: "Out of date" under a report; one still being checked waits and says
+     * so; one that could not be checked is shared as before, with a sentence above the list.
+     */
+    @Test fun aSavedOvertimeReportSaysWhetherItStillMatchesOnEveryPhone() {
+        val shared = mutableListOf<String>()
+        fun report(id: String, check: OvertimeReportCheck) =
+            OvertimeReportItem(id, "26 Oct – 25 Nov", JsonObject(mapOf("totalValue" to JsonPrimitive("2.5h"))), "8 Dec 2026, 10:00", check = check, outOfDateLabel = "Out of date")
+        val all = listOf(report("same", OvertimeReportCheck.UpToDate), report("old", OvertimeReportCheck.OutOfDate), report("wait", OvertimeReportCheck.Checking))
+        var saved by mutableStateOf(SavedReports(all))
+        fun row(id: String) = "pay.past.reports.$id"
+        rule.showUnderEachCondition(content = {
+            PastPayrunsContent(PageState.Ready(payeRanges.copy(past = emptyList())), "overtime", onBack = {}, onRange = { _, _ -> }, reports = { words ->
+                overtimeReportItems(PageState.Ready(saved), words, busy = false, shareFailed = false) { shared += it.id }
+            })
+        }) {
+            fun scrollTo(tag: String) = rule.onNodeWithTag("pay.past.page").performScrollToNode(hasTestTag(tag))
+            shared.clear()
+            saved = SavedReports(all)
+            scrollTo(row("same"))
+            rule.onNodeWithTag(row("same")).performClick()
+            rule.onNodeWithTag("pay.past.reports.unchecked").assertDoesNotExist()
+            scrollTo("pay.past.reports.outOfDate")
+            rule.onAllNodesWithTag("pay.past.reports.outOfDate").assertCountEquals(1)
+            rule.onNodeWithText("Out of date").assertUsable().assertTextNotCut()
+            scrollTo(row("old"))
+            rule.onNodeWithTag(row("old")).performClick()
+            scrollTo(row("wait"))
+            rule.onNodeWithTag("${row("wait")}.subtitle", useUnmergedTree = true).assertTextEquals("2.5h overtime · 8 Dec 2026, 10:00 · Checking for changes…").assertTextNotCut()
+            rule.onNodeWithTag(row("wait")).assertIsNotEnabled().performClick()
+            assertEquals("$it", listOf("same", "old"), shared)
+            // The wait is over, and nobody could say.
+            saved = SavedReports(listOf(report("wait", OvertimeReportCheck.Unread)))
+            scrollTo("pay.past.reports.unchecked")
+            rule.onNodeWithTag("pay.past.reports.unchecked").assertUsable().assertTextNotCut()
+                .assertTextEquals("We could not check whether bookings have changed since these reports were made. You can still download them.")
+            rule.onAllNodesWithTag("pay.past.reports.outOfDate").assertCountEquals(0)
+            scrollTo(row("wait"))
+            rule.onNodeWithTag("${row("wait")}.subtitle", useUnmergedTree = true).assertTextEquals("2.5h overtime · 8 Dec 2026, 10:00 · Share PDF")
+            rule.onNodeWithTag(row("wait")).performClick()
+            assertEquals("$it", listOf("same", "old", "wait"), shared)
+        }
     }
 
     /** G71: Start and End show the rulebook's day words, open the organisation's calendar, and "View …" names the kind. */

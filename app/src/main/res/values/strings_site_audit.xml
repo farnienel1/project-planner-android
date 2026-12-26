@@ -37,6 +37,7 @@
     <string name="site_audit_untitled">Untitled</string>
     <string name="site_audit_view_photo">View photo</string>
     <string name="site_audit_not_found">This audit is no longer here.</string>
+    <string name="site_audit_personal_line">Job number %1$s · Job name %2$s · %3$s · %4$d item(s)</string>
     <string name="site_audit_personal_empty">No personal site audits yet.</string>
     <string name="site_audit_photo_taken">Taken %1$s</string>
     <!-- The report PDF's button (iOS SiteAuditDetailView). -->
@@ -119,7 +120,6 @@
     <string name="site_audit_preview_item_number">%1$d · %2$s</string>
     <string name="site_audit_delete_item">Delete item %1$d</string>
     <string name="site_audit_new_item">New item</string>
-    <string name="site_audit_edit_item">Edit item</string>
     <string name="site_audit_photo">Photo</string>
     <string name="site_audit_add_photo">Add photo</string>
     <string name="site_audit_retake">Retake</string>
@@ -148,6 +148,7 @@
     <string name="site_audit_photo_not_kept">This photo could not be kept on the phone, so it was not added. Try again.</string>
     <string name="site_audit_submitted">Audit submitted</string>
     <string name="site_audit_saved">Saved</string>
+    <string name="site_audit_pdf_ready">%1$s · PDF ready</string>
     <string name="site_audit_uploading">Uploading photos…</string>
     <string name="site_audit_waiting">Waiting to upload — will upload when online</string>
     <string name="site_audit_not_uploaded">Not uploaded — tap Retry upload</string>

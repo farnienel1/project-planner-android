@@ -262,7 +262,7 @@ class MyScheduleViewModel @Inject constructor(
      */
     fun open(session: Session, shared: SessionDataViewModel, visit: String, dayKey: String? = null) =
         open(session, visit, dayKey, need = { days -> shared.need("mySchedule", days) }, asked = shared.listener.retryAsks) { scope ->
-            MyScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries), shared.bankHolidays)
+            MyScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries), shared.bankHolidays, buildsOn = Dispatchers.Default)
         }
 
     /** [open] with where the weeks come from and who downloads the days (tests answer for themselves). */

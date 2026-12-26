@@ -718,9 +718,10 @@ internal class BookingReplay(
      * Whether a change kept through a sign-out may still be sent (`keptChangeDecision`, 1.190.0, point 46): null when it may,
      * else what it comes to. The server's copy is read first, with a booking's tombstone. Unlike a change that was never put
      * aside, it is not sent when that read is refused, except a new record's (a missing document's read may be refused). A
-     * queued delete or Replace has its own checks, and typed tax numbers are checked where they are written.
+     * queued delete or Replace has its own checks, and typed tax numbers are checked where they are written. [recordPath]: where
+     * the change goes instead of its own document, when the open company keeps the detail itself (1.195.0).
      */
-    suspend fun keptCheck(entry: OutboxEntry): ReplayOutcome? {
+    suspend fun keptCheck(entry: OutboxEntry, recordPath: String? = null): ReplayOutcome? {
         val path: String
         val tombstonePath: String?
         val before: (JsonObject) -> KeptBefore
@@ -743,7 +744,7 @@ internal class BookingReplay(
             }
             OutboxOperation.PARTIAL_UPDATE -> {
                 val change = payload<PartialUpdatePayload>(entry)?.takeUnless { it.taxNumbersOnly } ?: return null
-                path = change.documentPath
+                path = recordPath ?: change.documentPath
                 tombstonePath = null
                 write = RulebookWrite(change.set, change.remove)
                 before = { change.before?.let { KeptBefore.Known(it) } ?: KeptBefore.Unknown }
@@ -756,7 +757,7 @@ internal class BookingReplay(
         val known = before(JsonObject(emptyMap()))
         if (read !is TransactionResult.Committed) return unreadKept(entry, read, isCreate = known == KeptBefore.NewRecord)
         // A document written with merge may not be there yet: that is the same as one with none of these fields.
-        val mayBeMissing = entry.operation == OutboxOperation.PARTIAL_UPDATE && payload<PartialUpdatePayload>(entry)?.mergesDocument == true
+        val mayBeMissing = recordPath != null || entry.operation == OutboxOperation.PARTIAL_UPDATE && payload<PartialUpdatePayload>(entry)?.mergesDocument == true
         val live = read.value.first ?: if (mayBeMissing) JsonObject(emptyMap()) else null
         val shown = live?.let { if (known == KeptBefore.NewRecord) it else write.before(it) }
         return when (engine.keptChangeDecision(known, write.after(), shown, tombstoned = read.value.second) ?: return ReplayOutcome.NoRules) {

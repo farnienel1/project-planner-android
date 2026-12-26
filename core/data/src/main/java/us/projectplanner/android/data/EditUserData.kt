@@ -16,6 +16,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
+import us.projectplanner.android.rulebook.memberDetailsNotLoadedMessage
+import us.projectplanner.android.rulebook.memberDetailText
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EditUserAccess
 import us.projectplanner.android.rulebook.EditUserSections
@@ -31,6 +35,7 @@ import us.projectplanner.android.rulebook.accountTypeSyncState
 import us.projectplanner.android.rulebook.annualLeaveAllowanceCopy
 import us.projectplanner.android.rulebook.canWriteMemberName
 import us.projectplanner.android.rulebook.editUserAccess
+import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.hasAnnualLeaveAllowance
 import us.projectplanner.android.rulebook.homeCompanyEditRefusal
 import us.projectplanner.android.rulebook.lineManagerCandidates
@@ -99,6 +104,13 @@ internal suspend fun shownSensitiveFields(engine: RulebookEngine, read: TaxIdsRe
 
 /** `ANNUAL_LEAVE_ALLOWANCE_COPY`'s toggle words and the stored switch (`hasAnnualLeaveAllowance`). */
 data class AllowanceToggle(val title: String, val description: String, val note: String, val on: Boolean)
+
+/**
+ * What Edit user says of somebody whose own company is another one, whose details here are on this company's own record
+ * (RULEBOOK §11, 1.195.0). [noneText]: where nothing is set (`memberDetailText`), "Not set", "…" while the record is read or
+ * "Not loaded". [read]: false until it is read, and then none of it is changed. [failed]: `MEMBER_DETAILS_NOT_LOADED_MESSAGE`.
+ */
+data class MemberDetailsShown(val noneText: String, val read: Boolean, val failed: String?)
 
 /** One person's Edit user page (parity A56). */
 sealed interface EditUserState {
@@ -195,6 +207,8 @@ sealed interface EditUserState {
         val linkedRow: LinkedRowInputs? = null,
         /** The person's own leave figures (parity A64), where [EditUserSections.allowance] lets the viewer change them; else null. */
         val entitlement: LeaveEntitlement? = null,
+        /** Of somebody whose own company is another one: how far the read of their details here is. Null: those are on their account. */
+        val details: MemberDetailsShown? = null,
         /** The company's stored `annualLeaveDefaults` map, for the days a blank box stands for (`addUserLeaveDaysCheck`). */
         val leaveDefaults: JsonObject? = null,
         /** The person's pay, employment type and previous rates, where the viewer may see them (`canViewPersonPay`); else null. */
@@ -205,7 +219,7 @@ sealed interface EditUserState {
         val canChangePhoto: Boolean = false,
         /**
          * The mobile number is typed here (iOS `canEditIdentityDetails`): [canEdit], and somebody with the app. Of somebody
-         * whose own company is another one the save refuses it (`homeCompanyEditRefusal`, [UserEditor]), as the iPhone's does.
+         * whose own company is another one it is this company's own (1.195.0, [UserEditor]).
          */
         val canChangeMobile: Boolean = false,
         /**
@@ -227,6 +241,8 @@ sealed interface EditUserState {
          * is only this and Retry, and nothing is saved ([UserEditor]): what is not known is never "no rate" or "Not set".
          */
         val payNotRead: String? = null,
+        /** What the page shows filled in from the person's invitation, and does not have saved ([InvitationDetails.filledIn], 1.195.0). */
+        val fromInvitation: InvitationFill? = null,
     ) : EditUserState
 }
 
@@ -318,6 +334,28 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
     }
 }
 
+/** What is only partly saved of somebody's user type: the page's note and the level Save writes again; both null when nothing is. */
+internal data class TypeRepair(val message: String?, val level: String?)
+
+private val NO_REPAIR = TypeRepair(null, null)
+
+/**
+ * [person]'s user type against the organisation's `members` (`accountTypeSyncState`). Never for a ghost (1.196.0, as web
+ * `EditUserProfile`): nobody may change their type, so `accountTypeChangeWrites` would refuse it, and the whole save with it.
+ * Null: no rulebook answer.
+ */
+internal suspend fun typeRepair(
+    engine: RulebookEngine, person: JsonObject, id: String, roster: List<JsonObject>, organizationId: String, members: AccountTypeSyncInput.Members,
+): TypeRepair? {
+    if (person.flag("ghost") == true) return NO_REPAIR
+    // 1.132.0 row 5: the person's same-email ids from the rulebook's fold (iOS `AppUser.sameEmailUserIds`), and no
+    // `members` when the organisation stores none.
+    val folded = engine.rosterPeople(roster)?.people ?: return null
+    val sameEmail = AccountTypeSyncInput.sameEmailIds(folded)[id] ?: JsonArray(emptyList())
+    val state = engine.accountTypeSyncState(AccountTypeSyncInput.subject(person, sameEmail), organizationId, members.roles) ?: return null
+    return if (state.inSync) NO_REPAIR else TypeRepair(engine.accountTypeOutOfSyncMessage() ?: return null, state.repair)
+}
+
 /**
  * Edit user (parity A56; iOS `EditUserView`) for one person, read side: the profile summary ([PeopleData.person]) and
  * what the edit screen asks the rulebook: `editUserAccess` (who may edit and each section, 1.128.0 P226; whether the
@@ -330,8 +368,8 @@ internal fun sensitiveRead(engine: RulebookEngine, listener: PlannedListener, se
  * Somebody at home in another company opens too, as on web and iPhone (`editUserAccess`: an admin and the company's creator
  * edit them, others view): their name, line managers, user type and Active are this company's own to change ([UserEditor]), and
  * the people list says whether they are active here ([activeHere]). What is on their one account stays with their own company
- * (`homeCompanyEditRefusal`, 1.179.0, P796): the toggles, trade, leave settings and mobile are refused at save, the photo
- * before its upload ([ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Their pay is [editPay]'s, this company's own
+ * (`homeCompanyEditRefusal`, 1.179.0, P796): their email. The toggles, trade, leave settings, mobile and photo are this company's
+ * own too (1.195.0; [UserEditor], [ProfilePhotoSaver]). `userDeleteRefusal` keeps Delete away. Their pay is [editPay]'s, this company's own
  * (P811, 1.189.0), and their email is to read, with the same words ([emailRefusal]). Not on the page: their VAT and UTR
  * (`sensitiveProfileBoxesShown`, 1.187.0).
  */
@@ -449,6 +487,13 @@ class EditUserData(
         if (here is ActiveHere.Waiting) return here.state
         val person = if (here is ActiveHere.Known) JsonObject(summary.person + ("isActive" to JsonPrimitive(here.active))) else summary.person
 
+        val details = person.detailsHere?.let { read ->
+            MemberDetailsShown(
+                noneText = engine.memberDetailText(null, read) ?: return unavailable,
+                read = read == MemberDetailsRead.Loaded,
+                failed = if (read == MemberDetailsRead.Failed) engine.memberDetailsNotLoadedMessage() ?: return unavailable else null,
+            )
+        }
         val rows = engine.permissionToggleRows(level, stored, "edit", isSelf) ?: return unavailable
         val candidates = engine.lineManagerCandidates(person, roster) ?: return unavailable
         val selected = engine.lineManagerSelectedIds(person, roster) ?: return unavailable
@@ -457,19 +502,7 @@ class EditUserData(
 
         val orgDoc = if (organization.failedSources > 0) null else organization.items.firstOrNull()
         val members = AccountTypeSyncInput.members(orgDoc)
-        var outOfSync: String? = null
-        var repair: String? = null
-        if (viewerIsAdmin && members != null) {
-            // 1.132.0 row 5: the person's same-email ids from the rulebook's fold (iOS `AppUser.sameEmailUserIds`), and no
-            // `members` when the organisation stores none.
-            val folded = engine.rosterPeople(roster)?.people ?: return unavailable
-            val sameEmail = AccountTypeSyncInput.sameEmailIds(folded)[id] ?: JsonArray(emptyList())
-            val state = engine.accountTypeSyncState(AccountTypeSyncInput.subject(person, sameEmail), session.organizationId, members.roles) ?: return unavailable
-            if (!state.inSync) {
-                outOfSync = engine.accountTypeOutOfSyncMessage() ?: return unavailable
-                repair = state.repair
-            }
-        }
+        val repair = if (viewerIsAdmin && members != null) typeRepair(engine, person, id, roster, session.organizationId, members) ?: return unavailable else NO_REPAIR
 
         val copy = engine.annualLeaveAllowanceCopy() ?: return unavailable
         // The reader's `annualLeaveEnabled` (iOS `AppUser.annualLeaveEnabled`), read as on or off by the rulebook.
@@ -545,8 +578,8 @@ class EditUserData(
             selectedLineManagerIds = selected,
             hasNoLineManager = person.flag("hasNoLineManager") == true,
             lineManagerOptions = options,
-            outOfSyncMessage = outOfSync,
-            repairLevel = repair,
+            outOfSyncMessage = repair.message,
+            repairLevel = repair.level,
             allowance = allowance,
             sensitive = sensitive,
             active = here == ActiveHere.NotTold || (person.flag("isActive") ?: return unavailable),
@@ -565,7 +598,8 @@ class EditUserData(
             tradeCustom = person.text("tradeTypeCustom").orEmpty(),
             tradeTypes = tradeTypes,
             linkedRow = linkedRow,
-            entitlement = if (access.sections.allowance) LeaveEntitlement.of(person) ?: return unavailable else null,
+            entitlement = if (access.sections.allowance && details?.read != false) entitlement(person, creatorDoc) ?: return unavailable else null,
+            details = details,
             leaveDefaults = organizationAnnualLeaveDefaultsMap(creatorDoc),
             pay = pay,
             organizationName = session.organizationName,
@@ -576,6 +610,13 @@ class EditUserData(
             canChangeOwnEmail = access.canEdit && isSelf && person.flag("ghost") != true,
             payNotRead = if (summary.payUnread == OtherCompanyPayUnread.Failed) engine.payNotReadMessage() ?: return unavailable else null,
         )
+    }
+
+    /** Their figures; the carry-over of somebody whose own company is another one is this company's default while it set none. */
+    private suspend fun entitlement(person: JsonObject, orgDoc: JsonObject): LeaveEntitlement? {
+        if (person.detailsHere == null) return LeaveEntitlement.of(person)
+        val defaults = engine.parseAnnualLeaveDefaults(organizationAnnualLeaveDefaultsMap(orgDoc)) ?: return null
+        return (LeaveBalanceInputs.withCarryOver(engine, person, defaults) ?: return null).value?.let(LeaveEntitlement::of)
     }
 
     private fun JsonObject.flag(name: String): Boolean? = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull

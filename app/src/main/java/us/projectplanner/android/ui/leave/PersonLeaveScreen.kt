@@ -106,7 +106,7 @@ fun PersonLeaveScreen(
     val bookDone by viewModel.bookDone.collectAsStateWithLifecycle()
     val decisions = decisionsViewModel.controller.collectAsStateWithLifecycle().value
     val pendingRecords = ((ui as? PageState.Ready)?.value as? PersonLeavePage.Shown)?.pendingRecords
-    // Which decisions the month's pending requests offer (`leaveDecisionQueue`; iOS `canDecide(booking)` on the panel).
+    // Which decisions the month's pending requests offer (`leaveDecisionList`; iOS `canDecide(booking)` on the panel).
     LaunchedEffect(decisions, pendingRecords) { if (decisions != null && pendingRecords != null) decisions.check(pendingRecords) }
     val alert = decisions?.alert?.collectAsStateWithLifecycle()?.value
     PersonLeaveContent(
@@ -576,6 +576,7 @@ internal fun LeaveReportContent(ui: PageState<LeaveReportPage>, onBack: () -> Un
         stateItems(ui, "leaveReport") { page ->
             when (page) {
                 LeaveReportPage.NotOnTeam -> item { EmptyCard(stringResource(R.string.leave_report_not_on_team), "leaveReport.notOnTeam") }
+                is LeaveReportPage.DetailsNotRead -> item { EmptyCard(page.message, "leaveReport.detailsNotRead") }
                 is LeaveReportPage.Shown -> {
                     val yearTitle = page.selected?.title
                     item { GroupTitle(stringResource(R.string.leave_report_summary)) }

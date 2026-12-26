@@ -64,6 +64,8 @@ class UserAdderTest {
             val hit = calls.firstOrNull {
                 it["function"]!!.jsonPrimitive.content == function && (constant || it["args"] == args)
             }
+            // The rulebook's sentence (1.194.2); the packed one is read on the emulator (`AddUserRulesTest`).
+            if (hit == null && constant && function == "EMAIL_ALREADY_USED_MESSAGE") return RuleAnswer.Value(JsonPrimitive(EMAIL_ALREADY_USED))
             // Stand-ins for the two claim rules (1.172.0, P61) with this class's company and emails; the real ones are
             // tested on the emulator (`LinkedRosterRowRulesTest`).
             if (hit == null && function == "userEmailClaimPath") {
@@ -85,6 +87,8 @@ class UserAdderTest {
 
     /** Stand-ins for reading the company's people: who it names and has no document of yet, and a document read as it is stored. */
     private companion object {
+        const val EMAIL_ALREADY_USED = "This email has already been used within this organisation."
+
         fun roster(function: String, args: JsonArray): JsonElement? = when (function) {
             "rosterMembersForOrganization" -> args[0].jsonObject.let { input ->
                 val anchored = (input["members"] as? JsonObject)?.keys.orEmpty() + listOfNotNull((input["creatorUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
@@ -328,7 +332,7 @@ class UserAdderTest {
     fun anEmailAlreadyInTheOrganisationIsRefusedAndNothingIsWritten() = runTest {
         val s = setup(users = listOf(StoredDocument("o1", JsonObject(operative - "id"))))
         val result = s.adder.invite(session(), context(), invite(email = "o1@x.test"), nameConfirmed = false)
-        assertEquals(s.engine.missed.toString(), AddUserResult.Refused(UserAdder.emailTakenMessage("o1@x.test")), result)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Refused(EMAIL_ALREADY_USED), result)
         assertTrue(s.sink.written.isEmpty())
         assertTrue(s.emails.sent.isEmpty())
     }
@@ -365,9 +369,9 @@ class UserAdderTest {
         linkRule("null", null),
     ).map(::json)
 
-    /** The rule's answer for exactly these people of the company; [people] null: they were not read whole. */
+    /** The rule's saves (one, a list, or "null" for none) for exactly these people of the company; [people] null: they were not read whole. */
     private fun linkRule(answer: String, people: List<JsonObject>?, entries: String? = "[]") =
-        """{"function":"formerPersonLinkWriteFields","args":[{"person":{"id":"id1"},"formerPeople":[$jane],"roster":${JsonArray(people.orEmpty())},"rosterUnread":${people == null || entries == null},"actorUserId":"a1","platform":"android"${if (entries == null) "" else ""","operatives":$entries"""}}],"answer":$answer}"""
+        """{"function":"formerPersonLinkSaves","args":[{"person":{"id":"id1"},"formerPeople":[$jane],"roster":${JsonArray(people.orEmpty())},"rosterUnread":${people == null || entries == null},"actorUserId":"a1","platform":"android"${if (entries == null) "" else ""","operatives":$entries"""}}],"answer":${if (answer.startsWith("[")) answer else listOfNotNull(answer.takeIf { it != "null" })}}"""
 
     private fun formerSetup(rules: List<JsonObject> = formerRules(), rows: PlannedRows = PlannedRows(listOf(janesRecord), fromCache = false, failedSources = 0)) =
         setup(first = rules).also { it.server.former = flowOf(rows) }
@@ -517,6 +521,25 @@ class UserAdderTest {
         assertEquals(listOf("users/id1"), s.links.map { it.first }.distinct())
         assertEquals(List(3) { ArrayUnionMarker(listOf("old1", "OLD2")) }, s.links.map { it.second["formerUserIds"] })
         assertEquals(1, s.sink.batches.size)
+    }
+
+    /** 1.196.1: many old ids go in several saves, each after the one before; the first that is refused ends it, and what is linked stays. */
+    @Test
+    fun manyOldIdsGoInSeveralSavesAndARefusedOneEndsThem() = runTest {
+        fun save(vararg ids: String) = """{"arrayUnion":{"formerUserIds":[${ids.joinToString(",") { "\"$it\"" }}]},"set":{"updatedBy":"a1","updatedFrom":"android"}}"""
+        val three = "[${save("old1", "OLD2")},${save("old3")},${save("old4")}]"
+        suspend fun linked(refusedFrom: Int): Pair<UnlinkedRecords?, List<Any?>> {
+            val s = formerSetup(formerRules(write = three))
+            s.sink.onUpdate = { path -> s.sink.answerAtOnce = if (path == "users/id1" && s.sink.batches.isNotEmpty() && s.links.size >= refusedFrom) Result.failure(Refusal("permission-denied")) else Result.success(Unit) }
+            val added = s.press(FormerLink.Link(offer)) as AddUserResult.Created
+            assertEquals(s.engine.missed.toString(), 1, s.sink.batches.size)
+            return added.notLinked to s.links.map { it.second["formerUserIds"] }
+        }
+        val all = listOf(ArrayUnionMarker(listOf("old1", "OLD2")), ArrayUnionMarker(listOf("old3")), ArrayUnionMarker(listOf("old4")))
+        assertEquals(null to all, linked(refusedFrom = 99))
+        val (note, sent) = linked(refusedFrom = 1)
+        assertEquals(UnlinkedRecords("id1", offer, "NOTE"), note)
+        assertEquals("the third is not sent", all.take(2), sent)
     }
 
     /** Another company opened (or signed out) once the invitation is on its way: the old records are linked and the email goes all the same. */
@@ -689,7 +712,7 @@ class UserAdderTest {
         val asked = listOf(taken, "Nia@X.test ", taken).mapIndexed { ask, email -> async { s.adder.giveAppAccess(session(), storedGhost, email) { passedOn += ask } }.also { runCurrent() } }
         assertEquals(listOf(false, false, false), asked.map { it.isCompleted })
         s.server.hold!!.complete(Unit)
-        val refused = AppAccessResult.Refused(UserAdder.emailTakenMessage(taken))
+        val refused = AppAccessResult.Refused(EMAIL_ALREADY_USED)
         val given = AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1"))
         assertEquals(s.engine.missed.toString(), listOf(refused, given, refused), asked.awaitAll())
         assertEquals("the first one's refusal is the third one's to tell; the second has its own answer", listOf(0), passedOn)
@@ -732,7 +755,7 @@ class UserAdderTest {
             users = listOf(StoredDocument("o1", JsonObject(operative - "id"))),
             first = listOf(json("""{"function":"ghostUpgradeRefusal","args":[$admin,$storedGhost,"$email"],"answer":null}""")),
         )
-        assertEquals(s.engine.missed.toString(), AppAccessResult.Refused(UserAdder.emailTakenMessage(email)), s.adder.giveAppAccess(session(), storedGhost, email))
+        assertEquals(s.engine.missed.toString(), AppAccessResult.Refused(EMAIL_ALREADY_USED), s.adder.giveAppAccess(session(), storedGhost, email))
         assertTrue(s.sink.batches.isEmpty())
     }
 

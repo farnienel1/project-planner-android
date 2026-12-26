@@ -58,6 +58,36 @@ class MyProfileEditContentTest {
         assertEquals(1, typed.size)
     }
 
+    /**
+     * Known issue #471: the measures of iOS `SettingsHubChrome` (a card's rows 14 inside its sides, a line between them the
+     * same at both ends, the Billing title 14 under the card) and `SettingsStickySaveBar` (52 high). Fails without the
+     * fix: the rows stood 16 inside and the button was 50 high.
+     */
+    @Test fun theCardsHaveTheIphonesMeasures() {
+        rule.setContent { MyProfileContent(AccountLoad.Ready(profile()), onBack = {}) }
+        fun left(text: String) = rule.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().left
+        assertEquals((16 + 14).dp.value, left("Name").value, 0.6f)
+        assertEquals((16 + 14).dp.value, left("Mobile number").value, 0.6f)
+        assertEquals("the title is 4 inside the page's edge", (16 + 4).dp.value, left("PROFILE IMAGE").value, 0.6f)
+        val save = rule.onNodeWithTag("settingsProfileDetail.save").getUnclippedBoundsInRoot()
+        assertEquals(52f, (save.bottom - save.top).value, 0.6f)
+    }
+
+    /** 1.195.0: in a company that is not their own, its number of them, or why there is none; one that was not read is not typed over. */
+    @Test fun theNumberThisCompanyHasOrWhyThereIsNone() {
+        val states = listOf("…" to false, "Not loaded" to false, "Not set" to true)
+        var state by mutableStateOf(states.first())
+        val none = profile().copy(mobile = null, mobileSaved = "")
+        rule.showUnderEachCondition(content = { MyProfileContent(AccountLoad.Ready(none.copy(mobileNoneText = state.first, detailsRead = state.second)), onBack = {}) }) {
+            for (shown in states) {
+                rule.runOnIdle { state = shown }
+                rule.onNodeWithTag("settingsProfileDetail.page").performScrollToNode(hasTestTag("settingsProfileDetail.mobileNumber"))
+                rule.onNodeWithText(shown.first).assertTextNotCut()
+                rule.onNodeWithTag("settingsProfileDetail.mobileNumber").apply { if (shown.second) assertIsEnabled() else assertIsNotEnabled() }
+            }
+        }
+    }
+
     /** iOS `SettingsStickySaveBar`: what Save does, until something is changed; then that it would be lost. */
     @Test fun theBarSaysWhatSaveDoesAsIos() {
         var edit by mutableStateOf(ProfileEdit())

@@ -5,9 +5,13 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -57,23 +61,44 @@ class MenuViewModel @Inject constructor(
         session?.let(::ask)
     }
 
-    private val detailsSource = MutableStateFlow<MainMenuDetailsData?>(null)
+    private val detailsSource = MutableStateFlow<Flow<MenuDetails>?>(null)
     private val detailsAttempt = MutableStateFlow(0)
     private var detailsSession: Session? = null
+    private var readingAhead: Job? = null
 
     /**
      * The menu rows' details (`mainMenuRowDetails`, P381; iOS `MainMenuCatalog.subtitle` / `toolBadge`), from the
-     * session's own lists. Collected only while the sheet is open, so it adds no listener of its own the rest of the time.
+     * session's own lists. Collected while the sheet is open, and once before it ([readAhead]); the last answer stays for
+     * the next opening. This view model belongs to one person in one company, so an answer is never another's.
      */
     val details: StateFlow<MenuDetails> = combine(detailsSource, detailsAttempt) { source, _ -> source }
-        .flatMapLatest { it?.details ?: flowOf(MenuDetails.Loading) }
+        .flatMapLatest { it ?: flowOf(MenuDetails.Loading) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MenuDetails.Loading)
 
     /** Starts the row details over [shared]'s lists for [session]. */
-    fun openDetails(session: Session, shared: SessionDataViewModel) {
+    fun openDetails(session: Session, shared: SessionDataViewModel) =
+        openDetails(session) { MainMenuDetailsData(shared.engine, shared.organization(session), session).details }
+
+    internal fun openDetails(session: Session, source: () -> Flow<MenuDetails>) {
         if (detailsSession == session) return
         detailsSession = session
-        detailsSource.value = MainMenuDetailsData(shared.engine, shared.organization(session), session)
+        detailsSource.value = source()
+        readAhead()
+    }
+
+    /**
+     * Reads the details once before the sheet is first opened, so More opens with its counts as on the iPhone, whose
+     * stores hold the clients from sign-in (known issue #430). Only for somebody whose menu has such a row, and after
+     * [DETAILS_AHEAD_MS], so the first page's own questions go first. Nothing is listened to afterwards.
+     */
+    private fun readAhead() {
+        readingAhead?.cancel()
+        readingAhead = viewModelScope.launch {
+            val menu = _state.filterIsInstance<MenuState.Ready>().first()
+            if (MenuCatalog.sectionsFor(menu).none { section -> section.entries.any { it.detailId != null } }) return@launch
+            delay(DETAILS_AHEAD_MS)
+            details.first { it != MenuDetails.Loading }
+        }
     }
 
     /** Asks the rulebook again after the details' "Couldn't load the rules — try again". */
@@ -96,5 +121,10 @@ class MenuViewModel @Inject constructor(
                     _state.value = menuStateFor(engine, session, creator.id)
                 }
         }
+    }
+
+    private companion object {
+        /** How long after the menu is known its details are read ahead. */
+        const val DETAILS_AHEAD_MS = 2_000L
     }
 }

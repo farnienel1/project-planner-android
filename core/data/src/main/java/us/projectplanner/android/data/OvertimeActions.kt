@@ -16,8 +16,10 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.rulebook.OfflineRefusalDecision
+import us.projectplanner.android.rulebook.OvertimeEarlyWarning
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
@@ -27,6 +29,7 @@ import us.projectplanner.android.rulebook.bookingHoursChangedRecipients
 import us.projectplanner.android.rulebook.bookingTombstonePath
 import us.projectplanner.android.rulebook.claimReportNotSavedMessage
 import us.projectplanner.android.rulebook.claimReportUnknownMessage
+import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.jobManagerIds
 import us.projectplanner.android.rulebook.notificationCreateFields
 import us.projectplanner.android.rulebook.notificationRelatedId
@@ -36,7 +39,7 @@ import us.projectplanner.android.rulebook.overtimeDeciderIsLineManager
 import us.projectplanner.android.rulebook.overtimeDirectWrites
 import us.projectplanner.android.rulebook.overtimeLinesStale
 import us.projectplanner.android.rulebook.overtimeNoticeType
-import us.projectplanner.android.rulebook.overtimeReportRows
+import us.projectplanner.android.rulebook.overtimeReportEarlyWarning
 import us.projectplanner.android.rulebook.overtimeReportSnapshot
 import us.projectplanner.android.rulebook.overtimeRequestRecipients
 import us.projectplanner.android.rulebook.overtimeRequestSubmittedMessage
@@ -54,6 +57,7 @@ import us.projectplanner.android.rulebook.parseOvertimeRequests
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
+import java.time.Instant
 import java.util.UUID
 
 /** What one overtime write came to. The screen words each one; the words it shows are the rulebook's where it has them. */
@@ -396,12 +400,22 @@ class OvertimeActions(
 
     // MARK: - Generate overtime report
 
+    /**
+     * The question before a report whose range is still running is made, on the organisation's day now (`overtimeReportEarlyWarning`);
+     * [Answered.value] null when there is nothing to ask. Null: no rulebook answer, so nothing may be saved.
+     */
+    suspend fun earlyWarning(page: OvertimePage): Answered<OvertimeEarlyWarning>? {
+        val today = engine.dayKeyInOrganizationZone(Instant.ofEpochMilli(nowMs()).toString(), zone) ?: return null
+        return engine.overtimeReportEarlyWarning(page.rangeEnd, today)
+    }
+
     /** What Generate saved: the write's outcome and, when saved, the rows of the new report's PDF. */
     data class GeneratedReport(val result: OvertimeWriteResult, val rows: JsonObject?)
 
     /**
      * Generate overtime report: the saved copy (`overtimeReportSnapshot` + server `generatedAt`), and its
-     * `overtimeReportRows` for the PDF (generated "now" until the server time is read back). iOS: `generateReport` →
+     * `overtimeReportRows` for the PDF (generated "now" until the server time is read back), checked as the page's own list
+     * ([RulebookEngine.savedReportChecks]). iOS: `generateReport` →
      * `saveOvertimeReport`, then `OvertimeReportPDF.makeFile`. As [PayeClaimEditor.saveReport], one document for the same
      * lines and dates until its answer was seen; [onScreen] is false once the page it was asked on has closed.
      */
@@ -432,7 +446,10 @@ class OvertimeActions(
             return GeneratedReport(said ?: OvertimeWriteResult.RulesUnavailable, null)
         }
         val readBack = engine.parseOvertimeReports(listOf(StoredDocument(answer.id, snapshot)))?.firstOrNull()
-        val rows = readBack?.let { engine.overtimeReportRows(it, zone, null, nowMs()) }
+        val rows = readBack?.let { report ->
+            engine.savedReportChecks(listOf(report), page.evidence, zone)?.firstOrNull()
+                ?.let { check -> engine.checkedReportRows(StoredReport(report, null), check, page.evidence, zone, nowMs()) }
+        }
         if (onScreen()) answer.seen()
         return GeneratedReport(OvertimeWriteResult.Saved(documentId = answer.id), rows)
     }

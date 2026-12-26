@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -28,6 +29,8 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.cannedWriteRules
+import us.projectplanner.android.rulebook.OvertimeReadState
+import us.projectplanner.android.rulebook.OvertimeReportCheck
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -101,6 +104,8 @@ class OvertimeWorkTest {
     private suspend fun load(
         w: World, personId: String, requests: List<StoredDocument>, reports: List<StoredDocument> = emptyList(), bookings: List<StoredDocument> = listOf(b1, b2),
         labour: PlannedRows = rows(*bookings.toTypedArray()), site: PlannedRows = rows(),
+        /** What the saved reports are checked against: made of what the page read. */
+        evidence: (ReportEvidence) -> ReportEvidence = { it },
     ): PayLoad<OvertimePage> {
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val org = OrganizationData(w.engine, NoListener, w.session, flowOf(null), flowOf(emptyList()), scope)
@@ -109,7 +114,7 @@ class OvertimeWorkTest {
         val base = PayData.Base(
             nowIso = "2026-12-11T10:00:00.000Z", today = "2026-12-11", organization = JsonObject(emptyMap()), organizationLoaded = true,
             currency = "GBP", invoicing = JsonObject(emptyMap()), run = PayRun(start, end, ""), role = JsonObject(emptyMap()),
-            timesheetViewer = JsonObject(emptyMap()), users = w.roster, members = w.roster, operatives = emptyList(), bookingPlan = null, offline = false,
+            timesheetViewer = JsonObject(emptyMap()), users = w.roster, members = w.roster, operatives = emptyList(), bookingPlan = listOf(PlannedQuery.All("bookings")), offline = false,
         )
         val person = w.roster.first { it.text("id") == personId }
         val viewer = JsonObject(mapOf(
@@ -121,11 +126,12 @@ class OvertimeWorkTest {
         ))
         val shell = OvertimePage(personId, person.text("displayName")!!, true, personId == w.session.uid, start, end, "26 Nov – 25 Dec")
         val jobs = listOf(JsonObject(mapOf("id" to JsonPrimitive("j1"), "jobNumber" to JsonPrimitive("P-1"), "siteName" to JsonPrimitive("Acme House"))))
-        return work.build(
+        val built = work.build(
             base, shell, person, listOf(personId),
             listOf(labour, site, rows(*requests.toTypedArray()), rows(), rows(*reports.toTypedArray())),
-            jobs, emptyList(), viewer, "Total overtime", "There is no overtime in this range.", offline = false,
+            PayData.ReportBasis(OvertimeReadState.Read, OvertimeReadState.Read), jobs, emptyList(), viewer, "Total overtime", "There is no overtime in this range.", offline = false,
         )
+        return work.checked(if (built !is PayLoad.Ready) built else PayLoad.Ready(built.value.let { it.copy(page = it.page.copy(evidence = evidence(it.page.evidence))) }, built.offline, built.unread))
     }
 
     private class Writes(val sink: FakeSink, val actions: OvertimeActions)
@@ -143,7 +149,7 @@ class OvertimeWorkTest {
         return Writes(sink, actions)
     }
 
-    private fun choice(mark: String) = JsonObject(mapOf("mark" to JsonPrimitive(mark), "edit" to kotlinx.serialization.json.JsonNull))
+    private fun choice(mark: String) = JsonObject(mapOf("mark" to JsonPrimitive(mark), "edit" to JsonNull))
 
     // MARK: - The page
 
@@ -177,8 +183,29 @@ class OvertimeWorkTest {
         assertEquals(listOf("b1 asks to keep", "b2 asks to strike"), p.pending.single().lines.map { it.text })
     }
 
+    /** 1.194.2: overtime before and after the working day, a line each, under the person's line and in their line manager's review. */
+    @Test fun aLineAndItsRequestListTheParts() = runTest {
+        val asked = mutableListOf<JsonObject>()
+        val given = mapOf<String, (JsonArray) -> JsonElement>(
+            "overtimePartLines" to { a -> if (a[0].jsonObject.text("text") == "3h × 1.5 = 4.5h") JsonArray(listOf(JsonPrimitive("before"), JsonPrimitive("after"))) else JsonArray(emptyList()) },
+            "overtimeRequestPartLines" to { a ->
+                asked += a[0].jsonObject
+                JsonArray(listOf(JsonPrimitive("asked of ${a[0].jsonObject.getValue("line").jsonObject.text("bookingId")}")))
+            },
+        )
+        val p = page(world("lee", OvertimeCanned.engine(given = given)), "sam", listOf(r1))
+        assertEquals("one line, one total, whatever its parts", mapOf("b1" to listOf("before", "after"), "b2" to emptyList()), p.lines.associate { it.bookingId to it.parts })
+        assertEquals(listOf(listOf("asked of b1"), listOf("asked of b2")), p.pending.single().lines.map { it.parts })
+        assertEquals("with its own booking and the company's zone", listOf("b1" to zone, "b2" to zone), asked.map { it.getValue("booking").jsonObject.text("id") to it.text("timeZone") })
+        // Their bookings are gone: a line that is left out lists nothing, and nothing is asked about it.
+        asked.clear()
+        val gone = page(world("lee", OvertimeCanned.engine(given = given + nothingBooked)), "sam", listOf(r1), bookings = emptyList())
+        assertEquals(listOf(emptyList<String>(), emptyList()), gone.pending.single().lines.map { it.parts })
+        assertTrue(asked.isEmpty())
+    }
+
     @Test fun noWordsNoPage() = runTest {
-        for (function in listOf("overtimeLineDetailText", "bookingShiftLabel", "overtimeRequestLineText", "overtimePendingRequests", "formatOverviewHours")) {
+        for (function in listOf("overtimePartLines", "overtimeRequestPartLines", "overtimeLineDetailText", "bookingShiftLabel", "overtimeRequestLineText", "overtimePendingRequests", "formatOverviewHours")) {
             val w = world("lee", OvertimeCanned.engine(silent = setOf(function)))
             assertEquals(function, PayLoad.RulesUnavailable, load(w, "sam", listOf(r1)))
         }
@@ -568,6 +595,52 @@ class OvertimeWorkTest {
         assertTrue(writes.sink.sets.isEmpty())
     }
 
+    /** 1.194.2: asked on the company's day when it is pressed; no answer is not "nothing to ask". */
+    @Test fun whetherToAskBeforeAReportIsTheRulebooksForTheCompanysDay() = runTest {
+        val asked = mutableListOf<JsonArray>()
+        val question = """{"title":"This period hasn't ended yet","message":"It runs on.","confirm":"Generate anyway","cancel":"Cancel"}"""
+        fun engine(answer: JsonElement, silent: Set<String> = emptySet()) = OvertimeCanned.engine(silent, mapOf(
+            "dayKeyInOrganizationZone" to { a -> asked += a; JsonPrimitive("2026-12-11") },
+            "overtimeReportEarlyWarning" to { a -> asked += a; answer },
+        ))
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val early = actions(w, engine = engine(Json.parseToJsonElement(question))).actions.earlyWarning(p)!!.value!!
+        assertEquals(listOf("This period hasn't ended yet", "It runs on.", "Generate anyway", "Cancel"), listOf(early.title, early.message, early.confirm, early.cancel))
+        assertEquals(listOf("""["2026-12-11T12:00:00Z","$zone"]""", """[{"rangeEnd":"$end","todayKey":"2026-12-11"}]"""), asked.map { it.toString() })
+        assertNull("nothing to ask", actions(w, engine = engine(JsonNull)).actions.earlyWarning(p)!!.value)
+        for (function in listOf("dayKeyInOrganizationZone", "overtimeReportEarlyWarning")) {
+            assertNull(function, actions(w, engine = engine(JsonNull, silent = setOf(function))).actions.earlyWarning(p))
+        }
+        assertNull("half a question is none", actions(w, engine = engine(Json.parseToJsonElement("""{"title":"This period"}"""))).actions.earlyWarning(p))
+    }
+
+    /** 1.194.2: the PDF of a report just made has the times of the working hours that were read, and never an empty map's. */
+    @Test fun aNewReportIsMadeWithTheWorkingHoursOnceTheyWereRead() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        val organization = Json.parseToJsonElement("""{"name":"TEST Electrical"}""").jsonObject
+        suspend fun options(evidence: ReportEvidence, check: String): JsonObject {
+            val asked = mutableListOf<JsonObject>()
+            val engine = OvertimeCanned.engine(given = mapOf(
+                "overtimeReportCheck" to { a -> asked += a[0].jsonObject; JsonPrimitive(check) },
+                "overtimeReportRows" to { a -> asked += a[1].jsonObject; JsonObject(emptyMap()) },
+            ))
+            assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), actions(w, engine = engine).actions.generateReport(p.copy(evidence = evidence)).result)
+            assertEquals(evidence.organization ?: JsonNull, asked.first().getValue("organization"))
+            return asked.last()
+        }
+        val read = options(p.evidence.copy(organization = organization), "upToDate")
+        assertEquals(organization, read["organization"])
+        assertFalse("outOfDate" in read)
+        assertEquals(JsonPrimitive(true), options(p.evidence.copy(organization = organization), "outOfDate")["outOfDate"])
+        assertEquals(setOf("timeZone", "generatedByName", "nowMs"), options(ReportEvidence.NOTHING_READ, "checking").keys)
+        for (state in listOf(OvertimeReadState.Reading, OvertimeReadState.Failed)) {
+            val stored = p.evidence.copy(reads = p.evidence.reads.copy(workingHours = state), organization = organization)
+            assertFalse("only the phone's copy: $state", "organization" in options(stored, "unread"))
+        }
+    }
+
     @Test fun onlySavedReportsOfThisRangeAreListedWithTheRulebooksOutOfDate() = runTest {
         val w = world("sam")
         val p = page(w, "sam", emptyList())
@@ -576,10 +649,12 @@ class OvertimeWorkTest {
         val fields = writes.sink.sets.single().second.filterKeys { it != "generatedAt" && !it.startsWith("updated") }
         val saved = StoredDocument("new-1", JsonObject(fields.mapValues { Json.parseToJsonElement(JsonEncode.encode(it.value)) }))
         val other = StoredDocument("old-1", JsonObject(saved.data + ("rangeStart" to JsonPrimitive("2026-10-26")) + ("rangeEnd" to JsonPrimitive("2026-11-25"))))
-        val listed = page(w, "sam", emptyList(), reports = listOf(saved, other)).reports
+        val organization = Json.parseToJsonElement("""{"name":"TEST Electrical"}""").jsonObject
+        val listed = (load(w, "sam", emptyList(), reports = listOf(saved, other)) { it.copy(organization = organization) } as PayLoad.Ready).value.reports
         assertEquals(listOf("new-1"), listed.map { it.id })
-        // `overtimeReportOutOfDate`: lines still waiting to be marked make any saved copy out of date.
-        assertTrue(listed.single().outOfDate)
+        // `overtimeReportCheck`: lines still waiting to be marked make any saved copy out of date.
+        assertEquals(OvertimeReportCheck.OutOfDate, listed.single().check)
+        assertTrue(listed.single().rows.text("outOfDateNote")!!.startsWith("Out of date: "))
         assertEquals("Total overtime", listed.single().rows.text("totalLabel"))
     }
 

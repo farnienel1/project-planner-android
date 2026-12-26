@@ -54,6 +54,33 @@ class RosterAndWeekWrapperArgsTest {
         assertEquals(obj("""{"u2":"u1"}"""), roster?.userIdAliases)
     }
 
+    /** Every page says who is an admin and who is on a people list, so each keeps the same of two accounts on one email. */
+    @Test fun eachReadPersonIsSentWithTheRostersMarksAndComesBackWithoutThem() = runTest {
+        val read = objs(
+            """[{"id":"a","accountKind":"admin","operativeMode":false,"permissions":{"manager":true}},
+                {"id":"m","accountKind":"manager","operativeMode":false,"permissions":{"manager":true}},
+                {"id":"o","accountKind":"operative","operativeMode":true,"permissions":{"manager":false}},
+                {"id":"n","accountKind":"manager","operativeMode":false,"permissions":{"manager":false}}]""",
+        )
+        val engine = object : RulebookEngine {
+            var sent = emptyList<JsonObject>()
+            override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+            override suspend fun start() = Unit
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+                sent = args.single().jsonArray.map { it.jsonObject }
+                return RuleAnswer.Value(JsonObject(mapOf("people" to args.single(), "userIdAliases" to obj("{}"))))
+            }
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args, false) }
+        }
+        assertEquals(read, engine.rosterPeople(read)?.people)
+        assertEquals(listOf("true true", "false true", "false true", "false false"), engine.sent.map { "${it["admin"]} ${it["listed"]}" })
+
+        // A row that says it itself keeps its own word, in the answer too.
+        val said = listOf(JsonObject(read[1] + ("admin" to JsonPrimitive(true))))
+        assertEquals(said, engine.rosterPeople(said)?.people)
+        assertEquals(JsonPrimitive(true), engine.sent.single()["admin"])
+    }
+
     @Test fun noRosterAnswerIsNull() = runTest {
         assertNull(Recording(null).rosterPeople(users))
         assertNull(Recording(JsonNull).rosterPeople(users))

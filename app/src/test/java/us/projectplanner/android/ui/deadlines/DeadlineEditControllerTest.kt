@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.deadlines
 
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -128,8 +130,8 @@ class DeadlineEditControllerTest {
     private val uploads = Uploads()
     private val redraw = FakeRedraw()
     private val offered = AttachableAudit("A-7", "Riser cupboard", "Snagging", "P-104 High Street", "Mia Manager", 2, "11 Dec 2026")
-    private fun TestScope.attaching() = DeadlineEditController(
-        engine, editing, CoroutineScope(backgroundScope.coroutineContext), session, current = { shown }, formChoices = { choices }, newId = { "NEW-1" }, nowMs = { page.nowMs + 123 },
+    private fun TestScope.attaching(scope: CoroutineScope = CoroutineScope(backgroundScope.coroutineContext), sends: CoroutineScope = scope) = DeadlineEditController(
+        engine, editing, scope, session, sendScope = sends, current = { shown }, formChoices = { choices }, newId = { "NEW-1" }, nowMs = { page.nowMs + 123 },
         attaching = DeadlineAttaching(uploads, AttachmentIntake(uploads, "health_safety", redraw, "This photo could not be read.", UnconfinedTestDispatcher(testScheduler)), flowOf(AttachableAudits.Ready(listOf(offered)))),
     )
     private fun picked(name: String) = UploadSource(File.createTempFile("pick", ".pdf").apply { deleteOnExit() }, name, "application/pdf", photo = false)
@@ -343,6 +345,40 @@ class DeadlineEditControllerTest {
         assertEquals("other.pdf" to null, c.form.value!!.let { it.fileName to it.stored })
         c.closeForm()
         assertEquals(listOf(up("one")), uploads.back)
+    }
+
+    /** Known issue #1392: another company opens while the file goes up. The deadline is saved with it, or the file is taken back. */
+    @Test fun aSaveWithItsFileGoesOnWhenThePageIsGone() = runTest {
+        val ends = listOf(
+            Triple(AttachmentOutcome.Stored(up("saved")), DeadlineSave.Saved("D-1"), emptyList<StoredUpload>()),
+            Triple(AttachmentOutcome.Stored(up("refused")), DeadlineSave.NotAllowed, listOf(up("refused"))),
+            Triple(AttachmentOutcome.Failed(), null, emptyList()),
+        )
+        for ((sent, answer, back) in ends) {
+            uploads.back.clear()
+            editing.asked.clear()
+            val page = CoroutineScope(StandardTestDispatcher(testScheduler))
+            val c = attaching(page, CoroutineScope(backgroundScope.coroutineContext))
+            c.openEdit("D-1")
+            runCurrent()
+            val copy = picked("plan.pdf")
+            c.pickFile(copy)
+            runCurrent()
+            uploads.hold = CompletableDeferred()
+            c.saveForm()
+            runCurrent()
+            assertTrue(c.form.value!!.uploading)
+            page.cancel()
+            c.pageGone()
+            uploads.outcomes += sent
+            answer?.let { editing.answers += it }
+            uploads.hold!!.complete(Unit)
+            runCurrent()
+            assertEquals("$answer", if (answer == null) emptyList() else listOf("edit D-1"), editing.asked)
+            assertEquals("$answer", back, uploads.back)
+            assertFalse("the app's copy goes: $answer", copy.file.exists())
+        }
+        assertEquals("the file saved is the one that went up", up("saved").url, editing.drafts.first().file!!.url)
     }
 
     /** Known issue #815: the page closed with its form open. What was typed goes; a save on its way, its file included, does not. */

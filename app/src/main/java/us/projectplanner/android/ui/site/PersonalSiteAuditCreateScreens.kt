@@ -251,7 +251,7 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
 
 /**
  * The form as iOS `PersonalSiteAuditCreateView` lays it out: the privacy note, Details (job number, job name, title,
- * author, date), Photos (each with its "Taken" day, title, location and comments, with the rulebook's counters), Take
+ * author, date), Photos (each with when it was taken, title, location and comments, with the rulebook's counters), Take
  * photo / Photo library, the error, and Save audit ("Uploading photo i of n", "Saving audit" while saving). No type
  * tiles (owner Q91, P130 (b)).
  */

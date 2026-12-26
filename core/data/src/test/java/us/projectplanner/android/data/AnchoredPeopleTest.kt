@@ -40,7 +40,7 @@ class AnchoredPeopleTest {
         assertEquals(listOf("vi"), ids(read(organization("ada" to "admin", "vi" to "manager", "gone" to "operative"))))
         val answer = read(organization("ada" to "admin", "vi" to "manager", "gone" to "operative", "wes" to "operative"))
         assertEquals(listOf("vi", "wes"), ids(answer))
-        val asked = listOf("users/vi", "users/gone", "users/vi/orgMemberships/org-1", "operatives", "managers", "userEmails", "users/wes", "users/wes/orgMemberships/org-1")
+        val asked = listOf("users/vi", "users/gone", "memberDetails/vi", "users/vi/orgMemberships/org-1", "operatives", "managers", "userEmails", "users/wes", "memberDetails/wes", "users/wes/orgMemberships/org-1")
         assertEquals("this company's own entries once for all of them", asked, reads.asked.map { it.removePrefix("organizations/org-1/") })
     }
 
@@ -76,7 +76,30 @@ class AnchoredPeopleTest {
         assertEquals(JsonPrimitive(true), here.getValue("permissions").jsonObject["operativeMode"])
         assertEquals(PersonHere(StoredDocument("wes", here), visiting = false), engine.personHere("org-1", StoredDocument("wes", wes), "operative", "ada"))
         val visitor = engine.personHere("org-1", StoredDocument("vi", JsonObject(stored("vi") + ("employmentType" to JsonPrimitive("paye")))), "operative", "ada")!!
-        assertEquals("their leave alone still goes by the type on their account", listOf(true, null, figuresObj("employmentType" to "paye")), listOf(visitor.visiting, visitor.document.data["employmentType"], visitor.accountEmployment))
+        assertEquals("the type on their account is nobody's here, for their leave neither (1.195.0)", listOf(true, null, null), listOf(visitor.visiting, visitor.document.data["employmentType"], visitor.details))
+    }
+
+    /**
+     * 1.195.0: a visitor has the details this company keeps of them (one read each), and none of the account's: also when the
+     * record is not there, was not read, or is not wanted by the page. Somebody whose account names no company keeps theirs.
+     */
+    @Test fun aVisitorHasThisCompanysDetails() = runTest {
+        fun details(read: AnchoredPeopleRead) = (read as AnchoredPeopleRead.Read).documents.associate { it.id to (it.data["mobileNumber"] as? JsonPrimitive)?.content }
+        for (id in listOf("vi", "wes")) reads.documents["users/$id"] = JsonObject(stored(id) + ("mobileNumber" to JsonPrimitive("account")))
+        reads.documents["users/noa"] = JsonObject(stored("noa") - "organizationId" + ("mobileNumber" to JsonPrimitive("account")))
+        reads.documents["organizations/org-1/memberDetails/vi"] = figuresObj("mobileNumber" to "here")
+        val both = organization("vi" to "manager", "wes" to "operative", "noa" to "operative")
+        assertEquals(mapOf("vi" to "here", "wes" to null, "noa" to "account"), details(read(both)))
+        fun asked() = reads.asked.filter { "/memberDetails/" in it }
+        assertEquals(listOf("vi", "wes").map { "organizations/org-1/memberDetails/$it" }, asked())
+        read(both)
+        assertEquals("once each", 2, asked().size)
+        reads.asked.clear()
+        assertEquals(mapOf("vi" to null, "wes" to null, "noa" to "account"), details(AnchoredPeople(engine, reads, "org-1", readsDetails = false).read(listOf(ada), both, "ada")))
+        assertEquals(emptyList<String>(), asked())
+        // Refused: the page goes on, without a number.
+        reads.documentFailures["organizations/org-1/memberDetails/vi"] = "permission-denied"
+        assertEquals(null, details(AnchoredPeople(engine, reads, "org-1").read(listOf(ada), both, "ada"))["vi"])
     }
 
     /** One of several not read, for want of an answer in time or for another reason: the page stops, and Try again asks for that one only. */
@@ -90,7 +113,7 @@ class AnchoredPeopleTest {
         reads.documentFailures.clear()
         reads.asked.clear()
         assertEquals(listOf("vi", "wes"), ids(read(both)))
-        assertEquals(listOf("users/wes", "users/wes/orgMemberships/org-1"), reads.asked)
+        assertEquals(listOf("users/wes", "organizations/org-1/memberDetails/wes", "users/wes/orgMemberships/org-1"), reads.asked)
     }
 
     private suspend fun activeOf(vararg members: Pair<String, String>, on: AnchoredPeople = anchored) =
@@ -101,7 +124,7 @@ class AnchoredPeopleTest {
         reads.documents["users/vi/orgMemberships/org-1"] = figuresObj("role" to "manager", "accountActive" to false)
         reads.documents["users/wes/orgMemberships/org-1"] = figuresObj("role" to "operative", "accountActive" to true)
         assertEquals(mapOf("vi" to JsonPrimitive(false), "wes" to JsonPrimitive(true)) to emptyList<String>(), activeOf("vi" to "manager", "wes" to "operative"))
-        assertTrue("nothing more is read", reads.asked.none { it.startsWith("organizations/") })
+        assertEquals("nothing more is read for it", listOf("vi", "wes").map { "organizations/org-1/memberDetails/$it" }, reads.asked.filter { it.startsWith("organizations/") })
 
         reads.documentFailures["users/vi/orgMemberships/org-1"] = "permission-denied"
         reads.collections["organizations/org-1/managers"] = listOf(StoredDocument("mg1", figuresObj("userId" to "vi", "isActive" to false)))
@@ -121,9 +144,9 @@ class AnchoredPeopleTest {
         assertEquals(mapOf("vi" to JsonPrimitive(true)) to emptyList<String>(), activeOf("vi" to "manager"))
     }
 
-    /** Send invitation does not ask who is active: it reads nothing for it. */
+    /** Send invitation does not ask who is active, nor for their details here: it reads nothing for either. */
     @Test fun aPageThatDoesNotAskWhoIsActiveReadsNothingForIt() = runTest {
-        assertEquals(mapOf("vi" to JsonPrimitive(false)) to emptyList<String>(), activeOf("vi" to "manager", on = AnchoredPeople(engine, reads, "org-1", readsStatus = false)))
+        assertEquals(mapOf("vi" to JsonPrimitive(false)) to emptyList<String>(), activeOf("vi" to "manager", on = AnchoredPeople(engine, reads, "org-1", readsStatus = false, readsDetails = false)))
         assertEquals(listOf("users/vi"), reads.asked)
     }
 

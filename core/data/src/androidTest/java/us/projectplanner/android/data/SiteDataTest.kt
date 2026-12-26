@@ -404,7 +404,7 @@ class SiteDataTest {
         assertEquals("2026-12-07", audit.dayKey)
         assertEquals("7 Dec 2026", audit.dayText)
         assertEquals("SA-P1-1796634000", audit.reference)
-        assertEquals(listOf("6 Dec 2026", ""), audit.items.map { it.takenText })
+        assertEquals(listOf("6 Dec 2026, 09:00", ""), audit.items.map { it.takenText })
         assertEquals(listOf("https://files.test/crack.jpg", null), audit.items.map { it.photoUrl })
         assertEquals(listOf("https://files.test/crack.jpg", "http://elsewhere.test/x.jpg"), audit.items.map { it.photoRef })
     }
@@ -510,7 +510,7 @@ class SiteDataTest {
             assertEquals(12L, copy.length())
             val seen = siteAuditViews(engine, listOf(ready.audit), session.timeZone)!!.single()
             assertEquals(listOf("Plant room", "24 Dec 2026", "Mia Tester"), listOf(seen.customTitle, seen.dayText, seen.authorName))
-            assertEquals("24 Dec 2026", seen.items.single().takenText)
+            assertEquals("24 Dec 2026, 10:00", seen.items.single().takenText)
             assertTrue(seen.reference, seen.reference.startsWith("SA-P1-"))
         } finally {
             scope.cancel()

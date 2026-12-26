@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -46,6 +48,7 @@ import us.projectplanner.android.rulebook.warningSeverityCounts
 import us.projectplanner.android.rulebook.warningsEmptyPriorityText
 import us.projectplanner.android.rulebook.warningsEmptyTitle
 import us.projectplanner.android.rulebook.warningsPriorityLegendText
+import us.projectplanner.android.rulebook.warningsWeakSignalSeconds
 
 /** One booking on a clash card, in the rulebook's words (`WarningCard.entries`). */
 data class ClashBooking(
@@ -468,7 +471,7 @@ class WarningsData(
      * cache while the server may still answer. [online] is the phone's connection
      * ([us.projectplanner.android.data.offline.Connectivity.isOnline]); offline, the cached list is shown with the
      * page's offline label, as iOS shows its "Last updated" label over a scan of what its stores hold; so it is when
-     * the server has not answered within [WAIT_FOR_SERVER_MS] (iOS shows its saved list and "Weak signal" then).
+     * the server has not answered within `WARNINGS_WEAK_SIGNAL_SECONDS` (iOS shows its saved list and "Weak signal" then).
      * [online] has no default: a caller that left it out would be treated as always online.
      * [cards]: also build the page's cards and their Dismiss ([WarningCards]); Home only counts, so it does not ask.
      */
@@ -488,7 +491,8 @@ class WarningsData(
             .mapLatest { state -> withCounts(engine, state) }
             .let { if (cards) WarningCards.with(engine, it, listener.retryAsks) else it }
             .distinctUntilChanged()
-        return waitForServer(scan, online)
+        val seconds = flow { emit(engine.warningsWeakSignalSeconds()) }.startedAgain(listener.retryAsks) { it == null }
+        return waitForServer(scan, online, seconds)
     }
 
     /** What [build] made, and `materialCutOffWarningRows`' input without `now` (null: nothing to ask). */
@@ -961,43 +965,49 @@ class WarningsData(
          * some input has only this phone's cache, none has failed and the phone is online is [WarningsState.Loading]
          * ("Loading warnings…" on the page, the rulebook's "Scanning…" on Home's chip), so a cached or empty first
          * snapshot never shows as "0" or "No active warnings" before the server answers. A failed input keeps the list
-         * (the page's offline label, as before). Offline, or after [WAIT_FOR_SERVER_MS], the cached list is shown
-         * marked [WarningsState.Ready.cacheOnly] (the offline label). The wait happens once per collection.
+         * (the page's offline label, as before). Offline, or after [waitSeconds] (`WARNINGS_WEAK_SIGNAL_SECONDS`), the
+         * cached list is shown marked [WarningsState.Ready.cacheOnly]. The wait happens once per collection. How long it is
+         * did not come (null): "Couldn't load the rules — try again" while there is only the cache to go by, never a guess.
          */
         internal fun waitForServer(
             scan: Flow<WarningsState>,
             online: Flow<Boolean>,
-            waitMs: Long = WAIT_FOR_SERVER_MS,
+            waitSeconds: Flow<Int?>,
         ): Flow<WarningsState> = flow {
             // As iOS `hasCompletedLiveDetection`: once a list with every input's server answer (or a failure) has been
             // published, later lists are shown as they come. This phone's own unconfirmed write (an approve, a booking)
             // or a new job's material listener marks a list as cached again, and must not blank the page.
             var answered = false
-            val waited = flow {
-                emit(false)
-                delay(waitMs)
-                emit(true)
-            }
+            val waited = waitSeconds.transformLatest { seconds ->
+                emit(if (seconds == null) Wait.NOT_KNOWN else Wait.RUNNING)
+                if (seconds == null) return@transformLatest
+                delay(seconds * 1_000L)
+                emit(Wait.OVER)
+            }.onStart { emit(Wait.RUNNING) }.distinctUntilChanged()
             emitAll(
-                combine(scan, online.distinctUntilChanged(), waited) { state, isOnline, timedOut ->
+                combine(scan, online.distinctUntilChanged(), waited) { state, isOnline, wait ->
                     // Not while a family still waits for its own inputs: its first rows could come from the cache (review of #382).
                     if (state is WarningsState.Ready && state.waiting.isEmpty() && (!state.fromCache || state.failedSources > 0)) answered = true
-                    untilServerAnswers(state, isOnline, answered, timedOut)
+                    val shown = untilServerAnswers(state, isOnline, answered, timedOut = wait == Wait.OVER)
+                    if (wait == Wait.NOT_KNOWN && state is WarningsState.Ready && shown == WarningsState.Loading) WarningsState.RulesUnavailable("WARNINGS_WEAK_SIGNAL_SECONDS") else shown
                 },
             )
         }.distinctUntilChanged()
 
+        /** The wait for the server: running, over, or how long it is did not come. */
+        private enum class Wait { RUNNING, OVER, NOT_KNOWN }
+
         /**
          * [waitForServer] for one list: [WarningsState.Loading] while it is only the cache's, no list has had the
          * server's answer yet, the phone is online and the wait has not run out. Offline, or once the wait runs out
-         * (iOS `WarningsWeakSignal.waitSeconds`), the cached list is shown marked [WarningsState.Ready.cacheOnly].
+         * (`WARNINGS_WEAK_SIGNAL_SECONDS`), the cached list is shown marked [WarningsState.Ready.cacheOnly].
          */
         internal fun untilServerAnswers(state: WarningsState, online: Boolean, answered: Boolean = false, timedOut: Boolean = false): WarningsState {
             if (state !is WarningsState.Ready || answered || !state.fromCache || state.failedSources > 0) return state
             return if (online && !timedOut) WarningsState.Loading else state.copy(cacheOnly = true)
         }
 
-        /** iOS `WarningsWeakSignal.waitSeconds` (10 s): how long Warnings waits on the server before showing the cache. */
+        /** How long My schedule, a job and the site map wait for the server before they show the cache. Warnings asks the rulebook. */
         internal const val WAIT_FOR_SERVER_MS = 10_000L
 
         /** The lists [clashes] reads, in its order, as [WarningsState.RulesUnavailable.failed] names them. */

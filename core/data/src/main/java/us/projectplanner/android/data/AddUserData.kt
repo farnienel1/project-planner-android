@@ -41,11 +41,12 @@ import us.projectplanner.android.rulebook.canChangePersonPay
 import us.projectplanner.android.rulebook.canCreateGhost
 import us.projectplanner.android.rulebook.canManageOperatives
 import us.projectplanner.android.rulebook.canViewSensitiveProfile
+import us.projectplanner.android.rulebook.constantText
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formerPeopleForEmail
 import us.projectplanner.android.rulebook.formerPersonLinkEntry
 import us.projectplanner.android.rulebook.formerPersonLinkFailedNote
-import us.projectplanner.android.rulebook.formerPersonLinkWriteFields
+import us.projectplanner.android.rulebook.formerPersonLinkSaves
 import us.projectplanner.android.rulebook.formerPersonOffer
 import us.projectplanner.android.rulebook.ghostUpgradeRefusalMessage
 import us.projectplanner.android.rulebook.ghostUpgradeWrites
@@ -378,8 +379,8 @@ interface AppAccessGiving {
  *
  * An admin who invites somebody on the email of a deleted person is asked first whether their old records go to the new
  * person (§11, 1.59.0, web's Add User): `formerPeopleForEmail` over `deletedPeople`, `formerPersonLinkOfferMessage`. The link is
- * one write on the new person's own document, `formerPersonLinkWriteFields`: no booking is changed, the old ids are added to
- * the logins they go by. An id a colleague goes by since is not (1.187.0), nor one that is a colleague's Operatives entry
+ * written on the new person's own document, `formerPersonLinkSaves`: no booking is changed, the old ids are added to the logins
+ * they go by, a few in each save (1.196.1). An id a colleague goes by since is not (1.187.0), nor one that is a colleague's Operatives entry
  * (1.192.0): the company's people and entries are read whole from the server for it, and when they could not be nothing is linked. As web's, the link follows the invitation, and one that fails is told
  * with the success, never instead of it (`FORMER_PERSON_LINK_FAILED_NOTE`).
  */
@@ -509,7 +510,7 @@ class UserAdder(
             ClaimInput.RulesUnavailable -> return rules
         }
         val claim = engine.resolveInviteEmailClaim(emailLower, claimed.users, claimed.pointer) ?: return rules
-        if (claim.action != ALLOW) return AddUserResult.Refused(emailTakenMessage(emailLower))
+        if (claim.action != ALLOW) return AddUserResult.Refused(engine.constantText(EMAIL_ALREADY_USED) ?: return rules)
         val userId = claim.reuseUserId ?: newId()
         if (engine.userCreateRequiresAgeConfirmation(session.uid, userId) ?: return rules) return AddUserResult.Refused(PLACEHOLDER_MESSAGE)
 
@@ -599,24 +600,29 @@ class UserAdder(
     override suspend fun linkOldRecords(session: Session, unlinked: UnlinkedRecords): UnlinkedRecords? =
         if (!connection.value) unlinked else withContext(NonCancellable) { link(session, unlinked.userId, unlinked.offer) }
 
-    /** `formerPersonLinkWriteFields` onto the person's own document. Null when saved, or when there is nothing to add. */
+    /**
+     * `formerPersonLinkSaves` onto the person's own document, one after the other: the first that is not saved ends it, and what is
+     * linked by then stays. Null when all are saved, or when there is nothing to add.
+     */
     private suspend fun link(session: Session, userId: String, offer: FormerPersonOffer): UnlinkedRecords? {
         suspend fun notLinked() = UnlinkedRecords(userId, offer, engine.formerPersonLinkFailedNote() ?: RULES_MESSAGE)
         // Without an answer from the rules the note is said too: "Couldn't load the rules" alone reads as if nobody was added.
         val roster = wholeRoster(session) ?: return notLinked()
         val entries = operativeEntries(session.organizationId)
-        val built = engine.formerPersonLinkWriteFields(userId, offer.people, roster.value, entries, session.uid) ?: return notLinked()
-        val write = built.value ?: return if (roster.value == null || entries == null) notLinked() else null
-        val tokens = write.arrayUnion.entries.associate { (field, ids) -> "$ARRAY_UNION_TOKEN$field" to writer.arrayUnion(ids) }
-        val set = JsonObject(write.set + write.arrayUnion.keys.associateWith { JsonPrimitive("$ARRAY_UNION_TOKEN$it") })
-        // The builder's `set` already carries `writeMetadataFields(uid, 'android')`.
-        val result = writer.update("$USERS/$userId", RulebookWrite(set), session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, tokens = tokens, serverTimeFields = listOf(UPDATED_AT))
-        return when (result) {
-            WriteResult.Saved, WriteResult.NothingToWrite -> null
-            // The phone still holds it and may yet send it: not "could not be linked".
-            WriteResult.PendingSync -> UnlinkedRecords(userId, offer, NOT_CONFIRMED_MESSAGE)
-            else -> notLinked()
+        val saves = engine.formerPersonLinkSaves(userId, offer.people, roster.value, entries, session.uid) ?: return notLinked()
+        if (saves.isEmpty()) return if (roster.value == null || entries == null) notLinked() else null
+        for (write in saves) {
+            val tokens = write.arrayUnion.entries.associate { (field, ids) -> "$ARRAY_UNION_TOKEN$field" to writer.arrayUnion(ids) }
+            val set = JsonObject(write.set + write.arrayUnion.keys.associateWith { JsonPrimitive("$ARRAY_UNION_TOKEN$it") })
+            // The builder's `set` already carries `writeMetadataFields(uid, 'android')`.
+            when (writer.update("$USERS/$userId", RulebookWrite(set), session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, tokens = tokens, serverTimeFields = listOf(UPDATED_AT))) {
+                WriteResult.Saved, WriteResult.NothingToWrite -> Unit
+                // The phone still holds it and may yet send it: not "could not be linked".
+                WriteResult.PendingSync -> return UnlinkedRecords(userId, offer, NOT_CONFIRMED_MESSAGE)
+                else -> return notLinked()
+            }
         }
+        return null
     }
 
     /**
@@ -633,7 +639,7 @@ class UserAdder(
         val organization = (company.await() as? ServerRead.Found)?.value
         if (listed == null || organization == null) return@coroutineScope Answered(null)
         val rows = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
-        val others = AnchoredPeople(engine, reads, organizationId, readsStatus = false).readEach(rows, organization, session.uid) ?: return@coroutineScope null
+        val others = AnchoredPeople(engine, reads, organizationId, readsStatus = false, readsDetails = false).readEach(rows, organization, session.uid) ?: return@coroutineScope null
         if (others.unread.isNotEmpty()) return@coroutineScope Answered(null)
         val everyone = listed + others.documents
         val people = engine.parseUsers(everyone, null, session.timeZone) ?: return@coroutineScope null
@@ -716,7 +722,7 @@ class UserAdder(
             ClaimInput.RulesUnavailable -> return rules
         }
         val claim = engine.resolveInviteEmailClaim(emailLower, read.users, read.pointer) ?: return rules
-        if (claim.action != ALLOW) return AppAccessResult.Refused(emailTakenMessage(emailLower))
+        if (claim.action != ALLOW) return AppAccessResult.Refused(engine.constantText(EMAIL_ALREADY_USED) ?: return rules)
 
         val invitationId = newId()
         val plan = engine.ghostUpgradeWrites(viewer, organizationId, ghostId, ghost, email, invitationId, session.uid, session.uid) ?: return rules
@@ -877,8 +883,8 @@ class UserAdder(
         const val NOT_ALLOWED_MESSAGE = "You don't have permission to add this person."
         const val RULES_MESSAGE = "Couldn't load the rules — try again"
 
-        fun emailTakenMessage(email: String) =
-            "A user with the email address '$email' already exists in this organization. Each email address can only be used once per organization."
+        /** The rulebook's one sentence for an email somebody in the company already has (1.194.2, §11). */
+        const val EMAIL_ALREADY_USED = "EMAIL_ALREADY_USED_MESSAGE"
 
         fun claimUnreadMessage(email: String) = "Could not check whether $email is already in this organisation. Try again."
 

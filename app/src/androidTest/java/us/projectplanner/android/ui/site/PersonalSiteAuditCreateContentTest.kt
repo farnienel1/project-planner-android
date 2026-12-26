@@ -62,7 +62,7 @@ class PersonalSiteAuditCreateContentTest {
             PersonalAuditFormUi.counterKey("jobName") to SiteAuditFieldCounter("4 / 200", over = false, blocksSave = false),
             PersonalAuditFormUi.counterKey("title", "ph1") to SiteAuditFieldCounter("4 / 120", over = false, blocksSave = false),
         ),
-        taken = mapOf("ph1" to "11 Dec 2026"),
+        taken = mapOf("ph1" to "11 Dec 2026, 14:05"),
     )
 
     /** Known issue #810: photos picked before Android closed the app and gone from the phone since. */
@@ -127,7 +127,7 @@ class PersonalSiteAuditCreateContentTest {
         rule.onNodeWithTag("personalAuditCreate.date.value", useUnmergedTree = true).assertTextEquals("11 Dec 2026")
         scrollTo("personalAuditCreate.photo.ph1.taken")
         rule.onNodeWithTag("personalAuditCreate.photo.ph1.taken").assertExists()
-        rule.onNodeWithText("Taken 11 Dec 2026").assertExists()
+        rule.onNodeWithText("Taken 11 Dec 2026, 14:05").assertExists()
         rule.onNodeWithTag("personalAuditCreate.photo.ph1.title.counter").assertExists()
     }
 

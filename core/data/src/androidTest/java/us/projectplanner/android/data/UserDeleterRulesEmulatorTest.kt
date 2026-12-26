@@ -164,12 +164,15 @@ class UserDeleterRulesEmulatorTest {
         val id = olly.text("id")!!
         assertTrue("there before", id in accounts())
         assertEquals("and their email is theirs", id, claim(olly))
+        // What the company kept of them while their own company was another one goes too (1.195.0).
+        rig().seed("organizations/${rig().org}/memberDetails", id, rigObj("mobileNumber" to "0712"))
 
         val result = delete(ada, olly)
         assertTrue("$result", result is UserDeleteResult.Deleted)
 
         assertFalse("the account is gone", id in accounts())
         assertNull("and its email is free again", claim(olly))
+        assertNull(rig().stored(bea.db, "organizations/${rig().org}/memberDetails/$id"))
         assertEquals("the row on Kim's email stays", listOf("olly-kim"), rows("operatives", "olly"))
         assertEquals(emptyList<String>(), rows("managers", "olly"))
         val members = rig().stored(bea.db, "organizations/${rig().org}")!!["members"] as JsonObject

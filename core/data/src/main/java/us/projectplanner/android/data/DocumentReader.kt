@@ -15,10 +15,11 @@ import kotlin.time.Duration.Companion.seconds
 sealed interface DocumentRead {
     data class Found(val data: Map<String, Any?>, val fromCache: Boolean) : DocumentRead
     data object Missing : DocumentRead
-    data class Failed(val error: Throwable) : DocumentRead {
-        /** The security rules said no, as opposed to no answer (no connection). */
-        val refused: Boolean get() = error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-    }
+    /** [refused]: the security rules said no, as opposed to no answer (no connection). */
+    data class Failed(
+        val error: Throwable,
+        val refused: Boolean = error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED,
+    ) : DocumentRead
 }
 
 /** Single-document reads, timed like iOS. Reading only: what a field means is the rulebook's job. */

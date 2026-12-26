@@ -7,12 +7,12 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.leaveDecisionQueue
+import us.projectplanner.android.rulebook.leaveDecisionList
 import us.projectplanner.android.rulebook.text
 
 /**
- * The leave waiting for this person's decision: `leaveDecisionQueue({ id, role }, requests, roster)`, in the rulebook's
- * order. Your own requests never wait for you (iOS `decidableRequests` drops `isOwnRequest`), so [own], the records
+ * The leave waiting for this person's decision: `leaveDecisionList({ id, role }, requests, roster)`, in the rulebook's
+ * order (1.196.0: the latest first day of leave on top). Your own requests never wait for you (iOS `decidableRequests` drops `isOwnRequest`), so [own], the records
  * `leaveRecordsForAccount` gave as yours, are left out first. The one place both Annual leave's Team page and the Tasks
  * hub ask. Null: no answer.
  */
@@ -22,7 +22,7 @@ internal suspend fun RulebookEngine.leaveWaitingFor(
     leave: List<JsonObject>,
     own: List<JsonObject>,
     users: List<JsonObject>,
-): List<JsonObject>? = leaveDecisionQueue(
+): List<JsonObject>? = leaveDecisionList(
     JsonObject(mapOf("id" to JsonPrimitive(uid), "role" to role)),
     leave.filter { record -> own.none { it.text("id") == record.text("id") } },
     users,

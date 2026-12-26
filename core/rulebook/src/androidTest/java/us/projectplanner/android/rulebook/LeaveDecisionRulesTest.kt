@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 
 /**
  * A manager's leave decisions against the real packed script (parity A62, A63; RULEBOOK §9 "Who decides"):
- * `parseHolidayDocuments` + `leaveDecisionQueue` (who decides which record) and `holidayDecisionWriteFields`. iOS: the
+ * `parseHolidayDocuments` + `leaveDecisionList` (who decides which record, and their order) and `holidayDecisionWriteFields`. iOS: the
  * `CanonicalBusinessEngine` wrappers of the same names.
  */
 @RunWith(AndroidJUnit4::class)
@@ -44,7 +44,7 @@ class LeaveDecisionRulesTest {
 
     private suspend fun waiting(id: String, level: String): List<String> {
         val records = engine.parseHolidays(stored, "Europe/London")!!
-        return engine.leaveDecisionQueue(viewer(id, level), records, roster)!!.map { "${it["id"]!!.jsonPrimitive.content}:${it["status"]!!.jsonPrimitive.content}" }
+        return engine.leaveDecisionList(viewer(id, level), records, roster)!!.map { "${it["id"]!!.jsonPrimitive.content}:${it["status"]!!.jsonPrimitive.content}" }
     }
 
     /**
@@ -53,8 +53,9 @@ class LeaveDecisionRulesTest {
      * reader's status says which of the two each is.
      */
     @Test fun theQueueKeepsRequestsAndCancellationsForTheirDecidersOnly() = runTest {
-        assertEquals(listOf("p:pending", "c:approved"), waiting("boss", "manager"))
-        assertEquals(listOf("p:pending", "c:approved"), waiting("ad", "admin"))
+        // 1.196.0: the latest first day of leave on top.
+        assertEquals(listOf("c:approved", "p:pending"), waiting("boss", "manager"))
+        assertEquals(listOf("c:approved", "p:pending"), waiting("ad", "admin"))
         // Another manager, and the requester themself: nothing.
         assertEquals(emptyList<String>(), waiting("other", "manager"))
         assertEquals(emptyList<String>(), waiting("u1", "operative"))

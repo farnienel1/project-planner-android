@@ -186,6 +186,26 @@ class WaitingChangesTest {
         assertEquals(null, toldFor(titled("works.my_list", "myList")))
     }
 
+    /** 1.195.0: their number in a company that is not their own is compared with that company's record of them, not their account. */
+    @Test fun aNumberKeptInAnotherCompanyIsComparedWithItsRecord() = runTest {
+        fun number(value: String) = JsonObject(mapOf("mobileNumber" to JsonPrimitive(value)))
+        val record = "organizations/o1/memberDetails/u1"
+        val account = JsonObject(number("0999") + ("homeOrganizationId" to JsonPrimitive("o2")))
+        sink.docs["users/u1"] = account
+        sink.onServer["users/u1"] = account
+        for ((there, reasons) in listOf("0700" to emptyList(), "0800" to listOf(OfflineSyncResultReason.CHANGED))) {
+            sink.docs[record] = number(there)
+            sink.written.clear()
+            val r = replayer()
+            store.enqueue(partialEntry(id = there, set = mapOf("mobileNumber" to "0712"), before = mapOf("mobileNumber" to "0700")))
+            r.putAside("u1", null)
+            r.replay("u1")
+            assertEquals(there, if (reasons.isEmpty()) listOf(record) else emptyList(), sink.written.map { it.first })
+            assertEquals(there, reasons, reasons().map { it.second })
+            assertTrue(there, store.everyEntry.value.isEmpty())
+        }
+    }
+
     /** Somebody else changed or deleted it meanwhile: their work stays, and the person is told. */
     @Test fun oneThatWasOvertakenIsNeverWritten() = runTest {
         for ((server, reason) in listOf(name("Theirs") to OfflineSyncResultReason.CHANGED, null to OfflineSyncResultReason.MISSING)) {

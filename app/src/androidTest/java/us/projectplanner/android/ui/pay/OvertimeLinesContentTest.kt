@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.pay
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -10,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,6 +21,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -45,7 +50,9 @@ import us.projectplanner.android.data.OvertimeSavedReport
 import us.projectplanner.android.data.OvertimeView
 import us.projectplanner.android.data.PayLoad
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.OvertimeEarlyWarning
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
+import us.projectplanner.android.rulebook.OvertimeReportCheck
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.SmallPhoneLargeFont
@@ -91,6 +98,8 @@ class OvertimeLinesContentTest {
         override fun withdraw(requestId: String) { calls += "withdraw:$requestId" }
         override fun returnRequest(requestId: String) { calls += "return:$requestId" }
         override fun generate() { calls += "generate" }
+        override fun generateAnyway() { calls += "generateAnyway" }
+        override fun dismissEarly() { calls += "dismissEarly" }
         override fun share(rows: JsonObject) { calls += "share:${(rows["total"] as JsonPrimitive).content}" }
     }
 
@@ -113,10 +122,13 @@ class OvertimeLinesContentTest {
 
     private val pendingCard = OvertimeRequestCard(json("id" to "r1"), "26 Nov – 25 Dec", listOf(OvertimeRequestLineItem(line, booking, true, false, "Changed to 17:00–18:30 at ×1.75: 2h → 1.5h")), emptyList(), title = "Overtime request · 26 Nov – 25 Dec")
 
+    private val unchecked = "We could not check whether bookings have changed since these reports were made. You can still download them."
+
     private fun minePage(lines: List<OvertimeLineItem> = listOf(item), pending: List<OvertimeRequestCard> = emptyList(), reports: List<OvertimeSavedReport> = emptyList()) = OvertimePage(
         personId = "u1", personName = "Pat Paye", visible = true, mine = true, rangeStart = "2026-11-26", rangeEnd = "2026-12-25",
         rangeTitle = "26 Nov – 25 Dec", lines = lines, totalText = "2h", totalLabel = "Total overtime", emptyMessage = "No overtime in this range.",
         pending = pending, reports = reports, reportsTitle = "Saved reports for this range",
+        reportChecking = "Checking for changes…", reportsUnchecked = unchecked,
     )
 
     private fun mine(
@@ -306,7 +318,7 @@ class OvertimeLinesContentTest {
     }
 
     @Test fun aSavedReportSharesItsPdfAndSaysWhenItIsOutOfDate() {
-        val report = OvertimeSavedReport("rep1", JsonObject(emptyMap()), json("total" to "Total 2h", "totalValue" to "2h"), outOfDate = true, generated = "saving…")
+        val report = OvertimeSavedReport("rep1", JsonObject(emptyMap()), json("total" to "Total 2h", "totalValue" to "2h"), OvertimeReportCheck.OutOfDate, generated = "saving…")
         val calls = show(mine(page = minePage(reports = listOf(report))))
         scrollTo("overtime.report.rep1")
         rule.onNodeWithText("SAVED REPORTS FOR THIS RANGE").assertIsDisplayed()
@@ -315,6 +327,89 @@ class OvertimeLinesContentTest {
         rule.onNodeWithTag("overtime.report.outOfDate", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("overtime.report.rep1").assert(hasRole(Role.Button)).performClick()
         assertEquals(listOf("share:Total 2h"), calls.calls)
+    }
+
+    /** 1.194.2: while the bookings are read the PDF waits and says so; one that could not be checked is shared as before, with a sentence above. */
+    @Test fun aSavedReportIsSharedOnceItWasCheckedOnEveryPhone() {
+        val calls = Recorder()
+        fun page(check: OvertimeReportCheck) = mine(page = minePage(reports = listOf(
+            OvertimeSavedReport("rep1", JsonObject(emptyMap()), json("total" to "Total 2h", "totalValue" to "2h"), check, generated = "8 Dec 2026, 10:00"),
+        )))
+        var ui by mutableStateOf(page(OvertimeReportCheck.Checking))
+        fun subtitle(words: String) = rule.onNodeWithTag("overtime.report.rep1.subtitle", useUnmergedTree = true).assertTextEquals(words).assertTextNotCut()
+        rule.showUnderEachCondition(content = { OvertimeWorkContent(ui, calls, onBack = {}) }) {
+            calls.calls.clear()
+            ui = page(OvertimeReportCheck.Checking)
+            scrollTo("overtime.report.rep1")
+            subtitle("8 Dec 2026, 10:00 · Checking for changes…")
+            rule.onNodeWithTag("overtime.report.rep1").assertIsNotEnabled().performClick()
+            assertTrue("$it", calls.calls.isEmpty())
+            for (check in listOf(OvertimeReportCheck.UpToDate, OvertimeReportCheck.Unread)) {
+                ui = page(check)
+                scrollTo("overtime.report.rep1")
+                subtitle("8 Dec 2026, 10:00 · Share PDF")
+                rule.onNodeWithTag("overtime.report.rep1").performClick()
+                rule.onNodeWithTag("overtime.report.outOfDate", useUnmergedTree = true).assertDoesNotExist()
+            }
+            assertEquals("$it", listOf("share:Total 2h", "share:Total 2h"), calls.calls)
+            scrollTo("overtime.reports.unchecked")
+            rule.onNodeWithTag("overtime.reports.unchecked").assertUsable().assertTextEquals(unchecked).assertTextNotCut()
+        }
+    }
+
+    /** 1.194.2: "This period hasn't ended yet", in the rulebook's words, both buttons in reach on every phone. */
+    @Test fun aReportOfAPeriodThatRunsAsksFirstOnEveryPhone() {
+        val calls = Recorder()
+        val early = OvertimeEarlyWarning("This period hasn't ended yet", "It runs to Fri 25 Dec. Overtime worked or changed after now won't be in this report.", "Generate anyway", "Cancel")
+        rule.showUnderEachCondition(content = { OvertimeWorkContent(mine().copy(early = early), calls, onBack = {}) }) {
+            calls.calls.clear()
+            rule.onNodeWithText(early.title).assertIsDisplayed().assertTextNotCut()
+            rule.onNodeWithText(early.message).assertIsDisplayed().assertTextNotCut()
+            rule.onNodeWithTag("overtime.early.cancel").assertUsable().assertTextEquals("Cancel").performClick()
+            rule.onNodeWithTag("overtime.early.confirm").assertUsable().assertTextEquals("Generate anyway").performClick()
+            assertEquals("$it", listOf("dismissEarly", "generateAnyway"), calls.calls)
+        }
+    }
+
+    /** While the question is open the signal goes, a line has to be marked again, or something is being saved: Cancel only. */
+    @Test fun generateAnywayIsOffWhenGenerateWouldBe() {
+        val early = OvertimeEarlyWarning("This period hasn't ended yet", "It runs on.", "Generate anyway", "Cancel")
+        val asked = mine().copy(early = early)
+        var ui by mutableStateOf(asked)
+        rule.setContent { OvertimeWorkContent(ui, Recorder(), onBack = {}) }
+        rule.onNodeWithTag("overtime.early.confirm").assertIsEnabled()
+        val off = listOf(
+            asked.copy(gates = OvertimeOfflineAction.ALL.associateWith { ActionGate.Disabled("You're offline.") }), asked.copy(busy = true),
+            mine(generate = OvertimeReadiness(false, "Mark every line first.")).copy(early = early),
+        )
+        for (held in off) {
+            ui = held
+            rule.onNodeWithTag("overtime.early.confirm").assertIsNotEnabled()
+            rule.onNodeWithTag("overtime.early.cancel").assertIsEnabled()
+        }
+        ui = mine()
+        rule.onNodeWithTag("overtime.early.confirm").assertDoesNotExist()
+    }
+
+    /** 1.194.2: overtime before and after the working day is two lines under one booking, with one figure and one ✓ ✕ ⚙. */
+    @Test fun overtimeBeforeAndAfterTheWorkingDayIsListedOnEveryPhone() {
+        val parts = listOf("06:15–07:00 · 0.75h × 1.5 = 1.13h", "16:00–20:00 · 4h × 1.5 = 6h")
+        val asked = pendingCard.copy(lines = listOf(pendingCard.lines.single().copy(parts = parts)))
+        val ui = review(canDecide = true)
+        val card = ui.view!!.cards.single()
+        val both = ui.copy(view = OvertimeView(
+            listOf(lineView.copy(item = item.copy(parts = parts))), null, null, listOf(card.copy(card = asked, lines = listOf(card.lines.single().copy(item = asked.lines.single())))),
+        ))
+        rule.showUnderEachCondition(content = { OvertimeWorkContent(both, Recorder(), onBack = {}) }) {
+            for (row in listOf("overtime.line.b1", "overtime.review.b1")) {
+                parts.forEachIndexed { i, part ->
+                    scrollTo("$row.part.$i")
+                    rule.onNodeWithTag("$row.part.$i").assertUsable().assertTextEquals(part).assertTextNotCut()
+                }
+                rule.onNodeWithTag("$row.part.2").assertDoesNotExist()
+            }
+            rule.onAllNodesWithTag("overtime.review.b1.tick").assertCountEquals(1)
+        }
     }
 
     // MARK: - A line manager's review

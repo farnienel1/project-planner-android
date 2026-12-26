@@ -259,11 +259,15 @@ class OvertimeWhoChoicesWrappersTest {
             ),
         )
         val before = """{"clockHours":2.5,"multiplier":1.5,"breakHours":0,"overtimeHours":3.75,"text":"2.5h × 1.5 = 3.75h","dayWindow":"07:30–16:00",
-            "organizationMultiplier":1.5,"customMultiplier":null}"""
+            "organizationMultiplier":1.5,"customMultiplier":null,"parts":[
+            {"start":"07:00","end":"07:30","clockHours":0.5,"breakHours":0,"overtimeHours":0.75,"text":"0.5h × 1.5 = 0.75h"},
+            {"start":"16:00","end":"18:00","clockHours":2,"breakHours":0,"overtimeHours":3,"text":"2h × 1.5 = 3h"}]}"""
         assertEquals(
             objOf(
                 """{"before":$before,"after":{"clockHours":1.5,"multiplier":2,"breakHours":0,"overtimeHours":3,"text":"1.5h × 2 = 3h","dayWindow":"07:30–16:00",
-                    "organizationMultiplier":1.5,"customMultiplier":2},"beforeText":"2.5h × 1.5 = 3.75h","afterText":"1.5h × 2 = 3h","changed":true,"error":null}""",
+                    "organizationMultiplier":1.5,"customMultiplier":2,"parts":[
+                    {"start":"07:00","end":"07:30","clockHours":0.5,"breakHours":0,"overtimeHours":1,"text":"0.5h × 2 = 1h"},
+                    {"start":"16:00","end":"17:00","clockHours":1,"breakHours":0,"overtimeHours":2,"text":"1h × 2 = 2h"}]},"beforeText":"2.5h × 1.5 = 3.75h","afterText":"1.5h × 2 = 3h","changed":true,"error":null}""",
             ),
             cog(b1, "07:00", "17:00", 2.0),
         )

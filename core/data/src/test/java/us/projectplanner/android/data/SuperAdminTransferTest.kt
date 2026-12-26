@@ -268,8 +268,31 @@ class SuperAdminTransferTest {
             assertEquals(missing, SuperAdminTransferResult.RulesUnavailable, s.to("b1"))
             assertTrue(missing, s.nothingWritten)
         }
+    }
+
+    /** 1.196.0: the rule answers null when it refuses, a ghost for one: that is said, and it is not "no answer". */
+    @Test fun whatTheRuleRefusesIsNotWrittenAndSaysSo() = runTest {
         val refused = Setup(rules + ("superAdminTransferWrites" to { _ -> JsonNull }))
-        assertEquals(SuperAdminTransferResult.RulesUnavailable, refused.to("b1"))
+        assertEquals(SuperAdminTransferResult.Refused, refused.to("b1"))
+        assertTrue(refused.nothingWritten)
+        assertEquals("nobody's record changed", "a1", refused.sink.docs["organizations/org1"]!!.text("creatorUserId"))
+    }
+
+    /** 1.196.0: both rules are told who is a ghost, on the rows the list is made from and on the stored rows the writes are. */
+    @Test fun theRulesAreToldWhoIsAGhost() = runTest {
+        val gus = json("""{"id":"g1","email":"g@x.test","organizationId":"org1","displayName":"Gus Ghost","ghost":true}""")
+        val listedOf = mutableListOf<JsonArray>()
+        val notGhosts = rules + ("superAdminSuccessors" to { a: JsonArray ->
+            listedOf += a[0].jsonArray
+            JsonArray(a[0].jsonArray.filter { it.jsonObject["id"] != a[1] && it.jsonObject["ghost"] != JsonPrimitive(true) })
+        })
+        val s = Setup(notGhosts, Reads(organization, ServerRead.Found(listOf(stored(ada), stored(bea), stored(gus)))))
+        assertEquals("a ghost is not one of them", SuperAdminTransferResult.NoLongerASuccessor, s.to("g1"))
+        assertTrue(s.nothingWritten)
+        assertEquals(SuperAdminTransferResult.Changed, s.to("b1"))
+        for (rows in listedOf + listOf(s.inputs.last()["roster"]!!.jsonArray)) {
+            assertEquals(JsonPrimitive(true), rows.map { it.jsonObject }.first { it.text("id") == "g1" }["ghost"])
+        }
     }
 
     @Test fun theServersRefusalIsSaid() = runTest {
@@ -289,6 +312,18 @@ class SuperAdminTransferTest {
         assertEquals(null, superAdminOffer(engine, ada, ada, "b1", listOf(ada, bea), "org1")!!.change)
         assertEquals("no answer", null, superAdminOffer(CannedEngine(rules - "canChangeSuperAdmin"), ada, ada, "a1", listOf(ada, bea), "org1"))
         assertEquals("nobody is offered without the question", null, superAdminOffer(CannedEngine(rules - "superAdminChangeQuestion"), ada, ada, "a1", listOf(ada, bea), "org1"))
+        // Members who can be made an administrator are asked for only by Delete my account.
+        val cal = json("""{"id":"c1","email":"c@x.test","organizationId":"org1","displayName":"Cal Crew"}""")
+        val members = rules + ("superAdminSuccessors" to { _: JsonArray -> JsonArray(listOf(bea)) }) +
+            ("superAdminPromotable" to { a: JsonArray -> JsonArray(a[0].jsonArray.filter { it.jsonObject["id"] == cal["id"] && a[1] == ada["id"] && a[2].jsonObject["organizationId"] == cal["organizationId"] }) }) +
+            ("superAdminChangeQuestion" to { a: JsonArray -> asking(JsonPrimitive("${a[0].jsonObject.text("displayName")} ${a.getOrNull(1)}")) })
+        val both = superAdminOffer(CannedEngine(members), ada, ada, "a1", listOf(ada, bea, cal), "org1", withMembers = true)!!.change!!
+        assertEquals(listOf(SuperAdminSuccessor("b1", "Bea Boss", "b@x.test", SuperAdminQuestion("TITLE", "Bea Boss null", "NO", "YES"))), both.successors)
+        assertEquals(
+            listOf(SuperAdminSuccessor("c1", "Cal Crew", "c@x.test", SuperAdminQuestion("TITLE", """Cal Crew {"makeAdmin":true}""", "NO", "YES"), makeAdmin = true)), both.promotable,
+        )
+        assertEquals("not asked elsewhere", emptyList<SuperAdminSuccessor>(), superAdminOffer(CannedEngine(members), ada, ada, "a1", listOf(ada, bea, cal), "org1")!!.change!!.promotable)
+        assertEquals("no answer", null, superAdminOffer(CannedEngine(members - "superAdminPromotable"), ada, ada, "a1", listOf(ada, bea, cal), "org1", withMembers = true))
         // An administrator here whose account is another company's is not among them (1.179.0, P796).
         val visitor = JsonObject(bea + ("organizationId" to JsonPrimitive("org2")))
         assertEquals(SuperAdminChange(emptyList(), "NOBODY", "SUBTITLE"), superAdminOffer(engine, ada, ada, "a1", listOf(ada, visitor), "org1")!!.change)

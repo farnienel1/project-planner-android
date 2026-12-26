@@ -118,6 +118,8 @@ class HealthSafetyUploadController(
     private val discard: (UploadSource) -> Unit = { it.file.delete() },
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase(Locale.ROOT) },
+    /** Runs the upload and its save: one that outlives the page ([pageGone]). */
+    private val sendScope: CoroutineScope = scope,
 ) {
     /** What the page asks of `HealthSafetyUploads` for its job. */
     interface Uploads {
@@ -140,6 +142,9 @@ class HealthSafetyUploadController(
     val outcome: StateFlow<HsUploadEnd?> = _outcome
 
     private var saveJob: Job? = null
+
+    /** The page is gone for good ([pageGone]): nobody tries the open form again. */
+    private var gone = false
 
     private data class Fixed(val hint: String, val trades: List<StaffTradeType>, val categories: List<StaffTradeType> = emptyList(), val issuableLabel: String = "")
 
@@ -262,14 +267,14 @@ class HealthSafetyUploadController(
         val form = _form.value ?: return
         val page = (page.value as? PageState.Ready)?.value ?: return
         if (!form.complete || !_saving.compareAndSet(expect = false, update = true)) return
-        saveJob = scope.launch {
+        saveJob = sendScope.launch {
             try {
                 val outcome = uploads.save(document(form, page), form.file)
                 val stored = outcome == HsUploadOutcome.Saved || outcome == HsUploadOutcome.AlreadySaved
                 // Cancelled too late to stop the save: only what may be stored is told, never "not saved".
                 val closed = _form.value?.id != form.id
                 if (stored) _form.update { open -> open?.takeIf { it.id != form.id } }
-                if (stored || closed) form.file?.let(discard)
+                if (stored || closed || gone) form.file?.let(discard)
                 if (closed && !stored && outcome != HsUploadOutcome.Unconfirmed) return@launch
                 onOutcome(outcome)
                 if (closed || outcome != HsUploadOutcome.Saved) _outcome.value = HsUploadEnd(form.kind, outcome, closed)
@@ -305,6 +310,15 @@ class HealthSafetyUploadController(
         val form = _form.value ?: return
         _form.value = null
         if (_saving.value) saveJob?.cancel() else form.file?.let(discard)
+    }
+
+    /**
+     * The page is gone, perhaps because another of the person's companies opened: what is being saved goes on to its end for the
+     * job it was opened on (iOS `addUploadedTalk`, whose `Task` carries on; known issue #1392), and nothing more is said of it.
+     */
+    fun pageGone() {
+        gone = true
+        if (!_saving.value) close()
     }
 
     fun dismissOutcome() {

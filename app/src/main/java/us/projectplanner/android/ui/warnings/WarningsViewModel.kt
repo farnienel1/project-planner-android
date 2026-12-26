@@ -57,9 +57,12 @@ import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.WarningsLoadingCopy
 import us.projectplanner.android.rulebook.canViewStaffWarnings
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.taskViewerRole
+import us.projectplanner.android.rulebook.warningsLoadingCopy
+import us.projectplanner.android.rulebook.warningsWeakSignalSeconds
 import us.projectplanner.android.ui.schedule.PageVisit
 import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.schedule.askedWhileShown
@@ -180,6 +183,7 @@ class WarningsViewModel @Inject constructor(
                 WarningsRefreshModel.Scan(scanned.filter { it?.first === next }.mapNotNull { it?.second }, next::scanDays)
             }
         },
+        waitSeconds = engine::warningsWeakSignalSeconds,
         say = { kind, updated -> _message.value = messageOf(kind).copy(updated = updated, ofRefresh = true) },
     )
 
@@ -188,8 +192,12 @@ class WarningsViewModel @Inject constructor(
     internal var session: Session? = null
     private val visits = PageVisit(viewModelScope)
 
-    /** The last list shown, for the actions (they act on what the person saw). */
-    @Volatile private var shown: WarningsState.Ready? = null
+    /** The last list shown, for the actions (they act on what the person saw) and for the note over it. */
+    private val onScreen = MutableStateFlow<WarningsState.Ready?>(null)
+    private var shown: WarningsState.Ready? by onScreen::value
+
+    /** `WARNINGS_LOADING_COPY`. */
+    private val loadingWords = MutableStateFlow<WarningsLoadingCopy?>(null)
 
     /** The clash bookings whose delete is running: a second tap does nothing. */
     private val deleting = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -268,6 +276,18 @@ class WarningsViewModel @Inject constructor(
         data.flatMapLatest { d -> d?.scanWindow()?.filterNotNull() ?: emptyFlow() }.askedWhileShown<WarningsUi> { need },
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WarningsUi.Loading)
 
+    /** The words while the scan has not finished, and the note about it ([WarningsWaitNotes]); a refresh starts the wait anew. */
+    val waiting: StateFlow<WarningsWaiting> = combine(
+        loadingWords,
+        data.flatMapLatest { d ->
+            val zone = session?.timeZone
+            if (d == null || zone == null) flowOf(null)
+            else WarningsWaitNotes(engine, zone).of(
+                combine(scanned, onScreen, connectivity.isOnline, refreshing) { scan, list, online, busy -> WarningsWait.of(scan?.takeIf { it.first === d }?.second, list, online, busy) },
+            )
+        },
+    ) { words, note -> WarningsWaiting(words, note) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WarningsWaiting())
+
     /** The list with what its buttons may open or delete, asked again when the accounts change. */
     private fun linked(data: WarningsData, direction: String): Flow<Pair<WarningsState, WarningLinks>> = combine(
         data.clashes(direction, connectivity.isOnline, cards = true)
@@ -303,6 +323,7 @@ class WarningsViewModel @Inject constructor(
         this.session = session
         val scope = visits.scope
         scope.launch {
+            if (loadingWords.value == null) loadingWords.value = askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) { engine.warningsLoadingCopy() }
             val may = askUntilAnswered({ gate.value = Gate.Unanswered }, shared.listener.retryAsks) {
                 engine.taskViewerRole(session.userDocument)?.let { engine.canViewStaffWarnings(it) }
             }

@@ -73,8 +73,13 @@ class BookingLeaveGateTest {
         }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
 
-        private fun answer(function: String, args: JsonArray): RuleAnswer {
+        private fun answer(function: String, given: JsonArray): RuleAnswer {
             asked += function
+            // The fold was recorded before every person was sent with the roster's marks (26 Dec), which decide nothing between
+            // these people: each must say both, and the recorded call is found without them.
+            val args = if (function != "rosterPeople") given else JsonArray(given.map { users ->
+                JsonArray(users.jsonArray.map { it.jsonObject }.onEach { check("admin" in it && "listed" in it) { "$it" } }.map { JsonObject(it - "admin" - "listed") })
+            })
             if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
             more[function]?.let { return RuleAnswer.Value(it(args)) }
             val hit = objects("calls").firstOrNull { it["function"]!!.jsonPrimitive.content == function && it["args"] == args }

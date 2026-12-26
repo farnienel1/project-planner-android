@@ -5,6 +5,7 @@ import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -31,6 +32,7 @@ import java.util.UUID
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,7 +61,6 @@ import us.projectplanner.android.data.MyProfileFiguresState
 import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
-import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
@@ -73,9 +74,11 @@ import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.CardDivider
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.InitialsAvatar
 import us.projectplanner.android.ui.settings.RemotePhoto
 import us.projectplanner.android.ui.settings.SettingsCard
+import us.projectplanner.android.ui.settings.SettingsSectionTitle
 import us.projectplanner.android.ui.settings.SettingsFooter
 import us.projectplanner.android.ui.settings.ValueRow
 import us.projectplanner.android.ui.settings.accountData
@@ -289,11 +292,11 @@ class MyProfileViewModel internal constructor(
                 val p = (profile.value as? AccountLoad.Ready)?.value ?: shown
                 if (start.mobileDirty(p)) {
                     val next = start.mobileShown(p).trim()
-                    val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile) {
+                    val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile, shownMobile = p.mobileSaved) {
                         // Pending sync, and the server confirms it later: the same copy then (known issue #47).
                         val row = p.linkedRow ?: return@saveMobileNumber
                         lateCopies.launch {
-                            val note = rowCopier.copyOwnMobile(s, row, next).rowCopyNote() ?: return@launch
+                            val note = rowCopier.copyOwnMobile(s, row, next, previousMobile = p.mobileSaved).rowCopyNote() ?: return@launch
                             if (generation == discards) editState.update { it.copy(mobileNote = note) }
                         }
                     }
@@ -306,7 +309,7 @@ class MyProfileViewModel internal constructor(
                         // A Ready profile has always read the organisation's users (`AccountData.profile` waits for
                         // them), so `linkedRow` is null only when the rulebook could not parse them: no copy is made and
                         // the line says the rules could not be read. "No row of theirs" is the copier's own outcome.
-                        val copy = p.linkedRow?.let { rowCopier.copyOwnMobile(s, it, next) } ?: LinkedRowCopyResult.RulesUnavailable
+                        val copy = p.linkedRow?.let { rowCopier.copyOwnMobile(s, it, next, previousMobile = p.mobileSaved) } ?: LinkedRowCopyResult.RulesUnavailable
                         copy.rowCopyNote()?.let { mobileNote = it }
                     }
                     if (result.kept()) {
@@ -522,13 +525,13 @@ private fun ProfilePage(
     ) {
         stateItems(profile.asPageState(), "settingsProfileDetail") { p ->
             val name = p.displayName ?: p.email?.substringBefore('@')?.replaceFirstChar { it.uppercase() } ?: ""
-            item { GroupTitle(stringResource(R.string.profile_section_image)) }
+            item { SettingsSectionTitle(stringResource(R.string.profile_section_image), top = 30.dp) }
             item {
                 SettingsCard {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         RemotePhoto(p.photoUrl, 52.dp, Modifier.testTag("settingsProfileDetail.photo")) { InitialsAvatar(name, 52.dp) }
                         Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.profile_photo), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
                             Text(stringResource(R.string.profile_photo_caption), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                         }
@@ -560,7 +563,8 @@ private fun ProfilePage(
                         ValueRow(stringResource(R.string.profile_email), it, "settingsProfileDetail.email")
                     }
                     CardDivider()
-                    MobileRow(edit.mobileShown(p), enabled = !edit.saving, onChange = actions.onMobile)
+                    // In a company that is not their own, its number of them (1.195.0): nothing is typed over one not read.
+                    MobileRow(edit.mobileShown(p), enabled = !edit.saving && p.detailsRead, none = p.mobileNoneText, onChange = actions.onMobile)
                     edit.mobileNote?.let { NoteLine(it, mobile = true, tag = "settingsProfileDetail.mobileNumberMessage") }
                     CardDivider()
                     if (p.organizationName != null) {
@@ -597,7 +601,7 @@ private fun ProfilePage(
             // iOS `SettingsProfileDetailView`: "Your figures" after the details, before the billing details.
             item { MyProfileFiguresCard(figures, actions.onFigure, actions.onRetryFigures) }
             if (p.billingVisible) {
-                item { GroupTitle(stringResource(R.string.profile_section_billing)) }
+                item { SettingsSectionTitle(stringResource(R.string.profile_section_billing)) }
                 item {
                     SettingsCard {
                         // Web My Profile's words and rule: not read is not "none saved", so there is nothing to type over.
@@ -606,7 +610,7 @@ private fun ProfilePage(
                                 stringResource(R.string.profile_billing_not_loaded),
                                 style = SettingsText.Caption,
                                 color = PPInk.Ink2,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).testTag("settingsProfileDetail.billingNotLoaded"),
+                                modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 12.dp).testTag("settingsProfileDetail.billingNotLoaded"),
                             )
                         } else {
                             SensitiveEditor(
@@ -649,7 +653,7 @@ private fun ProfilePage(
 @Composable
 private fun PayNotRead(message: String, onRetry: () -> Unit) {
     // Retry goes under the words, as on Edit user: beside them, the largest text on a small phone would split a word.
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = SettingsCardInset, end = SettingsCardInset, top = 12.dp)) {
         Text(message, style = SettingsText.Caption, color = PPInk.Ink2, modifier = Modifier.testTag("settingsProfileDetail.payNotRead"))
         TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp).testTag("settingsProfileDetail.payNotRead.retry")) {
             Text(stringResource(R.string.pay_retry))
@@ -659,13 +663,12 @@ private fun PayNotRead(message: String, onRetry: () -> Unit) {
 
 /** iOS `mobileRow`: "Mobile number" with the number editable at the end of the row. */
 @Composable
-private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.profile_mobile), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+private fun MobileRow(value: String, enabled: Boolean, none: String?, onChange: (String) -> Unit) {
+    val label = @Composable { Text(stringResource(R.string.profile_mobile), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink) }
+    val number = @Composable { modifier: Modifier ->
+        Box(modifier, contentAlignment = Alignment.CenterEnd) {
             if (value.isEmpty()) {
-                Text(stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End)
+                Text(none ?: stringResource(R.string.profile_mobile_hint), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.End)
             }
             BasicTextField(
                 value = value,
@@ -679,6 +682,15 @@ private fun MobileRow(value: String, enabled: Boolean, onChange: (String) -> Uni
                 modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.profile_mobile), value).testTag("settingsProfileDetail.mobileNumber"),
             )
         }
+    }
+    // "Not loaded" beside the label would be split in the middle of a word with the largest text on a small phone.
+    if (none != null && LocalDensity.current.fontScale > 1.3f) Column(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp)) {
+        label()
+        number(Modifier.fillMaxWidth())
+    } else Row(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        label()
+        Spacer(Modifier.width(12.dp))
+        number(Modifier.weight(1f))
     }
 }
 
@@ -702,7 +714,7 @@ internal fun SensitiveEditor(
 ) {
     var revealed by rememberSaveable(tag) { mutableStateOf(false) }
     val typed = rememberTypedText(draft.typed)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = SettingsCardInset, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = SettingsText.Caption2, color = PPInk.Ink2, modifier = Modifier.weight(1f))
             if (saved.isNotEmpty() && !draft.removed) {
@@ -761,30 +773,30 @@ private fun SmallLink(text: String, colour: Color, tag: String, enabled: Boolean
 @Composable
 private fun NoteLine(note: ProfileNote, mobile: Boolean, tag: String) {
     when (note) {
-        ProfileNote.Saved -> SaveNoteLine(stringResource(if (mobile) R.string.profile_mobile_saved else R.string.profile_billing_saved), ok = true, tag = tag)
-        is ProfileNote.PendingSync -> SaveNoteLine(note.label, ok = true, tag = tag)
-        ProfileNote.SavedOffline -> SaveNoteLine(stringResource(R.string.profile_saved_offline), ok = true, tag = tag)
-        is ProfileNote.TooLong -> SaveNoteLine(stringResource(R.string.profile_billing_too_long, note.max), ok = false, tag = tag)
-        ProfileNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
+        ProfileNote.Saved -> SaveNoteLine(stringResource(if (mobile) R.string.profile_mobile_saved else R.string.profile_billing_saved), ok = true, tag = tag, side = SettingsCardInset)
+        is ProfileNote.PendingSync -> SaveNoteLine(note.label, ok = true, tag = tag, side = SettingsCardInset)
+        ProfileNote.SavedOffline -> SaveNoteLine(stringResource(R.string.profile_saved_offline), ok = true, tag = tag, side = SettingsCardInset)
+        is ProfileNote.TooLong -> SaveNoteLine(stringResource(R.string.profile_billing_too_long, note.max), ok = false, tag = tag, side = SettingsCardInset)
+        ProfileNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag, side = SettingsCardInset)
         is ProfileNote.NotKept -> SaveNoteLine(
             stringResource(if (note.vat && note.utr) R.string.profile_billing_not_kept_both else if (note.vat) R.string.profile_billing_not_kept_vat else R.string.profile_billing_not_kept_utr),
             ok = false,
-            tag = tag,
+            tag = tag, side = SettingsCardInset,
         )
         is ProfileNote.RowCopyFailed -> SaveNoteLine(
             stringResource(R.string.profile_row_copy_failed, note.reason ?: stringResource(R.string.profile_row_copy_no_rules)),
             ok = false,
-            tag = tag,
+            tag = tag, side = SettingsCardInset,
         )
         is ProfileNote.Failed -> SaveNoteLine(
             stringResource(if (mobile) R.string.profile_mobile_not_saved else R.string.profile_billing_not_saved, note.message),
             ok = false,
-            tag = tag,
+            tag = tag, side = SettingsCardInset,
         )
         is ProfileNote.Refused -> SaveNoteLine(
             stringResource(if (mobile) R.string.profile_mobile_not_saved_plain else R.string.profile_billing_not_saved_plain),
             ok = false,
-            tag = tag,
+            tag = tag, side = SettingsCardInset,
         )
     }
 }

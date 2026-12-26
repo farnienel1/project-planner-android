@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.orgsettings
 
 import us.projectplanner.android.data.SheetDeadlineEdit
 import us.projectplanner.android.data.SheetDeadlineRow
+import us.projectplanner.android.rulebook.CompanyLogoCopy
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PaymentRunCoverage
 import us.projectplanner.android.ui.feedback.Feedback
@@ -67,6 +68,9 @@ sealed interface LogoProblem {
     /** The picked file could not be copied or read. */
     data object Unreadable : LogoProblem
 
+    /** The photo was opened and the phone cannot draw it (`COMPANY_LOGO_COPY.previewFailed`). */
+    data object NotDrawn : LogoProblem
+
     /** No rulebook answer. */
     data object RulesUnavailable : LogoProblem
 }
@@ -123,8 +127,10 @@ data class OrgEditState(
     /** True while a picked logo is copied, redrawn and checked: Save waits for it. */
     val logoChecking: Boolean = false,
     val logoProblem: LogoProblem? = null,
-    /** The logo card's footer, `uploadAllowedHint('company_logo')`; null until (or without) an answer. */
-    val logoHint: String? = null,
+    /** The logo card's words, `COMPANY_LOGO_COPY`; null until (or without) an answer. */
+    val logoWords: CompanyLogoCopy? = null,
+    /** [logoWords] were asked for and did not come. */
+    val logoWordsUnanswered: Boolean = false,
     val currency: String? = null,
     val currencies: List<CurrencyChoice>? = null,
     val hours: JsonObject? = null,
@@ -227,12 +233,13 @@ class OrgSettingsEditController(
             val may = saves.mayEdit(session)
             val currencies = saves.currencyChoices()
             val payChoices = saves.payRunChoices()
-            val logoHint = saves.logoHint()
+            val logoWords = saves.logoCopy()
             val cutOffTimes = saves.cutOffTimes()
             mutable.update {
                 it.copy(
                     mayEdit = may ?: it.mayEdit, currencies = currencies ?: it.currencies, payChoices = payChoices ?: it.payChoices,
-                    logoHint = logoHint ?: it.logoHint, cutOffTimes = cutOffTimes ?: it.cutOffTimes,
+                    logoWords = logoWords ?: it.logoWords, logoWordsUnanswered = logoWords == null && it.logoWords == null,
+                    cutOffTimes = cutOffTimes ?: it.cutOffTimes,
                 )
             }
         }
@@ -272,7 +279,7 @@ class OrgSettingsEditController(
         mutable.update {
             val waiting = it.notes.filterValues { note -> note is OrgNote.WaitingForServer }
             OrgEditState(
-                mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices, logoHint = it.logoHint, cutOffTimes = it.cutOffTimes,
+                mayEdit = it.mayEdit, gates = it.gates, currencies = it.currencies, payChoices = it.payChoices, logoWords = it.logoWords, logoWordsUnanswered = it.logoWordsUnanswered, cutOffTimes = it.cutOffTimes,
                 saving = if (waiting.isEmpty()) null else it.saving, notes = waiting, hoursSaves = it.hoursSaves,
             )
         }
@@ -431,7 +438,7 @@ class OrgSettingsEditController(
             when (val r = logoRedraw.redraw(picked.file, ready.sourceType, ready.maxBytes)) {
                 is LogoRedrawResult.Ready -> r.source.also { made += it.file }
                 LogoRedrawResult.TooLarge -> return problem(saves.logoTooLarge()?.let { LogoProblem.Words(it) } ?: LogoProblem.RulesUnavailable)
-                LogoRedrawResult.Failed -> return problem(LogoProblem.Unreadable)
+                LogoRedrawResult.Failed -> return problem(LogoProblem.NotDrawn)
             }
         }
         return when (val checked = saves.checkLogo(source)) {
@@ -446,6 +453,14 @@ class OrgSettingsEditController(
         pickJob?.cancel()
         logoJob?.cancel()
         (mutable.value.logo as? CompanyLogoChange.Upload)?.source?.file?.delete()
+    }
+
+    /** Clear selection (web): the picked file goes and the saved logo is back, with nothing of it left to save. */
+    fun clearPickedLogo() {
+        val picked = mutable.value.logo as? CompanyLogoChange.Upload ?: return
+        if (mutable.value.saving != null) return
+        picked.source.file.delete()
+        mutable.update { it.copy(logo = null, logoProblem = null, notes = it.notes - OrgSettingsSave.Company) }
     }
 
     /** Remove logo (iOS: the picks are dropped and `logoRemoved`), saved with Save. */
@@ -540,7 +555,7 @@ class OrgSettingsEditController(
         val s = session ?: return
         val now = mutable.value
         if (now.hoursUnanswered || now.hoursPreview?.let { it.countsAs.size < WEEKEND_DAYS } == true) refreshHoursPreview()
-        if (now.mayEdit == null || now.payChoices == null || now.currencies == null || now.cutOffTimes == null) askChoices(s)
+        if (now.mayEdit == null || now.payChoices == null || now.currencies == null || now.cutOffTimes == null || now.logoWords == null) askChoices(s)
         if (now.payRunGlance == PayRunGlance.RulesUnavailable || now.payRunCheck == PayRunCheck.RulesUnavailable ||
             now.payRunStrip == PayRunStrip.RulesUnavailable || now.deadlines?.let { it.value == null } == true) refreshReminder()
         if (now.gates.values.any { it == ActionGate.RulesUnavailable }) scope.launch { askGates(saves.online.value) }

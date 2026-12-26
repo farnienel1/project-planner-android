@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -40,6 +41,7 @@ class MyProfileFiguresBuilderTest {
         windows: List<DownloadStart.From?> = listOf(DownloadStart.From(null), DownloadStart.From(null)),
         downloadUnanswered: Boolean = false,
         mondayAsked: Boolean = true,
+        details: MemberDetailsRead? = null,
     ) = MyProfileFiguresInputs(
         storedUser = obj("email" to "ann@test.example"),
         organization = organization,
@@ -57,9 +59,24 @@ class MyProfileFiguresBuilderTest {
         bookingWindows = windows,
         downloadUnanswered = downloadUnanswered,
         mondayAsked = mondayAsked,
+        details = details,
     )
 
     private fun builder(engine: RulebookEngine) = MyProfileFiguresBuilder(engine, session) { now }
+
+    /** In a company that is not their own: no figures before its leave settings of them are read, then by those and the type it chose. */
+    @Test fun inAnotherCompanyNoFiguresBeforeItsOwnSettingsAreRead() = runTest {
+        fun away(details: MemberDetailsRead) = inputs(employment = LeaveEmploymentRead.PayRecord(null, read = true, privatePay = false), details = details)
+        val engine = CannedFiguresEngine()
+        val visiting = Session("u1", "ann@test.example", "org-1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), obj("organizationId" to "org-1", "homeOrganizationId" to "org-2"))
+        val here = MyProfileFiguresBuilder(engine, visiting) { now }
+        assertEquals(MyProfileFiguresState.Loading, here.build(away(MemberDetailsRead.Loading)).state)
+        assertEquals(MyProfileFiguresState.NotShown, here.build(away(MemberDetailsRead.Failed)).state)
+        assertTrue("myProfileSummary" !in engine.asked)
+        assertTrue(here.build(away(MemberDetailsRead.Loaded)).state is MyProfileFiguresState.Ready)
+        val asked = engine.asked.getValue("annualLeaveEmploymentInput").single()[0].jsonObject
+        assertEquals(listOf("org-1", "org-2", "false"), listOf("organizationId", "homeOrganizationId", "privatePay").map { (asked[it] as JsonPrimitive).content })
+    }
 
     @Test fun passesWhatIosPassesAndReadsTheAnswer() = runTest {
         val engine = CannedFiguresEngine()

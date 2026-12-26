@@ -91,7 +91,7 @@ class SessionNoticeRosters(
         // A company's document that names nobody, or could not be read, has nobody else to look for.
         val named = organization?.takeIf { !(it["members"] as? JsonObject).isNullOrEmpty() || !it.text("creatorUserId").isNullOrBlank() } ?: return emptyList()
         val own = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
-        val here = (AnchoredPeople(engine, visitors, org).readEach(own, named, uid) ?: return null).documents
+        val here = (AnchoredPeople(engine, visitors, org, readsDetails = false).readEach(own, named, uid) ?: return null).documents
         if (here.isEmpty()) return here
         val records = here.mapNotNull { person ->
             val path = engine.memberLineManagerPath(org, person.id) ?: return@mapNotNull null

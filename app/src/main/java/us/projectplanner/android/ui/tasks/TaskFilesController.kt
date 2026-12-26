@@ -134,6 +134,8 @@ class TaskFilesController(
     private val attaching: TaskAttaching,
     private val scope: CoroutineScope,
     private val session: Session,
+    /** Outlives the page: the app's own copies go also when it is gone. */
+    private val sendScope: CoroutineScope = scope,
     private val alert: (TaskAlert) -> Unit,
 ) {
     private data class Pick(val key: String, val file: PickedFile, val sent: Long = 0, val state: TaskFileUi.State = TaskFileUi.State.WAITING, val stored: StoredUpload? = null, val error: String? = null) {
@@ -443,7 +445,7 @@ class TaskFilesController(
 
     private fun drop(picks: List<Pick>, takeBack: Boolean) {
         if (picks.isEmpty()) return
-        scope.launch { picks.forEach { attaching.intake.drop(it.file.source) } }
+        sendScope.launch { picks.forEach { attaching.intake.drop(it.file.source) } }
         val back = picks.mapNotNull { it.stored }.filter { it !in maybeOnTask }
         if (takeBack && back.isNotEmpty()) attaching.uploads.takeBack(session, back)
     }

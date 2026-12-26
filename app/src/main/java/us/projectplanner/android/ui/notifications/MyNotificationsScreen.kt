@@ -56,6 +56,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.CardDivider
+import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsFooter
 import us.projectplanner.android.ui.settings.accountData
@@ -340,14 +341,14 @@ internal fun MyNotificationsContent(
                     if (list.isEmpty()) {
                         item {
                             SettingsCard(tag = "settingsNotificationsHub.empty") {
-                                Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp))
+                                Text(stringResource(R.string.my_notifications_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp))
                             }
                         }
                     } else {
                         item {
                             SettingsCard {
                                 list.forEachIndexed { index, row ->
-                                    if (index > 0) CardDivider(16.dp)
+                                    if (index > 0) CardDivider()
                                     EditableSwitchRow(
                                         title = row.label,
                                         subtitle = row.description,
@@ -395,7 +396,7 @@ private fun EditableSwitchRow(title: String, subtitle: String?, on: Boolean, ena
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 11.dp).testTag(tag),
+            .padding(horizontal = SettingsCardInset, vertical = 11.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
