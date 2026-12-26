@@ -82,6 +82,15 @@ class ExportedListContentTest {
         to("pay.users.row.timesheet_ollie").assertIsDisplayed()
     }
 
+    /** The row reads "16–30 Nov 2026"; the month typed in full finds it too. */
+    @Test fun typingTheMonthInFullFindsItsPaymentRun() {
+        val october = row("zoe", "Zoe", "Adams", "2026-10-01", "2026-10-15", 1_793_000_000_000.0).copy(periodText = "1 – 15 October 2026")
+        show(users.copy(exported = listOf(ollie.copy(periodText = "16 – 30 November 2026"), october)))
+        to("pay.users.exported.search").performTextInput("November")
+        to("pay.users.row.timesheet_ollie").assertIsDisplayed()
+        none("pay.users.row.timesheet_zoe")
+    }
+
     @Test fun aSortIsChosenAndAPaymentRunNarrowsTheList() {
         show()
         to("pay.users.exported.sort.DateNewest").assertIsSelected()
