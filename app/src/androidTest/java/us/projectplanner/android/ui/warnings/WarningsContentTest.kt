@@ -799,23 +799,14 @@ class WarningsContentTest {
         rule.onAllNodesWithText("Connect to the internet to change this").assertCountEquals(1)
     }
 
-    /** Known issue #360: bookings that can't be read leave the last list, and the page says why in the iPhone's words. */
-    @Test fun aListThatCouldNotBeCheckedStaysAndSaysWhy() {
+    /** Known issues #360 and #1212: bookings that can't be read, in the iPhone's words: the reason alone, never "No active warnings". */
+    @Test fun nothingCheckedIsNotAllClear() {
         val why = mutableStateOf<WarningsNotChecked>(WarningsNotChecked.Bookings)
         rule.setContent {
-            WarningsContent(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, notChecked = why.value), onClose = {}, onSort = {}, actions = actions)
+            WarningsContent(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, notChecked = why.value), onClose = {}, onSort = {}, actions = actions)
         }
         rule.onNodeWithText("Bookings could not be loaded, so warnings were not checked. Check your connection and tap Refresh.").assertIsDisplayed()
-        scrollTo("warnings.clash.b1|b2")
-        rule.onNodeWithTag("warnings.clash.b1|b2").assertIsDisplayed()
-        rule.runOnIdle { why.value = WarningsNotChecked.Rules("clashScanDays") }
-        scrollTo("warnings.incompleteData")
-        rule.onNodeWithTag("warnings.incompleteData.noRules").assertTextEquals("Couldn't load the rules — try again")
-    }
-
-    /** With no list to keep: the reason, and never "No active warnings". */
-    @Test fun nothingCheckedYetIsNotAllClear() {
-        show(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, notChecked = WarningsNotChecked.ManagerSchedules))
+        rule.runOnIdle { why.value = WarningsNotChecked.ManagerSchedules }
         rule.onNodeWithText("Manager schedules could not be loaded, so warnings were not checked. Check your connection and tap Refresh.").assertIsDisplayed()
         rule.onNodeWithTag("warnings.empty").assertDoesNotExist()
         rule.onNodeWithText("No active warnings").assertDoesNotExist()
@@ -823,7 +814,7 @@ class WarningsContentTest {
 
     @Test fun theReasonStaysReadableUnderEachCondition() {
         rule.showUnderEachCondition(content = {
-            WarningsContent(WarningsUi.Ready(listOf(clash), emptyList(), "oldest", null, false, notChecked = WarningsNotChecked.Bookings), onClose = {}, onSort = {}, actions = actions, organisationName = "Acme Builds")
+            WarningsContent(WarningsUi.Ready(emptyList(), emptyList(), "oldest", null, false, notChecked = WarningsNotChecked.Bookings), onClose = {}, onSort = {}, actions = actions, organisationName = "Acme Builds")
         }) {
             rule.onNodeWithTag("warnings.incompleteData").assertUsable()
             rule.assertTextsNotCut("warnings.incompleteData")

@@ -109,7 +109,7 @@
     <!-- Over the Warnings list when some checks' rules had no answer, never guessed. The iPhone's "… so warnings were not checked. Pull
          to refresh." (`WarningsDataCompleteness`), naming the checks; the button on the bar is Refresh. -->
     <string name="warnings_checks_skipped">Some warnings were not checked: %1$s. Tap Refresh to try again.</string>
-    <!-- iOS `WarningsDataCompleteness.blockingReason`, over the last whole list; the iPhone's "pull to refresh" is the bar's Refresh here. -->
+    <!-- iOS `WarningsDataCompleteness.blockingReason`, with nothing listed; the iPhone's "pull to refresh" is the bar's Refresh here. -->
     <string name="warnings_bookings_not_read">Bookings could not be loaded, so warnings were not checked. Check your connection and tap Refresh.</string>
     <string name="warnings_schedules_not_read">Manager schedules could not be loaded, so warnings were not checked. Check your connection and tap Refresh.</string>
     <!-- Android only: a check still loading its own records; the rest of the list is shown meanwhile. -->

@@ -359,8 +359,8 @@ internal fun WarningsContent(
 }
 
 /**
- * iOS `incompleteDataBanner`: why the list is the last whole one, on the navy over it. Without a rulebook answer the usual words
- * with their Try again.
+ * iOS `incompleteDataBanner`: why nothing was checked, on the navy with nothing under it. The iPhone may show its last whole list
+ * there; here a list from before is never shown, as an approval or a dismissal made since would be missing from it (known issue #360).
  */
 @Composable
 private fun WarningsNotCheckedNote(why: WarningsNotChecked) {
@@ -375,10 +375,8 @@ private fun WarningsNotCheckedNote(why: WarningsNotChecked) {
         val words = when (why) {
             WarningsNotChecked.Bookings -> R.string.warnings_bookings_not_read
             WarningsNotChecked.ManagerSchedules -> R.string.warnings_schedules_not_read
-            is WarningsNotChecked.Rules -> null
         }
-        if (words != null) Text(stringResource(words), style = style, color = Color.White.copy(alpha = 0.9f))
-        else RulesUnavailableRow("warnings.incompleteData", modifier = Modifier, onNavy = true, style = style, wordsTag = "warnings.incompleteData.noRules")
+        Text(stringResource(words), style = style, color = Color.White.copy(alpha = 0.9f))
     }
 }
 
