@@ -373,7 +373,7 @@ class TaskEditController(
     }
 
     /** The email of the person's own document first, as elsewhere. */
-    private fun makerEmail(): String = session.user.text("email")?.ifBlank { null } ?: session.email
+    private fun makerEmail(): String? = session.user.text("email")?.ifBlank { null } ?: session.email
 
     /** Every task of the organisation when New task opened: counted only when [latestTasks] has none. */
     private var limitTasks: List<JsonObject> = emptyList()
