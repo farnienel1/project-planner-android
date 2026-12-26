@@ -263,7 +263,7 @@ class FixedSampleScreenPictureTest {
                 VariationTrackerRow("vo-1", "VO-001", pinned = false, status = "open", heading = "Extra containment", pinnedText = null),
                 VariationTrackerRow("vo-2", "VO-002", pinned = true, status = "submitted", heading = "Reception joinery", pinnedText = "VO-002 is submitted and locked."),
             ),
-            count = 2, hours = 12.0, materials = 0, evidence = 0,
+            count = 2, hours = "12", materials = 0, evidence = 0,
             lockedMessage = "", unlockLabel = "Unlock order",
             numberNote = "New variations and drags never reuse a number, and the others do not close a gap.",
             base = VariationTrackerBase(VariationJob("p1", "projects", "P100 · Sample Street"), emptyList(), JsonObject(emptyMap()), managesJob = true),

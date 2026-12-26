@@ -80,7 +80,7 @@ class PeopleFilesAuditsRulesTest {
     }
 
     @Test fun theBoxForATradeThatIsThereAlready() = runTest {
-        for (s in samples("variationLabourTwinWarning", 3)) {
+        for (s in samples("variationLabourTwinWarning", 4)) {
             val want = s.expected.jsonObject
             assertEquals(
                 s.name, VariationTwinWarning(want.getValue("bold").jsonPrimitive.content, want.getValue("rest").jsonPrimitive.content),

@@ -673,7 +673,7 @@ private fun MaterialComposerBox(ui: VariationEditorUi, actions: VariationEditorA
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(hit.name, fontSize = 14.5.sp, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                        hit.unit?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2) }
+                        Text(hit.unit, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
                     }
                 }
             }

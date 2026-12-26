@@ -64,7 +64,7 @@ class VariationTrackerContentTest {
             VariationTrackerRow("v2", "VO-002", pinned = false, status = "open", heading = "", pinnedText = null),
             VariationTrackerRow("v4", "VO-004", pinned = true, status = "closed", heading = "Skip", pinnedText = "VO-004 is closed and locked."),
         ),
-        count = 3, hours = 7.5, materials = 2, evidence = 1,
+        count = 3, hours = "7.5", materials = 2, evidence = 1,
         lockedMessage = lockedMessage, unlockLabel = "Unlock order", numberNote = note,
         base = VariationTrackerBase(VariationJob("p1", "projects", "P1 · High Street"), emptyList(), JsonObject(emptyMap()), managesJob = true),
         labels = VariationTrackerLabels("Reopen", "Change number", "Use it again"),
@@ -165,13 +165,13 @@ class VariationTrackerContentTest {
     }
 
     @Test fun oneMaterialIsNotOneMaterials() {
-        rule.setContent(content(state = page(movable.copy(hours = 2.25, materials = 1))))
+        rule.setContent(content(state = page(movable.copy(hours = "2.25", materials = 1))))
         rule.onNodeWithText("2.25 hrs · 1 material · 1 evidence").assertExists()
     }
 
     /** iOS's three lines before a row that can be dragged, and its `%g` hours. */
     @Test fun onlyARowThatCanMoveHasTheHandle() {
-        rule.setContent(content(state = page(movable.copy(hours = 2.25))))
+        rule.setContent(content(state = page(movable.copy(hours = "2.25"))))
         rule.onNodeWithText("2.25 hrs · 2 materials · 1 evidence").assertExists()
         rule.onNodeWithTag("variationTracker.page").performScrollToNode(hasTestTag("variationTracker.row.v2"))
         rule.onNodeWithTag("variationTracker.handle.v2", useUnmergedTree = true).assertExists()

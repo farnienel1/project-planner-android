@@ -280,7 +280,7 @@ internal fun VariationTrackerContent(
                 )
                 Text(
                     stringResource(
-                        R.string.variation_tracker_totals, numberInput(tracker.hours),
+                        R.string.variation_tracker_totals, tracker.hours,
                         pluralStringResource(R.plurals.variation_editor_materials, tracker.materials, tracker.materials), tracker.evidence,
                     ),
                     style = MaterialTheme.typography.bodySmall,
