@@ -166,6 +166,7 @@ class SignUpEmailTest {
         "invitationCreateFields" to { args -> given += args[0].jsonObject; JsonObject(args[0].jsonObject + ("isUsed" to JsonPrimitive(false))) },
         "invitationIsOperativeOnly" to { args -> JsonPrimitive(args[0].jsonObject["role"] == JsonPrimitive("operative")) },
         "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
+        "editOfMissingDocumentIsRefused" to { _ -> JsonPrimitive(false) },
     )
 
     private fun reads() = Reads(found).apply { people["sam@x.test"] = ServerRead.Found(listOf(waiting)) }
@@ -203,7 +204,8 @@ class SignUpEmailTest {
         assertEquals(SignUpEmailResult.NotSent("The server did not answer"), resend(unread, again))
         assertTrue(sink.written.isEmpty())
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        assertTrue(resend(reads(), again) is SignUpEmailResult.NotSent)
+        val refused = resend(reads(), again)
+        assertTrue("$refused", refused is SignUpEmailResult.NotSent)
         assertTrue(sent.isEmpty())
     }
 
