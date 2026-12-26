@@ -1407,6 +1407,35 @@ class VariationEditorControllerTest {
         assertEquals(said, c.alert.value)
     }
 
+    /** Its photo did not arrive either: both are said, one after the other when both are over the page. */
+    @Test fun aSaveWithoutItsLogNorItsFilesSaysBoth() = test {
+        val said = VariationAlert(VariationAlert.About.SAVED, VariationEditorError.Words("The copy did not update."))
+        val notSent = VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("No permission."))
+        saving.answer = VariationSave.Saved("NEW-1", "The copy did not update.")
+        files.goesUp = { AttachmentOutcome.Refused("No permission.") }
+        val c = controller()
+        fun fill() { c.openNew(); c.setHeading("Extra lighting"); c.pickEvidence(photo("wall.jpg")) }
+        fill()
+        c.save()
+        assertEquals("on the form, which stays", notSent, c.ui.error)
+        assertEquals(said, c.alert.value)
+        c.dismissAlert()
+        assertNull(c.alert.value)
+        c.cancel()
+
+        // The form was closed while it saved.
+        fill()
+        saving.hold = CompletableDeferred()
+        c.save()
+        c.cancel()
+        saving.hold!!.complete(Unit)
+        assertEquals(VariationAlert(VariationAlert.About.SAVE, notSent), c.alert.value)
+        c.dismissAlert()
+        assertEquals(said, c.alert.value)
+        c.dismissAlert()
+        assertNull(c.alert.value)
+    }
+
     @Test fun numbersAsTyped() {
         assertEquals(listOf("8", "2.5", "0.125", "10", "0"), listOf(8.0, 2.5, 0.125, 10.0, 0.0).map(::numberInput))
         // As Swift's "%.3f": a half goes to the even digit ("0.062" on the iPhone, not "0.063").

@@ -154,6 +154,8 @@ internal class FakeSink : WriteSink {
      * Firestore runs the transaction again (null), or gives up and the caller hears this error.
      */
     val lostReplies = ArrayDeque<Throwable?>()
+    /** How many of the transactions that would commit clash with another device's save first: Firestore throws their writes away and runs them again. */
+    var clashes = 0
     var transactionRuns = 0
     /** Runs before each transaction with its number (1 for the first): another device's change in between. */
     var beforeTransaction: ((Int) -> Unit)? = null
@@ -195,6 +197,10 @@ internal class FakeSink : WriteSink {
         if (error != null) {
             onComplete(error)
             return
+        }
+        if (wrote && clashes > 0) {
+            clashes--
+            return runTransactionNow(body, onComplete)
         }
         // All or nothing, as Firestore: an update of a document that is missing (and not created by this transaction)
         // refuses the whole transaction before anything is applied.

@@ -1124,7 +1124,7 @@ class VariationEditorController(
                 sent == null || saved == null -> _editor.update { it?.copy(busy = false, error = error) }
                 else -> savedWithoutFiles(saved, sent, error)
             }
-            if (error == null) showCopyNote(result, sent?.copyNote)
+            showCopyNote(result, sent?.copyNote)
             if (sheet != mine) sender.forget(scope, files)
             // Last, as on web: a list that cannot be saved holds up neither the variation nor its files.
             if (error(result) == null) withContext(NonCancellable) { saveTypedTrades(trades) }
@@ -1185,12 +1185,16 @@ class VariationEditorController(
         ((result as? VariationSave.Saved)?.copyNote ?: ofFiles)?.let { show(VariationAlert.About.SAVED, VariationEditorError.Words(it)) }
     }
 
+    /** After the one on screen: a save can have two things to say (its files, its log, a typed trade). */
     private fun show(about: VariationAlert.About, error: VariationEditorError) {
-        _alert.value = VariationAlert(about, error)
+        val alert = VariationAlert(about, error)
+        if (_alert.value == null) _alert.value = alert else if (alert != _alert.value && alert !in alertsWaiting) alertsWaiting += alert
     }
 
+    private val alertsWaiting = ArrayDeque<VariationAlert>()
+
     fun dismissAlert() {
-        _alert.value = null
+        _alert.value = alertsWaiting.removeFirstOrNull()
     }
 
     companion object {

@@ -373,8 +373,31 @@ class VariationRenumberingTest {
     /** What a full log cannot tell the second run, the job's variations read again do. */
     @Test fun oneAddedBetweenTheTwoRunsStopsTheSave() = runTest {
         logFull()
-        sink.beforeTransaction = { sink.docs["$org/variations/v4"] = row("v4", "VO-004", "open", 4) }
+        sink.beforeTransaction = { run -> if (run == 2) sink.docs["$org/variations/v4"] = row("v4", "VO-004", "open", 4) }
         assertEquals(TrackerChange.NotSaved(stale), renumbering().saveOrder(base, listOf("v3", "v2")))
+        nothingWritten()
+    }
+
+    /** A clash with a save that is not in the log either: the job's variations are asked for again each time the save runs. */
+    @Test fun oneAddedWhileASaveWithoutItsLogRunsAgainStopsIt() = runTest {
+        logFull()
+        sink.clashes = 1
+        sink.beforeTransaction = { run -> if (run == 3) sink.docs["$org/variations/v4"] = row("v4", "VO-004", "open", 4) }
+        assertEquals(TrackerChange.NotSaved(stale), renumbering().saveOrder(base, listOf("v3", "v2")))
+        assertEquals(3, sink.transactionRuns)
+        nothingWritten()
+    }
+
+    @Test fun aNumberTakenWhileASaveWithoutItsLogRunsAgainIsRefused() = runTest {
+        logFull()
+        sink.clashes = 1
+        answers["variationNumberChangeChoice"] = { a ->
+            val taken = a[0].jsonObject["variations"]!!.jsonArray.any { it.jsonObject.text("voNumber") == "VO-009" }
+            if (taken) value("""{"ok":false,"message":"VO-009 is already used."}""") else value("""{"ok":true,"number":"VO-009","needsConfirm":null}""")
+        }
+        sink.beforeTransaction = { run -> if (run == 3) sink.docs["$org/variations/v4"] = row("v4", "VO-009", "open", 4) }
+        assertEquals(TrackerChange.NotSaved("VO-009 is already used."), renumbering().changeNumber(base, "v2", "9", confirmed = false))
+        assertEquals(3, sink.transactionRuns)
         nothingWritten()
     }
 

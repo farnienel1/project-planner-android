@@ -121,8 +121,9 @@ class VariationRenumbering(
             // Only variations the query found are read: the security rules refuse a read of one that is not there.
             val stored = base.rows.mapNotNull { row -> documentIds[row.key()]?.let { id -> read(variation(id))?.let { StoredDocument(id, it) } } }
             sent?.takeIf { it.isStored(stored) }?.let { return@transaction it.saved }
-            // One added since the query: its save wrote the job's log.
-            if (logged(base).any { it.key() !in shown }) return@transaction TrackerChange.NotSaved(stale)
+            val since = savedSince(base, shown)
+            since.unread?.let { return@transaction it }
+            if (since.rows.isNotEmpty()) return@transaction TrackerChange.NotSaved(stale)
             val now = (engine.parseVariationDocuments(stored) ?: noAnswer()).associateBy { it.key() }
             val live = base.rows.map { now[it.key()] ?: it }
             if (engine.variationRenumberConflict(base.rows, live) ?: noAnswer()) return@transaction TrackerChange.NotSaved(stale)
@@ -186,9 +187,10 @@ class VariationRenumbering(
             val stored = current.mapNotNull { row -> read(variation(row.id))?.let { StoredDocument(row.id, it) } }
             sent?.takeIf { it.isStored(stored) }?.let { return@transaction it.saved }
             val document = stored.firstOrNull { it.id == target.id } ?: return@transaction gone
-            // One added since the query: its save wrote the job's log, and its number is taken.
-            val known = inCollection + copiesOnly.map { it.key() }
-            val now = context(stored, copiesOnly + logged(base).filterNot { it.key() in known }, base, trackerNow) ?: noAnswer()
+            // One added since the query: its number is taken.
+            val since = savedSince(base, inCollection + copiesOnly.map { it.key() })
+            since.unread?.let { return@transaction it }
+            val now = context(stored, copiesOnly + since.rows, base, trackerNow) ?: noAnswer()
             val to = when (val answer = asked.answer(now)) {
                 null -> noAnswer()
                 is Answer.Stop -> return@transaction answer.outcome
@@ -208,10 +210,7 @@ class VariationRenumbering(
         return if (full || !logFull(result)) outcome(result, base, sent) else null
     }
 
-    /**
-     * [save] as a whole, then once more without the job's log when that has no room for the entries (null; [savingWithLog]): the
-     * job's variations are read again too, as someone else's save would not be in such a log.
-     */
+    /** [save] as a whole, then once more without the job's log when that has no room for the entries (null; [savingWithLog]). */
     private suspend fun withOrWithoutLog(save: suspend (full: Boolean) -> TrackerChange?): TrackerChange =
         save(false) ?: save(true) ?: TrackerChange.RulesUnavailable
 
@@ -267,6 +266,25 @@ class VariationRenumbering(
         val id = base.rows.firstOrNull()?.text("id") ?: return emptyList()
         val log = read(settings((engine.variationCopyDocumentIds(id, base.job.id) ?: noAnswer()).log)) ?: return emptyList()
         return engine.parseVariationLogDocument(base.job.id, log) ?: noAnswer()
+    }
+
+    /** The variations of the job that are not among those the save knows; [unread]: why the server did not give them. */
+    private class Since(val rows: List<JsonObject>, val unread: TrackerChange? = null)
+
+    /**
+     * Web `rowsSavedSince`, in every run of the transaction and in this order: the job's log, then its variations from the
+     * server, as one can be missing from the log (no room left, an older app whose copy did not save). Every save writes the log,
+     * so one that lands after they are read changes the log read before them, and the transaction runs again.
+     */
+    private suspend fun TransactionWriter.savedSince(base: VariationTrackerBase, known: Set<String>): Since {
+        val logged = logged(base)
+        val listed = when (val read = storedVariations(base)) {
+            null -> noAnswer()
+            is ServerRead.Failed -> return Since(emptyList(), failed(read.message, read.code))
+            is ServerRead.Found -> engine.parseVariationDocuments(read.value) ?: noAnswer()
+        }
+        val found = listed.map { it.key() }.toSet()
+        return Since((listed + logged.filterNot { it.key() in found }).filterNot { it.key() in known })
     }
 
     /** One variation as stored, and what its renumber sets on it. */

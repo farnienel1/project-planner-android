@@ -23,10 +23,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.VariationCostInput
+import us.projectplanner.android.rulebook.VariationTrackerText
 import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.nextVariationNumber
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.variationCostLineFields
 import us.projectplanner.android.rulebook.variationLabourLineFields
 import us.projectplanner.android.rulebook.variationMaterialLineFields
@@ -188,6 +190,30 @@ class VariationRulesEmulatorTest {
         assertEquals(by, listOf("VO-001", saved!!.text("createdByUid")), listOf("voNumber", "createdByUid").map { now.text(it) })
         assertEquals(by, "Extra lighting, hall", site.copy(id)!!.text("heading"))
         assertEquals(by, listOf(id to "Extra lighting, hall"), site.log().map { it.text("id") to it.text("heading") })
+    }
+
+    /** Known issue #1582: Firestore's own refusal of a document over 1 MiB, and the save without it. */
+    @Test fun aFullLogStopsNoVariation() = runBlocking {
+        rig()
+        val site = site(admin)
+        val settings = "organizations/${rig().org}/settings"
+        // As full as it can be made to a hundred characters: no room for one more entry.
+        fun log(length: Int) = rigObj(
+            "parentId" to site.job.id, "parentType" to "project", "organizationId" to rig().org, "updatedAt" to rigObj("__seconds" to 1_796_000_000L),
+            "items" to listOf(rigObj("id" to "OLD", "voNumber" to "VO-000", "sequence" to 1, "heading" to "x".repeat(length))),
+        )
+        assertTrue("a log that fits", (1_048_500 downTo 1_047_000 step 100).any { runCatching { rig().seed(settings, "variations_${site.job.id}", log(it)) }.isSuccess })
+        val id = newId()
+        val saved = site.add(id, form()) as VariationSave.Saved
+        assertEquals(engine.textConstant(VariationTrackerText.COPIES_FAILED_TEXT), saved.copyNote)
+        assertEquals("VO-001", site.variation(id)!!.text("voNumber"))
+        assertEquals("VO-001", site.copy(id)!!.text("voNumber"))
+        assertEquals("the log as it was", listOf("OLD"), site.log().map { it.text("id") })
+        // Its number is in no log, and still not given again.
+        val refused = site.add(newId(), form())
+        assertTrue("$refused", refused is VariationSave.Refused && "VO-001" in refused.message)
+        assertEquals(saved, site.editor.setStatus(site.session, id, "submitted"))
+        assertEquals("submitted", site.variation(id)!!.text("status"))
     }
 
     @Test fun anEditIsAcceptedOnAllThree() = eachWriter { site ->

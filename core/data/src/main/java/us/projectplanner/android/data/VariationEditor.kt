@@ -248,7 +248,7 @@ class VariationEditor(
     private val engine: RulebookEngine,
     private val writer: FirestoreWriter,
     private val reader: DocumentReader,
-    /** The job's variations, read from the server before one is added. */
+    /** The job's variations on the server, asked for as one is added. */
     private val reads: UserDeleteReads,
     private val gate: OfflineGate,
     override val online: StateFlow<Boolean>,
@@ -261,6 +261,9 @@ class VariationEditor(
 
     /** The new variations whose "New variation added" has gone: a form saved again (its files did not arrive) tells nobody twice. */
     private val told = ConcurrentHashMap.newKeySet<String>()
+
+    /** New variations last sent without their entry in the job's log: said also when the reply was lost and Save is pressed again. */
+    private val notInLog = ConcurrentHashMap.newKeySet<String>()
 
     override suspend fun gate(): ActionGate = gate.gate(ACTION, online.value)
 
@@ -354,38 +357,38 @@ class VariationEditor(
         }
         val paths = paths(org, id, job.id) ?: return VariationSave.RulesUnavailable
         var earlier: JsonObject? = null
-        val result = savingWithLog { full ->
-            // A number can be missing from both the page and the log (a full log, an older app whose copy did not save). A
-            // transaction cannot ask for a list, so the job's variations are read from the server just before it.
+        val result = saving(session) { full ->
+            // The item copy first: web's rules refuse a read of a `variations` document that is not there, and allow one
+            // of a missing settings document. The copy is created with the variation, so it is there only after a save.
+            earlier = if (read(paths.item) != null) read(paths.variation) else null
+            if (earlier != null) return@saving saved(id, id in notInLog)
+            val log = read(paths.log)
+            // Asked again with what the job has now: a number someone else was given since the page loaded is refused,
+            // never issued twice, and the place comes after theirs. Every save writes the log, so the transaction runs
+            // again when one lands in between.
+            val logged = log?.let { engine.parseVariationLogDocument(job.id, it) ?: noAnswer() }.orEmpty()
+            // One can be missing from the log too (no room left, an older app whose copy did not save). As web's
+            // `rowsSavedSince`, in this order: the log, then the job's variations from the server, in every run. One saved
+            // after they are read changes the log read before them, and the save runs again.
             val listed = when (val read = reads.jobVariations(engine, org, job.id)) {
-                null -> return@savingWithLog TransactionResult.RulesUnavailable
-                is ServerRead.Failed -> return@savingWithLog TransactionResult.Failed(read.message, read.code)
-                is ServerRead.Found -> engine.parseVariationDocuments(read.value) ?: return@savingWithLog TransactionResult.RulesUnavailable
+                null -> noAnswer()
+                is ServerRead.Failed -> return@saving failed(read.message, read.code)
+                is ServerRead.Found -> engine.parseVariationDocuments(read.value) ?: noAnswer()
             }
-            writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-                // The item copy first: web's rules refuse a read of a `variations` document that is not there, and allow one
-                // of a missing settings document. The copy is created with the variation, so it is there only after a save.
-                earlier = if (read(paths.item) != null) read(paths.variation) else null
-                if (earlier != null) return@transaction VariationSave.Saved(id)
-                val log = read(paths.log)
-                // Asked again with what the job's log holds now: a number someone else was given since the page loaded is
-                // refused, never issued twice, and the place comes after theirs. Every save writes the log, so the
-                // transaction runs again when one lands in between.
-                val logged = log?.let { engine.parseVariationLogDocument(job.id, it) ?: noAnswer() }.orEmpty()
-                val others = (shown + (listed + logged).filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)).distinct()
-                row = when (val made = engine.newVariationRow(input(others))) {
-                    null -> noAnswer()
-                    is NewVariation.Refused -> return@transaction VariationSave.Refused(made.message)
-                    is NewVariation.Row -> made.row
-                }
-                val whole = engine.variationFields(row) ?: noAnswer()
-                val entry = engine.variationLogEntryFields(null, row) ?: noAnswer()
-                val copy = engine.variationItemCopyFields(row, org) ?: noAnswer()
-                createWhole(paths.variation, whole)
-                createWhole(paths.item, whole.copy(fields = JsonObject(whole.fields + copy)))
-                saveLog(paths.log, log, entry, job.id, job.parentType, org, full)
-                saved(id, full)
+            val others = (shown + (listed + logged).filterNot { it.text("id").equals(id, ignoreCase = true) }.map(::numberRow)).distinct()
+            row = when (val made = engine.newVariationRow(input(others))) {
+                null -> noAnswer()
+                is NewVariation.Refused -> return@saving VariationSave.Refused(made.message)
+                is NewVariation.Row -> made.row
             }
+            val whole = engine.variationFields(row) ?: noAnswer()
+            val entry = engine.variationLogEntryFields(null, row) ?: noAnswer()
+            val copy = engine.variationItemCopyFields(row, org) ?: noAnswer()
+            createWhole(paths.variation, whole)
+            createWhole(paths.item, whole.copy(fields = JsonObject(whole.fields + copy)))
+            saveLog(paths.log, log, entry, job.id, job.parentType, org, full)
+            if (full) notInLog += id else notInLog -= id
+            saved(id, full)
         }
         val saved = outcome(result)
         if (saved !is VariationSave.Saved) return saved
@@ -686,10 +689,12 @@ class VariationEditor(
     private suspend fun outcome(result: TransactionResult<VariationSave>): VariationSave = when (result) {
         is TransactionResult.Committed -> result.value
         TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> VariationSave.RulesUnavailable
-        is TransactionResult.Failed ->
-            if (result.code == "unavailable") engine.offlineOnlineOnlyMessage()?.let(VariationSave::Offline) ?: VariationSave.RulesUnavailable
-            else VariationSave.Failed(result.message)
+        is TransactionResult.Failed -> failed(result.message, result.code)
     }
+
+    private suspend fun failed(message: String, code: String?): VariationSave =
+        if (code == "unavailable") engine.offlineOnlineOnlyMessage()?.let(VariationSave::Offline) ?: VariationSave.RulesUnavailable
+        else VariationSave.Failed(message)
 
     /** Only what a new number is worked out from, of a variation the page holds. */
     private fun numberRow(row: JsonObject) = JsonObject(listOf("id", "voNumber", "sequence", "numberHistory").associateWith { row[it] ?: JsonNull })
