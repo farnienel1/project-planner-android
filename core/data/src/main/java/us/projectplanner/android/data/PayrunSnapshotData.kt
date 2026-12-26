@@ -103,7 +103,7 @@ class PayrunSnapshotData(
     private fun open(): Flow<PayrunSnapshotLoad> = flow {
         val kept = MutableStateFlow<Kept?>(null)
         val anchored = AnchoredPeople(engine, reads, orgId)
-        emitAll(pay.base.flatMapLatest { load ->
+        emitAll(pay.baseWithAnswers.flatMapLatest { load ->
             when (load) {
                 PayLoad.Loading -> flowOf(PayrunSnapshotLoad.Loading)
                 PayLoad.RulesUnavailable -> flowOf(PayrunSnapshotLoad.RulesUnavailable)
