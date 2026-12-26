@@ -189,8 +189,15 @@ private suspend fun personHistory(engine: RulebookEngine, session: Session, plan
     // A rate whose day no calendar has could be the one that counts: the history was not read, and the rest is still listed (1.190.0).
     val collection = plan.queries.first().collection
     val odd = engine.recordDatesOffCalendar(collection, own) ?: return RateHistory.NotRead
-    return RateHistory(parsed.takeIf { !read.fromCache && read.failedSources == 0 && !odd }, parsed)
+    return RateHistory(parsed.takeIf { !odd && historyRead(read, found = it.isNotEmpty()) }, parsed)
 }
+
+/**
+ * Whether the server has given the whole history. With nothing found and another account of theirs refused, their rates may
+ * stand under that one: the history was not read, and a new rate is not saved as if there had been none.
+ */
+internal fun historyRead(read: PlannedRows, found: Boolean): Boolean =
+    !read.fromCache && read.failedSources == 0 && (found || read.skipped.isEmpty())
 
 /**
  * `canChangePersonPay` for the viewer of [session] and the person [personId], whose `permissionLevelOf` is [level]: its
