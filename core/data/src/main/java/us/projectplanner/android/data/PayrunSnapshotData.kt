@@ -200,7 +200,7 @@ class PayrunSnapshotData(
             ?: return PayrunSnapshotLoad.RulesUnavailable
         return PayrunSnapshotLoad.Ready(
             PayrunSnapshot(texts, periods, b.today, input, changes.unreadPersonIds, downloaded.value,
-                downloadUnanswered = values[5] as Boolean, bookingsAnswered = bookingsFailed == false),
+                downloadUnanswered = values[5] as Boolean, bookingsAnswered = bookingsFailed == false && operativesFailed == false),
             offline = b.offline,
         )
     }
