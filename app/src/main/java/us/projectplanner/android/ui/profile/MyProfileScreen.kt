@@ -289,11 +289,11 @@ class MyProfileViewModel internal constructor(
                 val p = (profile.value as? AccountLoad.Ready)?.value ?: shown
                 if (start.mobileDirty(p)) {
                     val next = start.mobileShown(p).trim()
-                    val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile) {
+                    val result = writer.saveMobileNumber(s, p.storedUser, next, queuedMobile = start.queued.mobile, shownMobile = p.mobileSaved) {
                         // Pending sync, and the server confirms it later: the same copy then (known issue #47).
                         val row = p.linkedRow ?: return@saveMobileNumber
                         lateCopies.launch {
-                            val note = rowCopier.copyOwnMobile(s, row, next).rowCopyNote() ?: return@launch
+                            val note = rowCopier.copyOwnMobile(s, row, next, previousMobile = p.mobileSaved).rowCopyNote() ?: return@launch
                             if (generation == discards) editState.update { it.copy(mobileNote = note) }
                         }
                     }
@@ -306,7 +306,7 @@ class MyProfileViewModel internal constructor(
                         // A Ready profile has always read the organisation's users (`AccountData.profile` waits for
                         // them), so `linkedRow` is null only when the rulebook could not parse them: no copy is made and
                         // the line says the rules could not be read. "No row of theirs" is the copier's own outcome.
-                        val copy = p.linkedRow?.let { rowCopier.copyOwnMobile(s, it, next) } ?: LinkedRowCopyResult.RulesUnavailable
+                        val copy = p.linkedRow?.let { rowCopier.copyOwnMobile(s, it, next, previousMobile = p.mobileSaved) } ?: LinkedRowCopyResult.RulesUnavailable
                         copy.rowCopyNote()?.let { mobileNote = it }
                     }
                     if (result.kept()) {

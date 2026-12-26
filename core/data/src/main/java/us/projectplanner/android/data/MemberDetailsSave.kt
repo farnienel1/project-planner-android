@@ -22,7 +22,15 @@ import us.projectplanner.android.rulebook.memberDetailsWrites
  * @param record what goes on this company's record of the person; null: no detail changes.
  * @param refused the details this writer may not change here: with any, nothing of the save is written.
  */
-internal class MemberDetailsSplit(val account: MemberDetailsPart, val record: BatchWrite?, val refused: List<String>)
+internal class MemberDetailsSplit(val account: MemberDetailsPart, val record: BatchWrite?, val refused: List<String>) {
+    /** Every write of it, for one batch; the account's with the write metadata. */
+    fun ops(personId: String): List<BatchWrite> = listOfNotNull(
+        account.takeUnless { it.isEmpty }?.let {
+            BatchWrite.UpdateDocument("users/$personId", RulebookWrite(it.set, it.remove), withMetadata = true, serverTimeFields = it.serverTimeFields)
+        },
+        record,
+    )
+}
 
 /** [MemberDetailsSplit] of [set], [remove] and [serverTimeFields]. Null: no rulebook answer. */
 internal suspend fun memberDetailsSplit(

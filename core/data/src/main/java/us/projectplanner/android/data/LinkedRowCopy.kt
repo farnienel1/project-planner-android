@@ -160,18 +160,20 @@ class LinkedRowCopier(
     /**
      * My Profile's copy (actor `self`) of [mobileNumber], already saved on `users/{uid}`. [trigger] is `offlineReplay`
      * when the save was a queued change just sent ([us.projectplanner.android.data.offline.OutboxReplayer], known issue
-     * #47), else `userAction`.
+     * #47), else `userAction`. [previousMobile]: the number they had before: in a company that is not their own a row still on it
+     * loses it when it was taken off (1.195.0).
      */
     suspend fun copyOwnMobile(
         session: Session,
         inputs: LinkedRowInputs,
         mobileNumber: String,
         trigger: String = SyncWriteTrigger.USER_ACTION,
+        previousMobile: String? = null,
     ): LinkedRowCopyResult {
         val trimmed = mobileNumber.trim()
         val profileData = JsonObject(inputs.profile + (MOBILE_NUMBER to (if (trimmed.isEmpty()) JsonNull else JsonPrimitive(trimmed))))
         val signedIn = session.email?.trim()?.lowercase().orEmpty()
-        return copy(session, inputs, session.uid, profileData, homeOrganizationOf(session.userDocument), LinkedRowActor.SELF, signedIn, trigger)
+        return copy(session, inputs, session.uid, profileData, homeOrganizationOf(session.userDocument), LinkedRowActor.SELF, signedIn, trigger, previousMobile = previousMobile)
     }
 
     /**
