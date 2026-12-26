@@ -948,6 +948,9 @@ class VariationEditorController(
 
     fun bringEvidence(work: suspend (wanted: () -> Boolean) -> Unit) = coming.bring(work)
 
+    /** "Stop waiting": the form goes on without the photos and files on their way. */
+    override fun stopWaiting() = coming.stopWaiting()
+
     /** Whether a file with this name, type and size is worth copying; when not, the form says why. */
     suspend fun mayPickEvidence(name: String, type: String?, sizeBytes: Long): Boolean = when (val refused = evidence.intake.before(name, type, sizeBytes)) {
         null -> true
@@ -960,12 +963,12 @@ class VariationEditorController(
     fun pickEvidence(source: UploadSource) {
         if (_editor.value == null) return
         val mine = sheet
-        coming.bring {
+        coming.bring { wanted ->
             val result = evidence.intake.take(source)
             val limit = _editor.value?.evidenceLimit
             when {
-                // The form it was picked for is closed.
-                sheet != mine -> if (result !is PickResult.Refused) evidence.intake.drop(source)
+                // The form it was picked for is closed, or no longer waits for it.
+                sheet != mine || !wanted() -> if (result !is PickResult.Refused) evidence.intake.drop(source)
                 result !is PickResult.Ready -> {
                     say(result)
                     if (result == PickResult.RulesUnavailable) evidence.intake.drop(source)

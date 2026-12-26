@@ -337,6 +337,7 @@ class OwnEntriesContentTest {
         override fun evidenceRefused(message: String) = Unit
         override fun removeKept(entry: JsonObject) = Unit
         override fun removePending(piece: PendingClaimEvidence) = Unit
+        override fun stopWaiting() = Unit
         override fun save() { saves++ }
     }
 

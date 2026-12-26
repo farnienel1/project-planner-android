@@ -310,6 +310,29 @@ class TaskFilesControllerTest {
         assertEquals(listOf("1.jpg" to TaskFileUi.State.WAITING), states(c))
     }
 
+    /** "Stop waiting" (known issue #1131): the form goes on at once without a photo that is slow to come, with the ones it has. */
+    @Test fun aPhotoOnItsWayCanBeLetGo() = runTest {
+        val c = files()
+        c.open("T1", "J1", task, proof = true)
+        pick(c, "1.jpg")
+        val slow = CompletableDeferred<Unit>()
+        var wanted: Boolean? = null
+        c.bring { stillWanted -> slow.await(); wanted = stillWanted() }
+        val hold = CompletableDeferred<Unit>()
+        uploads.checking = hold
+        val late = pick(c, "2.jpg").single()
+        assertTrue(c.ui.value!!.busy)
+        c.stopWaiting()
+        assertFalse("Save is there again", c.ui.value!!.busy)
+        slow.complete(Unit)
+        hold.complete(Unit)
+        runCurrent()
+        assertEquals(false, wanted)
+        assertEquals(listOf("1.jpg" to TaskFileUi.State.WAITING), states(c))
+        assertTrue("nothing is said of it", alerts.isEmpty())
+        assertFalse("its copy is gone", late.file.exists())
+    }
+
     /** Closed and opened again on the same task while a file is checked, or counted: it was not picked for this one. */
     @Test fun aFilePickedForAFormThatClosedIsNotTheNextOnesOnTheSameTask() = runTest {
         for (at in listOf("checked", "counted", "counted, with no answer")) {

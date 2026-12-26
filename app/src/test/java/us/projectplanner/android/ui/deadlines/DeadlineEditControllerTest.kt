@@ -161,6 +161,26 @@ class DeadlineEditControllerTest {
         assertNull(c.form.value!!.fileName)
     }
 
+    /** "Stop waiting" (known issue #1131): Save is there again, with the file the form had. */
+    @Test fun aFileOnItsWayCanBeLetGo() = runTest {
+        val c = attaching()
+        c.openEdit("D-1")
+        runCurrent()
+        c.pickFile(picked("first.pdf"))
+        runCurrent()
+        val slow = CompletableDeferred<Unit>()
+        var wanted: Boolean? = null
+        c.bringFile { stillWanted -> slow.await(); wanted = stillWanted() }
+        runCurrent()
+        assertTrue(c.fileComing.value)
+        c.stopWaiting()
+        assertFalse(c.fileComing.value)
+        slow.complete(Unit)
+        runCurrent()
+        assertEquals(false, wanted)
+        assertEquals("first.pdf", c.form.value!!.fileName)
+    }
+
     /** A file that is slow to come is let go by picking another: the one picked last is kept, whichever comes last. */
     @Test fun theFilePickedLastIsTheDeadlines() = runTest {
         val c = attaching()

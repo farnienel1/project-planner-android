@@ -91,6 +91,7 @@ import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.files.StopWaitingButton
 import us.projectplanner.android.ui.materials.SearchField
 import us.projectplanner.android.ui.site.HS
 
@@ -154,6 +155,8 @@ internal fun DeadlineFormContent(
     onFile: (() -> Unit)? = null, onAudit: (() -> Unit)? = null,
     /** The file is on its way: Save waits for it. */
     fileComing: Boolean = false,
+    /** "Stop waiting" for it. */
+    onStopWaiting: () -> Unit = {},
 ) {
     val f = ui.fields
     var picking by rememberSaveable { mutableStateOf<PickingDay?>(null) }
@@ -232,6 +235,7 @@ internal fun DeadlineFormContent(
             item {
                 PPCard {
                     onFile?.let { FieldLine(RowTile(Icons.Rounded.AttachFile, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_file), if (fileComing) stringResource(R.string.site_audit_preparing) else ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", enabled = !ui.busy, onClick = it) }
+                    if (onFile != null && fileComing) Box(Modifier.padding(start = 50.dp)) { StopWaitingButton("deadlineForm.file", onStopWaiting) }
                     if (onFile != null && onAudit != null) RowDivider(start = 62.dp)
                     onAudit?.let { FieldLine(RowTile(Icons.AutoMirrored.Rounded.Assignment, PPInk.Blue, PPInk.BlueTint), stringResource(R.string.deadline_site_audit), ui.siteAudit?.let { it.title.ifBlank { stringResource(R.string.deadline_form_kept_audit) } } ?: stringResource(R.string.deadline_form_no_audit), "deadlineForm.audit", enabled = !ui.busy, onClick = it) }
                 }

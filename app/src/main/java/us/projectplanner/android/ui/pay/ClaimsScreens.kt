@@ -112,6 +112,7 @@ import us.projectplanner.android.ui.components.spokenFor
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.dates.OrganizationCalendar
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.files.PreparingLine
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.rememberFilledForm
@@ -714,6 +715,7 @@ internal fun ClaimFormDialog(
                             OutlinedButton(onClick = { form.pickerOpened(); files.launch(arrayOf("application/pdf", "image/*")) }, enabled = ui.canAddEvidence, modifier = Modifier.weight(1f).testTag("pay.claims.form.addFile")) { Text(words.addFile) }
                         }
                     }
+                    if (ui.addingEvidence > 0) PreparingLine("pay.claims.form.coming", start = 16.dp, form::stopWaiting)
                     // iOS's card: the fields, the note, then what is wrong.
                     ClaimNote(words.evidenceHelp, "pay.claims.form.evidenceHelp", PPInk.Ink2)
                     if (timesheet != null) FieldError(ui.check.errors.evidence?.takeIf { ui.started }, "pay.claims.form.evidence.missing")
