@@ -94,11 +94,11 @@ suspend fun RulebookEngine.toolboxIssueOutcomeCopy(): ToolboxIssueOutcomeCopy? {
 }
 
 /**
- * `toolboxTalkNotNotifiedText(count, { scheduled })` (1.166.0) for each of [counts]: saved, but that many people's notices could
- * not be written ("" for none).
+ * `toolboxTalkNotNotifiedText(count, { scheduled, rams })` (1.166.0; [rams], a RAMS sent for signatures: 1.191.0) for each of
+ * [counts]: saved, but that many people's notices could not be written ("" for none).
  */
-suspend fun RulebookEngine.toolboxTalkNotNotifiedTexts(counts: List<Int>, scheduled: Boolean): List<String>? {
-    val options = JsonObject(mapOf("scheduled" to JsonPrimitive(scheduled)))
+suspend fun RulebookEngine.toolboxTalkNotNotifiedTexts(counts: List<Int>, scheduled: Boolean, rams: Boolean): List<String>? {
+    val options = JsonObject(mapOf("scheduled" to JsonPrimitive(scheduled), "rams" to JsonPrimitive(rams)))
     return batchInTrips(counts.map { RuleCall("toolboxTalkNotNotifiedText", args(JsonPrimitive(it), options)) }).map { it.valueOrNull().asText() ?: return null }
 }
 

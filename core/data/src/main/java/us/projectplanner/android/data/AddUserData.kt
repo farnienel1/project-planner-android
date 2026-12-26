@@ -622,7 +622,7 @@ class UserAdder(
         val organization = (company.await() as? ServerRead.Found)?.value
         if (listed == null || organization == null) return@coroutineScope Answered(null)
         val rows = listed.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
-        val others = AnchoredPeople(engine, reads, organizationId).readEach(rows, organization, session.uid) ?: return@coroutineScope null
+        val others = AnchoredPeople(engine, reads, organizationId, readsStatus = false).readEach(rows, organization, session.uid) ?: return@coroutineScope null
         if (others.unread.isNotEmpty()) return@coroutineScope Answered(null)
         val everyone = listed + others.documents
         val people = engine.parseUsers(everyone, null, session.timeZone) ?: return@coroutineScope null

@@ -107,10 +107,13 @@ sealed interface AccountTypeChange {
 }
 
 /**
- * `accountTypeChangeWrites({ person, kind, organizationId, roster, permissions, members })`: every write of a user type
- * change in this organisation, as one batch. [person] is the stored users document with its `id`; [roster] the
- * organisation's users documents (`id`, `email`, `organizationId`); [screen] the sheet's toggles; [members] the
- * organisation's `members` map. iOS: `CanonicalBusinessEngine.accountTypeChangeWrites` (`UserStore.changeAccountType`).
+ * `accountTypeChangeWrites({ person, kind, organizationId, roster, permissions, members, creatorUserId })`: every write of a
+ * user type change in this organisation, as one batch. [person] is the stored users document with its `id` and, as
+ * `organizationId`, the company their account names (blank when it names none, never the open one in its place); [roster] the
+ * organisation's users documents (`id`, `email`, `organizationId`); [screen] the sheet's toggles; [members] and
+ * [creatorUserId] are the organisation document's. Somebody whose account names no company and who is among [members] gets
+ * the level on that list and their membership, never on their account (1.191.0).
+ * iOS: `CanonicalBusinessEngine.accountTypeChangeWrites` (`UserStore.changeAccountType`).
  */
 suspend fun RulebookEngine.accountTypeChangeWrites(
     person: JsonObject,
@@ -119,6 +122,7 @@ suspend fun RulebookEngine.accountTypeChangeWrites(
     roster: List<JsonObject>,
     screen: JsonObject?,
     members: JsonObject?,
+    creatorUserId: String?,
 ): AccountTypeChange? {
     val input = JsonObject(mapOf(
         "person" to person,
@@ -127,6 +131,7 @@ suspend fun RulebookEngine.accountTypeChangeWrites(
         "roster" to JsonArray(roster),
         "permissions" to (screen ?: JsonNull),
         "members" to (members ?: JsonNull),
+        "creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull),
     ))
     val out = answer("accountTypeChangeWrites", input) as? JsonObject ?: return null
     return when (out["ok"].asBool()) {
@@ -174,12 +179,15 @@ suspend fun RulebookEngine.userActiveWrites(organizationId: String, person: Json
 // MARK: Change Super Admin (§11, §16)
 
 /**
- * `canChangeSuperAdmin(viewer, target, { creatorUserId })` (1.170.0, P695): only on the viewer's own page, and only for the
- * Super Admin, the company's creator included. iOS works it out in Swift (`EditUserView.canOfferChangeSuperAdmin`).
+ * `canChangeSuperAdmin(viewer, target, { creatorUserId, organizationId })` (1.170.0, P695): only on the viewer's own page, and
+ * only for the Super Admin of [organizationId], the open company: its creator included, and since 1.191.0 nobody for being it
+ * in their own company when that is another one. iOS works it out in Swift (`EditUserView.canOfferChangeSuperAdmin`).
  */
-suspend fun RulebookEngine.canChangeSuperAdmin(viewer: JsonObject, target: JsonObject, creatorUserId: String?): Boolean? =
-    (answer("canChangeSuperAdmin", viewer, target, JsonObject(mapOf("creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull)))) as? JsonPrimitive)
-        ?.takeUnless { it.isString }?.booleanOrNull
+suspend fun RulebookEngine.canChangeSuperAdmin(viewer: JsonObject, target: JsonObject, creatorUserId: String?, organizationId: String): Boolean? =
+    answer(
+        "canChangeSuperAdmin", viewer, target,
+        JsonObject(mapOf("creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull), "organizationId" to JsonPrimitive(organizationId))),
+    ).asBool()
 
 /**
  * `superAdminSuccessors(roster, currentUserId, { organizationId })` (1.170.0, P695): who may take over, in the order shown.
@@ -227,7 +235,9 @@ suspend fun RulebookEngine.superAdminChangeQuestions(people: List<JsonObject>): 
 /**
  * `superAdminTransferWrites({ organizationId, fromUserId, toUserId, previousCreatorUserId, roster })`: Super Admin passed
  * from one person to another, as one batch: the organisation's creator and `members` entry, the new Super Admin's flags,
- * and those of whoever is no longer it. [roster] is every users document of the organisation as stored, with its `id`.
+ * and those of whoever is no longer it. [roster] is every users document of the organisation as stored, with its `id` and,
+ * as `homeOrganizationId`, the company the account names: the account of somebody whose own company is another one is not
+ * written, only this company and their membership of it (1.191.0).
  * Null: refused ([toUserId] is [fromUserId] or missing) or no answer, as iOS. iOS:
  * `CanonicalBusinessEngine.superAdminTransferWrites` (`UserStore.transferSuperAdmin`).
  */

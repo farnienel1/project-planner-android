@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.write.FirestoreWriter
@@ -65,10 +66,14 @@ interface SuperAdminTransferring {
     suspend fun transfer(session: Session, storedRoster: List<JsonObject>, successorId: String): SuperAdminTransferResult
 }
 
-/** [listed], the server's list of [organizationId]'s people, and those of [storedRoster] at home in another company, who are not in it. */
-internal fun companyPeople(listed: List<StoredDocument>, storedRoster: List<JsonObject>, organizationId: String): List<StoredDocument> {
+/**
+ * [listed], the server's list of [organizationId]'s people, and those of [storedRoster] at home in another company, who are not in
+ * it. The signed-in person ([signedInUserId]) is one of them too when their own company is another one: their row is their
+ * session's copy, which names the open company (1.191.0).
+ */
+internal fun companyPeople(listed: List<StoredDocument>, storedRoster: List<JsonObject>, organizationId: String, signedInUserId: String): List<StoredDocument> {
     val here = listed.map { it.id }.toSet()
-    return listed + storedRoster.filter { row -> row.text("id") !in here && row.text("organizationId") != organizationId }
+    return listed + storedRoster.filter { row -> row.text("id") !in here && (row.text("organizationId") != organizationId || row.text("id") == signedInUserId) }
         .mapNotNull { row -> row.text("id")?.let { StoredDocument(it, row) } }
 }
 
@@ -91,7 +96,7 @@ internal class SuperAdminOffer(val change: SuperAdminChange?)
 internal suspend fun superAdminOffer(
     engine: RulebookEngine, viewer: JsonObject, target: JsonObject, creatorUserId: String?, roster: List<JsonObject>, organizationId: String,
 ): SuperAdminOffer? {
-    if (!(engine.canChangeSuperAdmin(viewer, target, creatorUserId) ?: return null)) return SuperAdminOffer(null)
+    if (!(engine.canChangeSuperAdmin(viewer, target, creatorUserId, organizationId) ?: return null)) return SuperAdminOffer(null)
     val people = engine.rosterPeople(roster)?.people ?: return null
     val rows = engine.superAdminSuccessors(people, viewer.text("id").orEmpty(), organizationId) ?: return null
     return SuperAdminOffer(SuperAdminChange(successorsOf(engine, rows) ?: return null, engine.superAdminSuccessorEmptyMessage() ?: return null, engine.superAdminChangeSubtitle() ?: return null))
@@ -122,7 +127,7 @@ class SuperAdminTransfer(
             is ServerRead.Found -> read.value
             is ServerRead.Failed -> return SuperAdminTransferResult.Failed(read.message)
         }
-        val people = companyPeople(listed, storedRoster, org)
+        val people = companyPeople(listed, storedRoster, org, session.uid)
         // True once a run got as far as its writes: a lost answer may then be a transfer that landed.
         val sent = AtomicBoolean(false)
         // True while the record of the person chosen is being read, and after that read was refused.
@@ -171,7 +176,9 @@ class SuperAdminTransfer(
             val roster = engine.parseUsers(now, null, session.timeZone) ?: noAnswer()
             val change = (superAdminOffer(engine, me, me, creatorUserId, roster, org) ?: noAnswer()).change ?: return SuperAdminTransferResult.NoLongerSuperAdmin
             if (change.successors.none { it.id == successorId }) return SuperAdminTransferResult.NoLongerASuccessor
-            val writes = engine.superAdminTransferWrites(org, session.uid, successorId, creatorUserId, stored) ?: noAnswer()
+            // Each with the company their account names: the account of somebody of another company is that company's (1.191.0).
+            val rows = stored.map { JsonObject(it + ("homeOrganizationId" to (homeOrganizationOf(it) ?: JsonNull))) }
+            val writes = engine.superAdminTransferWrites(org, session.uid, successorId, creatorUserId, rows) ?: noAnswer()
             // Somebody the rule writes who was not read here yet: read them, and ask again.
             if (readAgain(writes.filter { it.kind == PROFILE }.map { it.path.removePrefix("$USERS/") })) continue
             sending()
