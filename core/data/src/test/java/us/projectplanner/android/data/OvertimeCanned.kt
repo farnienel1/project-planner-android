@@ -55,7 +55,6 @@ internal object OvertimeCanned {
         val line = args.firstOrNull() as? JsonObject
         val id = line?.get("bookingId")?.jsonPrimitive?.content
         return when (function) {
-            "bookingShiftLabel" -> "words of ${args[0].jsonPrimitive.content}"
             "overtimeLineDetailText" -> "detail of $id, slot ${args[1].jsonPrimitive.content}"
             "overtimeRequestLineText" -> "$id asks to ${line?.get("action")?.jsonPrimitive?.content}"
             // The totals recorded here are whole and half hours; the real words: `MyProfileRulesTest`.

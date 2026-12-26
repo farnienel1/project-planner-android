@@ -89,13 +89,11 @@ suspend fun RulebookEngine.overtimeLineChoices(lines: List<JsonObject>, choices:
 
 /**
  * `overtimeLineDetailText(line, slotText)` for every line: "Tue 4 Nov · 07:30–18:00 (asked 07:30–17:00) · day 07:30–16:00".
- * A line with no times says its slot, worded by `bookingShiftLabel` ("Full day"), as the website; the iPhone's
- * `OvertimeLinesView.lineDetail` (its own copy of the words) writes the stored "FULL DAY".
+ * The slot goes as it is stored, for a line with no times.
+ * iOS: `OvertimeLinesView.lineDetail` (its own copy of the words).
  */
-suspend fun RulebookEngine.overtimeLineDetailTexts(lines: List<JsonObject>): List<String>? {
-    val slots = answers("bookingShiftLabel", lines.map { args(JsonPrimitive(it.text("timeSlot").orEmpty())) }) ?: return null
-    return answers("overtimeLineDetailText", lines.zip(slots) { line, slot -> args(line, slot) })?.map { it.textOf() ?: return null }
-}
+suspend fun RulebookEngine.overtimeLineDetailTexts(lines: List<JsonObject>): List<String>? =
+    answers("overtimeLineDetailText", lines.map { args(it, JsonPrimitive(it.text("timeSlot").orEmpty())) })?.map { it.textOf() ?: return null }
 
 /**
  * `overtimeRequestLineText(line)` for every line of a request (`parseOvertimeRequestDocument`): "Changed to 07:30–17:00 at

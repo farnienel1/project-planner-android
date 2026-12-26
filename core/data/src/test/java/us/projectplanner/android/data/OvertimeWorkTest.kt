@@ -163,16 +163,16 @@ class OvertimeWorkTest {
         assertTrue(card.skipBookingIds.isEmpty())
     }
 
-    /** P769: every line says its day, times (its slot, in the rulebook's words, when it has none) and working day, and every line of a request what it asks, in the rulebook's words. */
+    /** P769: every line says its day, times and working day, and every line of a request what it asks, in the rulebook's words. */
     @Test fun everyLineCarriesTheRulebooksWords() = runTest {
         val w = world("lee")
         val p = page(w, "sam", listOf(r1))
-        assertEquals(setOf("detail of b1, slot words of CUSTOM_HOURS", "detail of b2, slot words of CUSTOM_HOURS"), p.lines.map { it.detail }.toSet())
+        assertEquals(setOf("detail of b1, slot CUSTOM_HOURS", "detail of b2, slot CUSTOM_HOURS"), p.lines.map { it.detail }.toSet())
         assertEquals(listOf("b1 asks to keep", "b2 asks to strike"), p.pending.single().lines.map { it.text })
     }
 
     @Test fun noWordsNoPage() = runTest {
-        for (function in listOf("bookingShiftLabel", "overtimeLineDetailText", "overtimeRequestLineText", "overtimePendingRequests", "formatOverviewHours")) {
+        for (function in listOf("overtimeLineDetailText", "overtimeRequestLineText", "overtimePendingRequests", "formatOverviewHours")) {
             val w = world("lee", OvertimeCanned.engine(silent = setOf(function)))
             assertEquals(function, PayLoad.RulesUnavailable, load(w, "sam", listOf(r1)))
         }
