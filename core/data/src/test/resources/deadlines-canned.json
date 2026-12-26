@@ -4784,6 +4784,104 @@
    }
   },
   {
+   "function": "parseDeadlineItem",
+   "args": [
+    {
+     "id": "D-2",
+     "title": "Undated, level 2",
+     "location": "Ground Floor",
+     "locations": [
+      "Ground Floor"
+     ],
+     "trade": "General",
+     "detail": "",
+     "start": null,
+     "due": null,
+     "completedAt": null,
+     "assignees": [],
+     "assigneeUserIds": [],
+     "company": "",
+     "status": "notStarted",
+     "progress": 0,
+     "isCritical": false,
+     "dependsOn": [],
+     "blockedReason": "",
+     "reminderDaysBefore": 2,
+     "originalDue": null,
+     "contextKind": "Project",
+     "projectId": "job-1",
+     "createdByUserId": "u-mia",
+     "fileURL": "",
+     "fileName": "",
+     "siteAuditId": "",
+     "siteAuditTitle": "",
+     "history": [
+      {
+       "id": "P-9",
+       "at": 1796198400987,
+       "author": "Pat Lee",
+       "type": "note",
+       "note": "Added"
+      }
+     ]
+    },
+    {
+     "projectId": "job-1",
+     "timeZone": "Europe/London"
+    }
+   ],
+   "answer": {
+    "id": "D-2",
+    "title": "Undated, level 2",
+    "location": "Ground Floor",
+    "locations": [
+     "Ground Floor"
+    ],
+    "trade": "General",
+    "detail": null,
+    "startMs": null,
+    "startDayKey": null,
+    "dueMs": null,
+    "dueDayKey": null,
+    "completedAtMs": null,
+    "assignees": [],
+    "assigneeUserIds": [],
+    "company": null,
+    "status": "notStarted",
+    "progress": 0,
+    "isCritical": false,
+    "dependsOn": [],
+    "blockedReason": null,
+    "reminderDaysBefore": 2,
+    "originalDueMs": null,
+    "history": [
+     {
+      "id": "P-9",
+      "atMs": 1796198400987,
+      "author": "Pat Lee",
+      "type": "note",
+      "dueMs": null,
+      "fromMs": null,
+      "toMs": null,
+      "reason": null,
+      "progress": null,
+      "status": null,
+      "note": "Added",
+      "completedOnMs": null,
+      "assignedTo": null,
+      "name": null
+     }
+    ],
+    "contextKind": "Project",
+    "projectId": "job-1",
+    "createdByUserId": "u-mia",
+    "fileURL": null,
+    "fileName": null,
+    "siteAuditId": null,
+    "siteAuditTitle": null
+   }
+  },
+  {
    "function": "deadlineRescheduled",
    "args": [
     {
