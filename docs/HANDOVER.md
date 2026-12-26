@@ -75,7 +75,6 @@ updates #326 to #328: after launch.
    `docs/release/PLAY_DATA_SAFETY.md` and the store words and pictures in `PLAY_STORE_LISTING.md` and `play/`. The upload key is made and
    kept on their Mac. Nothing is uploaded before their yes to a tester build.
 3. **Publish one push function, or say that it was done after 22 Dec:** O7 step 1 in the release guide. Until then a cancelled booking sends no push.
-4. **Publish web's security rules of 1.183.0**, if not done yet: a changed or hidden site audit needs them.
 
 ### Numbers in use, and the lessons of the day
 
