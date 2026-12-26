@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -121,6 +120,7 @@ import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.components.ppNavyHeader
+import us.projectplanner.android.ui.components.BelowStatusBarNavy
 import us.projectplanner.android.ui.components.ppNavyPlainBar
 
 /** The two job lists (iOS `WorksDashboardListStyle`): title, subtitle and accent. */
@@ -282,7 +282,7 @@ internal fun WorksListContent(
     // One spinner: the page's own while it shows its loading state.
     PPRefreshBox(if (ui == WorksUi.Loading) refresh?.copy(refreshing = false) else refresh, kind.tag, Modifier.fillMaxSize()) {
         // iOS's toolbar stays over the list: the back circle and "+" are in sight however far it is scrolled.
-        Column(Modifier.fillMaxSize()) { WorksBar(kind, ui, onCreate, onBack); LazyColumn(
+        BelowStatusBarNavy(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize()) { WorksBar(kind, ui, onCreate, onBack); LazyColumn(
             Modifier
                 .weight(1f).fillMaxWidth()
                 .background(PPInk.Page)
@@ -366,7 +366,7 @@ internal fun WorksListContent(
                     item { Spacer(Modifier.height(20.dp)) }
                 }
             }
-        } }
+        } } }
     }
 }
 
@@ -374,7 +374,7 @@ internal fun WorksListContent(
 @Composable
 private fun WorksBar(kind: WorksKind, ui: WorksUi, onCreate: () -> Unit, onBack: (() -> Unit)?) {
     Row(
-        Modifier.fillMaxWidth().ppNavyPlainBar().statusBarsPadding().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 6.dp).heightIn(min = 44.dp),
+        Modifier.fillMaxWidth().ppNavyPlainBar().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 6.dp).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) OnNavyCircleButton(36.dp, "${kind.tag}.back", onBack)
