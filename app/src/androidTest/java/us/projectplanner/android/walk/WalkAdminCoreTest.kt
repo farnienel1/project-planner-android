@@ -22,8 +22,10 @@ class WalkAdminCoreTest : WalkRig() {
             home()
             open("home.row.staff-daily")
             val s = whole("daily overview")
-            for (who in listOf(WalkSeed.OPERATIVE, WalkSeed.MANAGER, WalkSeed.SPARE)) if (who.first !in s) fault("${who.first} is not on the page")
-            if ("dailyOverview.unbooked" !in s.tags) fault("No Unbooked labour")
+            for (who in listOf(WalkSeed.OPERATIVE, WalkSeed.MANAGER)) if (who.first !in s) fault("${who.first} is not on the page")
+            // Nobody is unbooked on a weekend, unless the company asks for it (Warnings, in its settings).
+            val weekend = "Saturday" in s || "Sunday" in s
+            if (!weekend && (WalkSeed.SPARE.first !in s || "dailyOverview.unbooked" !in s.tags)) fault("${WalkSeed.SPARE.first} is not under Unbooked labour")
             s.texts.take(14).joinToString(", ")
         }
     }

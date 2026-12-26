@@ -31,9 +31,9 @@ class WalkManagerTest : WalkRig() {
             val card = whole(null).tags.firstOrNull { it.startsWith("warnings.approved.") && it.endsWith(".unapprove") }
                 ?: throw NotThere("It is not under Approved clashes: ${seen().texts.take(15)}")
             tap(card)
-            val back = await(20) { s -> s.tags.any(CLASH::matches) }
+            await(20) { card !in it.tags }
             shot("clash un-approved")
-            if (back.tags.none(CLASH::matches)) fault("It did not come back to the list")
+            if (whole(null).tags.none(CLASH::matches)) fault("It did not come back to the list")
             "Approved, and back in the list"
         }
         step("21", "Dismiss it: Keep warning, then Dismiss permanently") {
@@ -57,7 +57,7 @@ class WalkManagerTest : WalkRig() {
             tap("leave.waiting.LEAVE-1.approve")
             expect("Request approved")
             shot("leave approved")
-            if ("leave.waiting.LEAVE-1" in seen().tags) fault("The request still waits")
+            if ("leave.waiting.LEAVE-1" in whole(null).tags) fault("The request still waits")
             "Approved; nothing waits"
         }
         step("27", "Sign the toolbox talk") {

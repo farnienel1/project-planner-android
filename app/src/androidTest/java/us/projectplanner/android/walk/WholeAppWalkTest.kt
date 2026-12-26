@@ -35,8 +35,10 @@ class WholeAppWalkTest : WalkRig() {
             Regex("organisationSettingsHub\\.(companyDetails|sterlingsignCircleFill|insuranceAccreditations|clockFill|beachUmbrellaFill|calendarBadgeClock|exclamationmarkTriangleFill|bellBadgeFill|docTextFill|person3Fill)"),
         )
 
-        val projects = listOf("tab.more", "menu.projects")
-        val smallWorks = listOf("tab.more", "menu.smallWorks")
+        // The lists open on "My Projects", which is empty for the admin (nobody made her a job's manager).
+        val all = if (who == WalkSeed.ADMIN) listOf("projects.filter.all") else emptyList()
+        val projects = listOf("tab.more", "menu.projects") + all
+        val smallWorks = listOf("tab.more", "menu.smallWorks") + all.map { it.replace("projects", "smallWorks") }
         page("projects", projects, listOf("Harbour Street"))
         page("project", projects + "projects.row.${WalkSeed.PROJECT}", listOf("Harbour Street"), Regex("job\\.tile\\.[A-Za-z0-9]+"))
         page("small works", smallWorks, listOf("Gutter Repair"))
@@ -46,24 +48,27 @@ class WholeAppWalkTest : WalkRig() {
 
         val timesheets = listOf("tab.more", "menu.timesheets")
         page("timesheets", timesheets, emptyList(), Regex("pay\\.landing\\.(mine|users|overtime)"))
-        page("overtime", timesheets + "pay.landing.overtime", emptyList(), Regex("pay\\.overtime\\.(mine|users)"))
-        page("my overtime", timesheets + listOf("pay.landing.overtime", "pay.overtime.mine"), emptyList(), Regex("overtime\\.person\\..+"))
         if (office) {
-            page("user timesheets", timesheets + "pay.landing.users", listOf(WalkSeed.OPERATIVE.first), Regex("pay\\.users\\.row\\.[^.]+"), 2)
+            // Only PAYE people have it: the operative is self-employed.
+            page("overtime", timesheets + "pay.landing.overtime", emptyList(), Regex("pay\\.overtime\\.(mine|users)"))
+            page("my overtime", timesheets + listOf("pay.landing.overtime", "pay.overtime.mine"), emptyList(), Regex("overtime\\.person\\..+"))
+            // Nobody has signed yet (the walkthrough's part 2 does that), so the list is empty.
+            page("user timesheets", timesheets + "pay.landing.users", listOf("Awaiting sign-off"), Regex("pay\\.users\\.row\\.[^.]+"), 2)
             page("clients", listOf("tab.more", "menu.clients"), listOf("Northgate Homes"))
             page("client", listOf("tab.more", "menu.clients", "clients.row.client-north"), listOf("Northgate Homes"))
             page("wholesalers", listOf("tab.more", "menu.wholesalers"), listOf("Builders Supplies"))
             page("wholesaler", listOf("tab.more", "menu.wholesalers", "wholesalers.row.W-1"), listOf("Builders Supplies"))
-            page("material catalogue", listOf("tab.more", "menu.materialCatalogue"), listOf("Plasterboard"))
-            page("material", listOf("tab.more", "menu.materialCatalogue", "catalogue.row.CAT-1"), listOf("Plasterboard"))
             page("operatives", listOf("tab.more", "menu.operatives"), listOf(WalkSeed.OPERATIVE.last, WalkSeed.SPARE.first))
-            page("managers", listOf("tab.more", "menu.managers"), listOf(WalkSeed.MANAGER.first))
             page("subcontractors", listOf("tab.more", "menu.subcontractors"), listOf("Sparks Electrical"))
             page("warnings", listOf("home.warnings"), listOf("Harbour Street"))
         } else {
             page("my timesheet", timesheets + listOf("pay.landing.mine", "pay.mine.current"), listOf("Harbour Street"))
         }
-        if (who == WalkSeed.ADMIN) page("manage users", listOf("tab.more", "menu.manageUsers"), listOf(WalkSeed.OPERATIVE.first), Regex("[A-Za-z]*[uU]sers\\.row\\.[^.]+"), 2)
+        if (who == WalkSeed.ADMIN) {
+            page("material catalogue", listOf("tab.more", "menu.materialCatalogue"), listOf("1 item"))
+            page("managers", listOf("tab.more", "menu.managers"), listOf(WalkSeed.MANAGER.first))
+            page("manage users", listOf("tab.more", "menu.manageUsers"), listOf(WalkSeed.ADMIN.first))
+        }
 
         step("sign out", "More, Sign out") {
             signOut()

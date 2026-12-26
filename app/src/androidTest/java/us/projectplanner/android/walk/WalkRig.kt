@@ -207,7 +207,10 @@ abstract class WalkRig {
      * Writes down a rules message, an error, an endless wait.
      */
     internal fun whole(name: String?): Seen {
-        val top = await { !it.loading }
+        await { !it.loading }
+        // A tab keeps the place it was scrolled to.
+        toTheTop()
+        val top = await(5) { !it.loading }
         if (name != null) shot(name)
         var all = top
         var down = false
@@ -234,6 +237,10 @@ abstract class WalkRig {
             s.tags.filter { tag -> "rulesUnavailable" in tag || BAD_ENDS.any { tag.endsWith(it) } }.map { "shows $it" }
 
     internal fun shot(name: String) {
+        // The phone draws what the test's clock last did a moment later: without this the picture is of the page before.
+        pass(400)
+        rule.waitForIdle()
+        Thread.sleep(250)
         val picture = instrumentation.uiAutomation.takeScreenshot() ?: return
         val small = Bitmap.createScaledBitmap(picture, picture.width / 2, picture.height / 2, true)
         File(book.folder, "%03d-%s.jpg".format(book.pictures + 1, fileName(name))).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }
@@ -270,8 +277,22 @@ abstract class WalkRig {
 
     private fun press(node: SemanticsNodeInteraction) {
         runCatching { node.performScrollTo() }
+        runCatching { clearOfTheBars(node) }
         runCatching { node.performClick() }.onFailure { node.performSemanticsAction(SemanticsActions.OnClick) }
         pass(400)
+    }
+
+    /** Moves the page so that [node] is under neither the tab bar nor the status bar, as a person would before tapping it. */
+    private fun clearOfTheBars(node: SemanticsNodeInteraction) {
+        repeat(3) {
+            val at = node.fetchSemanticsNode()
+            val list = generateSequence(at.parent) { it.parent }.firstOrNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null && it.config.getOrNull(SemanticsActions.ScrollBy) != null } ?: return
+            val height = instrumentation.targetContext.resources.displayMetrics.heightPixels.toFloat()
+            val middle = at.boundsInWindow.center.y
+            val by = when { middle > height * 0.8f -> middle - height * 0.55f; middle < height * 0.12f -> middle - height * 0.4f; else -> return }
+            rule.runOnUiThread { list.config[SemanticsActions.ScrollBy].action?.invoke(0f, by) }
+            pass(400)
+        }
     }
 
     internal fun tap(tag: String, seconds: Int = 20) {
@@ -303,6 +324,18 @@ abstract class WalkRig {
             up()
         }
         pass(400)
+    }
+
+    private fun toTheTop() {
+        val scrolls = SemanticsMatcher("is scrolled down") {
+            val range = it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+            range != null && range.value() > 0f && it.config.getOrNull(SemanticsActions.ScrollBy) != null
+        }
+        repeat(6) {
+            val i = nodes(scrolls).let { all -> all.indices.maxByOrNull { all[it].size.height } } ?: return
+            rule.onAllNodes(scrolls, useUnmergedTree = true)[i].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -20_000f) }
+            pass(300)
+        }
     }
 
     /** One screen further down the page; false at its end, or when it does not scroll. */

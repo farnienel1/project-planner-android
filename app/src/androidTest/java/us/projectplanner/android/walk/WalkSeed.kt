@@ -88,8 +88,8 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
             "warningDetection" to mapOf("detectClashes" to true, "clashLookaheadMode" to "days", "clashLookaheadDays" to 14, "includeWeekendsForUnbookedLabour" to false),
             "createdAt" to weekBefore, "updatedAt" to weekBefore,
         ))
-        // The company's security switches as production has them.
-        put("platformConfig", "app", JsonObject(listOf("enforcedReads", "privatePay", "operativeOwnLeave").associate { "${it}OrganizationIds" to json(listOf(ORG)) }))
+        // The security switches as production has them, and Settings' Data health for this company.
+        put("platformConfig", "app", JsonObject(listOf("enforcedReads", "privatePay", "operativeOwnLeave", "dataCheckPanel").associate { "${it}OrganizationIds" to json(listOf(ORG)) }))
         put("$org/settings", "jobTypes", obj("jobTypes" to listOf("CAT A", "Fit out", "Small Works")))
     }
 
@@ -189,7 +189,7 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         ))
 
         put("$org/settings", checkNotNull(engine.deadlinesDocumentId(PROJECT, false)), obj("projectId" to PROJECT, "items" to listOf(mapOf(
-            "id" to "D-1", "title" to "First fix complete", "location" to "Ground Floor", "locations" to listOf("Ground Floor"), "dueDate" to at(today.plusDays(10)),
+            "id" to "D-1", "title" to "First fix complete", "location" to "Ground Floor", "locations" to listOf("Ground Floor"), "dueDayKey" to today.plusDays(10).toString(),
             "assigneeUserIds" to listOf(MANAGER.uid, OPERATIVE.uid), "completed" to false,
         ))))
         put("$org/settings", "deadlineAssignments", obj("projects" to mapOf(PROJECT.uppercase() to listOf(MANAGER.uid, OPERATIVE.uid))))
@@ -200,7 +200,7 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         put("$org/settings", checkNotNull(engine.healthSafetyDocumentIds(PROJECT, false)).first(), obj(
             "talks" to listOf(talk), "signatures" to emptyList<Any>(), "ramsDocuments" to emptyList<Any>(), "otherDocuments" to emptyList<Any>(),
             "issues" to listOf(mapOf(
-                "id" to "ISS-1", "projectId" to PROJECT, "talkId" to pick, "issuedByUserId" to ADMIN.uid, "issuedAt" to now, "recipientUserIds" to listOf(OPERATIVE.uid, MANAGER.uid, ADMIN.uid),
+                "id" to "ISS-1", "projectId" to PROJECT, "talkId" to pick, "weekCommencing" to at(monday), "status" to "awaiting", "issuedByUserId" to ADMIN.uid, "issuedAt" to now, "recipientUserIds" to listOf(OPERATIVE.uid, MANAGER.uid, ADMIN.uid),
             )),
         ))
 
