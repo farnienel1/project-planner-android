@@ -58,7 +58,7 @@ class OwnPayTypeTest {
     }
     private val profiles = types.mapValues { (_, type) -> json("""{"employmentType":"$type"}""") }
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    private val rules: Map<String, (JsonArray) -> JsonElement> = figureDateAnswers + mapOf<String, (JsonArray) -> JsonElement>(
         "parseUserDocument" to { a -> JsonObject(mapOf("id" to a[0], "employmentType" to JsonPrimitive("self_employed")) + a[1].jsonObject) },
         "securitySwitchOn" to { a -> JsonPrimitive(((a[0] as? JsonObject)?.get(a[2].jsonPrimitive.content) as? JsonPrimitive)?.content == "true") },
         "operativeOwnLeaveEnabled" to { JsonPrimitive(false) },
