@@ -260,7 +260,7 @@ internal fun StatusGenerateButton(offer: OwnDocumentOffer?, actions: OwnDocument
 internal fun OwnDocumentDialogs(offer: OwnDocumentOffer?, actions: OwnDocumentActions) {
     if (LocalAppLockCovering.current) return
     val ui = actions.ui
-    if (ui.blankUtr && offer is OwnDocumentOffer.Ready) BlankUtrQuestion(words.utrBlank, onBack = actions.onClose) { actions.generate(offer, acceptBlankUtr = true) }
+    if (ui.blankUtr && offer is OwnDocumentOffer.Ready) BlankUtrQuestion(actions.words.utrBlank, onBack = actions.onClose) { actions.generate(offer, acceptBlankUtr = true) }
     val words = actions.words ?: return
     ui.made?.let { file -> DocumentMade(words, onShare = { actions.onShare(file) }, onDone = actions.onClose) }
 }
