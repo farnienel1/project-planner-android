@@ -182,12 +182,13 @@ class OvertimeWork(
     fun page(personId: String, start: String, end: String): Flow<PayLoad<OvertimePage>> = with(pay) {
         val kept = PayData.KeptPage<Unchecked>()
         visitWithReports { visit ->
+            kept.change { it.copy(page = it.page.copy(evidence = it.page.evidence.ofAnEarlierVisit())) }
             base.then { b ->
                 val person = personOf(b, personId)
                 val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
                 val hidden = OvertimePage(personId, name(person, personId), false, isMe(personId), start, end, title)
                 overtimeOf(b, personId, hidden, hidden.copy(payFailed = true)) {
-                    lines(b, hidden, person, kept).checkedOn(visit, { it.page.evidence }) { unchecked, evidence -> unchecked.copy(page = unchecked.page.copy(evidence = evidence)) }
+                    lines(b, hidden, person, kept).after(kept).checkedOn(visit, { it.page.evidence }) { unchecked, evidence -> unchecked.copy(page = unchecked.page.copy(evidence = evidence)) }
                         .mapLatest(::checked)
                 }
             }
@@ -322,7 +323,7 @@ class OvertimeWork(
                 reportChecking = copy.savedReportChecking,
                 reportsUnchecked = copy.savedReportsUnchecked,
                 evidence = ReportEvidence(
-                    pay.reportReads(b, basis, page.personId, labourRows, siteRows, rows[2], rows[3]), ids, bookings, reviews, requests,
+                    pay.reportReads(b, basis, page.personId, ids, labourRows, siteRows, rows[2], rows[3]), ids, bookings, reviews, requests,
                     b.organization.takeIf { it.isNotEmpty() },
                 ),
                 // The bookings, requests and reviews the lines come from; a saved report that failed shows none, as on the iPhone.

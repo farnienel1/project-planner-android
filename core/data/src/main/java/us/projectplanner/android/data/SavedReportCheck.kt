@@ -35,6 +35,9 @@ data class ReportEvidence(
     /** The page has waited long enough: what the server has not answered counts as not read. A later answer still counts. */
     fun waited(): ReportEvidence = copy(reads = reads.waited())
 
+    /** As an earlier visit left it: the server has said nothing on this one yet. */
+    fun ofAnEarlierVisit(): ReportEvidence = copy(reads = NOTHING_READ.reads)
+
     companion object {
         /** Before anything has answered. */
         val NOTHING_READ = OvertimeReadState.Reading.let { ReportEvidence(OvertimeReportReads(it, it, it, it, it, it)) }
@@ -98,8 +101,11 @@ private fun readState(failedSources: Int, serverAnswered: Boolean) = when {
 internal suspend fun RulebookEngine.savedReportChecks(reports: List<JsonObject>, evidence: ReportEvidence, timeZone: String): List<OvertimeReportCheck>? =
     overtimeReportChecks(reports, evidence.reads, evidence.personIds, evidence.bookings, evidence.reviews, evidence.requests, evidence.organization, timeZone)
 
-/** `overtimeReportRows` of a report that was checked: with the working hours there are, and the out-of-date note when [check] says so. */
+/** `overtimeReportRows` of a report that was checked: with the working hours once they were read, and the out-of-date note when [check] says so. */
 internal suspend fun RulebookEngine.checkedReportRows(
     report: StoredReport, check: OvertimeReportCheck, evidence: ReportEvidence, timeZone: String, nowMs: Long,
-): JsonObject? =
-    overtimeReportRows(report.report, timeZone, report.byName, nowMs, evidence.organization, outOfDate = check == OvertimeReportCheck.OutOfDate)
+): JsonObject? = overtimeReportRows(
+    report.report, timeZone, report.byName, nowMs,
+    organization = evidence.organization.takeIf { evidence.reads.workingHours == OvertimeReadState.Read },
+    outOfDate = check == OvertimeReportCheck.OutOfDate,
+)

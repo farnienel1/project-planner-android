@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -82,12 +83,16 @@ class SavedReportCheckTest {
         var past: PayLoad<SavedReports<OvertimeReportItem>> = PayLoad.Loading
         var range: PayLoad<OvertimePage> = PayLoad.Loading
         val everPast = mutableSetOf<OvertimeReportCheck>()
+        val everRange = mutableSetOf<OvertimeReportCheck>()
         val pastChecks get() = (past as? PayLoad.Ready)?.value?.items?.map { it.check }
         val rangeChecks get() = (range as? PayLoad.Ready)?.value?.reports?.map { it.check }
         val both get() = listOf(pastChecks, rangeChecks)
     }
 
-    private fun TestScope.open(uid: String, person: String, lists: Lists, rules: Map<String, (JsonArray) -> JsonElement> = this@SavedReportCheckTest.rules, past: Boolean = true, range: Boolean = true): Seen {
+    /** The two pages of [person], made once however often they are opened, as the app keeps them. */
+    private class Pages(val past: Flow<PayLoad<SavedReports<OvertimeReportItem>>>, val range: Flow<PayLoad<OvertimePage>>)
+
+    private fun TestScope.pages(uid: String, person: String, lists: Lists, rules: Map<String, (JsonArray) -> JsonElement> = this@SavedReportCheckTest.rules): Pages {
         val engine = CannedEngine(rules)
         val raw = json("""{"email":"$uid@example.test","employmentType":"paye"}""")
         val session = Session(uid, "$uid@example.test", "orgA", "Acme", "Europe/London", "operative", JsonObject(raw + ("id" to JsonPrimitive(uid))), raw)
@@ -95,9 +100,20 @@ class SavedReportCheckTest {
         val org = OrganizationData(engine, lists, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = now)
         val config = flowOf(PlatformConfigSnapshot(json("""{"privatePay":false}"""), fromCache = false, failed = false))
         val pay = PayData(engine, org, lists, session, backgroundScope, nowMs = now, platformConfig = config)
+        return Pages(pay.overtimeReports(person), OvertimeWork(engine, pay, org, lists, session, now).page(person, START, END))
+    }
+
+    /** One visit of the pages: [Seen] from now until [Job] stops. */
+    private fun TestScope.visit(pages: Pages, past: Boolean = true, range: Boolean = true): Pair<Seen, Job> {
         val seen = Seen()
-        if (past) backgroundScope.launch { pay.overtimeReports(person).collect { seen.past = it; seen.everPast += seen.pastChecks.orEmpty() } }
-        if (range) backgroundScope.launch { OvertimeWork(engine, pay, org, lists, session, now).page(person, START, END).collect { seen.range = it } }
+        return seen to backgroundScope.launch {
+            if (past) launch { pages.past.collect { seen.past = it; seen.everPast += seen.pastChecks.orEmpty() } }
+            if (range) launch { pages.range.collect { seen.range = it; seen.everRange += seen.rangeChecks.orEmpty() } }
+        }
+    }
+
+    private fun TestScope.open(uid: String, person: String, lists: Lists, rules: Map<String, (JsonArray) -> JsonElement> = this@SavedReportCheckTest.rules, past: Boolean = true, range: Boolean = true): Seen {
+        val (seen, _) = visit(pages(uid, person, lists, rules), past, range)
         // The range's page waits five seconds for a list the phone has nothing of, as every page does.
         advanceTimeBy(6_000)
         return seen
@@ -170,6 +186,48 @@ class SavedReportCheckTest {
         assertEquals(before, seen.everPast)
     }
 
+    /**
+     * The page is closed, or the phone locked, and opened again with no signal: what the server said on the visit before is no answer
+     * now, though the page as it was stands while the lists are read.
+     */
+    @Test fun whatTheServerSaidOnAnEarlierVisitIsNoAnswer() = test {
+        val lists = Lists()
+        val pages = pages("pia", "pia", lists)
+        val (first, visit) = visit(pages)
+        advanceTimeBy(1_000)
+        assertEquals(both(OvertimeReportCheck.UpToDate), first.both)
+        visit.cancel()
+        advanceTimeBy(60_000)
+        for (name in listOf("bookings", "managerSiteBookings", "overtimeRequests", "overtimeReviews")) lists.list(name).value = phonesCopy()
+        lists.list("overtimeReports").value = phonesCopy("r1" to report)
+
+        val (second, again) = visit(pages)
+        advanceTimeBy(9_900)
+        assertEquals("9.9 seconds", both(OvertimeReportCheck.Checking), second.both)
+        assertEquals("never up to date", listOf(setOf(OvertimeReportCheck.Checking), setOf(OvertimeReportCheck.Checking)), listOf(second.everPast, second.everRange))
+        advanceTimeBy(200)
+        assertEquals("10.1 seconds", both(OvertimeReportCheck.Unread), second.both)
+        // The signal is back: now it is the server's.
+        for (name in listOf("bookings", "managerSiteBookings", "overtimeRequests", "overtimeReviews")) lists.list(name).value = server()
+        advanceTimeBy(100)
+        assertEquals(both(OvertimeReportCheck.UpToDate), second.both)
+        again.cancel()
+
+        // The phone has lost the list of reports itself, or has not even said that yet: the one of the visit before stands, not checked.
+        for (nothing in listOf(phonesCopy(), null)) {
+            lists.list("overtimeReports").value = nothing
+            val (third, last) = visit(pages)
+            advanceTimeBy(1_000)
+            assertEquals(both(OvertimeReportCheck.Checking), third.both)
+            assertFalse(OvertimeReportCheck.UpToDate in third.everPast + third.everRange)
+            if (nothing == null) {
+                advanceTimeBy(9_100)
+                assertEquals("10.1 seconds", both(OvertimeReportCheck.Unread), third.both)
+            }
+            last.cancel()
+        }
+    }
+
     /** 1.190.0: a booking on a day no calendar has may belong to the report or not. */
     @Test fun aBookingOnNoCalendarDayMeansTheyWereNotRead() = test {
         val lists = Lists().apply { list("bookings").value = server("odd" to """{"operativeId":"pia","date":$ODD_DATE}""") }
@@ -188,6 +246,29 @@ class SavedReportCheckTest {
             assertFalse(lists.queries.any { it.collection == "managerSiteBookings" })
         }
     }
+
+    /**
+     * On their own page the plan asks for the ids the security rules take. An account on the same email that is not linked is left out,
+     * and a refused login from before is "none" there, but the bookings under either were not read: a report made on the website, where
+     * they are, is not out of date for that.
+     */
+    @Test fun bookingsUnderAnIdThatWasNotReadWereNotRead() = test {
+        fun plan(vararg ids: String, refusable: String = "") = """{"kind":"own","collection":"bookings","field":"operativeId","op":"in","values":[${ids.joinToString { "\"$it\"" }}]$refusable}"""
+        val before = plan("old-row", refusable = ""","mayBeRefused":true""")
+        val site = """{"kind":"own","collection":"managerSiteBookings","field":"userId","op":"in","values":["pia"]}"""
+        for ((name, labour, skipped, check) in listOf(
+            Plan("every id", listOf(plan("pia", "old-row")), emptyList(), OvertimeReportCheck.UpToDate),
+            Plan("an account not linked", listOf(plan("pia")), emptyList(), OvertimeReportCheck.Unread),
+            Plan("a login from before", listOf(plan("pia"), before), emptyList(), OvertimeReportCheck.UpToDate),
+            Plan("a login from before, refused", listOf(plan("pia"), before), listOf("old-row"), OvertimeReportCheck.Unread),
+        )) {
+            val given = rules + ("bookingQueryPlan" to { _: JsonArray -> json("""{"queries":[${(labour + site).joinToString()}]}""") })
+            val lists = Lists().apply { list("bookings").value = PlannedRows(emptyList(), fromCache = false, failedSources = 0, skipped = skipped) }
+            assertEquals(name, both(check), open("pia", "pia", lists, given).both)
+        }
+    }
+
+    private data class Plan(val name: String, val labour: List<String>, val skipped: List<String>, val check: OvertimeReportCheck)
 
     // MARK: - What the check and the PDF are given
 
@@ -228,6 +309,19 @@ class SavedReportCheckTest {
         assertEquals("the range's page shows no lines without them", PayLoad.RulesUnavailable, seen.range)
         assertEquals(setOf<JsonElement?>(JsonNull), asked.getValue("overtimeReportCheck").map { it[0].jsonObject["organization"] }.toSet())
         assertTrue(asked.getValue("overtimeReportRows").none { "organization" in it[1].jsonObject })
+    }
+
+    /** The phone's own copy of the working hours may be an old one: the times on the PDF wait for the server's. */
+    @Test fun theStoredCopyOfTheWorkingHoursGivesNoTimes() = test {
+        val lists = Lists().apply { organization.value = phonesCopy("orgA" to """{"name":"Acme"}""") }
+        val seen = open("pia", "pia", lists)
+        advanceTimeBy(20_000)
+        assertEquals(both(OvertimeReportCheck.Unread), seen.both)
+        assertTrue(asked.getValue("overtimeReportRows").none { "organization" in it[1].jsonObject })
+        lists.organization.value = server("orgA" to """{"name":"Acme"}""")
+        advanceTimeBy(100)
+        assertEquals(both(OvertimeReportCheck.UpToDate), seen.both)
+        assertTrue(asked.getValue("overtimeReportRows").takeLast(2).all { it[1].jsonObject["organization"] == json("""{"name":"Acme"}""") })
     }
 
     @Test fun noAnswerIsNoList() = test {
