@@ -343,20 +343,21 @@ class WorksListViewModel @Inject constructor(
                 changeSheet(open.opened) { it.copy(saving = false) }
                 return@launch
             }
-            val picked = sheetState.value?.takeIf { it.saving } ?: return@launch
+            // The sheet this Save was tapped on: one opened since has its own, also when that is being saved too.
+            fun stillOpen() = sheetState.value?.takeIf { it.saving && it.opened == open.opened }
+            val picked = stillOpen() ?: return@launch
             var generation: Int? = null
             // Online behind a queued My list, this waits for the queue to send it, as iOS waits for Firestore's answer
             // ([OwnAccountWriter.saveMyWorksPicks]); the haptic plays once, when it settles.
             val result = writer.saveMyWorksPicks(s, picked.kind, picked.ids, storedIds = latestPicker?.storedIds) {
                 generation = ++saveGeneration
-                // Not a sheet opened again since (its own Save has not been tapped).
-                if (sheetState.value?.saving == true) closePicker()
+                if (stillOpen() != null) closePicker()
             }
             // iOS `MyWorksPickerSheet`: saved → `saved(true)`, Pending sync → `saved(true, pendingSync: true)`, refused → `saved(false)`.
             // Queued offline is iOS's Pending sync too (Firestore holds the save on the phone; `ProjectsView.myListSaveNote`).
             Feedback.saved(FeedbackOutcomes.own(result))
-            if (generation == null && sheetState.value?.saving == true) {
-                sheetState.update { it?.copy(saving = false, error = result) }
+            if (generation == null && stillOpen() != null) {
+                changeSheet(open.opened) { it.copy(saving = false, error = result) }
                 // Its ticks have their answer now, so "Couldn't load the rules" goes and the rows come back.
                 if (sheetState.value?.shown == null) refreshShown(engine)
                 return@launch
