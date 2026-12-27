@@ -1988,7 +1988,7 @@ class OrgSettingsEditControllerTest {
         val users = MutableStateFlow<Live>(Live.Rows(emptyList(), fromCache = true, failedSources = 0))
         val seen = mutableListOf<AccountLoad<List<ExcludablePerson>>>()
         backgroundScope.launch { exclusionList(users, null) { _, _ -> emptyList() }.collect { seen += it } }
-        assertEquals(AccountLoad.Ready(emptyList<ExcludablePerson>(), unread = NotRead.WAITING), seen.last())
+        assertEquals(AccountLoad.Ready(emptyList<ExcludablePerson>(), unread = NotRead.WAITING, missing = NotRead.WAITING), seen.last())
         users.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
         assertEquals("the server says there is nobody", AccountLoad.Ready(emptyList<ExcludablePerson>()), seen.last())
     }
