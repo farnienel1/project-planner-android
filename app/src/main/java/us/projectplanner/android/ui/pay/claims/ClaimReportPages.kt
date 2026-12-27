@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.pay.claims
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -17,6 +18,7 @@ import us.projectplanner.android.rulebook.PayeClaimReportCaptions
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.pay.PayReportBrand
 import us.projectplanner.android.ui.pdf.linesAsWritten
+import us.projectplanner.android.ui.site.SiteAuditPdfFiles
 import java.io.File
 import java.util.Locale
 import kotlin.math.min
@@ -336,11 +338,15 @@ internal class ClaimReportPages(
         }
     }
 
-    /** As large as fits the rest of the page, centred, with a hairline frame; decoded only now, one picture at a time. */
+    /**
+     * As large as fits the rest of the page, centred, with a hairline frame; decoded only now, one picture at a time. Android's
+     * `PdfDocument` keeps every picture drawn until the file is written, uncompressed, so each is no larger than [PHOTO_PX] and in
+     * 16-bit colour, as in the audits' PDFs: a month of receipts at full size would not fit in the phone's memory.
+     */
     private fun image(file: File) {
         if (bottom - y < SMALLEST_IMAGE) newPage()
         val c = canvas ?: return
-        val bitmap = PdfPages.decode(file)
+        val bitmap = SiteAuditPdfFiles.decodeForReport(file, PHOTO_PX, Bitmap.Config.RGB_565)
         if (bitmap == null) {
             failed += 1
             return note(words.notDrawnNote)
@@ -429,6 +435,8 @@ internal class ClaimReportPages(
         private const val TOTAL_HEIGHT = 46f
         /** Room for a picture worth looking at, or for the note in its place. */
         private const val SMALLEST_IMAGE = 60f
+        /** The longer side of a photo on its page, at most, in pixels. */
+        const val PHOTO_PX = 1600
         private val LEFT = Layout.Alignment.ALIGN_NORMAL
         private val RIGHT = Layout.Alignment.ALIGN_OPPOSITE
         private val META_LABEL = Color.rgb(128, 128, 128)
