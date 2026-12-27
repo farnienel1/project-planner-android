@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -52,6 +53,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import java.io.File
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 import us.projectplanner.android.data.LateRefusals
@@ -73,13 +75,21 @@ class MyScheduleCalendarWiringTest {
 
         /** False: no answer for what an empty day says. */
         var emptyDayWords = true
+
+        /** False: somebody who books others (the manager view). */
+        var operative = true
+
+        /** The day the clock says (UTC), instead of 24 December always. */
+        var byTheClock = false
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
             val value: JsonElement = when (function) {
-                "taskViewerRole" -> JsonObject(mapOf("isOperativeMode" to JsonPrimitive(true)))
-                "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-24")
+                "taskViewerRole" -> JsonObject(mapOf("isOperativeMode" to JsonPrimitive(operative)))
+                "canScheduleOperatives" -> JsonPrimitive(true)
+                "dayKeyInOrganizationZone" -> JsonPrimitive(if (byTheClock) (args[0] as JsonPrimitive).content.take(10) else "2026-12-24")
+                "organizationDayStartMs" -> if (byTheClock) JsonPrimitive(startMs((args[0] as JsonPrimitive).content)) else return RuleAnswer.NoAnswer("not asked by the clock")
                 "addCalendarDayKeys" -> JsonPrimitive(day(args[0]).plusDays((args[1] as JsonPrimitive).content.toLong()).toString())
                 "organizationWeekDayKeys" -> monday(day(args[0])).let { first ->
                     JsonObject(mapOf("startDayKey" to JsonPrimitive(first.toString()), "endDayKey" to JsonPrimitive(first.plusDays(6).toString()),
@@ -161,7 +171,8 @@ class MyScheduleCalendarWiringTest {
             test.backgroundScope.launch(UnconfinedTestDispatcher(test.testScheduler)) { model.ui.collect {} }
         }
 
-        fun open(asked: Flow<Unit>? = null) = model.open(session, "visit-1", null, need = { needed += it }, asked = asked) { weeks }
+        fun open(asked: Flow<Unit>? = null, nowMs: () -> Long = System::currentTimeMillis) =
+            model.open(session, "visit-1", null, need = { needed += it }, asked = asked, nowMs = nowMs) { weeks }
         val page get() = model.ui.value as MyScheduleUi.Ready
         val calendar get() = model.calendarExport.value
     }
@@ -269,6 +280,47 @@ class MyScheduleCalendarWiringTest {
         assertTrue("2026-12-22" in rig.needed.last())
     }
 
+    /**
+     * My Schedule opened at ten to midnight on Sunday 27 December, [act] done on it, and used again on the Monday morning: the
+     * phone slept, so of those hours only a minute or two was waited for.
+     */
+    private fun TestScope.overnight(operative: Boolean, act: MyScheduleViewModel.() -> Unit = {}): Rig {
+        val rig = Rig(this)
+        rig.engine.operative = operative
+        rig.engine.byTheClock = true
+        for (monday in listOf("2026-12-14", "2026-12-21", "2026-12-28")) rig.weeks.of(monday).value = week(monday)
+        val opened = testScheduler.currentTime
+        var slept = 0L
+        rig.open(nowMs = { startMs("2026-12-27") + (23 * 60 + 50) * 60_000L + testScheduler.currentTime - opened + slept })
+        assertEquals("2026-12-27", rig.page.selectedKey)
+        rig.model.act()
+        val shown = rig.page.selectedKey
+        advanceTimeBy(5 * 60_000L)
+        assertEquals("not midnight yet", shown, rig.page.selectedKey)
+        slept = 8 * 60 * 60_000L
+        advanceTimeBy(61_000L)
+        return rig
+    }
+
+    /** Fails without the fix: the page stayed on the Sunday, and "+ Add booking" booked it. */
+    @Test fun theManagersPageLeftOpenOnTodayShowsTheNewDay() = runTest {
+        val rig = overnight(operative = false)
+        assertEquals("2026-12-28", rig.page.selectedKey)
+        assertEquals("2026-12-28", rig.page.weekStartKey)
+        assertTrue("its week is downloaded", "2026-12-28" in rig.needed.last())
+    }
+
+    @Test fun aDayTheManagerChoseStaysOverMidnight() = runTest {
+        assertEquals("2026-12-26", overnight(operative = false) { select("2026-12-26") }.page.selectedKey)
+    }
+
+    /** The operative's page is a week: the one that held today moves on, also from another of its days; another week stays. */
+    @Test fun theOperativesWeekLeftOpenShowsTheNewWeek() = runTest {
+        assertEquals("2026-12-28", overnight(operative = true).page.weekStartKey)
+        assertEquals("2026-12-28", overnight(operative = true) { select("2026-12-23") }.page.weekStartKey)
+        assertEquals("2026-12-14", overnight(operative = true) { shift(-7); shift(-7) }.page.weekStartKey)
+    }
+
     @Test fun whileTheWeeksBookingsAreLoadingThePageSaysSoAndNothingIsShared() = runTest {
         val rig = Rig(this)
         rig.weeks.of("2026-12-21").value = week("2026-12-21", bookings = WeekBookings.Loading)
@@ -325,6 +377,7 @@ class MyScheduleCalendarWiringTest {
 
     private companion object {
         fun day(e: JsonElement): LocalDate = LocalDate.parse((e as JsonPrimitive).content)
+        fun startMs(dayKey: String): Long = Instant.parse("${dayKey}T00:00:00Z").toEpochMilli()
         fun monday(day: LocalDate): LocalDate = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
 }

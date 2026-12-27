@@ -22,3 +22,19 @@ fun organizationMidnights(engine: RulebookEngine, timeZone: String, nowMs: () ->
         untilTheClockSays(next ?: (now + 60_000), nowMs)
     }
 }
+
+/**
+ * Hands [newDay] the organisation's day each time it is another than [today] says: at each organisation midnight
+ * (`organizationDayStartMs` of tomorrow, never the phone's zone), within a minute of the phone being used again when it slept
+ * through one ([untilTheClockSays]). For a page that stays open: one that showed today moves on to the new day, a day the
+ * person chose stays (iOS `OrganizationDayWatch`). Until [today] says the new day it is handed over again (each second, the
+ * soonest the clock is looked at), so a rulebook without an answer just then holds a page up no longer than that.
+ */
+suspend fun RulebookEngine.followOrganizationDay(timeZone: String, nowMs: () -> Long, today: () -> String?, newDay: suspend (String) -> Unit) {
+    while (true) {
+        val startMs = today()?.let { addCalendarDayKeys(it, 1) }?.let { organizationDayStartMs(it, timeZone) }
+        untilTheClockSays(startMs ?: (nowMs() + 60_000), nowMs)
+        val key = dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), timeZone) ?: continue
+        if (key != today()) newDay(key)
+    }
+}

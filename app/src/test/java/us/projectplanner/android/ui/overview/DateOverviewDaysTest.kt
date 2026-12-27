@@ -77,6 +77,30 @@ class DateOverviewDaysTest {
         assertEquals("2026-12-12", days.day.value)
     }
 
+    /** Midnight: today shown is the new today, a day picked stays, the ends move with today; without an answer nothing does. */
+    @Test fun aNewDayMovesTodayOnAndLeavesAPickedDay() = runTest {
+        val engine = CannedDays()
+        val days = DateOverviewDays(engine)
+        assertTrue("closed: nothing to move", days.movesOn("2026-12-12T10:30:00.000Z", "Pacific/Auckland"))
+        assertNull(days.bounds.value)
+        days.open("2026-12-12T10:30:00.000Z", "Pacific/Auckland")
+        assertEquals("2026-12-12", days.day.value)
+        engine.missing += "dateOverviewPickerRange"
+        assertFalse(days.movesOn("2026-12-12T11:30:00.000Z", "Pacific/Auckland"))
+        assertEquals("2026-12-12", days.day.value)
+        engine.missing.clear()
+        assertTrue(days.movesOn("2026-12-12T11:30:00.000Z", "Pacific/Auckland"))
+        assertEquals("2026-12-13", days.day.value)
+        assertEquals(DayPickerBounds("2026-12-13", "2025-12-13", "2027-12-13"), days.bounds.value)
+
+        val picked = DateOverviewDays(engine)
+        picked.open("2026-12-12T10:30:00.000Z", "Pacific/Auckland")
+        picked.pick(millis("2026-12-14"))
+        assertTrue(picked.movesOn("2026-12-12T11:30:00.000Z", "Pacific/Auckland"))
+        assertEquals("2026-12-14", picked.day.value)
+        assertEquals("2026-12-13", picked.bounds.value?.todayKey)
+    }
+
     @Test fun noRulebookAnswerStaysClosed() = runTest {
         val days = DateOverviewDays(CannedDays(silent = true))
         assertFalse(days.open("2026-12-12T10:30:00.000Z", "Europe/London"))

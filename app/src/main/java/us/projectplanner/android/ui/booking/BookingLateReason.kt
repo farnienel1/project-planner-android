@@ -16,6 +16,7 @@ internal fun Outcome.lateReason(about: String): LateReason? = when (this) {
     is Outcome.NotSaved -> why.refused(about, otherwise = R.string.booking_not_saved)
     is Outcome.NotDeleted -> text?.let { LateReason.Words(it, about) } ?: LateReason.Own(R.string.booking_not_deleted_fallback, about)
     is Outcome.NotDeletedInEditor -> why.refused(about)
+    is Outcome.NotSavedInEditor -> why.refused(about, otherwise = R.string.booking_not_saved)
     is Outcome.DeletedWithWarning -> LateReason.Warning(R.string.booking_deleted, warning)
 }
 

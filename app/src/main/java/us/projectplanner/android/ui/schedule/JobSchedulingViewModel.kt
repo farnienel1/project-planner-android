@@ -737,12 +737,18 @@ class JobSchedulingViewModel @Inject constructor(
         } else {
             null
         }
+        // And saved with it open (iOS `SubcontractorBookingEditSheet.saveBooking`): a refusal never loses what was typed.
+        val saveInPlace: (suspend (BookingEditRequest.Save) -> BookingEditResult)? = if (target.booking.collection == BookingCollection.SUBCONTRACTOR) {
+            { request -> saveFirmBooking(session, target, request) { _editor.value === controller } }
+        } else {
+            null
+        }
         // The grid hears a colleague's save while the editor is open.
         val now = shownNow.mapNotNull { week ->
             val bookings = week?.state?.people.orEmpty().asSequence().flatMap { it.cells }.flatMap { it.bookings }
             bookings.firstOrNull { keyOf(it) == key }?.let { bookingEditor.withUnsentEdits(session, it.booking) }
         }
-        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace, asked = retryAsks, stored = now) { request -> finishEdit(controller, session, target, request) }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace, saveInPlace, asked = retryAsks, stored = now) { request -> finishEdit(controller, session, target, request) }
         editorScopes[controller] = scope
         if (!_editor.compareAndSet(null, controller)) {
             editorScopes.remove(controller)
@@ -771,6 +777,29 @@ class JobSchedulingViewModel @Inject constructor(
             }
         }.await()
     }
+
+    /**
+     * Saves a firm's booking while its editor stays open, which says itself why it was refused; one that was saved, or waits on
+     * this phone, is said on the grid as any other booking's. With the editor closed meanwhile ([editorOpen]) a refusal is the
+     * grid's to say, and with that page left the app's, as [deleteFirmBooking].
+     */
+    internal suspend fun saveFirmBooking(session: Session, target: BookingEditTarget, request: BookingEditRequest.Save, editorOpen: () -> Boolean): BookingEditResult {
+        val here = thisVisit()
+        return sends.async {
+            saved(session, target, request).also { result ->
+                val outcome = GridEditRouting.saveOutcome(result)
+                val words = saveWords(outcome)
+                val late = GridEditRouting.lateReason(outcome, words, target.about)
+                if (!here()) late?.let { lateRefusals.refusedFor(session, it) }
+                else if (outcome !is GridEditRouting.Outcome.NotSaved || !editorOpen()) post(outcome, words, late, target.about)
+            }
+        }.await()
+    }
+
+    /** Edit booking's save itself, with its sound. */
+    private suspend fun saved(session: Session, target: BookingEditTarget, request: BookingEditRequest.Save): BookingEditResult =
+        bookingEditor.saveEdit(session, target.access, request.booking ?: target.booking, request.next, request.rate, request.summary, target.leaveGroup, target.about)
+            .withFeedback(FeedbackEvent.BOOKING_EDITED)
 
     /** The sync list's summary of a deleted booking (its day, place and stored times). */
     private fun deleteSummary(target: BookingEditTarget): SyncSummaryBooking {
@@ -825,11 +854,8 @@ class JobSchedulingViewModel @Inject constructor(
                         notAsked = { lateRefusals.refusedFor(session, LateReason.BookingOf(target.about)) },
                     ) {
                         sends.launch {
-                            val saved = GridEditRouting.saveOutcome(
-                                bookingEditor.saveEdit(session, target.access, request.booking ?: target.booking, request.next, request.rate, request.summary, target.leaveGroup, target.about)
-                                    .withFeedback(FeedbackEvent.BOOKING_EDITED),
-                            )
-                            say(saved, saveWords(saved))
+                            val outcome = GridEditRouting.saveOutcome(saved(session, target, request))
+                            say(outcome, saveWords(outcome))
                         }
                     }
                     return@launch

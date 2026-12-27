@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -239,7 +240,7 @@ class BookingHoursEditorContentTest {
         assertEquals(listOf("slot:CUSTOM", "slot:FULL DAY"), presses)
     }
 
-    // MARK: - The job (web's Daily Overview booking sheet; the picker is the iPhone's SiteAuditProjectPickerView)
+    // MARK: - The job (iOS `BookingJobMoveCard`; the picker is the iPhone's SiteAuditProjectPickerView)
 
     private val jobs = BookingMoveChoices(
         projects = SiteAuditJobChoice(
@@ -249,7 +250,21 @@ class BookingHoursEditorContentTest {
         ),
         smallWorks = SiteAuditJobChoice(allowed = true, jobs = listOf(SiteAuditJob("s1", "smallWorks", "S1", "Mill Ln", null)), tabs = mapOf("active" to setOf("s1"))),
     )
-    private val withJob = ready.copy(job = EditorJob("J100 High St", moved = false, PageState.Ready(jobs)))
+    private val withJob = ready.copy(job = EditorJob("J100 High St", PageState.Ready(jobs)))
+
+    private val moved = ready.copy(job = EditorJob("J200 Low Rd", PageState.Ready(jobs), movedFrom = "J100 High St"))
+
+    /** The iPhone's words: the heading "Job", the job, "Move to another job", and after a pick where the booking moves from. */
+    @Test fun theJobCardSaysWhereTheBookingIsAndWhereItMovesFrom() {
+        var ui by mutableStateOf(withJob)
+        rule.setContent { ProjectPlannerTheme { BookingHoursEditorContent(ui, actions) } }
+        rule.onNodeWithText("Job").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.job").performScrollTo().assertTextEquals("J100 High St")
+        rule.onNodeWithTag("bookingEditor.changeJob").performScrollTo().assertTextEquals("Move to another job")
+        ui = moved
+        rule.onNodeWithTag("bookingEditor.job").performScrollTo().assertTextEquals("J200 Low Rd", "Moves here from J100 High St when you save.")
+        rule.onNodeWithTag("bookingEditor.changeJob").performScrollTo().assertTextEquals("Move to another job")
+    }
 
     @Test fun theJobRowOpensThePickerAndAPickCallsBack() {
         show(withJob)
@@ -286,7 +301,7 @@ class BookingHoursEditorContentTest {
     }
 
     @Test fun noRulebookAnswerForTheJobsSaysSo() {
-        show(ready.copy(job = EditorJob("J100 High St", moved = false, PageState.RulesUnavailable)))
+        show(ready.copy(job = EditorJob("J100 High St", PageState.RulesUnavailable)))
         rule.onNodeWithTag("bookingEditor.changeJob").performScrollTo().performClick()
         rule.onNodeWithTag("bookingEditor.jobs.rulesUnavailable").assertIsDisplayed()
     }
@@ -295,13 +310,39 @@ class BookingHoursEditorContentTest {
     @Test fun noJobRowWhereNoneIsOffered() {
         show(ready)
         rule.onNodeWithTag("bookingEditor.changeJob").assertDoesNotExist()
+        rule.onNodeWithText("Job").assertDoesNotExist()
     }
 
     @Test fun theJobRowIsWholeUnderEveryCondition() {
-        rule.showUnderEachCondition(content = { BookingHoursEditorContent(withJob, actions) }) {
+        rule.showUnderEachCondition(content = { BookingHoursEditorContent(moved, actions) }) {
+            rule.onNodeWithTag("bookingEditor.job").assertUsable()
+            rule.assertTextsNotCut("bookingEditor.job")
             rule.onNodeWithTag("bookingEditor.changeJob").assertUsable().assertHeightIsAtLeast(48.dp)
             rule.assertTextsNotCut("bookingEditor.changeJob")
         }
+    }
+
+    // MARK: - A firm's booking, saved with the editor open (iOS `SubcontractorBookingEditSheet.saveBooking`)
+
+    /** On its way: a wheel on Save, and neither it nor the trash can be pressed. */
+    @Test fun whileAFirmsBookingIsSavedItIsNotPressedAgain() {
+        show(ready.copy(saving = true))
+        rule.onNodeWithTag("bookingEditor.saving", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.save").assertIsNotEnabled().performClick()
+        rule.onNodeWithTag("bookingEditor.delete").performScrollTo().assertIsNotEnabled()
+        assertEquals(emptyList<String>(), presses)
+    }
+
+    /** Refused: "Booking not saved" and why, over the hours as they were typed; OK goes back to them. */
+    @Test fun aFirmsBookingThatWasNotSavedSaysWhyOverTheHours() {
+        var ui by mutableStateOf(ready.copy(notSaved = BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.TEXT, "Only the job's managers can change this.")))
+        rule.setContent { ProjectPlannerTheme { BookingHoursEditorContent(ui, actions.copy(onCloseNotSaved = { ui = ui.copy(notSaved = null) })) } }
+        rule.onNodeWithText("Booking not saved").assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.notSaved").assertTextEquals("Only the job's managers can change this.")
+        rule.onNodeWithTag("bookingEditor.notSaved.ok").performClick()
+        rule.onNodeWithText("Booking not saved").assertDoesNotExist()
+        rule.onNodeWithTag("bookingEditor.dayTimes").assertTextEquals("07:30 – 18:00")
+        rule.onNodeWithTag("bookingEditor.save").assertIsDisplayed()
     }
 
     private val note = "Bring keys. Gate 2 is locked until 08:00, ring Pat at the office first."

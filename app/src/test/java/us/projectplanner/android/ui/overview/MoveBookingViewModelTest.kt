@@ -28,6 +28,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -63,9 +64,11 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.EditSlotAnswers
 import us.projectplanner.android.ui.booking.LeaveDecision
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.dates.PickedDay
 import us.projectplanner.android.ui.schedule.MyScheduleViewModel
 
 /**
@@ -82,9 +85,13 @@ class MoveBookingViewModelTest {
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     private val canned = json(javaClass.getResource("/booking-editor-canned.json")!!.readText())
+    private val firms = json(javaClass.getResource("/booking-firm-people-canned.json")!!.readText())
 
     private inner class Engine : RulebookEngine {
         val unanswered = mutableSetOf<String>()
+
+        /** Nobody may change a booking any more: an access taken away while its editor was open. */
+        var refuses = false
 
         /** A booking on no job is the person's own. */
         var officeIsMine = false
@@ -124,7 +131,7 @@ class MoveBookingViewModelTest {
             // Who may, and what is stored.
             "parseBookingDocument" -> json("""{"ok":true}""").let { JsonObject(it + ("booking" to row(a[0].jsonPrimitive.content, a[1].jsonObject))) }
             "canWriteBooking", "bookingRemoveAction" -> {
-                val may = (officeIsMine && a[1].jsonObject["projectId"] == null && a[2] == JsonNull) || (a[2] as? JsonObject)?.get("managerIds")?.jsonArray.orEmpty().any { it == a[0].jsonObject["uid"] } &&
+                val may = !refuses && (officeIsMine && a[1].jsonObject["projectId"] == null && a[2] == JsonNull) || (a[2] as? JsonObject)?.get("managerIds")?.jsonArray.orEmpty().any { it == a[0].jsonObject["uid"] } &&
                     (a[2] as JsonObject)["id"] == a[1].jsonObject["projectId"]
                 if (function == "canWriteBooking") JsonPrimitive(may) else JsonPrimitive(if (may) "delete" else "none")
             }
@@ -148,6 +155,14 @@ class MoveBookingViewModelTest {
             "bookingLeaveConflicts" -> JsonArray(emptyList())
             "addCalendarDayKeys" -> JsonPrimitive(LocalDate.parse(a[0].jsonPrimitive.content).plusDays(a[1].jsonPrimitive.content.toLong()).toString())
             "organizationDayStartMs" -> JsonPrimitive(Instant.parse("${a[0].jsonPrimitive.content}T00:00:00Z").toEpochMilli())
+            // A firm's booking (`booking-firm-people-canned.json`).
+            "parseSubcontractorBookingDocument" -> JsonObject(firms["booking"]!!.jsonObject + ("id" to a[0]))
+            "editHoursOnlySave" -> EditSlotAnswers.answer(function, a)
+            "customHoursBookingFields" -> a[0].jsonObject.let { on("customFields", listOf("startTime", "endTime", "isBreakRemoved").joinToString("-") { key -> it[key]!!.jsonPrimitive.content }) }
+            "subcontractorBookingPeopleWriteFields" -> firms["write"]!!.jsonObject[a[0].jsonArray.joinToString(",") { it.jsonPrimitive.content }]
+            "subcontractorBookingWriteFields" -> JsonObject(mapOf("set" to a[1], "remove" to JsonArray(emptyList())))
+            // Date Overview's calendar ends.
+            "dateOverviewPickerRange" -> LocalDate.parse(a[0].jsonPrimitive.content).let { JsonObject(mapOf("first" to JsonPrimitive(it.minusYears(1).toString()), "last" to JsonPrimitive(it.plusYears(1).toString()))) }
             "dayKeyInOrganizationZone" -> JsonPrimitive(a[0].jsonPrimitive.content.take(10))
             "normalizeDocumentId" -> JsonPrimitive(a[0].jsonPrimitive.content.trim().lowercase())
             "bookingRequestClashIds" -> JsonArray(a[0].jsonObject["existing"]!!.jsonArray.map { it.jsonObject["id"]!! })
@@ -350,6 +365,66 @@ class MoveBookingViewModelTest {
         slept = 9 * HOUR_MS
         advanceTimeBy(61_000L)
         assertEquals("2026-12-10", model.selectedDay.value)
+    }
+
+    /** Date Overview left open on today moves on as well; a day picked there, and one picked on the page, stay. */
+    @Test fun dateOverviewLeftOpenOvernightShowsTheNewDay() = runTest {
+        for (picked in listOf(null, "2026-12-11")) {
+            val model = Rig().model
+            backgroundScope.launch { model.followMidnight(session, nearMidnight()) }
+            advanceTimeBy(61_000L)
+            assertTrue(model.dateDays.open("${DAY}T23:50:00Z", session.timeZone))
+            picked?.let { assertTrue(model.dateDays.pick(PickedDay.utcMillis(it)!!)) }
+            advanceTimeBy(20 * 60_000L)
+            assertEquals("2026-12-10", model.selectedDay.value)
+            assertEquals(picked ?: "2026-12-10", model.historicDay.value)
+            assertEquals("the calendar's today", "2026-12-10", model.dateOverview.value?.todayKey)
+        }
+    }
+
+    /** The clock from ten to midnight, UTC. */
+    private fun TestScope.nearMidnight(): () -> Long {
+        val opened = testScheduler.currentTime
+        return { DAY_MS + 23 * HOUR_MS + 50 * 60_000L + testScheduler.currentTime - opened }
+    }
+
+    /** One day of J100 with a firm booked on it, with three people. */
+    private fun firmsDay() = day(elsewhere = false).copy(
+        day = json("""{"jobCards":[{"jobId":"job-1","jobNumber":"J100","siteName":"High St","people":[{"id":"sub-s1","kind":"subcontractor","name":"Acme Sparks"}]}]}"""),
+        subcontractorDocuments = mapOf("s1" to JsonObject(firms["bookingDoc"]!!.jsonObject + ("jobCollection" to JsonPrimitive("projects")))),
+        subcontractors = listOf(JsonObject(firms["firm"]!!.jsonObject + ("id" to JsonPrimitive("firm-1")))),
+    )
+
+    /**
+     * A firm's booking that may not be saved (the access went while it was open): the editor stays, says why, and keeps the time
+     * typed and the person ticked; saved after all, it closes. Fails without the fix: the editor closed as Save was pressed.
+     */
+    @Test fun aFirmsBookingNotSavedKeepsWhatWasTyped() = runTest {
+        val rig = Rig()
+        rig.model.shown = session to firmsDay()
+        rig.model.openEditor("sub-s1", "Site survey")
+        runCurrent()
+        val editor = rig.model.editor.value ?: error("no editor: ${rig.model.notice.value}, not answered: ${rig.engine.unanswered}")
+        editor.setEnd(17 * 60)
+        editor.togglePerson("c2")
+        rig.engine.refuses = true
+        editor.save()
+        runCurrent()
+        assertSame(editor, rig.model.editor.value)
+        assertEquals("${editor.ui.value.error} ${rig.engine.unanswered}", BookingEditRouting.MessageKind.NOT_ALLOWED, editor.ui.value.notSaved?.kind)
+        editor.closeNotSaved()
+        runCurrent()
+        assertNull(editor.ui.value.notSaved)
+        assertEquals("17:00", editor.ui.value.endText)
+        assertEquals(listOf("Sam Steele", "Ann Steele"), editor.ui.value.onSite?.people?.filter { it.picked }?.map { it.name })
+        assertTrue(rig.outbox.entries.value.isEmpty())
+
+        rig.engine.refuses = false
+        editor.save()
+        runCurrent()
+        assertNull("${editor.ui.value.notSaved} ${editor.ui.value.error} ${rig.engine.unanswered}", rig.model.editor.value)
+        // No signal here: it waits on this phone, as before.
+        assertEquals(JsonPrimitive("17:00"), rig.outbox.entries.value.single().payload["set"]!!.jsonObject["workEndTime"])
     }
 
     private companion object {

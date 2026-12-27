@@ -2,7 +2,7 @@ package us.projectplanner.android.ui.overview
 
 import us.projectplanner.android.data.BookingEditResult
 import kotlinx.coroutines.async
-import us.projectplanner.android.data.untilTheClockSays
+import us.projectplanner.android.data.followOrganizationDay
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
 import androidx.lifecycle.ViewModel
@@ -81,7 +81,6 @@ import us.projectplanner.android.ui.schedulewizard.ScheduleBookingModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.dates.DayPickerBounds
 import us.projectplanner.android.rulebook.overviewDayWords
-import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.homeQuickActionEligible
 import us.projectplanner.android.rulebook.homeQuickActionOptions
 import java.time.Instant
@@ -153,7 +152,7 @@ class DailyOverviewViewModel @Inject constructor(
     private var shownHistoric by shownHistoricNow::value
 
     /** Date Overview's days (iOS `HistoricDailyOverviewView`): its calendar's ends and the day it shows. */
-    private val dateDays = DateOverviewDays(engine)
+    internal val dateDays = DateOverviewDays(engine)
 
     /**
      * Date Overview while it is open, with the days its calendar offers (the rulebook's: today in the organisation's
@@ -279,22 +278,16 @@ class DailyOverviewViewModel @Inject constructor(
 
     /**
      * At each organisation midnight (`organizationDayStartMs` of tomorrow, never the phone's zone) today moves on; the
-     * day shown moves with it when it was today. A phone that slept through midnight shows the new day within a minute of
-     * being used again ([untilTheClockSays], known issue #1548).
+     * day shown, and Date Overview's, moves with it when it was today. A phone that slept through midnight shows the new day within a minute of
+     * being used again ([followOrganizationDay], known issue #1548).
      */
     internal suspend fun followMidnight(session: Session, nowMs: () -> Long = System::currentTimeMillis) {
-        while (true) {
-            val today = todayKey.value
-            val tomorrow = today?.let { engine.addCalendarDayKeys(it, 1) }
-            val startMs = tomorrow?.let { engine.organizationDayStartMs(it, session.timeZone) }
-            untilTheClockSays(startMs ?: (nowMs() + 60_000), nowMs)
-            val key = engine.dayKeyInOrganizationZone(Instant.ofEpochMilli(nowMs()).toString(), session.timeZone) ?: continue
+        engine.followOrganizationDay(session.timeZone, nowMs, { todayKey.value }) { key ->
             days.withLock {
-                if (key != todayKey.value) {
-                    if (selectedKey.value == todayKey.value) selectedKey.value = key
-                    todayKey.value = key
-                    need()
-                }
+                if (key == todayKey.value || !dateDays.movesOn(Instant.ofEpochMilli(nowMs()).toString(), session.timeZone)) return@withLock
+                if (selectedKey.value == todayKey.value) selectedKey.value = key
+                todayKey.value = key
+                need()
             }
         }
     }
@@ -553,12 +546,18 @@ class DailyOverviewViewModel @Inject constructor(
         } else {
             null
         }
+        // And saved with it open (iOS `SubcontractorBookingEditSheet.saveBooking`): a refusal never loses what was typed.
+        val saveInPlace: (suspend (BookingEditRequest.Save) -> BookingEditResult)? = if (target.booking.collection == BookingCollection.SUBCONTRACTOR) {
+            { request -> saveFirmBooking(session, target, request, historic) { _editor.value === controller } }
+        } else {
+            null
+        }
         // The day hears a colleague's save while the editor is open.
         val now = (if (historic) shownHistoricNow else shownNow).mapNotNull { day ->
             val documents = day?.second?.let { if (target.booking.collection == BookingCollection.LABOUR) it.labourDocuments else it.managerDocuments }
             documents?.get(target.booking.id)?.let { bookingEditor.withUnsentEdits(session, target.booking.copy(stored = it)) }
         }
-        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace, asked = retryAsks, stored = now) { request -> finishEdit(controller, session, target, request, historic) }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace, saveInPlace, asked = retryAsks, stored = now) { request -> finishEdit(controller, session, target, request, historic) }
         editorScopes[controller] = scope
         // Never two editors: if one is already open, this one is dropped with its scope.
         if (!_editor.compareAndSet(null, controller)) {
@@ -596,6 +595,30 @@ class DailyOverviewViewModel @Inject constructor(
             }
         }
     }.await()
+
+    /**
+     * Saves a firm's booking while its editor stays open, which says itself what came of it: as [deleteFirmBooking], a refusal
+     * with the editor closed meanwhile ([editorOpen]) is the page's to say, and one with the page left the app's.
+     */
+    internal suspend fun saveFirmBooking(
+        session: Session, target: BookingEditTarget, request: BookingEditRequest.Save, historic: Boolean, editorOpen: () -> Boolean,
+    ): BookingEditResult {
+        val day = (if (historic) shownHistoric else shown)?.second
+        return sends.async {
+            saved(session, target, request, day).also { result ->
+                say(session, if (editorOpen()) BookingEditRouting.editOutcomeInEditor(result, target) else BookingEditRouting.editOutcome(result, target), target.about)
+            }
+        }.await()
+    }
+
+    /** Edit booking's save itself, with its sound; [day]: the one it was made on. */
+    private suspend fun saved(session: Session, target: BookingEditTarget, request: BookingEditRequest.Save, day: DailyOverviewState.Ready?): BookingEditResult {
+        val booking = request.booking ?: target.booking
+        val access = bookingEditor.accessNow(target.access, target.booking, booking, session.timeZone, day?.jobs.orEmpty(), day?.twinSmallWorks.orEmpty())
+            ?: return BookingEditResult.RulesUnavailable
+        return bookingEditor.saveEdit(session, access.copy(movedToJob = request.movedTo), booking, request.next, request.rate, request.summary, about = target.about)
+            .withFeedback(FeedbackEvent.BOOKING_EDITED)
+    }
 
     /** The sync list's summary of a deleted booking (its day, place and stored times). */
     private fun deleteSummary(target: BookingEditTarget): SyncSummaryBooking {
@@ -638,16 +661,7 @@ class DailyOverviewViewModel @Inject constructor(
                     mayAsk = { viewModelScope.isActive },
                     notAsked = { say(session, BookingEditRouting.notAsked(target), target.about) },
                 ) {
-                    sends.launch {
-                        val booking = request.booking ?: target.booking
-                        val access = bookingEditor.accessNow(target.access, target.booking, booking, session.timeZone, day?.jobs.orEmpty(), day?.twinSmallWorks.orEmpty())
-                        say(session, BookingEditRouting.editOutcome(
-                            if (access == null) BookingEditResult.RulesUnavailable
-                            else bookingEditor.saveEdit(session, access.copy(movedToJob = request.movedTo), booking, request.next, request.rate, request.summary, about = target.about)
-                                .withFeedback(FeedbackEvent.BOOKING_EDITED),
-                            target,
-                        ), target.about)
-                    }
+                    sends.launch { say(session, BookingEditRouting.editOutcome(saved(session, target, request, day), target), target.about) }
                 }
                 BookingEditRequest.Delete -> {
                     val summary = deleteSummary(target)

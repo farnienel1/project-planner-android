@@ -36,6 +36,7 @@ import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PostcodeLookup
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.followOrganizationDay
 import us.projectplanner.android.data.SiteMapData
 import us.projectplanner.android.data.SiteMapJobDay
 import us.projectplanner.android.data.SiteMapPage
@@ -186,7 +187,10 @@ class SiteMapViewModel @Inject constructor(
 
     /** Where the tapped job's figures come from; a new one when "Try again" finds them without an answer ([retry]). */
     private val overview = MutableStateFlow<DailyOverviewData?>(null)
-    private val day = MutableStateFlow<String?>(null)
+    internal val day = MutableStateFlow<String?>(null)
+
+    /** The organisation's day the map last took for today ([followMidnight]); null: not known yet. Written under [days]. */
+    internal var today: String? = null
     private val noDay = MutableStateFlow(false)
     private val completed = MutableStateFlow(false)
     private val selected = MutableStateFlow<String?>(null)
@@ -250,12 +254,29 @@ class SiteMapViewModel @Inject constructor(
         val s = source.value ?: return
         viewModelScope.launch {
             days.withLock {
-                val today = s.engine.dayKeyInOrganizationZone(Instant.now().toString(), s.session.timeZone)
-                noDay.value = today == null
-                today?.let { show(it) }
+                val key = s.engine.dayKeyInOrganizationZone(Instant.now().toString(), s.session.timeZone)
+                noDay.value = key == null
+                key?.let {
+                    today = it
+                    show(it)
+                }
             }
         }
     }
+
+    /**
+     * The map left open over midnight in the organisation's zone: when it showed today it moves on to the new day, a day
+     * chosen with the arrows stays (iOS `OrgSitesMapView`, `OrganizationDayWatch.shownDay`).
+     */
+    internal suspend fun followMidnight(engine: RulebookEngine, timeZone: String, nowMs: () -> Long = System::currentTimeMillis) =
+        engine.followOrganizationDay(timeZone, nowMs, { today }) { key ->
+            days.withLock {
+                // Not known yet: the visit's own opening, or its Try again, takes the map to today.
+                val before = today ?: return@withLock
+                if (day.value == before) show(key)
+                today = key
+            }
+        }
 
     /**
      * "Try again": what failed is read again, and each question the rulebook had no answer for is put to it again
@@ -280,6 +301,7 @@ class SiteMapViewModel @Inject constructor(
         )
         source.value = from
         overview.value = from.newOverview()
+        viewModelScope.launch { followMidnight(from.engine, session.timeZone) }
         // Back online: the postcodes that could not be looked up are asked for again (as web).
         viewModelScope.launch { lookup.retryWheneverOnline(shared.isOnline) }
     }

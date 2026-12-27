@@ -515,7 +515,7 @@ internal fun DateOverviewContent(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
-                        DateOverviewCalendar(bounds, onPick, Modifier.testTag("dateOverview.picker"))
+                        DateOverviewCalendar(bounds, onPick, Modifier.testTag("dateOverview.picker"), dayKey)
                     }
                 }
                 val view = (ui as? OverviewUi.Ready)?.view
