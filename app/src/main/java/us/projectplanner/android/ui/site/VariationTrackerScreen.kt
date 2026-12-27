@@ -122,6 +122,7 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
@@ -314,6 +315,11 @@ internal fun VariationTrackerContent(
             val t = ready.tracker
             if (!ready.allowed) {
                 item { EmptyCard(stringResource(R.string.variations_not_allowed), "variationTracker.notAllowed") }
+                return@stateItems
+            }
+            val unread = ready.trackerUnread
+            if (t == null && unread != null) {
+                item { NotReadCard(unread, "variationTracker", record = true) }
                 return@stateItems
             }
             if (t == null) {

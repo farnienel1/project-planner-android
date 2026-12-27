@@ -146,6 +146,11 @@ data class VariationsPage(
      * here. Null while the job's own row is not loaded: its number and site name are not known, so nothing can be added.
      */
     val jobStoredName: String? = null,
+    /**
+     * The job's tracker document was not read: [trackerEnabled], [numberPrefix] and [numberPadding] are then nobody's answer,
+     * so the page says so and nothing is added (web `VARIATION_TRACKER_NOT_LOADED`). Null: read, or kept on this phone.
+     */
+    val trackerUnread: NotRead? = null,
 )
 
 /**
@@ -381,6 +386,7 @@ class VariationsData(
                 fullDayHours = engine.variationNewLabourHours(shortcuts) ?: return SiteState.RulesUnavailable,
                 hourShortcuts = shortcuts,
                 jobStoredName = jobStoredName,
+                trackerUnread = trackerRows.notRead(),
             ),
             offline,
             unread = if (views.isEmpty()) notReadAmong(collectionRows, fallbackRows, itemRows) else null,

@@ -1439,6 +1439,7 @@ var ProjectPlannerCanonical = (() => {
     bookingClashRowText: () => bookingClashRowText,
     bookingClashTimeText: () => bookingClashTimeText,
     bookingClock: () => bookingClock,
+    bookingConflictAnswerHolds: () => bookingConflictAnswerHolds,
     bookingCreateDocument: () => bookingCreateDocument,
     bookingCreatedNotice: () => bookingCreatedNotice,
     bookingCreatedNotices: () => bookingCreatedNotices,
@@ -27016,8 +27017,8 @@ Replace the booking anyway?`,
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.200.0" : "",
-      sha256: true ? "86fb7d2b3bababb921bdf82918cb6f6e6ca17b492567d9bb5fb5acf0a39abe0d" : ""
+      version: true ? "1.200.1" : "",
+      sha256: true ? "7db2a76b3dc72c9e878843ee77c92d9d611771801d5034143ffcef951c150847" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -40677,6 +40678,14 @@ Replace the booking anyway?`,
 
   // lib/canonical/bookingReplace.ts
   var BOOKING_CONFLICT_DECISIONS = ["confirm", "drop", "replace"];
+  function bookingConflictAnswerHolds(input) {
+    if (input?.value === "drop") return true;
+    if (input?.value !== "confirm" && input?.value !== "replace") return false;
+    const answered = new Set((input.answeredFor || []).map(idKey).filter(Boolean));
+    const now = new Set((input.clashBookingIds || []).map(idKey).filter(Boolean));
+    if (![...now].every((id2) => answered.has(id2))) return false;
+    return input.value === "confirm" || now.size === answered.size;
+  }
   var BOOKING_REPLACE_LABEL = "Replace";
   var BOOKING_REPLACE_HELP = "Replace the existing booking with this one";
   var BOOKING_REPLACE_CHOSEN_TEXT = "replaces the existing booking";
@@ -48158,8 +48167,11 @@ ${lines.map((line) => `\u2022 ${line}`).join("\n")}`] : [];
         create.push(request);
         continue;
       }
-      const raw = decisions[request.requestId];
-      const decision = raw === "confirm" || raw === "drop" || raw === "replace" && offer.offered ? raw : null;
+      const answer = decisions[request.requestId];
+      const given3 = answer && typeof answer === "object" ? answer : null;
+      const raw = given3 ? given3.value : answer;
+      const holds = !given3 || bookingConflictAnswerHolds({ value: raw, answeredFor: given3.bookingIds, clashBookingIds });
+      const decision = holds && (raw === "confirm" || raw === "drop" || raw === "replace" && offer.offered) ? raw : null;
       rows5.push({
         requestId: request.requestId,
         personId: request.personId,

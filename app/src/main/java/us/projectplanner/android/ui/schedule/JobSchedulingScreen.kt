@@ -288,6 +288,13 @@ private fun WeekCard(r: JobSchedulingUi.Ready, onTile: (String, String) -> Unit)
                 Spacer(Modifier.height(8.dp))
                 GridSection(stringResource(R.string.jobgrid_subcontractors), "${r.subcontractors.size}")
                 for (row in r.subcontractors) key("s-${row.key}") { GridRow(row, r.todayKey, onTile) }
+            } else if (r.subcontractorsUnread != null) {
+                Spacer(Modifier.height(8.dp))
+                GridSection(stringResource(R.string.jobgrid_subcontractors), null)
+                Text(
+                    notReadLine(r.subcontractorsUnread), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp).testTag("jobgrid.subcontractors.unread"),
+                )
             }
         }
     }

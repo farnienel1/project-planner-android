@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Payments
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -100,6 +101,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LocalPhoneOnline
 import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
@@ -259,6 +261,8 @@ internal fun PayeClaimsContent(
 ) {
     val title = stringResource(if (kind == "expense") R.string.pay_expenses else R.string.pay_price_work_tile)
     val ready = (words as? PageState.Ready)?.value
+    // Some items may be missing: said in the total's place. Without a signal the phone's own copy stands as it is, under "Last updated".
+    val missing = (state as? PageState.Ready)?.value?.missing.takeUnless { it == NotRead.WAITING && !LocalPhoneOnline.current }
     PPPage(
         plainBar = true,
         title = title,
@@ -266,30 +270,29 @@ internal fun PayeClaimsContent(
         onBack = onBack,
         subtitle = (state as? PageState.Ready)?.value?.let { "${it.personName} · ${it.rangeTitle}" },
     ) {
-        val unread = (state as? PageState.Ready)?.unread
+        val unread = (state as? PageState.Ready)?.unread ?: missing
         stateItems(state, "pay.claims", saysUnread = true) { claims ->
             val payFailed = claims.payFailed
             when {
                 !claims.visible -> item { ClaimNote(stringResource(R.string.pay_claims_cannot_see, title.lowercase()), "pay.claims.cannotSee") }
                 payFailed != null -> item { ClaimNote(payFailedText(payFailed, claims.personName), "pay.claims.payFailed") }
                 !claims.paye -> {
-                    claims.timesheets?.let { timesheetClaimItems(it, ready?.emptyMessage, ready?.legacyReceiptNote, actions.onViewFile) }
+                    claims.timesheets?.let { timesheetClaimItems(it, ready?.emptyMessage, ready?.legacyReceiptNote, missing, actions.onViewFile) }
                     // Only an empty page and the note on an old receipt need the words.
                     if (words == PageState.RulesUnavailable && claims.timesheets?.let { t -> !t.failed && (t.rows.isEmpty() || t.rows.any { it.receiptOnlyNoted }) } == true) {
                         item { RulesUnavailableRow("pay.claims.words", actions.onRetryWords) }
                     }
                 }
                 else -> {
+                    claims.rows.forEach { row ->
+                        item { ClaimRowCard(row, claims.reviewer && !ui.busy, ui.decisions[row.id], ui.outcomeLabels[row.id], actions) }
+                    }
                     if (unread != null) {
                         item { NotReadCard(unread, "pay.claims") }
                     } else if (claims.rows.isEmpty()) {
                         ready?.let { item { EmptyCard(it.emptyMessage, "pay.claims.empty") } }
-                    } else {
-                        claims.rows.forEach { row ->
-                            item { ClaimRowCard(row, claims.reviewer && !ui.busy, ui.decisions[row.id], ui.outcomeLabels[row.id], actions) }
-                        }
                     }
-                    claims.total?.takeIf { claims.rows.isNotEmpty() }?.let { item { ClaimNote(stringResource(R.string.pay_claims_total, it), "pay.claims.total", PPInk.Ink) } }
+                    claims.total?.takeIf { claims.rows.isNotEmpty() && unread == null }?.let { item { ClaimNote(stringResource(R.string.pay_claims_total, it), "pay.claims.total", PPInk.Ink) } }
                     if (!claims.writable) {
                         item {
                             ClaimNote(
@@ -303,7 +306,7 @@ internal fun PayeClaimsContent(
                     }
                     if (ready != null && claims.reviewer && claims.rows.isNotEmpty()) {
                         item {
-                            Button(onClick = actions.onApprove, enabled = ui.canApprove, colors = greenButton(), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.approve")) {
+                            Button(onClick = actions.onApprove, enabled = ui.canApprove && claims.missing == null, colors = greenButton(), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.approve")) {
                                 Text(ready.approveLabel)
                             }
                         }
@@ -315,7 +318,7 @@ internal fun PayeClaimsContent(
                             }
                         }
                         item {
-                            Button(onClick = actions.onGenerate, enabled = claims.reportReady && !ui.busy && PayeClaimActions.REPORT !in ui.blocked, colors = greenButton(), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.generate")) {
+                            Button(onClick = actions.onGenerate, enabled = claims.reportReady && claims.missing == null && !ui.busy && PayeClaimActions.REPORT !in ui.blocked, colors = greenButton(), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("payeClaims.list.generate")) {
                                 Text(if (ui.busy) stringResource(R.string.pay_claims_making_report) else ready.generateLabel)
                             }
                         }

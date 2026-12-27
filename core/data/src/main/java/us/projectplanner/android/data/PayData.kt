@@ -621,6 +621,11 @@ data class PayeClaims(
     val reviewer: Boolean = false,
     /** `payeClaimReportReady(items)`. */
     val reportReady: Boolean = false,
+    /**
+     * Not every read of the person's items has answered (one the rules refuse has): [rows] may miss some, so [total] is not
+     * everything, and nothing is approved or reported from them.
+     */
+    val missing: NotRead? = null,
     /** The organisation's currency (`resolveOrganizationCurrency`). */
     val currency: String? = null,
     /**
@@ -887,18 +892,19 @@ class PayData(
     /**
      * A person's own documents of [collection]: `userId ==` their users id ([ids]' first), and the [others] (their other
      * ids). The rules let a person, and their line manager, read them under the users id only, so another read that is
-     * refused is no rows and never a failure: web `listenPersonPayeClaims` / `personTimesheetDocs`, iOS
-     * `listenPersonPayeClaims` / `PersonTimesheetLookup.gather`. Only the first read's failure is one.
+     * refused is no rows and never a failure ([PlannedQuery.Where.skipRefused]): web `listenPersonPayeClaims` /
+     * `personTimesheetDocs`, iOS `listenPersonPayeClaims` / `PersonTimesheetLookup.gather`. The first read's refusal is one,
+     * and so is any other error of any of them: the list may then miss some ([PlannedRows.missingNotRead]).
      */
     private fun underEveryId(collection: String, ids: List<String>, others: List<PlannedQuery> = emptyList()): Flow<PlannedRows> {
-        val queries = live(collection, "userId", ids) + others
+        val queries = (live(collection, "userId", ids) + others).mapIndexed { i, query -> if (i > 0 && query is PlannedQuery.Where) query.copy(skipRefused = true) else query }
         return combine(queries.map { listener.listen(orgId, listOf(it)) }) { parts ->
-            val read = parts.filterIndexed { i, part -> i == 0 || part.failedSources == 0 }
             PlannedRows(
                 parts.flatMap { it.documents }.distinctBy(StoredDocument::id),
-                fromCache = read.any { it.fromCache },
-                failedSources = parts.first().failedSources,
-                pendingWrites = read.any { it.pendingWrites },
+                fromCache = parts.any { it.fromCache },
+                failedSources = parts.sumOf { it.failedSources },
+                pendingWrites = parts.any { it.pendingWrites },
+                serverAnswered = parts.all { it.serverAnswered },
             )
         }
     }
@@ -2566,7 +2572,7 @@ class PayData(
                 val datesUnread = engine.recordDatesOffCalendar("settings", rows.documents) ?: return@settled PayLoad.RulesUnavailable
                 val entries = if (datesUnread || offline && rows.documents.isEmpty()) TimesheetClaims(emptyList(), null, failed = true)
                 else engine.timesheetClaims(rows.documents, owners, kind, start, end, currency, zone, orgId) ?: return@settled PayLoad.RulesUnavailable
-                PayLoad.Ready(none.copy(timesheets = entries), offline = b.offline || offline)
+                PayLoad.Ready(none.copy(timesheets = entries, missing = rows.missingNotRead()), offline = b.offline || offline)
             }
         }
         // iOS `PayeClaimPeople.approverRow`: the rows carry their home organisation (every row here was read with
@@ -2626,6 +2632,7 @@ class PayData(
                         // :1118-1119) takes the organisation's today when the range holds it, else the range's first day; the
                         // same here, a Swift-only default listed in known issue #71 until web exports it.
                         defaultDay = if (b.today in start..end) b.today else start,
+                        missing = items.missingNotRead(),
                     ),
                     offline = b.offline || offline,
                     unread = items.notRead(),

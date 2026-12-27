@@ -149,7 +149,8 @@ sealed interface PlannedQuery {
      * out, named in `PlannedRows.skipped` (web `queryIdsSkippingRefused`). Never set where the answer is signed or paid
      * from: a refused read there must stay a failed one. The exceptions are the rulebook's own, where a refusal means none
      * ([bookingQueryPlan]): an operative's days from when they were a manager (1.183.0), and a login from before in another
-     * company, which the plan itself marks `mayBeRefused` (1.194.0). Not used together with [newest].
+     * company, which the plan itself marks `mayBeRefused` (1.194.0); and a person's own sheets and claims under another id
+     * than their users id, as the website and the iPhone read them (`PayData.underEveryId`). Not used together with [newest].
      *
      * With [op] [ID_STARTS_WITH] ([field] is then [DOCUMENT_ID]): the documents whose own id starts with one of the values.
      */

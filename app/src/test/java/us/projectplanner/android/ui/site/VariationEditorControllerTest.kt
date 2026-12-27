@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.data.NotRead
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -308,6 +309,38 @@ class VariationEditorControllerTest {
         assertNull(c.editor.value)
         assertTrue(VariationEditorController.canAdd(page))
         assertFalse(VariationEditorController.canAdd(page.copy(allowed = false)))
+    }
+
+    /** Row 1783: whether the tracker is on, and its prefix, are not known. Before, that counted as off, and VO-002 could be given without the job's prefix. */
+    @Test fun nothingIsNumberedUntilTheJobsTrackerWasRead() = test {
+        for (why in NotRead.entries) {
+            val unread = page.copy(trackerUnread = why)
+            assertFalse(VariationEditorController.canAdd(unread))
+            val c = controller(unread)
+            c.openNew()
+            assertNull(c.editor.value)
+        }
+        // A form open since before Android closed the app: what was typed stays, with no number and no Save.
+        val before = controller()
+        before.openNew()
+        before.setHeading("Extra lighting")
+        val c = controller(page.copy(trackerUnread = NotRead.FAILED))
+        c.reopen(before.filled()!!)
+        assertEquals(listOf("Extra lighting", null, NotRead.FAILED, false, false), c.ui.let { listOf(it.heading, it.number, it.trackerUnread, it.rulesUnavailable, it.canSave) })
+        c.save()
+        assertEquals(0, saving.added.size)
+        c.setPage(page.copy(trackerEnabled = true))
+        assertEquals(listOf("VO-002", VariationNumberNote.NEXT_IN_TRACKER, null, true), c.ui.let { listOf(it.number, it.numberNote, it.trackerUnread, it.canSave) })
+    }
+
+    /** One that has its number already is saved whatever the tracker says. */
+    @Test fun anEditDoesNotWaitForTheTracker() = test {
+        saving.opens = VariationOpened.Ready(json("""{"id":"v1","voNumber":"VO-001","heading":"Wall","description":"","parentName":"J-1"}"""))
+        val c = controller(page.copy(trackerUnread = NotRead.FAILED))
+        c.openEdit("v1")
+        assertNull(c.ui.trackerUnread)
+        assertEquals("VO-001", c.ui.number)
+        assertTrue(c.ui.canSave)
     }
 
     @Test fun withoutTheRulesNothingCanBeSavedUntilTryAgain() = test {

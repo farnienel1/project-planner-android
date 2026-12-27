@@ -94,7 +94,14 @@ internal fun OverviewBody(
         SectionHeader(stringResource(R.string.overview_by_project))
         view.jobs.forEach { job -> JobCardView(view, job, onEditRow, onOpenJob) }
     }
-    if (view.bookingsUnread != null) NotReadCard(view.bookingsUnread, "dailyOverview.bookings") else if (view.empty) NoBookings()
+    when {
+        view.bookingsUnread != null -> NotReadCard(view.bookingsUnread, "dailyOverview.bookings")
+        view.subcontractorBookingsUnread != null -> {
+            SectionHeader(stringResource(R.string.overview_subcontractor_bookings))
+            NotReadCard(view.subcontractorBookingsUnread, "dailyOverview.subcontractorBookings")
+        }
+        view.empty -> NoBookings()
+    }
 }
 
 /** iOS `unbookedLabourRevampCard`: the rulebook's names ("Name (missing 8h)") in its order, on a red-edged card. */

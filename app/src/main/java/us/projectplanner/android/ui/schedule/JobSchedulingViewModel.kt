@@ -175,6 +175,8 @@ sealed interface JobSchedulingUi {
         val offline: Boolean,
         /** No booking is known and none was read: an empty grid does not say that nobody is booked. */
         val peopleUnread: NotRead? = null,
+        /** No firm's booking is known and none was read: said in place of the firms' rows. */
+        val subcontractorsUnread: NotRead? = null,
         /**
          * The bank holidays could not be loaded: the leave marks were worked out without them. The page says nothing of it,
          * as the website and the iPhone (Q149, known issue #9).
@@ -412,6 +414,7 @@ class JobSchedulingViewModel @Inject constructor(
                 legend = state.legend,
                 offline = state.failedSources > 0,
                 peopleUnread = state.peopleUnread,
+                subcontractorsUnread = state.subcontractorsUnread,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 days = days,
                 // The mark's words are the rulebook's; with no answer no mark is shown.

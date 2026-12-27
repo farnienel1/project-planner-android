@@ -33177,6 +33177,555 @@
     },
     {
       "function": "bookingSavePlan",
+      "name": "✓ given for the booking still there",
+      "input": {
+        "requests": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          },
+          {
+            "requestId": "r2",
+            "personId": "U-1",
+            "dayKey": "2026-12-15",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "existing": [
+          {
+            "id": "B-9",
+            "collection": "bookings",
+            "personId": "u-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "08:00",
+            "workEndTime": "12:00",
+            "locationId": "job-2",
+            "mayDelete": true
+          }
+        ],
+        "decisions": {
+          "r1": {
+            "value": "confirm",
+            "bookingIds": [
+              "B-9"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "canBook": true,
+        "rows": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "clashBookingIds": [
+              "B-9"
+            ],
+            "leave": [],
+            "replaceOffered": true,
+            "replaceRefs": [
+              {
+                "collection": "bookings",
+                "bookingId": "B-9"
+              }
+            ],
+            "decision": "confirm",
+            "resolved": true
+          }
+        ],
+        "unresolvedRequestIds": [],
+        "blocks": [],
+        "create": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          },
+          {
+            "requestId": "r2",
+            "personId": "U-1",
+            "dayKey": "2026-12-15",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "skipSame": [],
+        "droppedDays": [],
+        "everyClashingDayDropped": false,
+        "replace": [],
+        "bookedBy": "Unknown User",
+        "bookingGroupId": null
+      }
+    },
+    {
+      "function": "bookingSavePlan",
+      "name": "✓, then another booking came in: asked again",
+      "input": {
+        "requests": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          },
+          {
+            "requestId": "r2",
+            "personId": "U-1",
+            "dayKey": "2026-12-15",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "existing": [
+          {
+            "id": "B-9",
+            "collection": "bookings",
+            "personId": "u-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "08:00",
+            "workEndTime": "12:00",
+            "locationId": "job-2",
+            "mayDelete": true
+          },
+          {
+            "id": "came-in",
+            "collection": "bookings",
+            "personId": "u-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "08:00",
+            "workEndTime": "12:00",
+            "locationId": "job-2",
+            "mayDelete": true
+          }
+        ],
+        "decisions": {
+          "r1": {
+            "value": "confirm",
+            "bookingIds": [
+              "B-9"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "canBook": false,
+        "rows": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "clashBookingIds": [
+              "B-9",
+              "came-in"
+            ],
+            "leave": [],
+            "replaceOffered": true,
+            "replaceRefs": [
+              {
+                "collection": "bookings",
+                "bookingId": "B-9"
+              },
+              {
+                "collection": "bookings",
+                "bookingId": "came-in"
+              }
+            ],
+            "decision": null,
+            "resolved": false
+          }
+        ],
+        "unresolvedRequestIds": [
+          "r1"
+        ],
+        "blocks": [],
+        "create": [
+          {
+            "requestId": "r2",
+            "personId": "U-1",
+            "dayKey": "2026-12-15",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "skipSame": [],
+        "droppedDays": [],
+        "everyClashingDayDropped": false,
+        "replace": [],
+        "bookedBy": "Unknown User",
+        "bookingGroupId": null
+      }
+    },
+    {
+      "function": "bookingSavePlan",
+      "name": "✓ given for two, one went again",
+      "input": {
+        "requests": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          },
+          {
+            "requestId": "r2",
+            "personId": "U-1",
+            "dayKey": "2026-12-15",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "existing": [
+          {
+            "id": "B-9",
+            "collection": "bookings",
+            "personId": "u-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "08:00",
+            "workEndTime": "12:00",
+            "locationId": "job-2",
+            "mayDelete": true
+          }
+        ],
+        "decisions": {
+          "r1": {
+            "value": "confirm",
+            "bookingIds": [
+              "B-9",
+              "came-in"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "canBook": true,
+        "rows": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "clashBookingIds": [
+              "B-9"
+            ],
+            "leave": [],
+            "replaceOffered": true,
+            "replaceRefs": [
+              {
+                "collection": "bookings",
+                "bookingId": "B-9"
+              }
+            ],
+            "decision": "confirm",
+            "resolved": true
+          }
+        ],
+        "unresolvedRequestIds": [],
+        "blocks": [],
+        "create": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          },
+          {
+            "requestId": "r2",
+            "personId": "U-1",
+            "dayKey": "2026-12-15",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "skipSame": [],
+        "droppedDays": [],
+        "everyClashingDayDropped": false,
+        "replace": [],
+        "bookedBy": "Unknown User",
+        "bookingGroupId": null
+      }
+    },
+    {
+      "function": "bookingSavePlan",
+      "name": "Replace, then another booking came in: asked again, nothing removed",
+      "input": {
+        "requests": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          },
+          {
+            "requestId": "r2",
+            "personId": "U-1",
+            "dayKey": "2026-12-15",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "existing": [
+          {
+            "id": "B-9",
+            "collection": "bookings",
+            "personId": "u-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "08:00",
+            "workEndTime": "12:00",
+            "locationId": "job-2",
+            "mayDelete": true
+          },
+          {
+            "id": "came-in",
+            "collection": "bookings",
+            "personId": "u-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "08:00",
+            "workEndTime": "12:00",
+            "locationId": "job-2",
+            "mayDelete": true
+          }
+        ],
+        "decisions": {
+          "r1": {
+            "value": "replace",
+            "bookingIds": [
+              "B-9"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "canBook": false,
+        "rows": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "clashBookingIds": [
+              "B-9",
+              "came-in"
+            ],
+            "leave": [],
+            "replaceOffered": true,
+            "replaceRefs": [
+              {
+                "collection": "bookings",
+                "bookingId": "B-9"
+              },
+              {
+                "collection": "bookings",
+                "bookingId": "came-in"
+              }
+            ],
+            "decision": null,
+            "resolved": false
+          }
+        ],
+        "unresolvedRequestIds": [
+          "r1"
+        ],
+        "blocks": [],
+        "create": [
+          {
+            "requestId": "r2",
+            "personId": "U-1",
+            "dayKey": "2026-12-15",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "skipSame": [],
+        "droppedDays": [],
+        "everyClashingDayDropped": false,
+        "replace": [],
+        "bookedBy": "Unknown User",
+        "bookingGroupId": null
+      }
+    },
+    {
+      "function": "bookingSavePlan",
+      "name": "✕ holds whatever came in",
+      "input": {
+        "requests": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          },
+          {
+            "requestId": "r2",
+            "personId": "U-1",
+            "dayKey": "2026-12-15",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "existing": [
+          {
+            "id": "B-9",
+            "collection": "bookings",
+            "personId": "u-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "08:00",
+            "workEndTime": "12:00",
+            "locationId": "job-2",
+            "mayDelete": true
+          },
+          {
+            "id": "came-in",
+            "collection": "bookings",
+            "personId": "u-1",
+            "dayKey": "2026-12-14",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "08:00",
+            "workEndTime": "12:00",
+            "locationId": "job-2",
+            "mayDelete": true
+          }
+        ],
+        "decisions": {
+          "r1": {
+            "value": "drop",
+            "bookingIds": [
+              "B-9"
+            ]
+          }
+        }
+      },
+      "expected": {
+        "canBook": true,
+        "rows": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14",
+            "clashBookingIds": [
+              "B-9",
+              "came-in"
+            ],
+            "leave": [],
+            "replaceOffered": true,
+            "replaceRefs": [
+              {
+                "collection": "bookings",
+                "bookingId": "B-9"
+              },
+              {
+                "collection": "bookings",
+                "bookingId": "came-in"
+              }
+            ],
+            "decision": "drop",
+            "resolved": true
+          }
+        ],
+        "unresolvedRequestIds": [],
+        "blocks": [],
+        "create": [
+          {
+            "requestId": "r2",
+            "personId": "U-1",
+            "dayKey": "2026-12-15",
+            "timeSlot": "CUSTOM_HOURS",
+            "workStartTime": "07:00",
+            "workEndTime": "16:00",
+            "locationId": "job-1"
+          }
+        ],
+        "skipSame": [],
+        "droppedDays": [
+          {
+            "requestId": "r1",
+            "personId": "U-1",
+            "dayKey": "2026-12-14"
+          }
+        ],
+        "everyClashingDayDropped": false,
+        "replace": [],
+        "bookedBy": "Unknown User",
+        "bookingGroupId": null
+      }
+    },
+    {
+      "function": "bookingConflictAnswerHolds",
+      "name": "Replace given for two, one went again",
+      "input": {
+        "value": "replace",
+        "answeredFor": [
+          "A",
+          "b"
+        ],
+        "clashBookingIds": [
+          "a"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "function": "bookingConflictAnswerHolds",
+      "name": "✓ with no list of bookings",
+      "input": {
+        "value": "confirm",
+        "answeredFor": null,
+        "clashBookingIds": [
+          "a"
+        ]
+      },
+      "expected": false
+    },
+    {
+      "function": "bookingSavePlan",
       "name": "exact repeat skipped, cancelled booking ignored",
       "input": {
         "requests": [

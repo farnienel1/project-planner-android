@@ -117,6 +117,23 @@ class OverviewViewTest {
         assertTrue(view(true, came, came).empty)
     }
 
+    /** Row 1784: the firms' bookings were not read, on a day with bookings and on one without. */
+    @Test fun theFirmsBookingsThatWereNotReadAreSaidOnEveryDay() {
+        for (empty in listOf(true, false)) {
+            val day = Json.parseToJsonElement("""{"labourHoursText":"0","standardWorkedHoursText":"0","overtimeWorkedHoursText":"0","empty":$empty,"jobCards":[]}""").jsonObject
+            fun view(unread: NotRead?) = OverviewView.from(
+                DailyOverviewState.Ready(
+                    "2026-12-08", day, JsonObject(emptyMap()), emptyList(), emptyList(), emptyList(), bankHolidayDayKeys = emptyList(), bankHolidayStatus = HolidayStatus.Loaded,
+                    fromCache = false, failedSources = 0, subcontractorBookingsUnread = unread,
+                ),
+                JsonObject(emptyMap()), words,
+            )!!
+            assertEquals(NotRead.FAILED, view(NotRead.FAILED).subcontractorBookingsUnread)
+            assertNull("the people's bookings came", view(NotRead.FAILED).bookingsUnread)
+            assertNull(view(null).subcontractorBookingsUnread)
+        }
+    }
+
     /** An answer without the hours texts gives no view: the screen says "Couldn't load the rules — try again". */
     @Test fun noHoursTextsMeansNoView() {
         val day = Json.parseToJsonElement(

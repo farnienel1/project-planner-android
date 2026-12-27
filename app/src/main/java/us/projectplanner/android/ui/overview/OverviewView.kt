@@ -54,6 +54,8 @@ data class OverviewView(
      * ([DailyOverviewState.Ready.mayPublish]): said in place of "No bookings".
      */
     val bookingsUnread: NotRead? = null,
+    /** The firms' bookings were not read ([DailyOverviewState.Ready.subcontractorBookingsUnread]): said under what is shown, and an empty day is not "No bookings". */
+    val subcontractorBookingsUnread: NotRead? = null,
     /**
      * The region's bank holidays could not be loaded: the day was worked out without them. The page says nothing of it, as
      * the website and the iPhone (Q149, known issue #9).
@@ -158,6 +160,7 @@ data class OverviewView(
                 fromCache = state.fromCache,
                 offline = state.failedSources > 0,
                 bookingsUnread = if (d.bool("empty") && !state.mayPublish) state.bookingReads.mapNotNull { it.notRead() }.maxOrNull() ?: NotRead.WAITING else null,
+                subcontractorBookingsUnread = state.subcontractorBookingsUnread,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 editableRowIds = editableRowIds,
                 pendingRowIds = if (pendingLabel == null) emptySet() else pendingRowIds,
