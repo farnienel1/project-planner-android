@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +70,7 @@ import us.projectplanner.android.ui.clients.ClosesWhenLocked
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LettersTile
 import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.components.NavyEyebrow
 import us.projectplanner.android.ui.components.NavyPageTitle
@@ -290,10 +292,7 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
                         Modifier.padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PPInk.SlateTint).padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            c.name.take(1).uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
-                            modifier = Modifier.size(30.dp).clip(CircleShape).background(PPFamily.People.top).padding(top = 7.dp),
-                        )
+                        LettersTile(c.name.take(1).uppercase(), 30.dp, 11.dp, CircleShape, SolidColor(PPFamily.People.top))
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -418,10 +417,7 @@ internal fun WholesalerContent(
                     row.contacts.forEachIndexed { i, c ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp).testTag("wholesaler.contact.${c.id}"), verticalAlignment = Alignment.CenterVertically) {
                             val family = PPFamily.entries[i % PPFamily.entries.size]
-                            Text(
-                                c.name.take(1).uppercase(), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
-                                modifier = Modifier.size(38.dp).clip(CircleShape).background(family.gradient).padding(top = 9.dp),
-                            )
+                            LettersTile(c.name.take(1).uppercase(), 38.dp, 13.dp, CircleShape, family.gradient)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {

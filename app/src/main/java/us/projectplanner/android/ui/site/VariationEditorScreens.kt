@@ -44,7 +44,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -172,8 +174,11 @@ internal fun VariationEditorContent(ui: VariationEditorUi, actions: VariationEdi
     pages.SaveableStateProvider("editor") { EditorPage(ui, actions, picker) { picking = true } }
 }
 
+/** The form is being saved: its boxes and buttons are off, as what they changed would not be sent. */
+private val LocalHeld = compositionLocalOf { false }
+
 @Composable
-private fun EditorPage(ui: VariationEditorUi, actions: VariationEditorActions, picker: AttachmentPicker, onPick: () -> Unit) {
+private fun EditorPage(ui: VariationEditorUi, actions: VariationEditorActions, picker: AttachmentPicker, onPick: () -> Unit) = CompositionLocalProvider(LocalHeld provides ui.busy) {
     val pinned = LocalDensity.current.fontScale <= PINNED_FOOTER_MAX_SCALE
     Column(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) {
         Box(Modifier.weight(1f)) {
@@ -279,12 +284,13 @@ private fun Field(
         value = value,
         onValueChange = onChange,
         placeholder = { Text(label, color = PPInk.Ink2) },
+        enabled = !LocalHeld.current,
         singleLine = true,
         textStyle = TextStyle(fontSize = 16.sp, color = PPInk.Ink),
         keyboardOptions = siteKeyboard(decimal, if (onDone != null) ImeAction.Done else ImeAction.Next),
         keyboardActions = KeyboardActions(onDone = onDone?.let { done -> { done() } }),
         shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
+        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, disabledContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line, disabledBorderColor = PPInk.Line),
         modifier = Modifier.fillMaxWidth().takesFocus(focus, onFocused).spokenField(spoken, value).testTag(tag),
     )
 }
@@ -319,7 +325,8 @@ private fun SideBySide(room: Dp, secondWeight: Float, first: @Composable () -> U
 
 /** iOS `composerButton`: filled blue, or plain on the card. */
 @Composable
-private fun RowScope.ComposerButton(text: String, primary: Boolean, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun RowScope.ComposerButton(text: String, primary: Boolean, tag: String, mayPress: Boolean = true, onClick: () -> Unit) {
+    val enabled = mayPress && !LocalHeld.current
     Box(
         Modifier.weight(1f).heightIn(min = 48.dp).alpha(if (enabled) 1f else 0.4f).clip(RoundedCornerShape(14.dp))
             .background(if (primary) PPInk.BrandFill else PPInk.Card)
@@ -358,7 +365,7 @@ private fun LineRowEdit(tag: String, title: String, details: List<String>, figur
 @Composable
 private fun LineButton(icon: ImageVector, label: String, tag: String, tint: Color, fill: Color, onClick: () -> Unit, edge: Color = PPInk.Line) {
     Box(
-        Modifier.size(48.dp).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }.testTag(tag),
+        Modifier.size(48.dp).clickable(enabled = !LocalHeld.current, role = Role.Button, onClick = onClick).semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
         val shape = RoundedCornerShape(11.dp)
@@ -391,7 +398,7 @@ private fun DetailsCard(ui: VariationEditorUi, actions: VariationEditorActions) 
             val number = ui.number ?: VariationEditorUi.DASH
             val label = stringResource(R.string.variation_editor_number_label, number)
             Box(
-                Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp).clickable(enabled = ui.editingId == null && ui.number != null, role = Role.Button) { numbering = true }
+                Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp).clickable(enabled = ui.editingId == null && ui.number != null && !ui.busy, role = Role.Button) { numbering = true }
                     .semantics { contentDescription = label }.testTag("variationEditor.number"),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -405,6 +412,7 @@ private fun DetailsCard(ui: VariationEditorUi, actions: VariationEditorActions) 
                 onValueChange = actions::setHeading,
                 placeholder = { Text(stringResource(R.string.variation_editor_heading), fontSize = 21.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink2) },
                 textStyle = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold, color = PPInk.Ink),
+                enabled = !ui.busy,
                 singleLine = true,
                 keyboardOptions = siteKeyboard(),
                 colors = bareFieldColours(),
@@ -415,6 +423,7 @@ private fun DetailsCard(ui: VariationEditorUi, actions: VariationEditorActions) 
                 onValueChange = actions::setDescription,
                 placeholder = { Text(stringResource(R.string.variation_editor_description), fontSize = 15.sp, color = PPInk.Ink2) },
                 textStyle = TextStyle(fontSize = 15.sp, color = PPInk.Ink2),
+                enabled = !ui.busy,
                 minLines = if (expanded) 8 else 3,
                 maxLines = if (expanded) 8 else 3,
                 keyboardOptions = siteKeyboard(),
@@ -432,7 +441,10 @@ private fun DetailsCard(ui: VariationEditorUi, actions: VariationEditorActions) 
 }
 
 @Composable
-private fun bareFieldColours() = OutlinedTextFieldDefaults.colors(focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent, focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card)
+private fun bareFieldColours() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent, disabledBorderColor = Color.Transparent,
+    focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, disabledContainerColor = PPInk.Card,
+)
 
 /** iOS alert "VO number": Save, "Use next number" once a number has been typed, Cancel. */
 @Composable
@@ -477,7 +489,8 @@ private fun LabourCard(ui: VariationEditorUi, actions: VariationEditorActions, o
 }
 
 @Composable
-private fun DashedButton(text: String, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun DashedButton(text: String, tag: String, mayPress: Boolean = true, onClick: () -> Unit) {
+    val enabled = mayPress && !LocalHeld.current
     val shape = RoundedCornerShape(16.dp)
     Box(
         Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 48.dp).alpha(if (enabled) 1f else 0.45f).clip(shape).dashedEdge(16.dp, PPInk.Line)
@@ -494,7 +507,7 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
         MicroLabel(stringResource(if (editing) R.string.variation_editor_editing_line else R.string.variation_editor_new_labour))
         val trade = if (composer.trade.isEmpty()) stringResource(R.string.variation_editor_choose_trade) else stringResource(R.string.variation_editor_change_the_trade, composer.trade)
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.Card).clickable(role = Role.Button, onClick = onPick)
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.Card).clickable(enabled = !ui.busy, role = Role.Button, onClick = onPick)
                 .semantics { contentDescription = trade }.padding(13.dp).testTag("variationEditor.labour.trade"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -539,7 +552,7 @@ private fun LabourComposerBox(ui: VariationEditorUi, actions: VariationEditorAct
                 total != null && total > 0 -> stringResource(R.string.variation_editor_add_hours, ui.figures.hoursText(total))
                 else -> stringResource(R.string.variation_editor_add)
             }
-            ComposerButton(title, true, "variationEditor.labour.commit", enabled = composer.canCommit, onClick = actions::commitLabour)
+            ComposerButton(title, true, "variationEditor.labour.commit", mayPress = composer.canCommit, onClick = actions::commitLabour)
         }
     }
 }
@@ -561,8 +574,8 @@ private fun SameTradeBox(composer: LabourComposer, warning: VariationTwinWarning
             fontSize = 12.5.sp, color = PPInk.Ink2, modifier = Modifier.weight(1f).testTag("variationEditor.labour.sameTrade.text"),
         )
     }
-    val separate: @Composable RowScope.() -> Unit = { ComposerButton(stringResource(R.string.variation_editor_add_separate), false, "variationEditor.labour.separate", enabled = composer.canCommit, onClick = actions::addSeparateLabour) }
-    val merge: @Composable RowScope.() -> Unit = { ComposerButton(stringResource(R.string.variation_editor_merge), true, "variationEditor.labour.merge", enabled = composer.canCommit, onClick = actions::mergeLabour) }
+    val separate: @Composable RowScope.() -> Unit = { ComposerButton(stringResource(R.string.variation_editor_add_separate), false, "variationEditor.labour.separate", mayPress = composer.canCommit, onClick = actions::addSeparateLabour) }
+    val merge: @Composable RowScope.() -> Unit = { ComposerButton(stringResource(R.string.variation_editor_merge), true, "variationEditor.labour.merge", mayPress = composer.canCommit, onClick = actions::mergeLabour) }
     // In large text each has the whole width.
     if (LocalDensity.current.fontScale > PINNED_FOOTER_MAX_SCALE) {
         Row { separate() }
@@ -574,7 +587,7 @@ private fun SameTradeBox(composer: LabourComposer, warning: VariationTwinWarning
 
 @Composable
 private fun Chip(text: String, tag: String, colour: Color, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).testTag(tag), contentAlignment = Alignment.Center) {
+    Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(enabled = !LocalHeld.current, role = Role.Button, onClick = onClick).testTag(tag), contentAlignment = Alignment.Center) {
         Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colour, modifier = Modifier.clip(CircleShape).background(PPInk.Card).border(1.dp, PPInk.Line, CircleShape).padding(horizontal = 13.dp, vertical = 8.dp))
     }
 }
@@ -592,6 +605,7 @@ private fun Stepper(
             OutlinedTextField(
                 value = value,
                 onValueChange = onType,
+                enabled = !LocalHeld.current,
                 singleLine = true,
                 textStyle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = PPInk.Ink, textAlign = TextAlign.Center),
                 keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number, imeAction = ImeAction.Done),
@@ -606,7 +620,8 @@ private fun Stepper(
 }
 
 @Composable
-private fun StepButton(sign: String, label: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
+private fun StepButton(sign: String, label: String, tag: String, mayPress: Boolean, onClick: () -> Unit) {
+    val enabled = mayPress && !LocalHeld.current
     Box(
         Modifier.size(48.dp).alpha(if (enabled) 1f else 0.3f).clip(RoundedCornerShape(11.dp)).background(PPInk.SlateTint)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label }.testTag(tag),
@@ -662,7 +677,7 @@ private fun MaterialComposerBox(ui: VariationEditorUi, actions: VariationEditorA
                     val label = stringResource(R.string.variation_editor_unit, unit)
                     Box(
                         Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(if (on) PPInk.BrandFill else Color.Transparent)
-                            .clickable(role = Role.RadioButton) { actions.setMaterial(composer.copy(unit = unit)) }
+                            .clickable(enabled = !ui.busy, role = Role.RadioButton) { actions.setMaterial(composer.copy(unit = unit)) }
                             .semantics { contentDescription = label; selected = on }.testTag("variationEditor.material.unit.$unit"),
                         contentAlignment = Alignment.Center,
                     ) { Text(unit, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Color.White else PPInk.Ink2, modifier = Modifier.spokenByItsRow()) }
@@ -675,7 +690,7 @@ private fun MaterialComposerBox(ui: VariationEditorUi, actions: VariationEditorA
                 ui.suggestions.forEachIndexed { index, hit ->
                     if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { actions.pickMaterial(hit) }.padding(horizontal = 13.dp, vertical = 14.dp).testTag("variationEditor.material.suggestion.$index"),
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !ui.busy, role = Role.Button) { actions.pickMaterial(hit) }.padding(horizontal = 13.dp, vertical = 14.dp).testTag("variationEditor.material.suggestion.$index"),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(hit.name, fontSize = 14.5.sp, color = PPInk.Ink, modifier = Modifier.weight(1f))
@@ -686,7 +701,7 @@ private fun MaterialComposerBox(ui: VariationEditorUi, actions: VariationEditorA
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (editing) ComposerButton(stringResource(R.string.variation_editor_cancel), false, "variationEditor.material.cancel", onClick = actions::cancelMaterial)
-            ComposerButton(stringResource(if (editing) R.string.variation_editor_update_line else R.string.variation_editor_add_material), true, "variationEditor.material.commit", enabled = composer.name.isNotBlank(), onClick = actions::commitMaterial)
+            ComposerButton(stringResource(if (editing) R.string.variation_editor_update_line else R.string.variation_editor_add_material), true, "variationEditor.material.commit", mayPress = composer.name.isNotBlank(), onClick = actions::commitMaterial)
         }
     }
 }
@@ -766,7 +781,7 @@ private fun FirmPicker(firms: List<Pair<String, String>>, onPick: (Pair<String, 
     var open by rememberSaveable { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { open = true }.testTag("variationEditor.subcontractor.pick"),
+            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = !LocalHeld.current, role = Role.Button) { open = true }.testTag("variationEditor.subcontractor.pick"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(Icons.Rounded.Groups, contentDescription = null, tint = PPInk.BlueText, modifier = Modifier.size(20.dp))
@@ -809,7 +824,7 @@ private fun EvidenceCard(ui: VariationEditorUi, actions: VariationEditorActions,
                     if (limit != null) EvidenceNote(stringResource(R.string.variation_evidence_as_many, limit))
                 }
             } else {
-                DashedButton(stringResource(R.string.variation_evidence_add_more), "variationEditor.addMoreEvidence", enabled = canAdd) { choosing = true }
+                DashedButton(stringResource(R.string.variation_evidence_add_more), "variationEditor.addMoreEvidence", mayPress = canAdd) { choosing = true }
                 if (limit != null) EvidenceNote(
                     stringResource(if (full) R.string.variation_evidence_limit else R.string.variation_evidence_added, files.size, limit), Modifier.padding(top = 9.dp),
                 )
@@ -923,7 +938,7 @@ private fun Footer(ui: VariationEditorUi, onSave: () -> Unit, modifier: Modifier
             FootPill(pluralStringResource(R.plurals.variation_editor_materials, ui.materials.size, ui.materials.size), ui.materials.isNotEmpty())
             FootPill(pluralStringResource(R.plurals.variation_editor_evidence_files, ui.evidence.size, ui.evidence.size), ui.evidence.isNotEmpty())
         }
-        Row { ComposerButton(stringResource(if (ui.busy) R.string.variation_editor_saving else R.string.variation_editor_save_variation), true, "variationEditor.saveVariation", enabled = ui.canSave, onClick = onSave) }
+        Row { ComposerButton(stringResource(if (ui.busy) R.string.variation_editor_saving else R.string.variation_editor_save_variation), true, "variationEditor.saveVariation", mayPress = ui.canSave, onClick = onSave) }
         // iOS shows this line on Edit too, where nothing is reopened and nobody is told (known issue #515).
         if (ui.editingId == null) {
             Text(stringResource(R.string.variation_editor_saves_as, ui.jobName), fontSize = 12.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("variationEditor.savesAs"))
@@ -985,7 +1000,7 @@ internal fun VariationTradesContent(
             Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (adding) {
                     Field(typed, stringResource(R.string.variation_editor_trade_name), "variationTrades.name", onDone = { onAdd(typed) }, spoken = stringResource(R.string.variation_editor_trade_name_spoken), focus = nameAsked, onFocused = { nameAsked = false }) { typed = it }
-                    Row { ComposerButton(stringResource(R.string.variation_editor_add), true, "variationTrades.add", enabled = typed.isNotBlank()) { onAdd(typed) } }
+                    Row { ComposerButton(stringResource(R.string.variation_editor_add), true, "variationTrades.add", mayPress = typed.isNotBlank()) { onAdd(typed) } }
                     Quiet(stringResource(R.string.variation_editor_trade_note), "variationTrades.note")
                 } else {
                     DashedButton(stringResource(R.string.variation_editor_custom_trade), "variationTrades.custom") { adding = true; nameAsked = true }

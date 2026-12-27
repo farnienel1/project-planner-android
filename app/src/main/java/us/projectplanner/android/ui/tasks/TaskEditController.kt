@@ -486,31 +486,34 @@ class TaskEditController(
         return managers to operatives
     }
 
-    fun change(draft: TaskDraft) = _form.update { it?.copy(draft = draft) }
+    /**
+     * What the person types or picks on the form. Nothing while it is being saved: the save has the form as it was when Save was
+     * pressed, its files may take minutes to go up, and the page closes once it is saved.
+     */
+    private fun edit(work: (TaskFormUi) -> TaskFormUi) = _form.update { ui -> if (ui == null || ui.busy) ui else work(ui) }
+
+    fun change(draft: TaskDraft) = edit { it.copy(draft = draft) }
 
     /** A manager or operative tapped in the picker: on when off, off when on. */
-    fun togglePerson(manager: Boolean, id: String) = _form.update { ui ->
-        ui ?: return@update null
+    fun togglePerson(manager: Boolean, id: String) = edit { ui ->
         val d = ui.draft
         fun flip(list: List<String>) = if (list.any { it.equals(id, ignoreCase = true) }) list.filterNot { it.equals(id, ignoreCase = true) } else list + id
         ui.copy(draft = if (manager) d.copy(managerIds = flip(d.managerIds)) else d.copy(operativeIds = flip(d.operativeIds)))
     }
 
     /** "Add checklist item": an empty line with its own id, up to `checklistMaxItems`. */
-    fun addItem() = _form.update { ui ->
-        ui ?: return@update null
+    fun addItem() = edit { ui ->
         val max = ui.limits["checklistMaxItems"]
         if (max != null && ui.draft.items.size >= max) ui else ui.copy(draft = ui.draft.copy(items = ui.draft.items + TaskDraftItem(newId(), "")))
     }
 
-    fun changeItem(id: String, title: String) = _form.update { ui ->
-        ui ?: return@update null
+    fun changeItem(id: String, title: String) = edit { ui ->
         val max = ui.limits["itemMax"]
         val text = if (max != null) title.take(max) else title
         ui.copy(draft = ui.draft.copy(items = ui.draft.items.map { if (it.id == id) it.copy(title = text) else it }))
     }
 
-    fun removeItem(id: String) = _form.update { ui -> ui?.copy(draft = ui.draft.copy(items = ui.draft.items.filterNot { it.id == id })) }
+    fun removeItem(id: String) = edit { ui -> ui.copy(draft = ui.draft.copy(items = ui.draft.items.filterNot { it.id == id })) }
 
     /** One tap on a line's box at a time ([toggleFormTick], [toggleTick]), so two quick taps both count. A save waits for it ([ticksIn]). */
     private val ticking = Mutex()
@@ -529,7 +532,7 @@ class TaskEditController(
 
     /** Edit: a checklist line's box tapped (web `TaskForm`): `taskToggleChecklistItem`. The save keeps the ticks of the lines still there. */
     fun toggleFormTick(itemId: String) {
-        val editingId = _form.value?.editingId ?: return
+        val editingId = _form.value?.takeIf { !it.busy }?.editingId ?: return
         sendScope.launch {
             ticking.withLock {
                 // Tapped before Save, so it counts though the save is waiting for it: the box itself is off while it saves.
@@ -547,7 +550,7 @@ class TaskEditController(
 
     /** The day picked in the organisation calendar (`YYYY-MM-DD`). */
     fun pickDue(dayKey: String) {
-        _form.update { it?.copy(draft = it.draft.copy(dueDayKey = dayKey)) }
+        edit { it.copy(draft = it.draft.copy(dueDayKey = dayKey)) }
         scope.launch {
             val text = engine.taskShortDateText(dayKey)
             _form.update { ui -> if (ui?.draft?.dueDayKey == dayKey) ui.copy(dueText = text ?: dayKey) else ui }
@@ -802,7 +805,7 @@ class TaskEditController(
 
     /** A checklist line tapped: `taskToggleChecklistItem`, then `taskCompleteStep` again. */
     fun toggleTick(itemId: String) {
-        val taskId = _complete.value?.taskId ?: return
+        val taskId = _complete.value?.takeIf { !it.busy }?.taskId ?: return
         sendScope.launch {
             ticking.withLock {
                 val ui = _complete.value?.takeIf { it.taskId == taskId } ?: return@launch
@@ -818,7 +821,8 @@ class TaskEditController(
         }
     }
 
-    fun changeNotes(text: String) = _complete.update { ui -> ui?.copy(notes = ui.notesMax?.let { text.take(it) } ?: text) }
+    /** "Notes"; not while the step is being saved ([edit]). */
+    fun changeNotes(text: String) = _complete.update { ui -> if (ui == null || ui.busy) ui else ui.copy(notes = ui.notesMax?.let { text.take(it) } ?: text) }
 
     /** Cancel or back on the complete step; while the task is being saved, as [cancelForm]. */
     fun closeComplete() {

@@ -357,7 +357,9 @@ internal fun NotificationsInboxContent(
 @Composable
 private fun InboxRowCard(row: InboxRow, date: String?, onClick: () -> Unit) {
     var expanded by rememberSaveable(row.id) { mutableStateOf(false) }
-    val long = row.message.length > 180 || row.message.contains('\n')
+    // Its words did not fit the six lines: at the largest text that is well under iOS's 180 letters.
+    var cut by remember(row.message) { mutableStateOf(false) }
+    val long = expanded || cut || row.message.length > 180 || row.message.contains('\n')
     val (icon, family) = notificationLook(row.type)
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(PPInk.Card)
@@ -368,7 +370,10 @@ private fun InboxRowCard(row: InboxRow, date: String?, onClick: () -> Unit) {
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(row.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            Text(row.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis)
+            Text(
+                row.message, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, maxLines = if (expanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!expanded) cut = it.hasVisualOverflow },
+            )
             row.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2) }
             if (long) {
                 Text(

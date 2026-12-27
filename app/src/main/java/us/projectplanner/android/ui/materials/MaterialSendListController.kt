@@ -277,12 +277,20 @@ class MaterialSendListController(
         }
     }
 
+    /**
+     * The email is on its way. Nothing is typed or picked meanwhile: it goes as it was when Quote or Order was pressed, and the
+     * list closes once it is sent.
+     */
+    private val held: Boolean get() = _email.value.sending
+
     fun setOneOffName(value: String) {
+        if (held) return
         _email.update { it.copy(name = value) }
         readTyped()
     }
 
     fun setOneOffEmail(value: String) {
+        if (held) return
         _email.update { it.copy(email = value) }
         readTyped()
     }
@@ -332,6 +340,7 @@ class MaterialSendListController(
 
     /** "Add": the typed row joins the list, in place of one with its address, and the fields clear; a fourth is refused in the rulebook's words. */
     fun addOneOff() {
+        if (held) return
         val ui = _email.value
         scope.launch {
             val read = typed(ui, newId())
@@ -347,11 +356,12 @@ class MaterialSendListController(
     }
 
     fun removeOneOff(id: String) {
+        if (held) return
         _email.update { ui -> ui.copy(added = ui.added.filterNot { it.id == id }, oneOffs = ui.oneOffs.filterNot { it.id == id }) }
         readTyped()
     }
 
-    fun setPlainText(on: Boolean) = _email.update { it.copy(plainText = on) }
+    fun setPlainText(on: Boolean) = _email.update { if (it.sending) it else it.copy(plainText = on) }
 
     fun dismissSendError() = _email.update { it.copy(error = null) }
 
@@ -550,6 +560,7 @@ class MaterialSendListController(
     }
 
     private fun moveDelivery(next: suspend () -> String?) {
+        if (held) return
         deliveryWork?.cancel()
         deliveryWork = scope.launch {
             val at = next()
@@ -581,9 +592,9 @@ class MaterialSendListController(
         }
     }
 
-    fun toggleLine(id: String) = _selection.update { s -> s.copy(lineIds = if (id in s.lineIds) s.lineIds - id else s.lineIds + id, touched = true) }
+    fun toggleLine(id: String) = _selection.update { s -> if (held) s else s.copy(lineIds = if (id in s.lineIds) s.lineIds - id else s.lineIds + id, touched = true) }
 
-    fun toggleContact(id: String) = _selection.update { s -> s.copy(contactIds = if (id in s.contactIds) s.contactIds - id else s.contactIds + id) }
+    fun toggleContact(id: String) = _selection.update { s -> if (held) s else s.copy(contactIds = if (id in s.contactIds) s.contactIds - id else s.contactIds + id) }
 
     /** The ticked lines in the list's order (iOS `materials.filter { selectedMaterialIds.contains($0.id) }`). */
     fun selectedLines(list: MaterialSendList): List<JsonObject> = list.lines.filter { it.text("id") in _selection.value.lineIds }

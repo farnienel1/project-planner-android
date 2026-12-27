@@ -41,6 +41,7 @@ import us.projectplanner.android.ui.feedback.FeedbackSettingsActions
 import us.projectplanner.android.ui.feedback.FeedbackSettingsUi
 import java.time.Instant
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 import us.projectplanner.android.ui.assertUsable
@@ -98,6 +99,26 @@ class NotificationsInboxContentTest {
         rule.onNodeWithTag("notificationRow.showLess", useUnmergedTree = true).performClick()
         assertFalse(layoutOf(long.message).let { it.isLineEllipsized(it.lineCount - 1) })
         assertEquals(13.sp, layoutOf("Show less").layoutInput.style.fontSize)
+    }
+
+    /** At the largest text far fewer letters fit the six lines than the iPhone's 180: "Show more" is there whenever the words did not fit. */
+    @Test fun wordsThatDoNotFitCanBeShownWhole() {
+        val words = "You have been taken off Acme Street on Friday and put on Station Road instead, from eight in the morning until half past four with Olu and Max."
+        assertTrue(words.length < 180)
+        var large by mutableStateOf(false)
+        rule.setContent {
+            OnPhone(if (large) PhoneCondition.LargeTextSmallScreen else PhoneCondition.SmallScreen) {
+                NotificationsInboxContent(AccountLoad.Ready(listOf(row.copy(message = words))), "Europe/London", onBack = {}, onOpen = {})
+            }
+        }
+        rule.onNodeWithTag("notificationRow.showLess", useUnmergedTree = true).assertDoesNotExist()
+        assertTrue("it fits at normal text", layoutOf(words).run { !isLineEllipsized(lineCount - 1) })
+        large = true
+        assertTrue("it does not at the largest", layoutOf(words).isLineEllipsized(5))
+        rule.onNodeWithTag("notifications.page").performScrollToNode(hasTestTag("notificationRow.showLess"))
+        rule.onNodeWithTag("notificationRow.showLess", useUnmergedTree = true).performClick()
+        rule.onNode(hasText(words), useUnmergedTree = true).assertTextNotCut()
+        rule.onNodeWithText("Show less", useUnmergedTree = true).assertExists()
     }
 
     private fun layoutOf(text: String): TextLayoutResult {

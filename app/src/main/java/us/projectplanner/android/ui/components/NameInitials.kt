@@ -1,10 +1,23 @@
 package us.projectplanner.android.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.NonCancellable
@@ -54,4 +67,13 @@ fun nameInitials(name: String): String {
     val initials = LocalNameInitials.current ?: return ""
     LaunchedEffect(initials, name) { initials.load(name) }
     return initials[name].orEmpty()
+}
+
+/** [letters] in the middle of a tile of [size]: a tile does not grow with the phone's text size, so its letters do not either. */
+@Composable
+fun LettersTile(letters: String, size: Dp, letterSize: Dp, shape: Shape, fill: Brush, color: Color = Color.White, weight: FontWeight = FontWeight.Bold) {
+    Box(Modifier.size(size).clip(shape).background(fill), contentAlignment = Alignment.Center) {
+        val (points, line) = with(LocalDensity.current) { letterSize.toSp() to (letterSize * 1.25f).toSp() }
+        Text(letters, fontSize = points, lineHeight = line, fontWeight = weight, color = color, maxLines = 1, softWrap = false)
+    }
 }

@@ -99,6 +99,35 @@ class TaskFilesContentTest {
         rule.onNodeWithTag("taskFiles.add.camera").assertIsNotEnabled()
     }
 
+    /** While it saves nothing can be typed or picked: the page closes once it is saved, and that would never have been sent. */
+    @Test fun nothingCanBeTypedOrPickedWhileItSaves() {
+        var busy by mutableStateOf(true)
+        rule.setContent { TaskFormContent(form(busy), {}, {}, { events += "change" }, { _, _ -> events += "person" }, { events += "add" }, { _, _ -> events += "item" }, { events += "remove" }, {}) }
+        val held = listOf(
+            "taskForm.name", "taskForm.details", "taskForm.people.open", "taskForm.picked.operative.0.remove", "taskForm.priority.Normal",
+            "taskForm.item.0", "taskForm.item.0.tick", "taskForm.item.0.remove", "taskForm.addItem", "taskForm.status.To Do",
+        )
+        fun reach(tag: String) = rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
+        held.forEach { reach(it).assertIsNotEnabled() }
+        reach("taskForm.due").performClick()
+        rule.onNodeWithTag("taskForm.due.picker").assertDoesNotExist()
+        busy = false
+        held.forEach { reach(it).assertIsEnabled() }
+        assertEquals(emptyList<String>(), events)
+    }
+
+    /** The complete step's notes as well: off while its photos go up, with the words still there, and open again after a failed save. */
+    @Test fun theNotesAreOffWhileTheStepIsSaved() {
+        val step = TaskCompleteStep(total = 0, done = 0, remaining = 0, completeEnabled = true, saveProgressEnabled = true, hint = null, showChecklist = false)
+        var busy by mutableStateOf(true)
+        rule.setContent {
+            TaskCompleteContent(TaskCompleteUi("T1", true, emptyList(), emptyList(), "Gate fixed", step, mapOf("title" to "Complete task", "notesLabel" to "Notes"), null, busy = busy), {}, {}, {}, {}, {}, uploading = busy)
+        }
+        rule.onNodeWithTag("taskComplete.notes").assertIsNotEnabled().assertTextEquals("Gate fixed")
+        busy = false
+        rule.onNodeWithTag("taskComplete.notes").assertIsEnabled().assertTextEquals("Gate fixed")
+    }
+
     @Test fun theCompleteStepOffersProofOfWork() {
         val step = TaskCompleteStep(total = 1, done = 1, remaining = 0, completeEnabled = true, saveProgressEnabled = true, hint = null, showChecklist = true)
         val ui = TaskCompleteUi("T1", true, draft.items, listOf("i1"), "", step, mapOf("title" to "Complete task", "notesLabel" to "Notes", "saveProgress" to "Save progress", "confirm" to "Complete task"), null)

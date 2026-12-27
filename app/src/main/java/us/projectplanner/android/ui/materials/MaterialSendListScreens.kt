@@ -113,6 +113,7 @@ import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
+import us.projectplanner.android.ui.components.LettersTile
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -525,6 +526,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                 OutlinedTextField(
                     value = email.name,
                     onValueChange = actions.onName,
+                    enabled = !email.sending,
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.materials_email_name_hint)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, capitalization = KeyboardCapitalization.Sentences),
@@ -533,6 +535,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                 OutlinedTextField(
                     value = email.email,
                     onValueChange = actions.onEmail,
+                    enabled = !email.sending,
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.materials_email_email_hint)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.None),
@@ -553,7 +556,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = actions.onAdd, enabled = email.pending != null, modifier = Modifier.testTag("materialsSendList.add")) {
+                    TextButton(onClick = actions.onAdd, enabled = email.pending != null && !email.sending, modifier = Modifier.testTag("materialsSendList.add")) {
                         Text(stringResource(R.string.materials_email_add))
                     }
                 }
@@ -799,10 +802,7 @@ private fun WholesalerGroup(w: WholesalerUi, open: Boolean, ticked: Set<String>,
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(horizontal = 12.dp, vertical = 11.dp).testTag("materialsSendList.wholesaler.${w.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            w.name.take(2).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Medium, color = Color.White, textAlign = TextAlign.Center,
-            modifier = Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(PPFamily.Plan.gradient).padding(top = 8.dp),
-        )
+        LettersTile(w.name.take(2).uppercase(), 30.dp, 10.dp, RoundedCornerShape(9.dp), PPFamily.Plan.gradient, weight = FontWeight.Medium)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(w.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)
