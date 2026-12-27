@@ -57,8 +57,10 @@ class LocalReminderRulesTest {
             assertEquals(sample.name(), expected, engine.qualificationExpiryReminders(
                 input.getValue("viewer").jsonObject, input.getValue("people").jsonArray.map { it.jsonObject }, input.getValue("operatives").jsonArray.map { it.jsonObject },
                 input.getValue("nowMs").jsonPrimitive.long, input.text("timeZone")!!,
+                (input["emailClaims"] as? JsonObject)?.mapValues { it.value.jsonPrimitive.content },
             ))
         }
+        assertTrue("one with email claims (1.200.0)", all.any { "emailClaims" in it.input() })
     }
 
     /** The app passes the rows as the rulebook's own readers give them (`parseUserDocument`, `parseOperativeDocument`). */

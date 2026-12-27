@@ -84,8 +84,9 @@ suspend fun RulebookEngine.materialCutOffReminderInstants(
 data class QualificationReminder(val key: String, val title: String, val body: String, val fireAtMs: Long, val endsAtMs: Long)
 
 /**
- * `qualificationExpiryReminders({ viewer, people, operatives, nowMs, timeZone })`: 3 months, 1 month, 1 week and 1 day
- * before each expiry; an operative's own, everyone else those of the people they line-manage. Ones already due are left out.
+ * `qualificationExpiryReminders({ viewer, people, operatives, nowMs, timeZone, emailClaims })`: 3 months, 1 month, 1 week and
+ * 1 day before each expiry; an operative's own, everyone else those of the people they line-manage. Ones already due are left
+ * out. [emailClaims] (1.200.0): whose each email is in this company, so an entry on the address it gave somebody counts too.
  * iOS: `NotificationService.qualificationReminderSchedule`.
  */
 suspend fun RulebookEngine.qualificationExpiryReminders(
@@ -94,14 +95,16 @@ suspend fun RulebookEngine.qualificationExpiryReminders(
     operatives: List<JsonObject>,
     nowMs: Long,
     timeZone: String,
+    emailClaims: Map<String, String>? = null,
 ): List<QualificationReminder>? {
-    val rows = call("qualificationExpiryReminders", args(JsonObject(mapOf(
+    val rows = call("qualificationExpiryReminders", args(JsonObject(listOfNotNull(
         "viewer" to viewer,
         "people" to JsonArray(people),
         "operatives" to JsonArray(operatives),
         "nowMs" to JsonPrimitive(nowMs),
         "timeZone" to JsonPrimitive(timeZone),
-    )))).valueOrNull() as? JsonArray ?: return null
+        emailClaims?.let { claims -> "emailClaims" to JsonObject(claims.mapValues { JsonPrimitive(it.value) }) },
+    ).toMap()))).valueOrNull() as? JsonArray ?: return null
     return rows.map { element ->
         val row = element as? JsonObject ?: return null
         QualificationReminder(

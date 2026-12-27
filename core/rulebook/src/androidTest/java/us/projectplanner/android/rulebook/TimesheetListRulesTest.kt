@@ -166,6 +166,15 @@ class TimesheetListRulesTest {
         )
     }
 
+    /** 1.200.0 (§4.5): a weekly run of fewer than seven days has its earlier runs too. */
+    @Test fun aMondayToFridayRunHasTheOnesBeforeIt() = runTest {
+        val invoicing = engine.parseInvoicing(json("""{"paymentRunMode":"recurring_timeframe","recurringRunStartDay":"monday","recurringRunEndDay":"friday"}"""))!!
+        assertEquals(
+            listOf("2026-12-07" to "2026-12-11", "2026-11-30" to "2026-12-04", "2026-11-23" to "2026-11-27"),
+            engine.timesheetPaymentRunPeriodsFromWindow(invoicing, "2026-12-08", 2, zone),
+        )
+    }
+
     @Test fun theListsLookAtTheRulebooksNumberOfPayRuns() = runTest {
         assertEquals(6, engine.timesheetChangeScanRuns())
     }
