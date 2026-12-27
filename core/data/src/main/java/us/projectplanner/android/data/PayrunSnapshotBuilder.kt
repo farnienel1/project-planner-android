@@ -33,6 +33,7 @@ import us.projectplanner.android.rulebook.payrunSnapshotBookingChanges
 import us.projectplanner.android.rulebook.payrunSnapshotRows
 import us.projectplanner.android.rulebook.payrunSnapshotRowsWithUnreadSheet
 import us.projectplanner.android.rulebook.payrunSnapshotSheetRuns
+import us.projectplanner.android.rulebook.personIdSets
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
@@ -330,6 +331,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
         val roster = input["roster"] as? JsonArray ?: JsonArray(emptyList())
         val unread = engine.payrunSnapshotRowsWithUnreadSheet(rows.map { it.personId }, roster, unreadPersonIds) ?: return null
         val note = if (unread.any { it }) engine.textConstant("PAYRUN_SNAPSHOT_SHEET_UNREAD_NOTE") ?: return null else null
+        val ids = idsOfUnnamed(rows, input) ?: return null
         return rows.mapIndexed { i, row ->
             val link = row.timesheet.link
             val doc = when {
@@ -337,7 +339,7 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
                 link.documentId != null -> link.documentId
                 else -> {
                     val todays = engine.timesheetDocumentId(link.personId, link.start, timeZone) ?: return null
-                    (heldSheet(link.personId, link.start, todays, input, held) ?: return null).value ?: todays
+                    (heldSheet(ids[i], link.start, todays, input, held) ?: return null).value ?: todays
                 }
             }
             PayrunSnapshotRow(row, doc, note.takeIf { unread[i] })
@@ -345,17 +347,38 @@ class PayrunSnapshotBuilder(private val engine: RulebookEngine, private val time
     }
 
     /**
-     * The person's stored sheet of the pay run that starts on [start], as My Timesheets and a notice find it: the latest version of
-     * the one under [todays] id, else the one kept under another ([olderSheet]). Its value is null when there is none; null: no answer.
+     * For each of [rows] whose Timesheet cell links and names no sheet: the ids their stored sheets may be filed under
+     * (1.201.0), their own and, where a sheet of that day is under an id no row goes by, every one of theirs (`personIdSet`):
+     * an empty sheet to sign never opens in place of one from an earlier login. Null: no answer.
      */
-    private suspend fun heldSheet(personId: String, start: String, todays: String, input: JsonObject, held: List<StoredDocument>): Answered<String>? {
+    private suspend fun idsOfUnnamed(rows: List<PayrunRow>, input: JsonObject): List<List<String>>? {
+        val unnamed = rows.map { row -> row.timesheet.link?.takeIf { it.documentId == null } }
+        val own = rows.mapIndexed { i, row -> listOfNotNull(unnamed[i]?.personId, row.personId).distinct() }
+        val days = unnamed.mapNotNullTo(HashSet()) { it?.start }
+        val known = own.flatten().mapTo(HashSet()) { it.lowercase() }
+        val earlier = (input["sheets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { it.text("startDayKey") in days && it.text("userId")?.lowercase() !in known }.mapNotNullTo(HashSet()) { it.text("startDayKey") }
+        val roster = (input["roster"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val asked = rows.indices.filter { unnamed[it]?.start in earlier }
+        val people = asked.map { i -> roster.firstOrNull { person -> own[i].any { it.equals(person.text("id"), ignoreCase = true) } } ?: JsonObject(mapOf("id" to JsonPrimitive(rows[i].personId))) }
+        if (people.isEmpty()) return own
+        val every = asked.zip(engine.personIdSets(people, roster) ?: return null).toMap()
+        return own.mapIndexed { i, ids -> (ids + every[i].orEmpty()).distinct() }
+    }
+
+    /**
+     * The person's stored sheet of the pay run that starts on [start], as My Timesheets and a notice find it, under any of [ids]:
+     * the latest version of the one under [todays] id, else the one kept under another ([olderSheet]). Its value is null when
+     * there is none; null: no answer.
+     */
+    private suspend fun heldSheet(ids: List<String>, start: String, todays: String, input: JsonObject, held: List<StoredDocument>): Answered<String>? {
         val read = (input["sheets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-            .filter { it.text("userId").equals(personId, ignoreCase = true) && it.text("startDayKey") == start }.mapNotNullTo(HashSet()) { it.text("documentId") }
+            .filter { sheet -> ids.any { it.equals(sheet.text("userId"), ignoreCase = true) } && sheet.text("startDayKey") == start }.mapNotNullTo(HashSet()) { it.text("documentId") }
         val theirs = held.filter { it.id in read }.ifEmpty { return Answered(null) }
         val sheets = (engine.latestTimesheetVersions(theirs) ?: return null).map { version ->
             PayData.Sheet(
                 documentId = version.text("documentId") ?: return null, baseDocumentId = version.text("baseDocumentId") ?: return null,
-                userId = personId, start = start, end = "", revision = 0, exported = false, data = version["data"] as? JsonObject ?: return null,
+                userId = ids.first(), start = start, end = "", revision = 0, exported = false, data = version["data"] as? JsonObject ?: return null,
             )
         }
         sheets.firstOrNull { it.baseDocumentId == todays }?.let { return Answered(it.documentId) }

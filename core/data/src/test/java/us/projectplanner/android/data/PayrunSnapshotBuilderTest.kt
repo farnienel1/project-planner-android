@@ -417,6 +417,38 @@ class PayrunSnapshotBuilderTest {
         for (missing in listOf("timesheetVersionsForPeriod", "timesheetSheetHasActivity", "pickTimesheetRowForPeriod")) assertNull(missing, opens(finds - missing, held))
     }
 
+    /**
+     * 1.201.0: the person's own row, whose cell names no sheet: the one filed under an earlier login opens, never an empty one to
+     * sign. Fails without the fix: only the id they use now was looked under.
+     */
+    @Test fun theirOwnRowOpensTheSheetFiledUnderAnEarlierLogin() = runTest {
+        val roster = JsonArray(listOf(obj("id" to s("ada"), "formerUserIds" to JsonArray(listOf(s("inv-ada")))), obj("id" to s("pat"))))
+        val finds = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "payrunSnapshotRows" to { _ ->
+                JsonArray(listOf(snapshotRows("2026-12-07", "2026-12-13")[0].jsonObject.let { row ->
+                    JsonObject(row + mapOf("personId" to s("ada"), "cells" to JsonObject(row["cells"]!!.jsonObject + ("timesheet" to cell("notStarted", "Not signed", "warn", link("timesheet", "mine", "ada", "2026-12-07", "2026-12-13"))))))
+                }))
+            },
+            "personIdSet" to { a -> JsonArray(listOf(a[0].jsonObject["id"]!!) + (a[0].jsonObject["formerUserIds"] as? JsonArray).orEmpty()) },
+            "timesheetVersionsForPeriod" to { a -> JsonArray((a[0] as JsonArray).map { JsonArray(listOf(it)) }) },
+            "timesheetLatestVersion" to { a -> a[0].jsonArray[0].jsonObject.let { obj("documentId" to it["documentId"]!!, "baseDocumentId" to it["documentId"]!!, "data" to it["data"]!!) } },
+            "timesheetSheetHasActivity" to { a -> JsonPrimitive("operativeSignedAt" in a[0].jsonObject) },
+            "pickTimesheetRowForPeriod" to { JsonPrimitive(0) },
+        )
+        fun sheet(id: String, person: String) = obj("documentId" to s(id), "userId" to s(person), "startDayKey" to s("2026-12-07"), "endDayKey" to s("2026-12-20"))
+        val held = listOf(doc("timesheet_inv-ada", "operativeSignedAt" to JsonPrimitive(1)), doc("timesheet_gone", "operativeSignedAt" to JsonPrimitive(1)), doc("timesheet_pat"))
+        suspend fun opens(rules: Map<String, (JsonArray) -> JsonElement>, vararg sheets: JsonObject): Pair<String?, Int> {
+            val engine = Canned(rules)
+            val rows = PayrunSnapshotBuilder(engine, zone).rows(obj("roster" to roster, "sheets" to JsonArray(sheets.toList())), PayrunPeriod("paymentRun", "2026-12-07", "2026-12-13", "Payment run"), held = held)
+            assertTrue(rows == null || rows.single().row.timesheet.link!!.opensOwnPage)
+            return rows?.single()?.timesheetDocumentId to engine.calls.count { it.first == "personIdSet" }
+        }
+        assertEquals("timesheet_inv-ada" to 1, opens(finds, sheet("timesheet_inv-ada", "inv-ada"), sheet("timesheet_pat", "pat")))
+        assertEquals("somebody else's never", "timesheet_ada_1796601600" to 1, opens(finds, sheet("timesheet_gone", "gone")))
+        assertEquals("nothing of that day: nobody's ids are asked for", "timesheet_ada_1796601600" to 0, opens(finds))
+        assertNull("no answer is never an empty sheet", opens(finds - "personIdSet", sheet("timesheet_inv-ada", "inv-ada")).first)
+    }
+
     @Test fun theOrganisationIsReadWithItsParsedInvoicingAndPayePayday() {
         val builder = PayrunSnapshotBuilder(Canned(rules), zone)
         val stored = obj(
