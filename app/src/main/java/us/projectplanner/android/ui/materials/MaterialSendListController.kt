@@ -123,7 +123,15 @@ data class WhatsAppSender(val organisationName: String, val userName: String, va
 data class OneOffRecipient(val id: String, val name: String, val email: String)
 
 /** The Quote / Order buttons' request type; [script] is the rulebook's and the function's `requestType`. */
-enum class MaterialRequestType(val script: String) { Quote("quote"), Order("order") }
+enum class MaterialRequestType(val script: String) {
+    Quote("quote"), Order("order");
+
+    /** "Quote sent" / "Order placed": the email went. */
+    val sentTitle: Int get() = if (this == Quote) R.string.materials_email_quote_sent else R.string.materials_email_order_placed
+}
+
+/** A send that could not be recorded, as the app says it once its page has gone: under "Order placed" or "Quote sent", as web's pop-up, and the [job]'s name. */
+internal fun notRecorded(type: MaterialRequestType, job: String?): LateReason = LateReason.Warning(type.sentTitle, job.orEmpty(), R.string.materials_email_not_recorded)
 
 /**
  * iOS `MaterialRequiredDeliveryEditor`: the required delivery ([at], ISO-8601 UTC) and the rulebook's reading of it in the
@@ -494,7 +502,7 @@ class MaterialSendListController(
             ui.review != null -> LateReason.Own(R.string.materials_email_review_left, ui.job)
             // It went, but not to everybody: only the closed page's confirmation would have named them.
             ui.sent?.refused?.isNotEmpty() == true -> LateReason.Own(R.string.materials_email_refused_late, ui.job, ui.sent.refused.joinToString(", "))
-            ui.sent?.recorded == false -> LateReason.Own(R.string.materials_email_not_recorded, ui.job)
+            ui.sent?.recorded == false -> notRecorded(ui.sent.type, ui.job)
             else -> null
         }
     }

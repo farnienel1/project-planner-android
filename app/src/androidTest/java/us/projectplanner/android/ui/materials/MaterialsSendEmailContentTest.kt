@@ -280,7 +280,7 @@ class MaterialsSendEmailContentTest {
         show(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, itemCount = 1, recipientCount = 2, recorded = false)))
         rule.onNodeWithTag("materialsSendConfirmation.headline").assertTextEquals("Order placed")
         rule.onNodeWithTag("materialsSendConfirmation.notRecorded").assertTextEquals(
-            "The email was sent, but it could not be saved here. The list may still say Draft, or the history may not show it. Do not send it again.",
+            "The history or the status of the items could not be updated. Do not send it again.",
         )
         rule.onNodeWithTag("materialsSendConfirmation.done").performClick()
         assertEquals(1, dones)

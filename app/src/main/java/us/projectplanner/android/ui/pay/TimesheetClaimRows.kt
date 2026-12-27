@@ -23,10 +23,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.R
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.TimesheetClaim
 import us.projectplanner.android.data.TimesheetClaims
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.viewer.FileViewerRequest
@@ -43,17 +45,19 @@ internal fun evidenceName(entry: JsonObject): String {
  * (`PRICE_WORK_EMPTY_MESSAGE`, `EXPENSES_EMPTY_MESSAGE`) and [legacyReceiptNote] (`CLAIM_EVIDENCE_LEGACY_RECEIPT_NOTE`) are
  * null until the page's words have loaded.
  */
-internal fun LazyListScope.timesheetClaimItems(claims: TimesheetClaims, empty: String?, legacyReceiptNote: String?, onOpen: (FileViewerRequest) -> Unit) {
+internal fun LazyListScope.timesheetClaimItems(claims: TimesheetClaims, empty: String?, legacyReceiptNote: String?, missing: NotRead?, onOpen: (FileViewerRequest) -> Unit) {
     if (claims.failed) {
         item { ClaimNote(stringResource(R.string.pay_claims_timesheets_failed), "pay.claims.timesheets.failed") }
         return
     }
-    if (claims.rows.isEmpty()) {
+    // Not every sheet of theirs was read: neither "none" nor a total can be said.
+    if (claims.rows.isEmpty() && missing == null) {
         empty?.let { item { EmptyCard(it, "pay.claims.timesheets.empty") } }
         return
     }
     claims.rows.forEachIndexed { i, row -> item { TimesheetClaimCard(row, "pay.claims.timesheets.$i", legacyReceiptNote, onOpen) } }
-    claims.total?.let { total ->
+    if (missing != null) item { NotReadCard(missing, "pay.claims.timesheets") }
+    claims.total?.takeIf { missing == null }?.let { total ->
         item { ClaimNote(stringResource(R.string.pay_claims_timesheet_total, total), "pay.claims.timesheets.total", PPInk.Ink) }
     }
 }

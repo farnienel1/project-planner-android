@@ -268,6 +268,11 @@ class OperativeSheetReadsTest {
         /** Collections whose read failed over the copy this phone kept: that copy is what the rows are. */
         val failing = MutableStateFlow(emptySet<String>())
 
+        /** One read each ("collection field value"): broken off with an error that is no refusal, and not answered yet. */
+        var broken = emptySet<String>()
+        var silent = emptySet<String>()
+        private fun Set<String>.has(q: PlannedQuery) = q is PlannedQuery.Where && q.values.any { "${q.collection} ${q.field} $it" in this }
+
         /** The people list; a new person starts every page's reads again. */
         val people = MutableStateFlow(users)
 
@@ -300,11 +305,11 @@ class OperativeSheetReadsTest {
                 is PlannedQuery.Documents -> return jobs(q)
                 else -> asked += "${q.collection} all"
             }
-            val waits = queries.any { it.collection in unanswered }
-            val rows = queries.filter { allows(it) && it.collection !in unanswered }.flatMap { q ->
+            val waits = queries.any { it.collection in unanswered || silent.has(it) }
+            val rows = queries.filter { allows(it) && it.collection !in unanswered && !broken.has(it) && !silent.has(it) }.flatMap { q ->
                 data[q.collection].orEmpty().filter { d -> q !is PlannedQuery.Where || (q.op == PlannedQuery.ID_STARTS_WITH && q.values.any(d.id::startsWith)) || ((d.data[q.field] as? JsonPrimitive)?.content in q.values && (q.op != "in" || q.collection == "managerSiteBookings" || d.id.endsWith("-row"))) }
             }
-            val failed = queries.count(::fails)
+            val failed = queries.count { fails(it) || broken.has(it) }
             return combine(fromPhone, failing) { kept, broken ->
                 // As the real reads: a failed one has said something, though not what is there ([PlannedRows.serverAnswered]).
                 val silent = waits || queries.any { it.collection in kept }
@@ -2272,6 +2277,35 @@ class OperativeSheetReadsTest {
         assertEquals("as web and the iPhone, not the Operatives row", listOf("pia", "pia-old"), claims.value.personIds)
         assertEquals(listOf("pia", "pia-old"), reads.askedFor("priceWorkItems"))
         assertTrue("their own refused is said", settled(pages("pia", Rules("pia", on, refused = setOf("priceWorkItems")), on).pay.claims("pia", "priceWork", FROM, TO)).offline)
+    }
+
+    /**
+     * Row 1782. A read under another id of hers that broke off, or has not answered, was left out as a refused one is: the total
+     * was too small and Generate made a report without those items. A refused one is still none.
+     */
+    @Test fun claimsThatMayMissSomeAreNotTheWholeList() = switchOffAndOn { on ->
+        val old = "priceWorkItems userId pia-old"
+        suspend fun page(viewer: String, reads: Rules.() -> Unit) = settled(pages(viewer, Rules(viewer, on).apply(reads), on).pay.claims("pia", "priceWork", FROM, TO))
+        for (viewer in listOf("pia", "mia")) {
+            assertNull("$viewer: refused is none", page(viewer) {}.value.missing)
+            val failed = page(viewer) { broken = setOf(old) }
+            assertEquals("$viewer: what was read shows", listOf("pw1"), failed.value.rows.map { it.id })
+            assertEquals(viewer, NotRead.FAILED to true, failed.value.missing to failed.offline)
+            assertEquals(viewer, NotRead.WAITING, page(viewer) { silent = setOf(old) }.value.missing)
+        }
+        assertEquals("the read by who they are now", NotRead.FAILED, page("mia") { broken = setOf("priceWorkItems personUserId pia") }.value.missing)
+        assertNull("the reviews are not what is added up", page("pia") { broken = setOf("payeClaimReviews userId pia-old") }.value.missing)
+    }
+
+    /** The same of a self-employed person's timesheets: the page's total is of the ones that were read. */
+    @Test fun timesheetClaimsThatMayMissSomeAreNotTheWholeList() = switchOffAndOn { on ->
+        val latest = rules + mapOf<String, (JsonArray) -> JsonElement>(
+            "timesheetVersionsForPeriod" to { a -> a[0] }, "timesheetLatestVersion" to { a -> a[0] }, "parseTimesheetEntries" to { obj() },
+        )
+        suspend fun page(reads: Rules.() -> Unit) = settled(pages("mia", Rules("mia", on).apply(reads), on, latest).pay.claims("sam", "priceWork", FROM, TO))
+        assertNull(page {}.value.missing)
+        val failed = page { broken = setOf("settings userId sam-old") }
+        assertEquals(NotRead.FAILED to true, failed.value.missing to failed.offline)
     }
 
     /** Row 1763: some of her bookings kept on this phone are not all of them, so an empty range is not "no overtime" yet. */

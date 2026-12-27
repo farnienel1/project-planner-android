@@ -914,7 +914,7 @@ fun NotReadCard(why: NotRead, tag: String, record: Boolean = false) {
 
 /** [why] as a page says it now. Null: with a signal it is still loading, for [NOT_READ_WAIT_MS] at most; then it could not be read. */
 @Composable
-private fun notReadNow(why: NotRead): NotRead? {
+internal fun notReadNow(why: NotRead): NotRead? {
     if (why != NotRead.WAITING || !LocalPhoneOnline.current) return why
     var waited by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {

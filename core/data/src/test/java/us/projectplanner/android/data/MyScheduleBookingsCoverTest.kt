@@ -91,6 +91,8 @@ class MyScheduleBookingsCoverTest {
 
         private fun day(e: JsonElement) = LocalDate.parse((e as JsonPrimitive).content)
 
+        fun week(a: JsonArray): JsonElement = answer("organizationWeekDayKeys", a)!!
+
         private fun answer(function: String, a: JsonArray): JsonElement? = when (function) {
             // Days, in UTC.
             "dayKeyInOrganizationZone" -> JsonPrimitive((a[0] as JsonPrimitive).content.take(10))
@@ -193,6 +195,7 @@ class MyScheduleBookingsCoverTest {
         override val retryAsks = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
         val labour = MutableStateFlow(mapOf("2026-12-24" to server(friday)))
         val managers = MutableStateFlow<Map<String, PlannedRows>?>(null)
+        val firms = MutableStateFlow(server())
         /** The jobs stored in `projects` and in `smallWorks`. */
         val jobs = MutableStateFlow(emptyMap<String, List<StoredDocument>>())
         /** Only an operative's jobs ask for these. Null: they have said nothing yet. */
@@ -205,6 +208,7 @@ class MyScheduleBookingsCoverTest {
                 "tasks" -> tasks.filterNotNull()
                 "bookings" -> labour.map { it[from] }.filterNotNull()
                 "managerSiteBookings" -> managers.map { all -> if (all == null) server() else all[from] }.filterNotNull()
+                "subcontractorBookings" -> firms
                 "projects", "smallWorks" -> jobs.map { server(*it[queries.single().collection].orEmpty().toTypedArray()) }
                 else -> flowOf(server())
             }
@@ -329,6 +333,27 @@ class MyScheduleBookingsCoverTest {
         rig.listener.deadlines.value = server()
         runCurrent()
         assertEquals("nobody names it", listOf(JobScheduleState.Loading, JobScheduleState.NotFound), shown)
+    }
+
+    /** Row 1784. The firms' bookings failed: the week shows, and says so in place of "no firm". Before, they were just not there. */
+    @Test fun aJobsScheduleSaysThatTheFirmsBookingsWereNotRead() = runTest {
+        val rig = Rig(this)
+        rig.engine.extra += mapOf<String, (JsonArray) -> JsonElement>(
+            "bookingQueryPlan" to { obj("queries" to listOf("bookings", "managerSiteBookings", "subcontractorBookings").map { obj("collection" to it, "kind" to "all") }) },
+            "organizationWeek" to { a -> rig.engine.week(a) },
+            "jobScheduleDayList" to { json(emptyList<Any>()) }, "JOB_SCHEDULE_LEGEND" to { json(emptyList<Any>()) }, "isWeekendDayKey" to { JsonPrimitive(false) },
+        )
+        rig.listener.labour.value = mapOf("2026-12-24" to server())
+        rig.listener.jobs.value = mapOf("projects" to listOf(job("job-1", "project")))
+        var shown: JobScheduleState = JobScheduleState.Loading
+        backgroundScope.launch { rig.jobSchedule.week("job-1", "2026-12-24", "projects").collect { shown = it } }
+        fun said(): NotRead? { runCurrent(); return (shown as JobScheduleState.Ready).subcontractorsUnread }
+        assertNull("the server says there are none", said())
+        rig.listener.firms.value = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
+        assertEquals(NotRead.FAILED, said())
+        assertNull("the people's were read", (shown as JobScheduleState.Ready).peopleUnread)
+        rig.listener.firms.value = saved()
+        assertEquals(NotRead.WAITING, said())
     }
 
     /** The deadlines could not be read, so the job may be one of theirs: not "not found". */
