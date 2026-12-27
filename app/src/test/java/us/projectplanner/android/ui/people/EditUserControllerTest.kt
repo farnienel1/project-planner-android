@@ -511,7 +511,7 @@ class EditUserControllerTest {
         val links = mutableListOf<String>()
         val email = OwnEmailAsking { _, _, typed -> links += typed; gate.await(); OwnEmailRequest.Sent("LINK SENT") }
         val editing = FakeEditing()
-        val own = ready().copy(isSelf = true, canChangeOwnEmail = true)
+        val own = ready().copy(isSelf = true, canChangeOwnEmail = true, canChangeMobile = true)
         fun page(of: CoroutineScope) = EditUserController(of, session, editing, FakeRules(), MutableStateFlow<EditUserState>(own), ownEmail = email, sends = turns.turn(session, "editUser/o1"))
         fun press(page: EditUserController) { page.setEmail("new@x.test"); page.setMobile("07700 900123"); runCurrent(); page.save(); runCurrent() }
         val model = CoroutineScope(coroutineContext + Job())
@@ -531,7 +531,7 @@ class EditUserControllerTest {
         for (how in listOf("left", "its model gone", "over the open alert")) {
             val gate = CompletableDeferred<Unit>()
             val email = OwnEmailAsking { _, _, _ -> gate.await(); OwnEmailRequest.Sent("LINK SENT") }
-            val behind = Behind(this, FakeEditing(UserEditSave.Failed("SERVER SAID NO")), ready().copy(isSelf = true, canChangeOwnEmail = true), email)
+            val behind = Behind(this, FakeEditing(UserEditSave.Failed("SERVER SAID NO")), ready().copy(isSelf = true, canChangeOwnEmail = true, canChangeMobile = true), email)
             behind.controller.setEmail("new@x.test")
             behind.controller.setMobile("07700 900123")
             runCurrent()
