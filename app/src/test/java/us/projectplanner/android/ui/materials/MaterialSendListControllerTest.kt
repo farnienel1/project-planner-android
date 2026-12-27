@@ -678,9 +678,9 @@ class MaterialSendListControllerTest {
         val c = emailController(FakeEmail(result = MaterialSendResult.Sent(1, 2, listOf("bob@w.test"), recorded = false)))
         advanceUntilIdle()
         c.toggleContact("c1")
-        c.beginSend(MaterialRequestType.Order, list, "j1", "2026-12-10")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
         advanceUntilIdle()
-        assertEquals(SendConfirmation(MaterialRequestType.Order, itemCount = 2, recipientCount = 1, refused = listOf("bob@w.test"), recorded = false), c.email.value.sent)
+        assertEquals(SendConfirmation(MaterialRequestType.Quote, itemCount = 2, recipientCount = 1, refused = listOf("bob@w.test"), recorded = false), c.email.value.sent)
         for (id in listOf(R.string.materials_email_refused_late, R.string.materials_email_not_recorded)) {
             assertEquals(id, (c.failed.first() as LateReason.Own).id)
             c.failedTold()
