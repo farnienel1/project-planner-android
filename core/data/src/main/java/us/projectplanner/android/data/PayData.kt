@@ -305,6 +305,8 @@ data class MyTimesheets(
     val newestChange: OwnSheetChange? = null,
     /** The viewer's own pay type is not known, so which runs were theirs to sign is not either: no list. Null: known. */
     val ownPay: OwnPayWait? = null,
+    /** Nothing to sign in this pay run (`showsMyTimesheets`: on PAYE all of it) and no sheet of it: opened from an old notification. */
+    val noneThisRun: Boolean = false,
 )
 
 /**
@@ -1644,7 +1646,8 @@ class PayData(
         // Back to the day the organisation was made; a run with a sheet is in [covered] and always listed.
         val without = (ExportedTimesheets.since(engine, listed, b.organization, covered, emptyList(), zone) ?: return unavailable) - (covered + now).toSet()
         val me = withPay(session.user, profile) ?: return unavailable
-        val theirs = engine.showsMyTimesheetsEach(me, without, zone) ?: return unavailable
+        // This pay run too, as the last one: the landing page asks the same before it leads here.
+        val theirs = engine.showsMyTimesheetsEach(me, without + now, zone) ?: return unavailable
         val others = without.filterIndexed { i, _ -> theirs[i] }
         val starts = others.map { it.first }.distinct()
         val ids = starts.zip(engine.timesheetDocumentIds(session.uid, starts, zone) ?: return unavailable).toMap()
@@ -1677,7 +1680,7 @@ class PayData(
             if (own == null) row.change else row.change?.copy(message = own)
         }
         return PayLoad.Ready(
-            MyTimesheets(b.run, opened, pending.map(held::opening), past.map(held::opening), current = top?.copy(documentId = opened), newestChange = newest),
+            MyTimesheets(b.run, opened, pending.map(held::opening), past.map(held::opening), current = top?.copy(documentId = opened), newestChange = newest, noneThisRun = top == null && !theirs.last()),
             b.offline || offline,
         )
     }
