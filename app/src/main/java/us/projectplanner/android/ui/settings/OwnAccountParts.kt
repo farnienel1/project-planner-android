@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.ReasonOrRetry
+import us.projectplanner.android.ui.components.roomForWords
 import us.projectplanner.android.ui.nav.LocalDraftSlot
 
 /*
@@ -75,6 +76,8 @@ fun StickySaveBar(
     tellsWhatSaveDoes: Boolean = true,
     /** The button at the end of the page itself (iOS `SettingsHubChrome.saveButton`): on the page's colour, not a bar. */
     inPage: Boolean = false,
+    /** Why the last Save did not go through, over the button: in sight wherever the page is scrolled to. */
+    said: (@Composable () -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth().then(if (inPage) Modifier else Modifier.background(PPInk.Card).navigationBarsPadding()).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp)) {
         if (tellsWhatSaveDoes && !WindowInsets.isImeVisible) {
@@ -86,6 +89,7 @@ fun StickySaveBar(
         blockedMessage?.let {
             ReasonOrRetry(it, "$tag.offline", Modifier.padding(bottom = 8.dp), style = SettingsText.Footnote)
         }
+        said?.let { Box(Modifier.padding(bottom = 8.dp).roomForWords()) { it() } }
         Button(
             onClick = onSave,
             enabled = dirty && !saving && blockedMessage == null,

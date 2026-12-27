@@ -111,6 +111,7 @@ import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.components.ppNavyHeader
+import us.projectplanner.android.ui.components.roomForWords
 
 /** What the editor's controls do (tests pass only the ones they press). */
 data class BookingEditorActions(
@@ -230,6 +231,14 @@ private fun EditorPage(ui: BookingEditorUi, actions: BookingEditorActions, onCha
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Over Save, not at the end of the hours as on the iPhone: the reason is in sight wherever they are scrolled to.
+                        ui.error?.let { error ->
+                            Row(verticalAlignment = Alignment.Top, modifier = Modifier.roomForWords().testTag("bookingEditor.error")) {
+                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(error.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears())
+                            }
+                        }
                         ui.review?.let { Text(it.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("bookingEditor.review.note")) }
                         Button(
                             onClick = actions.onSave,
@@ -279,6 +288,7 @@ private fun EditorPage(ui: BookingEditorUi, actions: BookingEditorActions, onCha
 private fun EditorMessage.text(): String = when (this) {
     EditorMessage.RulesUnavailable -> stringResource(R.string.engine_failed)
     is EditorMessage.Text -> text
+    is EditorMessage.NotDeleted -> why ?: stringResource(R.string.booking_not_deleted_fallback)
 }
 
 // MARK: - Navy header
@@ -526,13 +536,6 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions, onC
                     TotalsRow(Modifier.fillMaxWidth().testTag("bookingEditor.review.amount"), label = {
                         Text(stringResource(R.string.booking_review_amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     }) { Text(review.amount ?: stringResource(R.string.booking_review_no_amount), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold) }
-                }
-                ui.error?.let { error ->
-                    Row(verticalAlignment = Alignment.Top, modifier = Modifier.testTag("bookingEditor.error")) {
-                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(error.text(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears())
-                    }
                 }
             }
         }

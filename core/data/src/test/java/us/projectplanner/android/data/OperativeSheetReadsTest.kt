@@ -2058,12 +2058,14 @@ class OperativeSheetReadsTest {
         backgroundScope.launch { sam.pay.myTimesheets.collect { seen += it } }
         advanceTimeBy(60_000)
         assertEquals(1, (seen.last() as PayLoad.Ready).value.past.size)
+        assertFalse((seen.last() as PayLoad.Ready).value.noneThisRun)
         seen.clear()
         data["payProfiles"] = profile("paye")
         rules.people.value = users.take(2)
         advanceTimeBy(60_000)
         assertEquals("$seen", 0, seen.sumOf { (it as? PayLoad.Ready)?.value?.past?.size ?: 0 })
-        assertTrue(seen.last() is PayLoad.Ready)
+        // Nothing of theirs to sign in this pay run either: the page says so in the place of its card.
+        assertTrue((seen.last() as PayLoad.Ready).value.noneThisRun)
     }
 
     /** The run now is the card at the top, which opens its one sheet, an older login's too (iOS `aliasSheetIds`); of two, the one under the login they have now. */

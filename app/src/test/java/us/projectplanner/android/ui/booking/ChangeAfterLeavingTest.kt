@@ -249,10 +249,18 @@ class ChangeAfterLeavingTest {
     /** A firm's booking is deleted with its editor open: the editor stays, so the open page has no alert of its own. */
     @Test fun aFirmsBookingNotDeletedOnTheGridIsSaidOverTheAppOnceItsPageIsLeft() = runTest {
         for (then in Then.entries) {
-            val rig = onTheGrid(then) { backgroundScope.launch(Dispatchers.Main) { deleteFirmBooking(session, target(BookingCollection.SUBCONTRACTOR)) } }
+            val rig = onTheGrid(then) { backgroundScope.launch(Dispatchers.Main) { deleteFirmBooking(session, target(BookingCollection.SUBCONTRACTOR)) { true } } }
             assertEquals("$then", if (then == Then.STAYS) emptyList() else listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec")), rig.said)
             assertNull("$then", rig.grid.notice.value)
         }
+    }
+
+    /** Cancel pressed while it was on its way: the editor cannot say it any more, so the page does. */
+    @Test fun aFirmsBookingNotDeletedIsSaidOnTheGridOnceItsEditorIsClosed() = runTest {
+        val rig = onTheGrid(Then.STAYS) { backgroundScope.launch(Dispatchers.Main) { deleteFirmBooking(session, target(BookingCollection.SUBCONTRACTOR)) { false } } }
+        assertEquals(emptyList<LateReason>(), rig.said)
+        // The kind the page shows as "Booking not deleted" (`GridNoticeHost`); a plain message it would pass over.
+        assertEquals(GridEditRouting.Outcome.Deleted(Outcome.NotDeleted(NOT_MANAGED)), rig.grid.notice.value?.outcome)
     }
 
     /** A notification opened over the grid's alert closes its page, or opens it afresh: nobody had read it. */

@@ -97,6 +97,16 @@ class MyWorksPickerContentTest {
         rule.onNodeWithTag("myWorksPicker.save").assertIsEnabled()
     }
 
+    /** With more jobs than the sheet has room for, why it was not saved is in sight at the last one too. */
+    @Test fun aSaveNobodyTookIsInSightWhereverTheListIs() {
+        val many = List(40) { row("m$it", "Street $it") }
+        rule.setContent { MyWorksPickerContent(WorksKind.Projects, ready.copy(rows = many, shown = many, error = OwnSave.RulesUnavailable), "My Projects") }
+        for (id in listOf("m0", "m39")) {
+            rule.onNodeWithTag("myWorksPicker.list").performScrollToNode(hasTestTag("myWorksPicker.row.$id"))
+            rule.onNodeWithTag("myWorksPicker.error").assertIsDisplayed()
+        }
+    }
+
     @Test fun nothingFound() {
         rule.setContent { MyWorksPickerContent(WorksKind.SmallWorks, ready.copy(kind = "smallWorks", shown = emptyList()), "My Small works") }
         rule.onNodeWithText("No small works found.").assertIsDisplayed()

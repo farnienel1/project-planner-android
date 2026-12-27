@@ -395,8 +395,8 @@ class ClaimFormDialogTest {
         assertEquals(1, retries)
         fake.ui = fake.ui.copy(notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING))
         rule.waitForIdle()
-        scrollTo("pay.claims.form.notice.waitingForServer")
-        rule.onNodeWithTag("pay.claims.form.notice.waitingForServer").assertExists()
+        // Under the form, whatever part of it is in sight: the Add / Save in the bar is pressed from anywhere.
+        rule.onNodeWithTag("pay.claims.form.notice.waitingForServer").assertIsDisplayed()
         rule.onNodeWithTag("pay.claims.form.evidence.rulesUnavailable").assertExists()
         scrollTo("pay.claims.form.evidence.retry")
         rule.onNodeWithTag("pay.claims.form.evidence.retry").performClick()

@@ -152,6 +152,7 @@ import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.SaidUnderThePage
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.clearOfTheSides
@@ -762,6 +763,13 @@ internal fun Chip(text: String, chosen: Boolean, tag: String, onClick: () -> Uni
 
 @Composable
 private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, pickers: SiteAuditPickers) {
+    // A saved audit's Save is in the bar: what stopped it stays in sight under the items. A new one says it over Submit, a step on.
+    val stopped = ui.opened != null && (ui.addError != null || ui.retry != null || ui.notice != null)
+    SaidUnderThePage(if (stopped) ({ Column { StopLines(ui) } }) else null) { ItemsList(ui, draft, actions, pickers, saysWhatStops = !stopped) }
+}
+
+@Composable
+private fun ItemsList(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: SiteAuditCreateActions, pickers: SiteAuditPickers, saysWhatStops: Boolean) {
     val rows = ui.rows
     PPPage(
         title = stringResource(R.string.site_audits_chip, stringResource(R.string.site_audit_items), rows.size), tag = "siteAuditItems", onBack = { actions.back() }, barStays = true,
@@ -799,7 +807,7 @@ private fun ItemsPage(ui: SiteAuditCreateUi, draft: SiteAuditDraft, actions: Sit
             }
         }
         if (ui.adding > 0) item { AuditLine(pluralStringResource(R.plurals.site_audit_loading_photos, ui.adding, ui.adding), "siteAuditItems.loading", PPInk.Ink2) }
-        lines(ui)
+        if (saysWhatStops) lines(ui)
         if (rows.isEmpty()) {
             item {
                 // iOS `emptyState` (SiteAuditRevampViews.swift:550–564): on the page itself, not in a card.

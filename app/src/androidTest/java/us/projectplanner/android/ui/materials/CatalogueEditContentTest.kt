@@ -200,8 +200,7 @@ class CatalogueEditContentTest {
         }
         rule.onNodeWithText("Edit material").assertIsDisplayed()
         rule.onNodeWithTag("catalogueEditor.hint").assertTextEquals("Cable on a drum. Add the metres on one drum (50 m).")
-        rule.onNodeWithTag("catalogueEditor.page").performScrollToNode(hasTestTag("catalogueEditor.contentError"))
-        rule.onNodeWithTag("catalogueEditor.contentError").assertTextEquals("Enter what is in one as a number above 0, or leave it blank.")
+        rule.onNodeWithTag("catalogueEditor.contentError").assertIsDisplayed().assertTextEquals("Enter what is in one as a number above 0, or leave it blank.")
         rule.onNodeWithTag("catalogueEditor.measure.m").performClick()
         assertEquals(listOf("m"), measures)
         rule.onNodeWithTag("catalogueEditor.save").performClick()

@@ -207,8 +207,7 @@ class OrgSettingsLogoTest {
                 OrgEditActions(), onBack = {},
             )
         }
-        scrollTo("$tag.note")
-        rule.onNodeWithTag("$tag.note").assertTextEquals(words.saveFailed)
+        rule.onNodeWithTag("$tag.note").assertIsDisplayed().assertTextEquals(words.saveFailed)
     }
 
     private val pdfLogo = "https://files.example.invalid/o/organizations%2Forg%2Fbranding%2Flogo.PDF?alt=media"

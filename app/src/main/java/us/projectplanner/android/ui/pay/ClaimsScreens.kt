@@ -107,6 +107,8 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.FormWindow
+import us.projectplanner.android.ui.components.SaidUnderThePage
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.StatusPill
 import us.projectplanner.android.ui.components.spokenAsChosen
@@ -651,8 +653,9 @@ internal fun ClaimFormDialog(
     // A timesheet entry's save, once sent, goes on without the form and may take the signature off, so there is no way out
     // while it runs (iOS `TimesheetMoneyEntrySheet`: no back button, Cancel `.disabled(saving != nil)`).
     val mayLeave = timesheet == null || ui.saving == null
-    Dialog(onDismissRequest = { if (mayLeave) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize()) {
+    FormWindow({ if (mayLeave) onClose() }) {
+        // iOS says a save that did not go through at the end of the form. Under it here: in sight from the Add / Save in the bar too.
+        SaidUnderThePage(ui.notice?.let { { NoticeRow(it, "pay.claims.form.notice") } }) {
             // iOS `AddPayeClaimSheet`'s toolbar: Cancel, the title, and Add / Save, on exactly when the button at the bottom is.
             val bar = timesheet == null
             PPPage(
@@ -736,7 +739,6 @@ internal fun ClaimFormDialog(
                 if (timesheet == null) item { CardError(ui, words, null) }
                 if (ui.draftUnavailable) item { RulesUnavailableRow("pay.claims.form.check", onRetry = { form.edit { it } }) }
                 ui.offlineMessage?.let { item { ClaimNote(it, "pay.claims.form.offline", PPInk.Ink2) } }
-                ui.notice?.let { item { NoticeRow(it, "pay.claims.form.notice") } }
                 // Beside Save too: the Evidence card can be out of sight there.
                 if (ui.picksGone > 0) item { PicksGone(ui.picksGone, "pay.claims.form.gone") }
                 item {

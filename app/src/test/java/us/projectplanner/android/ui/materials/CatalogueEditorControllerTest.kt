@@ -440,6 +440,9 @@ class CatalogueEditorControllerTest {
         advanceUntilIdle()
         assertEquals("Enter what is in one as a number above 0, or leave it blank.", c.editor.value!!.contentError)
         assertEquals("Cable", c.editor.value!!.input.name)
+        // Being put right: the old reason goes.
+        c.change(c.editor.value!!.input.copy(contentAmount = "50"))
+        assertNull(c.editor.value!!.contentError)
 
         editing.answers += CatalogueSave.OnlineOnly("Connect to the internet to change this")
         c.save()

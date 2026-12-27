@@ -431,10 +431,20 @@ class BookingEditorControllerTest {
         advanceUntilIdle()
         assertEquals(1, deletes)
         assertEquals("still open: nothing handed over", emptyList<BookingEditRequest?>(), requests)
-        assertNull("no message in the editor: the refusal sound only", c.ui.value.error)
+        assertEquals("why, beside the refusal sound", EditorMessage.NotDeleted("Connect to the internet to change this"), c.ui.value.error)
         // Still usable: Cancel closes it.
         c.cancel()
         assertEquals(listOf<BookingEditRequest?>(null), requests)
+    }
+
+    @Test fun aFirmDeleteRefusedWithoutAReasonIsToldAllTheSame() = runTest {
+        val c = editor("custom", deleteInPlace = { BookingEditResult.Unreadable })
+        advanceUntilIdle()
+        c.requestDelete()
+        c.confirmDelete()
+        advanceUntilIdle()
+        assertEquals(EditorMessage.NotDeleted(null), c.ui.value.error)
+        assertEquals(emptyList<BookingEditRequest?>(), requests)
     }
 
     @Test fun aFirmDeleteThatWentAheadClosesTheEditor() = runTest {

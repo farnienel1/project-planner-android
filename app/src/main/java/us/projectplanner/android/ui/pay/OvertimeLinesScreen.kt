@@ -107,6 +107,7 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPFont
 import java.util.Locale
+import us.projectplanner.android.ui.components.SaidUnderThePage
 
 /**
  * Overtime lines (wave 5 slice 3, parity A68): the twin of iOS `OvertimeLinesView` (`Views/Overtime/OvertimeViews.swift`).
@@ -135,20 +136,8 @@ fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: St
 @Composable
 internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimePageActions, onBack: () -> Unit) {
     val ready = (ui.page as? PayLoad.Ready)?.value
-    PPPage(
-        plainBar = true,
-        // iOS: "Overtime · 26 Nov – 25 Dec". Whose it is, under it, is Android's.
-        title = ready?.let { stringResource(R.string.pay_overtime_of, it.rangeTitle) } ?: stringResource(R.string.pay_overtime),
-        tag = "overtime.lines",
-        onBack = onBack,
-        subtitle = ready?.personName,
-    ) {
-        when (val page = ui.page) {
-            PayLoad.Loading -> item { LoadingRow("overtime.lines") }
-            PayLoad.RulesUnavailable -> rulesMissing(c)
-            is PayLoad.Ready -> body(page.value, page.unread, ui, c)
-        }
-    }
+    // A manager's ✓, ✕ and Return stand on each card, far from the end of the page where iOS says what came of them.
+    SaidUnderThePage(ui.message?.takeIf { ready != null && !ready.mine && ready.visible }?.let { { MessageText(it, c) } }) { OvertimeWorkPage(ui, c, ready, onBack) }
     ui.confirm?.let { confirm ->
         val w = confirm.warning
         AlertDialog(
@@ -176,6 +165,24 @@ internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimePageActions, onBack:
         )
     }
     ui.cog?.let { target -> OvertimeCogSheet(target, c) }
+}
+
+@Composable
+private fun OvertimeWorkPage(ui: OvertimeUi, c: OvertimePageActions, ready: OvertimePage?, onBack: () -> Unit) {
+    PPPage(
+        plainBar = true,
+        // iOS: "Overtime · 26 Nov – 25 Dec". Whose it is, under it, is Android's.
+        title = ready?.let { stringResource(R.string.pay_overtime_of, it.rangeTitle) } ?: stringResource(R.string.pay_overtime),
+        tag = "overtime.lines",
+        onBack = onBack,
+        subtitle = ready?.personName,
+    ) {
+        when (val page = ui.page) {
+            PayLoad.Loading -> item { LoadingRow("overtime.lines") }
+            PayLoad.RulesUnavailable -> rulesMissing(c)
+            is PayLoad.Ready -> body(page.value, page.unread, ui, c)
+        }
+    }
 }
 
 private fun LazyListScope.rulesMissing(c: OvertimePageActions) {
@@ -241,7 +248,7 @@ private fun LazyListScope.body(page: OvertimePage, unread: NotRead?, ui: Overtim
             ) { Text(stringResource(R.string.ot_withdraw, card.rangeTitle)) }
         }
     }
-    ui.message?.let { message -> item { MessageText(message, c) } }
+    if (page.mine) ui.message?.let { message -> item { MessageText(message, c) } }
     if (page.reports.isNotEmpty()) {
         item { GroupTitle(page.reportsTitle) }
         if (page.reports.any { it.check == OvertimeReportCheck.Unread }) item { Note(page.reportsUnchecked, "overtime.reports.unchecked") }
