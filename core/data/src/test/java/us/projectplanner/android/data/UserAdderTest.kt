@@ -1150,7 +1150,7 @@ class UserAdderTest {
         }
     }
 
-    /** Fails without the cure: a rate put right at the second press was not saved, and nobody said so. */
+    /** A rate put right at the second press is not saved: that is said. */
     @Test
     fun aRateChangedBeforeTheLateAnswerIsToldAsNotSaved() = runTest {
         val rateRule = json("""{"function":"payRateRequiredError","args":[{"employmentType":"self_employed","payBasis":"day","dayRate":120.0}],"answer":null}""")
