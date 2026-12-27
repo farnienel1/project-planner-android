@@ -2,6 +2,7 @@ package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -66,6 +67,29 @@ class WeeklyReportRulesTest {
             val answer = engine.weeklyReportFigures(c.getValue("input").jsonObject)
             assertEquals(c.text("name"), CanonicalJson.write(c["expected"]), CanonicalJson.write(answer))
         }
+    }
+
+    /** 1.201.0: "Invoicing period" is the run of the setting in use on the report's last day: half months until 1 December, whole weeks since. */
+    @Test fun theInvoicingPeriodIsOfTheSettingInUseThen() = runTest {
+        val document = Json.parseToJsonElement(
+            """{"name":"Raccord","countryCode":"GB","invoicing":{"paymentRunMode":"recurring_timeframe","recurringRunStartDay":"monday","recurringRunEndDay":"sunday",
+                "paymentDateMode":"recurring_date","recurringPaymentDay":"friday","paymentRunHistory":[{"paymentRunMode":"date_ranges","recordedAtDayKey":"2026-12-01",
+                "paymentRunDateRanges":[{"startDay":1,"endDay":15},{"startDay":16,"endDay":31}]}]}}""",
+        ).jsonObject
+        val organization = engine.weeklyReportOrganization(document, 1797757200000L)!! // 20 Dec 2026, 09:00 in London
+        suspend fun label(start: String, end: String): String? {
+            val nothing = listOf(
+                "bookings", "managerSiteBookings", "subcontractorBookings", "subcontractors", "operatives", "users", "projects", "smallWorks", "holidays",
+                "timesheetWeeks", "timesheetSheets", "payRateHistory", "bankHolidayDayKeys", "formerPeople",
+            ).associateWith { JsonArray(emptyList()) }
+            return engine.weeklyReportFigures(JsonObject(nothing + mapOf(
+                "organizationName" to JsonPrimitive("Raccord"), "startDayKey" to JsonPrimitive(start), "endDayKey" to JsonPrimitive(end), "organization" to organization,
+                "userIdAliases" to JsonObject(emptyMap()), "warningDecisions" to JsonNull, "unreadNotice" to JsonNull,
+                "viewer" to JsonObject(mapOf("id" to JsonPrimitive("ada"), "role" to JsonPrimitive("admin"))),
+            )))?.textOrNull("invoicingPeriodLabel")
+        }
+        assertEquals("16 – 30 November 2026", label("2026-11-16", "2026-11-22"))
+        assertEquals("7 – 13 December 2026", label("2026-12-07", "2026-12-13"))
     }
 
     /**

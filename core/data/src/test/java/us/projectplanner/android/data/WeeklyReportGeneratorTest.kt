@@ -99,6 +99,27 @@ class WeeklyReportGeneratorTest {
         assertEquals(inputs["sheets"], figures["timesheetSheets"])
     }
 
+    /**
+     * 1.201.0: "Invoicing period" is the run of the payment run setting in use on the report's last day: the rule is given that
+     * day and the settings with the ones before them, and the PDF and the Excel file say its answer. The run of today, on the
+     * page's own card, is not asked for.
+     */
+    @Test fun theInvoicingPeriodIsTheRulesForTheReportsLastDay() = runTest {
+        val before = JsonArray(listOf(figuresObj("paymentRunMode" to "date_ranges", "recordedAtDayKey" to "2026-12-01")))
+        val settings = JsonObject(world.engine.answers.getValue("weeklyReportOrganization")(JsonArray(emptyList())).jsonObject.let { organization ->
+            organization + ("invoicing" to JsonObject(organization.getValue("invoicing").jsonObject + ("paymentRunHistory" to before)))
+        })
+        world.engine.answers["weeklyReportOrganization"] = { settings }
+        world.engine.answers["weeklyReportFigures"] = { JsonObject(world.figures + ("invoicingPeriodLabel" to JsonPrimitive("16 – 30 November 2026"))) }
+        val report = (world.generate() as WeeklyReportResult.Ready).report
+        assertEquals("16 – 30 November 2026", report.invoicingPeriodLabel)
+        assertEquals(JsonPrimitive("16 – 30 November 2026"), world.engine.input("weeklyReportSheetRows")["invoicingPeriodLabel"])
+        val figures = world.engine.input("weeklyReportFigures")
+        assertEquals(JsonPrimitive("2026-11-22"), figures["endDayKey"])
+        assertEquals(before, figures.getValue("organization").jsonObject.getValue("invoicing").jsonObject["paymentRunHistory"])
+        assertTrue(world.engine.called("invoicingPeriod").isEmpty())
+    }
+
     @Test fun theTimesheetsAreAskedWithEverythingTheContractPasses() = runTest {
         world.generate()
         val input = world.engine.input("weeklyReportTimesheetInputs")
