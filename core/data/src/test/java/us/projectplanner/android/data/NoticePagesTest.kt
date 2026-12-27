@@ -25,10 +25,10 @@ class NoticePagesTest {
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "dayKeyInOrganizationZone" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.take(10)) },
         "parseInvoicing" to { _ -> json("""{"paymentRunMode":"recurring_timeframe"}""") },
-        // Whole weeks from Monday, as the rule for this setting: here only the two the tests ask for.
+        // Oldest first, as the rule: a week of the setting before and two half months of the one after it hold 1 December.
         "payRunsOverlapping" to { a ->
             val day = a[0].jsonObject.getValue("range").jsonObject.getValue("startDayKey").jsonPrimitive.content
-            JsonArray(listOf("2026-10-26" to "2026-11-01", "2026-12-07" to "2026-12-13").filter { day in it.first..it.second }.map { json("""{"startDayKey":"${it.first}","endDayKey":"${it.second}"}""") })
+            JsonArray(listOf("2026-11-30" to "2026-12-06", "2026-12-01" to "2026-12-15").filter { day in it.first..it.second }.map { json("""{"startDayKey":"${it.first}","endDayKey":"${it.second}"}""") })
         },
         "userTimesheetSubjects" to { a ->
             assertEquals("asked for this viewer", known!!.timesheets, a[0])
@@ -104,11 +104,16 @@ class NoticePagesTest {
         filed = listOf(stored("timesheet_sam_2026-12-14", "2026-12-14", "2026-12-31"))
         assertEquals("2026-12-31", pages().sheet(elsewhere, "sam", null, "2026-12-14")?.endDayKey)
         // None of that day: the run around it, with the sheet stored under its first day and that sheet's own last day.
-        filed = listOf(stored("timesheet_sam_2026-12-07", "2026-12-07", "2026-12-31"))
-        assertEquals(NoticeSheet("timesheet_sam_2026-12-07", "sam", "2026-12-07", "2026-12-31"), pages().sheet(elsewhere, "sam", null, "2026-12-09"))
-        // None stored: the whole run (one day opened before). Not known from the phone's own copy: the list stays.
+        filed = listOf(stored("timesheet_sam_2026-12-01", "2026-12-01", "2026-12-31"))
+        assertEquals(NoticeSheet("timesheet_sam_2026-12-01", "sam", "2026-12-01", "2026-12-31"), pages().sheet(elsewhere, "sam", null, "2026-12-09"))
+        whole = false
+        assertNull("the phone's own copy may miss that day's own sheet", pages().sheet(elsewhere, "sam", null, "2026-12-09"))
+        whole = true
+        // None stored: the whole run (one day opened before), of the two that hold 1 December the one that begins on it. Not known from the phone's own copy: the list stays.
         filed = emptyList()
-        assertEquals(NoticeSheet("timesheet_sam_2026-12-07", "sam", "2026-12-07", "2026-12-13"), pages().sheet(elsewhere, "sam", null, "2026-12-09"))
+        val half = NoticeSheet("timesheet_sam_2026-12-01", "sam", "2026-12-01", "2026-12-15")
+        for (day in listOf("2026-12-09", "2026-12-01", "2026-12-03")) assertEquals(day, half, pages().sheet(elsewhere, "sam", null, day))
+        assertEquals("the week that begins on it", "2026-12-06", pages().sheet(elsewhere, "sam", null, "2026-11-30")?.endDayKey)
         assertNull("a day no calendar has", pages().sheet(elsewhere, "sam", null, "week 51"))
         assertEquals(NoticeSheet("timesheet_sam_2026-12-14", "sam", "2026-12-14", "2026-12-20"), pages().sheet(elsewhere, "sam", null, "2026-12-14"))
         whole = false

@@ -87,10 +87,10 @@ class NoticePages internal constructor(
             return Answered(sheet?.let { NoticeSheet(it.documentId, person, it.start, it.end) })
         }
         (stored(start) ?: return null).value?.let { return it }
+        // The phone's own copy may miss it: never another run's sheet, or an empty one, in place of one that is stored.
+        if (!theirs.whole) return null
         val period = runAround(start, b) ?: return null
         if (period.startDayKey != start) (listed(period.startDayKey) ?: (stored(period.startDayKey) ?: return null).value)?.let { return it }
-        // The phone's own copy may miss it: never an empty sheet in place of one that is stored.
-        if (!theirs.whole) return null
         return NoticeSheet(engine.timesheetDocumentId(person, period.startDayKey, timeZone) ?: return null, person, period.startDayKey, period.endDayKey)
     }
 
@@ -99,7 +99,9 @@ class NoticePages internal constructor(
         if (day == b.run.startDayKey) return DayKeyRange(day, b.run.endDayKey)
         if (!b.organizationLoaded) return null
         val invoicing = engine.parseInvoicing(b.organization["invoicing"] as? JsonObject) ?: return null
-        return engine.payRunsOverlapping(DayKeyRange(day, day), invoicing, timeZone)?.firstOrNull()
+        // Around a change of the settings two runs can hold one day: the one that begins on it, as a notice names a first day, else the later setting's.
+        val runs = engine.payRunsOverlapping(DayKeyRange(day, day), invoicing, timeZone) ?: return null
+        return runs.firstOrNull { it.startDayKey == day } ?: runs.lastOrNull()
     }
 
     /**
