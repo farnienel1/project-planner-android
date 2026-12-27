@@ -36,6 +36,11 @@ import us.projectplanner.android.ui.SmallPhoneLargeFont
 class DayPickerDialogsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
+    /** A calendar that goes with the day underneath reads its month again first, as when it was opened. */
+    private fun waitForChosenDay(day: Int) = rule.waitUntil(20_000) {
+        rule.onAllNodes(decemberDay(day) and isSelected()).fetchSemanticsNodes().size == 1
+    }
+
     /** A calendar day cell for [day] of December (English, either "December 15, 2026" or "15 December 2026"). */
     private fun decemberDay(day: Int) = SemanticsMatcher("December $day") { node ->
         val words = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty() +
@@ -185,8 +190,7 @@ class DayPickerDialogsTest {
         }
         // Answered: from here on a day that moves on by itself is followed again.
         rule.runOnIdle { day = "2026-12-18" }
-        rule.waitForIdle()
-        rule.onNode(decemberDay(18) and isSelected()).assertExists()
+        waitForChosenDay(18)
     }
 
     /** A tap the rulebook never answered holds nothing up: the day that moves on by itself is still followed. */
@@ -198,8 +202,7 @@ class DayPickerDialogsTest {
         rule.onNode(decemberDay(15)).performClick()
         rule.waitForIdle()
         rule.runOnIdle { day = "2026-12-13" }
-        rule.waitForIdle()
-        rule.onNode(decemberDay(13) and isSelected()).assertExists()
+        waitForChosenDay(13)
     }
 
     /** My Schedule's page moved on to the new day under the open picker: yesterday can be tapped again. */
