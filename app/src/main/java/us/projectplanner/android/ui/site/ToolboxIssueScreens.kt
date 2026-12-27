@@ -72,12 +72,14 @@ import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ToolboxIssueOutcome
 import us.projectplanner.android.data.ToolboxIssuer
 import us.projectplanner.android.rulebook.ToolboxPeopleGroup
+import us.projectplanner.android.rulebook.ToolboxPerson
 import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxTalkRowFacts
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.BesideOrUnder
+import us.projectplanner.android.ui.components.CardLook
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
@@ -86,6 +88,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.WholePageDialog
+import us.projectplanner.android.ui.components.cardRows
 import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.standingItem
@@ -365,47 +368,47 @@ private fun LazyListScope.recipients(form: ToolboxIssueForm, page: ToolboxIssueP
     } else if (page.people.groups.isEmpty()) {
         item { TalkCard(null, page.people.emptyText, "toolboxIssue.noPeople") }
     } else {
-        itemsIndexed(page.people.groups, key = { index, group -> "people-$index-${group.trade}" }) { _, group ->
-            PeopleGroupCard(group, form.chosen.toSet(), page.copy.selectAll, page.copy.clearGroup, page.copy.liveChip, actions)
+        val chosen = form.chosen.toSet()
+        page.people.groups.forEachIndexed { index, group ->
+            val name = "people-$index-${group.trade}"
+            item(key = name) { PeopleGroupTitle(group, all = group.people.all { it.userId in chosen }, page.copy.selectAll, page.copy.clearGroup, actions) }
+            cardRows(group.people, name, { it.userId }, CardLook(radius = HS.CardRadius), "toolboxIssue.people.${group.trade}", { RowDivider(14.dp) }) { _, person ->
+                RecipientRow(person, on = person.userId in chosen, page.copy.liveChip, actions)
+            }
         }
     }
 }
 
 @Composable
-private fun PeopleGroupCard(group: ToolboxPeopleGroup, chosen: Set<String>, selectAll: String, clear: String, liveChip: String, actions: ToolboxIssueActions) {
-    val all = group.people.all { it.userId in chosen }
-    Column {
-        // "Select all" and "Live" end their rows (the iPhone has "Select all in…" on a line of its own, and no "Live"); they go under
-        // the words where one of them would be split.
-        BesideOrUnder(0.dp, Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), atEdge = true) {
-            Text(group.trade, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("toolboxIssue.group.${group.trade}.title"))
-            LinkButton(if (all) clear else selectAll, "toolboxIssue.group.${group.trade}") { actions.setPeople(group.people.map { it.userId }, on = !all) }
+private fun PeopleGroupTitle(group: ToolboxPeopleGroup, all: Boolean, selectAll: String, clear: String, actions: ToolboxIssueActions) {
+    // "Select all" and "Live" end their rows (the iPhone has "Select all in…" on a line of its own, and no "Live"); they go under
+    // the words where one of them would be split.
+    BesideOrUnder(0.dp, Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), atEdge = true) {
+        Text(group.trade, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("toolboxIssue.group.${group.trade}.title"))
+        LinkButton(if (all) clear else selectAll, "toolboxIssue.group.${group.trade}") { actions.setPeople(group.people.map { it.userId }, on = !all) }
+    }
+}
+
+@Composable
+private fun RecipientRow(person: ToolboxPerson, on: Boolean, liveChip: String, actions: ToolboxIssueActions) {
+    val choose = hsSelect { actions.togglePerson(person.userId) }
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { choose() }
+            .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag("toolboxIssue.person.${person.userId}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val name = @Composable { modifier: Modifier ->
+            Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = modifier.testTag("toolboxIssue.person.${person.userId}.name"))
         }
-        PPCard(radius = HS.CardRadius, tag = "toolboxIssue.people.${group.trade}") {
-            group.people.forEachIndexed { index, person ->
-                val on = person.userId in chosen
-                val choose = hsSelect { actions.togglePerson(person.userId) }
-                Row(
-                    Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { choose() }
-                        .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag("toolboxIssue.person.${person.userId}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val name = @Composable { modifier: Modifier ->
-                        Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = modifier.testTag("toolboxIssue.person.${person.userId}.name"))
-                    }
-                    if (!person.live) name(Modifier.weight(1f)) else BesideOrUnder(8.dp, Modifier.weight(1f), atEdge = true) {
-                        name(Modifier)
-                        SitePill(liveChip, HS.Green, HS.GreenBg, tag = "toolboxIssue.person.${person.userId}.live")
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Icon(
-                        if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null,
-                        tint = if (on) HS.Teal else PPInk.Ink3, modifier = Modifier.size(24.dp),
-                    )
-                }
-                if (index < group.people.lastIndex) RowDivider(14.dp)
-            }
+        if (!person.live) name(Modifier.weight(1f)) else BesideOrUnder(8.dp, Modifier.weight(1f), atEdge = true) {
+            name(Modifier)
+            SitePill(liveChip, HS.Green, HS.GreenBg, tag = "toolboxIssue.person.${person.userId}.live")
         }
+        Spacer(Modifier.width(10.dp))
+        Icon(
+            if (on) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = null,
+            tint = if (on) HS.Teal else PPInk.Ink3, modifier = Modifier.size(24.dp),
+        )
     }
 }
 
