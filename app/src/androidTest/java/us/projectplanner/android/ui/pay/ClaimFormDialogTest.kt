@@ -189,7 +189,7 @@ class ClaimFormDialogTest {
         val fake = FakeForm(form().copy(waitsForEarlier = true, fields = ClaimFields(title = "Tiling", from = "2026-12-01", to = "2026-12-01", approver = "mia", amount = "10")))
         show(fake)
         rule.onNodeWithTag("pay.claims.form.waits").assertIsDisplayed()
-        rule.onNodeWithTag("pay.claims.form.title").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.form.details").assertDoesNotExist()
         rule.onNodeWithTag("pay.claims.form.save").assertDoesNotExist()
         rule.onNodeWithTag("pay.claims.form.saveTop").assertIsNotEnabled()
         rule.onNodeWithTag("pay.claims.form.cancel").assertIsEnabled()
