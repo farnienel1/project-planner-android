@@ -51,6 +51,8 @@ class WizardHoursReviewTest {
         sameTimes("bookingHoursBreakdownDays") to "null",
         // `customHoursTimesError(…, { allowOvernight: true })` (node, rulebook 1.167.0).
         """customHoursTimesError ["07:30","16:00",{"allowOvernight":true}]""" to "null",
+        """bookingWheelTimes ["07:40","18:10"]""" to """{"start":"07:45","end":"18:15","startMoved":true,"endMoved":true,"midnightFinish":false}""",
+        """customHoursTimesError ["07:40","18:10",{"allowOvernight":true}]""" to "null",
         """customHoursTimesError ["16:00","16:00",{"allowOvernight":true}]""" to "\"Enter a start and a finish time that are different.\"",
     )
     private val policy: JsonObject = answers.keys.first { it.startsWith("unpaidBreakAppliesOnDay ") && day in it }.substringAfter(' ').let { Json.parseToJsonElement(it).jsonArray[0].jsonObject }
@@ -58,22 +60,24 @@ class WizardHoursReviewTest {
     private inner class Recorded : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        private fun answer(key: String): RuleAnswer = answers[key]?.let { RuleAnswer.Value(Json.parseToJsonElement(it)) } ?: RuleAnswer.NoAnswer(key)
+        private fun answer(key: String): RuleAnswer = answers.also { if (key.startsWith("payrollHoursResult ")) figuresAsked += key }[key]?.let { RuleAnswer.Value(Json.parseToJsonElement(it)) } ?: RuleAnswer.NoAnswer(key)
         override suspend fun call(function: String, args: JsonArray, memo: Boolean) = answer("$function $args")
         override suspend fun batch(calls: List<RuleCall>) = calls.map { answer((if (it.constant) "#" else "") + "${it.function} ${it.args}") }
     }
 
+    /** The questions about the hours' figures. */
+    private val figuresAsked = mutableListOf<String>()
     private val priced = mutableListOf<ScheduleHoursChoice>()
     private val saved = mutableListOf<ScheduleHoursChoice>()
     private val closed = mutableListOf<ScheduleHoursChoice?>()
 
     private fun CoroutineScope.sheet(
-        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), save: suspend (ScheduleHoursChoice) -> String? = { null },
+        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), times: Pair<String, String> = "07:30" to "16:00", save: suspend (ScheduleHoursChoice) -> String? = { null },
     ) = WizardHoursSheet(
         Recorded(), "Europe/London", this,
         WizardHoursSheetInput(
             listOf(day), mapOf(day to policy), policy, JsonObject(emptyMap()), emptyList(), "CUSTOM_HOURS", "07:30" to "16:00",
-            initial = ScheduleHoursChoice("CUSTOM_HOURS", "07:30", "16:00", breakRemoved = breakRemoved, rate = null), personName = null,
+            initial = ScheduleHoursChoice("CUSTOM_HOURS", times.first, times.second, breakRemoved = breakRemoved, rate = null), personName = null,
             review = HoursReview("Mon 14 Dec · J-1", "Saving changes the booking itself.", overtimeLine, amount = { priced += it; amount }, save = { saved += it; save(it) }),
         ),
     ) { closed += it }
@@ -94,6 +98,19 @@ class WizardHoursReviewTest {
         val ui = backgroundScope.sheet(overtimeLine = true).shown()
         assertNull(ui.breakCard)
         assertNotNull(ui.rateCard)
+    }
+
+    /** A booking of 07:40 to 18:10 is shown, counted and saved as that; only its wheels stand on 07:45 and 18:15. */
+    @Test fun timesOffTheQuarterHourStayAsTheyAre() = runTest(UnconfinedTestDispatcher()) {
+        val sheet = backgroundScope.sheet(overtimeLine = true, times = "07:40" to "18:10")
+        // The figures for these times are not recorded here, so the sheet says so, with the times in place.
+        val ui = sheet.shown()
+        assertEquals("07:40" to "18:10", ui.startText to ui.endText)
+        assertEquals(7 * 60 + 45 to 18 * 60 + 15, ui.startMinutes to ui.endMinutes)
+        assertTrue("$figuresAsked", figuresAsked.isNotEmpty() && figuresAsked.all { """"workStartTime":"07:40","workEndTime":"18:10"""" in it })
+        sheet.save()
+        advanceUntilIdle()
+        assertEquals("07:40" to "18:10", saved.single().let { it.start to it.end })
     }
 
     @Test fun hoursThatCannotBeSavedShowNoAmount() = runTest(UnconfinedTestDispatcher()) {

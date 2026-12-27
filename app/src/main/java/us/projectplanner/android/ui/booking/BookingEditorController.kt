@@ -64,7 +64,6 @@ import us.projectplanner.android.rulebook.payrollHoursResultEach
 import us.projectplanner.android.rulebook.payrollMultipliedHoursEach
 import us.projectplanner.android.rulebook.saveHoursLabel
 import us.projectplanner.android.rulebook.text
-import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.unpaidBreakAppliesOnDay
 import us.projectplanner.android.rulebook.weekendBookingNotes
 import us.projectplanner.android.ui.booking.BookingEditRouting.CUSTOM
@@ -752,6 +751,7 @@ class BookingEditorController(
      * iOS `syncSlotWithTimes`: a wheel moved on a named slot makes it custom hours. With no chip row
      * nothing on screen names the slot, so wheels moved back to where a named slot opened are that slot again, untouched:
      * nobody changed the hours (RULEBOOK §4.3, 1.160.0). With the row, the Custom chip stays picked, as on the iPhone.
+     * "Back where it opened" is asked of the wheels: they cannot stand on a time off the quarter hour.
      */
     private fun synced(i: Inputs): Inputs {
         val f = ready() ?: return i
