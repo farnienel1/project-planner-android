@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -200,9 +201,20 @@ class DayPickerDialogsTest {
         rule.setContent { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = {}, dayKey = day) } }
         rule.waitForDayGrid("December 2026")
         rule.onNode(decemberDay(15)).performClick()
-        rule.waitForIdle()
+        waitForChosenDay(15)
         rule.runOnIdle { day = "2026-12-13" }
         waitForChosenDay(13)
+    }
+
+    /** A picker that comes back after Android closed the app shows the page's day, not the one tapped last. */
+    @Test fun chooseADayBroughtBackShowsThePagesDay() {
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent { WithOrgCalendar(calendar) { ChooseDayCard("2026-12-09", onPicked = {}, onDismiss = {}) } }
+        rule.waitForDayGrid("December 2026")
+        rule.onNode(decemberDay(8)).performClick()
+        waitForChosenDay(8)
+        restoration.emulateSavedInstanceStateRestore()
+        waitForChosenDay(9)
     }
 
     /** My Schedule's page moved on to the new day under the open picker: yesterday can be tapped again. */
