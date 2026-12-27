@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.DayKeyRange
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -77,15 +78,17 @@ class NoticePages internal constructor(
         val rows = (lists.awaiting + lists.signed + lists.exported).filter { it.left == null && it.personId.equals(personId, ignoreCase = true) }
         fun listed(day: String) = rows.firstOrNull { it.startDayKey == day }?.let { NoticeSheet(it.documentId, it.personId, it.startDayKey, it.endDayKey) }
         listed(start)?.let { return it }
-        val period = runAround(start, b) ?: return null
-        val person = engine.userTimesheetSubjects(b.timesheets)?.firstOrNull { it.equals(personId, ignoreCase = true) } ?: return listed(period.startDayKey)
+        val person = engine.userTimesheetSubjects(b.timesheets)?.firstOrNull { it.equals(personId, ignoreCase = true) }
+            ?: return listed((runAround(start, b) ?: return null).startDayKey)
         val theirs = filed(person) ?: return null
-        for (day in listOf(start, period.startDayKey).distinct()) {
-            listed(day)?.let { return it }
+        suspend fun stored(day: String): Answered<NoticeSheet>? {
             val todays = engine.timesheetDocumentId(person, day, timeZone) ?: return null
-            val stored = theirs.sheets.firstOrNull { it.baseDocumentId == todays } ?: (engine.olderSheet(day, theirs.sheets) ?: return null).value
-            if (stored != null) return NoticeSheet(stored.documentId, person, stored.start, stored.end)
+            val sheet = theirs.sheets.firstOrNull { it.baseDocumentId == todays } ?: (engine.olderSheet(day, theirs.sheets) ?: return null).value
+            return Answered(sheet?.let { NoticeSheet(it.documentId, person, it.start, it.end) })
         }
+        (stored(start) ?: return null).value?.let { return it }
+        val period = runAround(start, b) ?: return null
+        if (period.startDayKey != start) (listed(period.startDayKey) ?: (stored(period.startDayKey) ?: return null).value)?.let { return it }
         // The phone's own copy may miss it: never an empty sheet in place of one that is stored.
         if (!theirs.whole) return null
         return NoticeSheet(engine.timesheetDocumentId(person, period.startDayKey, timeZone) ?: return null, person, period.startDayKey, period.endDayKey)
