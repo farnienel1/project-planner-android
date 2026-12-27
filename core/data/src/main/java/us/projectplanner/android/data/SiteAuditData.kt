@@ -257,7 +257,10 @@ private suspend fun RulebookEngine.jobsWithIds(jobs: List<JsonObject>, ids: List
 suspend fun RulebookEngine.jobOfBooking(booking: JsonObject, jobId: String, jobs: List<JsonObject>, twinSmallWorks: List<JsonObject>): Answered<JsonObject>? =
     jobsOfBookings(listOf(booking to jobId), jobs, twinSmallWorks)?.let { Answered(it.single()) }
 
-/** [jobOfBooking] for each of [bookings] (a stored booking and its job's id), in order, the jobs' ids asked for once. Null in the place of one whose job is not loaded; null as a whole without an answer. */
+/**
+ * [jobOfBooking] for each of [bookings] (a stored booking and its job's id), in order, the jobs' ids asked for once. Null in the
+ * place of one whose job is not loaded; null as a whole without an answer.
+ */
 suspend fun RulebookEngine.jobsOfBookings(bookings: List<Pair<JsonObject, String>>, jobs: List<JsonObject>, twinSmallWorks: List<JsonObject>): List<JsonObject?>? {
     val small = bookings.filter { (booking, _) -> booking.text("jobCollection") == "smallWorks" }.map { it.second }.distinct()
     val twins = small.zip(jobsWithIds(twinSmallWorks, small) ?: return null).toMap()
