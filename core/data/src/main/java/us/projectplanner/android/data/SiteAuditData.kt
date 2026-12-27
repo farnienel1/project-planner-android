@@ -200,6 +200,7 @@ class SiteAuditData(
             ),
             offline = rows.failedSources > 0 || jobs.failedSources > 0,
             unread = rows.notRead(),
+            missing = rows.missingNotRead(),
         )
     }
 
@@ -546,6 +547,6 @@ class PersonalSiteAuditData(
                 audit = audit,
             )
         }
-        return SiteState.Ready(PersonalAuditsPage(label, note, views, create), offline = rows.failedSources > 0, unread = rows.notRead())
+        return SiteState.Ready(PersonalAuditsPage(label, note, views, create), offline = rows.failedSources > 0, unread = rows.notRead(), missing = rows.missingNotRead())
     }
 }

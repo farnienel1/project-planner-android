@@ -94,6 +94,9 @@ sealed interface JobScheduleState {
     /** The job is not one this person can read (or it does not exist). */
     data object NotFound : JobScheduleState
 
+    /** Not among the rows this phone has, and nobody can say that it is not there ([missingNotRead]). */
+    data class Unread(val why: NotRead) : JobScheduleState
+
     data class Ready(
         /** `parseJobDocument`'s row. */
         val job: JsonObject,
@@ -112,6 +115,8 @@ sealed interface JobScheduleState {
         val bankHolidayStatus: HolidayStatus,
         val fromCache: Boolean,
         val failedSources: Int,
+        /** This phone has no booking of anybody and none was read: nobody on [people] is not "nobody booked this week". */
+        val peopleUnread: NotRead? = null,
         /** The viewer as the read plans take them (`JobAccessViewer`, for `canWriteBooking`); null while loading or with [viewerUnanswered]. */
         val viewer: JsonObject? = null,
         /** The rulebook had no answer for the viewer, so nothing can be asked about who may book (not merely loading). */
@@ -198,7 +203,7 @@ class JobScheduleData(
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else JobScheduleState.Loading
         val job = (sources.rowsWithIds(jobs.jobsKindFirst(collection), listOf(jobId)) ?: return unavailable)[jobId]
-            ?: return if (jobs.moreToCome) JobScheduleState.Loading else JobScheduleState.NotFound
+            ?: return if (jobs.moreToCome) JobScheduleState.Loading else jobs.missingNotRead()?.let { JobScheduleState.Unread(it) } ?: JobScheduleState.NotFound
 
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         val week = engine.organizationWeek(dayKey, zone) ?: return unavailable
@@ -390,6 +395,7 @@ class JobScheduleData(
             operatives = operatives.items,
             weekendDayKeys = weekend,
             dayList = dayList,
+            peopleUnread = notReadAmong(labour, schedule),
         )
     }
 

@@ -346,7 +346,7 @@ class LeaveReportData(
             fromCache = read.any { it.fromCache },
             failedSources = read.sumOf { it.failedSources },
             holidaysMissing = holidayStatus == HolidayStatus.Missing,
-            unread = leave.notRead(),
+            unread = leave.wholeNotRead(),
         )
     }
 }

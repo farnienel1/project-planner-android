@@ -75,7 +75,7 @@ internal suspend fun makeAdministrator(session: Session, states: Flow<EditUserSt
         is EditUserState.Ready ->
             if (person.sections.changeUserType) editing.changeType(session, person, "admin", emptyMap()) else UserEditSave.Failed(UserEditor.NOT_ALLOWED)
         EditUserState.RulesUnavailable -> UserEditSave.RulesUnavailable
-        null, EditUserState.Loading, is EditUserState.NotFound -> UserEditSave.Failed(UserEditor.PROFILE_UNREAD)
+        null, EditUserState.Loading, is EditUserState.NotFound, is EditUserState.Unread -> UserEditSave.Failed(UserEditor.PROFILE_UNREAD)
     }
 }
 

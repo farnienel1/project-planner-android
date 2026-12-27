@@ -99,6 +99,7 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
 import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -223,6 +224,7 @@ internal fun SiteMapContent(ui: SiteMapUi, actions: SiteMapActions = SiteMapActi
 @Composable
 private fun MapPage(ui: SiteMapUi, actions: SiteMapActions) {
     val page = (ui.page as? PageState.Ready)?.value
+    val unread = (ui.page as? PageState.Ready)?.unread
     var listing by rememberSaveable { mutableStateOf(false) }
     val chosen = page?.jobs?.firstOrNull { it.id == ui.selected && it.point != null }
     if (page != null) {
@@ -240,7 +242,7 @@ private fun MapPage(ui: SiteMapUi, actions: SiteMapActions) {
     }
     PPPage(plainBar = true, title = stringResource(R.string.site_map_title), tag = "siteMap", onBack = actions.onBack, listState = list) {
         if (ui.page is PageState.RulesUnavailable) item { Problem(stringResource(R.string.engine_failed), "siteMap.rulesUnavailable", actions.onRetry) }
-        else stateItems(ui.page, "siteMap") { ready ->
+        else stateItems(ui.page, "siteMap", saysUnread = true) { ready ->
             // One item, so the map is always the item after it ([MAP_ROW]).
             item {
                 Column {
@@ -271,6 +273,7 @@ private fun MapPage(ui: SiteMapUi, actions: SiteMapActions) {
                 ready.jobs.isEmpty() && ready.bookings == WeekBookings.Loading -> item { LoadingRow("siteMap.jobs") }
                 ready.jobs.isEmpty() && ready.bookings == WeekBookings.RulesUnavailable ->
                     item { Problem(stringResource(R.string.engine_failed), "siteMap.jobs.rulesUnavailable", actions.onRetry) }
+                ready.jobs.isEmpty() && unread != null -> item { NotReadCard(unread, "siteMap.jobs") }
                 ready.jobs.isEmpty() -> item { EmptyCard(stringResource(R.string.site_map_empty), "siteMap.empty") }
                 else -> item { Hint() }
             }

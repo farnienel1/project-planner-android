@@ -95,7 +95,7 @@ class JobActiveUsersData internal constructor(
         val ofKind = jobs.jobsOfKind(kind)
         val siteJob = SiteJob.find(ofKind, jobId, kind)
         fun without(found: Boolean, offline: Boolean) =
-            SiteState.Ready(JobActiveUsersPage(siteJob, found = found, allowed = false, users = null, complete = true), offline)
+            SiteState.Ready(JobActiveUsersPage(siteJob, found = found, allowed = false, users = null, complete = true), offline, missing = jobs.missingNotRead())
         val job = SiteJob.row(ofKind, jobId) ?: return without(found = false, offline = jobs.failedSources > 0)
         val allowed = engine.canViewJobActiveUsers(session.activeUsersViewer(), job, managers.items, users.items) ?: return no
         if (!allowed) return without(found = true, offline = managers.failedSources + users.failedSources > 0)

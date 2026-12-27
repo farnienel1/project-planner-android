@@ -145,6 +145,8 @@ sealed interface DeadlinesUi {
     data object Loading : DeadlinesUi
     data object RulesUnavailable : DeadlinesUi
     data object NotFound : DeadlinesUi
+    /** It could not be read, so nobody can say that it is not there. */
+    data class Unread(val why: NotRead) : DeadlinesUi
     data class Ready(
         /** "name · ref" under the title. */
         val subtitle: String,
@@ -265,6 +267,7 @@ class DeadlinesViewModel @Inject constructor(
             DeadlinesState.Loading -> DeadlinesUi.Loading
             DeadlinesState.RulesUnavailable -> DeadlinesUi.RulesUnavailable
             DeadlinesState.NotFound -> DeadlinesUi.NotFound
+            is DeadlinesState.Unread -> DeadlinesUi.Unread(state.why)
             is DeadlinesState.Ready -> {
                 val choices = chosen ?: state.words.noFilters
                 val list = ask(state, choices)?.let { DeadlineListUi.from(it, choices, state.words) }

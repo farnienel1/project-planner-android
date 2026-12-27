@@ -110,6 +110,7 @@ import us.projectplanner.android.ui.components.TwoSides
 import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.keepsMoreThanTheBar
+import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
@@ -147,7 +148,7 @@ data class ClientDetailUi(val client: ClientUi?, val jobs: List<ClientJobUi>)
 internal fun <T, R> CatalogueState<T>.page(map: (T) -> R): PageState<R> = when (this) {
     CatalogueState.Loading -> PageState.Loading
     CatalogueState.RulesUnavailable -> PageState.RulesUnavailable
-    is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline, unread)
+    is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline, unread, missing)
 }
 
 internal fun clientUi(c: ClientRow) = ClientUi(
@@ -477,7 +478,7 @@ internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Un
         plainBar = true, title = stringResource(R.string.client_details_title), tag = tag, onBack = onBack,
         actions = { row?.let { BarAction(stringResource(R.string.client_details_edit), "$tag.edit") { onEdit(it) } } },
     ) {
-        stateItems(ui, tag) { detail ->
+        stateItems(ui.record { it.client != null }, tag) { detail ->
             val client = detail.client
             if (client == null) {
                 item { Text(stringResource(R.string.client_not_found), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }

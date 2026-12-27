@@ -273,6 +273,7 @@ internal fun ScheduleBookingContent(ui: ScheduleBookingUi, actions: ScheduleBook
     val state: PageState<ScheduleBookingUi.Ready> = when (ui) {
         is ScheduleBookingUi.Ready -> PageState.Ready(ui, ui.offline)
         ScheduleBookingUi.RulesUnavailable -> PageState.RulesUnavailable
+        is ScheduleBookingUi.Unread -> PageState.RecordUnread(ui.why)
         else -> PageState.Loading
     }
     val ready = ui as? ScheduleBookingUi.Ready

@@ -117,6 +117,9 @@ sealed interface EditUserState {
     data object RulesUnavailable : EditUserState
     data class NotFound(val offline: Boolean) : EditUserState
 
+    /** Not among the rows this phone has, and nobody can say that it is not there ([missingNotRead]). */
+    data class Unread(val why: NotRead) : EditUserState
+
     data class Ready(
         /** The profile summary's answers (level label, ghost badge, segment, line manager, pay). */
         val summary: PersonState.Ready,
@@ -461,6 +464,7 @@ class EditUserData(
             PersonState.Loading -> return EditUserState.Loading
             PersonState.RulesUnavailable -> return unavailable
             is PersonState.NotFound -> return EditUserState.NotFound(s.offline)
+            is PersonState.Unread -> return EditUserState.Unread(s.why)
             is PersonState.Ready -> s
         }
         if (inputs.users is Live.RulesUnavailable) return unavailable

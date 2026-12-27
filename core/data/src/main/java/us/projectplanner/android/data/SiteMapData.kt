@@ -236,7 +236,8 @@ class SiteMapData(
             capital = (values[9] as OfficePlace?)?.takeUnless { it.saved }?.point,
             bookings = bookingsArrived(engine, listOf(bookings, managerBookings), listOf(day), values[11] as Boolean, session.timeZone),
         )
-        return Built(SiteState.Ready(page, offline = live.any { it.failedSources > 0 }), pending)
+        val unread = if (page.jobs.isEmpty()) jobs.missingNotRead() else null
+        return Built(SiteState.Ready(page, offline = live.any { it.failedSources > 0 }, unread = unread), pending)
     }
 
     private suspend fun unplaced(jobs: List<Pair<JsonObject, SiteMapPlacement>>, who: JsonObject, managers: List<JsonObject>): List<SiteMapUnplacedJob>? {

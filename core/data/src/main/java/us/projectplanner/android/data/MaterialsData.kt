@@ -65,8 +65,13 @@ import us.projectplanner.android.rulebook.wholesalerPlaces
 sealed interface ReadState<out T> {
     data object Loading : ReadState<Nothing>
     data object RulesUnavailable : ReadState<Nothing>
-    /** [unread]: the page's own list has nothing in it and was not read ([NotRead]); only on the pages that say so. */
-    data class Ready<T>(val value: T, val fromCache: Boolean = false, val failedSources: Int = 0, val unread: NotRead? = null) : ReadState<T>
+    /**
+     * [unread]: the page's own list has nothing in it and was not read ([NotRead]); only on the pages that say so. [missing]: what
+     * is not in [value] was not read ([missingNotRead]), so a page of one record never says that it is not there.
+     */
+    data class Ready<T>(
+        val value: T, val fromCache: Boolean = false, val failedSources: Int = 0, val unread: NotRead? = null, val missing: NotRead? = null,
+    ) : ReadState<T>
 }
 
 /**
@@ -94,7 +99,7 @@ internal fun PlannedListener.readRows(
     }
 }.startedAgain(retryAsks) { it is Live.RulesUnavailable }.distinctUntilChanged()
 
-private fun <T> Live.Rows.ready(value: T) = ReadState.Ready(value, fromCache, failedSources)
+private fun <T> Live.Rows.ready(value: T) = ReadState.Ready(value, fromCache, failedSources, missing = missingNotRead())
 
 /** `[collection] where projectId in jobIdQueryValues([jobId])` (iOS `JobKeys.queryValues(for:)`), as [untilAnswered]. */
 internal fun jobQueries(engine: RulebookEngine, collection: String, jobId: String): Flow<List<PlannedQuery>?> = untilAnswered {
@@ -498,7 +503,7 @@ class MaterialCatalogueData(
                     ReadState.RulesUnavailable -> ReadState.RulesUnavailable
                     is ReadState.Ready -> {
                         val counts = engine.materialCatalogueCounts(state.value.items.map { it.row }, now, session.timeZone)
-                        ReadState.Ready(Loaded(state.value.items, state.value.records, Answered(counts)), state.fromCache, state.failedSources, state.unread)
+                        ReadState.Ready(Loaded(state.value.items, state.value.records, Answered(counts)), state.fromCache, state.failedSources, state.unread, state.missing)
                     }
                 }
             }
@@ -556,7 +561,7 @@ class MaterialCatalogueData(
         when (state) {
             ReadState.Loading -> ReadState.Loading
             ReadState.RulesUnavailable -> ReadState.RulesUnavailable
-            is ReadState.Ready -> ReadState.Ready(state.value.items.firstOrNull { it.row.text("id") == id }, state.fromCache, state.failedSources)
+            is ReadState.Ready -> ReadState.Ready(state.value.items.firstOrNull { it.row.text("id") == id }, state.fromCache, state.failedSources, missing = state.missing)
         }
     }.distinctUntilChanged()
 }
@@ -605,7 +610,7 @@ class WholesalersData(
         when (state) {
             ReadState.Loading -> ReadState.Loading
             ReadState.RulesUnavailable -> ReadState.RulesUnavailable
-            is ReadState.Ready -> ReadState.Ready(state.value.firstOrNull { it.text("id") == id }, state.fromCache, state.failedSources)
+            is ReadState.Ready -> ReadState.Ready(state.value.firstOrNull { it.text("id") == id }, state.fromCache, state.failedSources, missing = state.missing)
         }
     }.distinctUntilChanged()
 
@@ -617,7 +622,7 @@ class WholesalersData(
             is ReadState.Ready -> {
                 val row = state.value
                 val shown = if (row == null) null else shown(listOf(row))?.single() ?: return@mapLatest ReadState.RulesUnavailable
-                ReadState.Ready(shown, state.fromCache, state.failedSources)
+                ReadState.Ready(shown, state.fromCache, state.failedSources, missing = state.missing)
             }
         }
     }.distinctUntilChanged()
@@ -636,5 +641,5 @@ fun <T> ReadState<List<T>>.fromServer(): List<T>? = (this as? ReadState.Ready)?.
 internal inline fun <T, R : Any> ReadState<T>.then(next: (T) -> R?): ReadState<R> = when (this) {
     ReadState.Loading -> ReadState.Loading
     ReadState.RulesUnavailable -> ReadState.RulesUnavailable
-    is ReadState.Ready -> next(value)?.let { ReadState.Ready(it, fromCache, failedSources, unread) } ?: ReadState.RulesUnavailable
+    is ReadState.Ready -> next(value)?.let { ReadState.Ready(it, fromCache, failedSources, unread, missing) } ?: ReadState.RulesUnavailable
 }

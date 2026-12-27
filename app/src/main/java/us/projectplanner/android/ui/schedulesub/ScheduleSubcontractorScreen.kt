@@ -208,6 +208,7 @@ internal fun ScheduleSubcontractorContent(ui: ScheduleSubcontractorUi, actions: 
     val state: PageState<ScheduleSubcontractorUi.Ready> = when (ui) {
         is ScheduleSubcontractorUi.Ready -> PageState.Ready(ui, ui.offline)
         ScheduleSubcontractorUi.RulesUnavailable -> PageState.RulesUnavailable
+        is ScheduleSubcontractorUi.Unread -> PageState.RecordUnread(ui.why)
         else -> PageState.Loading
     }
     val ready = ui as? ScheduleSubcontractorUi.Ready

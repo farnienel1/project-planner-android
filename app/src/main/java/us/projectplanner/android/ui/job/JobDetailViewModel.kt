@@ -22,6 +22,7 @@ import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.JobDetailData
 import us.projectplanner.android.data.JobDetailState
 import us.projectplanner.android.data.JobTile
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.PostcodeLookup
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
@@ -47,6 +48,8 @@ sealed interface JobUi {
     data object Loading : JobUi
     data object RulesUnavailable : JobUi
     data object NotFound : JobUi
+    /** It could not be read, so nobody can say that it is not there. */
+    data class Unread(val why: NotRead) : JobUi
     data class Ready(
         val smallWorks: Boolean,
         val jobNumber: String,
@@ -145,6 +148,7 @@ class JobDetailViewModel @Inject constructor(private val lookup: PostcodeLookup)
             JobDetailState.Loading -> JobUi.Loading
             JobDetailState.RulesUnavailable -> JobUi.RulesUnavailable
             JobDetailState.NotFound -> JobUi.NotFound
+            is JobDetailState.Unread -> JobUi.Unread(state.why)
             is JobDetailState.Ready -> {
                 val job = state.job
                 val start = day(job.text("startDayKey"))

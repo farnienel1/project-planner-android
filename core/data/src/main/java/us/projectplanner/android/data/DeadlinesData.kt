@@ -122,6 +122,9 @@ sealed interface DeadlinesState {
     data object RulesUnavailable : DeadlinesState
     data object NotFound : DeadlinesState
 
+    /** Not among the rows this phone has, and nobody can say that it is not there ([missingNotRead]). */
+    data class Unread(val why: NotRead) : DeadlinesState
+
     data class Ready(
         val job: JsonObject,
         /** The deadlines this person sees (`scopedDeadlines`), in the order they are stored; `deadlineList` puts them in order. */
@@ -218,7 +221,7 @@ class DeadlinesData(
         if (viewer is ViewerState.RulesUnavailable || users is Live.RulesUnavailable || jobs is Live.RulesUnavailable || doc == null) return no
         if (viewer !is ViewerState.Ready || users !is Live.Rows || jobs !is Live.Rows) return DeadlinesState.Loading
         val job = jobs.jobsOfKind(collection).firstOrNull { it.text("id") == jobId }
-            ?: return if (jobs.moreToCome) DeadlinesState.Loading else DeadlinesState.NotFound
+            ?: return if (jobs.moreToCome) DeadlinesState.Loading else jobs.missingNotRead()?.let { DeadlinesState.Unread(it) } ?: DeadlinesState.NotFound
         val rows = doc.second
         val zone = session.timeZone
         val stored = rows.documents.firstOrNull()?.data?.get("items") as? JsonArray ?: JsonArray(emptyList())

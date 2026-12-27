@@ -605,6 +605,7 @@ class EditUserController(
                 EditUserState.Loading -> PageState.Loading
                 EditUserState.RulesUnavailable -> PageState.RulesUnavailable
                 is EditUserState.NotFound -> null
+                is EditUserState.Unread -> PageState.RecordUnread(state.why)
                 is EditUserState.Ready -> present(state, d, c, online)
                     ?.let { ui -> ui.copy(loaded = if (deleting == null) ui.loaded.copy(canDelete = false) else ui.loaded, confirmDelete = del.confirm, deleteQuestion = del.question, deleting = del.busy) }
                     ?.let { PageState.Ready(it, state.offline) } ?: PageState.RulesUnavailable

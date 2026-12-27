@@ -126,6 +126,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.figure
+import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.AttachmentIntake
@@ -691,7 +692,7 @@ internal fun VariationDetailContent(
         },
         header = { if (variation != null) DetailHeader(variation) },
     ) {
-        stateItems(state, "variation") { ready ->
+        stateItems(state.record { page -> page.variations.any { it.id == variationId } }, "variation") { ready ->
             val shown = ready.variations.firstOrNull { it.id == variationId }
             if (shown == null || !ready.allowed) {
                 item { UnavailableNotice(Icons.Rounded.Folder, stringResource(R.string.variation_not_found), "variation.notFound") }

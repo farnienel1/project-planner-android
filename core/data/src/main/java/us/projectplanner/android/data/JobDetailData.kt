@@ -46,6 +46,9 @@ sealed interface JobDetailState {
     /** The job is not among the jobs this person's reads returned (iOS "Project unavailable"). */
     data object NotFound : JobDetailState
 
+    /** Not among the rows this phone has, and nobody can say that it is not there ([missingNotRead]). */
+    data class Unread(val why: NotRead) : JobDetailState
+
     data class Ready(
         /** The job as `parseJobDocument` read it. */
         val job: JsonObject,
@@ -224,12 +227,13 @@ class JobDetailData(
             badges.filterNot { (key, count) -> count == 0 && if (key == "openTasks") tasksUnread else bookingsUnread }
 
         /**
-         * The job is not among [jobs]: "not found" only when it can't still be on its way. The page is loading instead while a
+         * The job is not among [jobs]: "not found" only when the server answered without it, and when it can't still be on its way. The page is loading instead while a
          * list that names an operative's jobs, or a job it names, has said nothing at all (a failed read and this phone's copy
          * count as an answer), as the job's other pages, and, [online], while the server has not answered for all of [jobs]:
-         * that for [WarningsData.WAIT_FOR_SERVER_MS] at most ([waited] after it).
+         * that for [WarningsData.WAIT_FOR_SERVER_MS] at most ([waited] after it), and then not read.
          */
         fun missing(jobs: Live.Rows, online: Boolean, waited: Boolean): JobDetailState =
-            if (jobs.moreToCome || !waited && online && jobs.fromCache) JobDetailState.Loading else JobDetailState.NotFound
+            if (jobs.moreToCome || !waited && online && jobs.fromCache) JobDetailState.Loading
+            else jobs.missingNotRead()?.let { JobDetailState.Unread(it) } ?: JobDetailState.NotFound
     }
 }

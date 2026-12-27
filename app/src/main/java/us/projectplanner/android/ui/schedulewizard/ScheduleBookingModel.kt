@@ -185,6 +185,8 @@ sealed interface ScheduleBookingUi {
     data object Loading : ScheduleBookingUi
     data object RulesUnavailable : ScheduleBookingUi
     data object NotFound : ScheduleBookingUi
+    /** It could not be read, so nobody can say that it is not there. */
+    data class Unread(val why: NotRead) : ScheduleBookingUi
 
     data class Ready(
         val jobNumber: String,
@@ -393,6 +395,7 @@ class ScheduleBookingModel(
             ScheduleBookingState.Loading -> return ScheduleBookingUi.Loading
             ScheduleBookingState.RulesUnavailable -> return ScheduleBookingUi.RulesUnavailable
             ScheduleBookingState.NotFound -> return ScheduleBookingUi.NotFound
+            is ScheduleBookingState.Unread -> return ScheduleBookingUi.Unread(state.why)
             is ScheduleBookingState.Ready -> state.snapshot
         }
         stored.value = snap

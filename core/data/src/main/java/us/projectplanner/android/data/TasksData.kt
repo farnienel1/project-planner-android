@@ -190,6 +190,8 @@ sealed interface TaskBoardState {
         val allTasks: List<JsonObject> = emptyList(),
         /** The tasks were not read and the phone holds none, so "no tasks" is not known (iOS `TaskVisibilityState.failed`). */
         val tasksUnread: NotRead? = null,
+        /** A task that is not among them may still be there ([missingNotRead]); null: there is none. */
+        val tasksMissing: NotRead? = null,
         /** Every stored job, a job in both collections as both ([Live.Rows.everyJob]): the filters' locations (iOS `allJobs`). */
         val everyJob: List<JsonObject> = jobs.values.toList(),
         /** [Live.Rows.moreToCome] of the jobs: one that is not loaded may still be on its way. */
@@ -235,6 +237,9 @@ sealed interface JobTasksState {
      * "Project unavailable" for a job it can't find (`ProjectsView.projectDetailDestination`), never "no tasks".
      */
     data object NotFound : JobTasksState
+
+    /** Not among the rows this phone has, and nobody can say that it is not there ([missingNotRead]). */
+    data class Unread(val why: NotRead) : JobTasksState
     /** [tasks]: the job's visible tasks before any filter (the filters and their options read them). */
     data class Ready(val board: TaskBoardState.Ready, val slice: TaskSlice, val mine: List<JsonObject>, val tasks: List<JsonObject> = emptyList()) : JobTasksState
 }
@@ -246,6 +251,9 @@ sealed interface TaskDetailState {
 
     /** Not among the tasks this person may see (deleted, or never theirs). */
     data object NotFound : TaskDetailState
+
+    /** Not among the rows this phone has, and nobody can say that it is not there ([missingNotRead]). */
+    data class Unread(val why: NotRead) : TaskDetailState
 
     data class Ready(
         val board: TaskBoardState.Ready,
@@ -369,7 +377,7 @@ class TasksData(
             jobs = jobs.items.associateBy { it.text("id").orEmpty() },
             everyJob = jobs.everyJob,
             moreJobsToCome = jobs.moreToCome,
-            jobsUnread = jobs.copy(items = emptyList()).notRead(),
+            jobsUnread = jobs.missingNotRead(),
             listsLoaded = rows.all { it.serverAnswered && it.failedSources == 0 } && rows.none { it.moreToCome },
             nowMs = now,
             fromCache = rows.any { it.fromCache },
@@ -380,6 +388,7 @@ class TasksData(
             operativeRows = operatives.items,
             allTasks = tasks.items,
             tasksUnread = tasks.notRead(),
+            tasksMissing = tasks.missingNotRead(),
         )
     }
 
@@ -495,7 +504,7 @@ class TasksData(
             when (b) {
                 TaskBoardState.Loading -> JobTasksState.Loading
                 TaskBoardState.RulesUnavailable -> JobTasksState.RulesUnavailable
-                is TaskBoardState.Ready -> if (b.job(jobId, kind) == null) (if (b.moreJobsToCome) JobTasksState.Loading else JobTasksState.NotFound) else {
+                is TaskBoardState.Ready -> if (b.job(jobId, kind) == null) (if (b.moreJobsToCome) JobTasksState.Loading else b.jobsUnread?.let { JobTasksState.Unread(it) } ?: JobTasksState.NotFound) else {
                     val tasks = jobTasks(b, jobId, kind)
                     val slice = tasks?.let { slice(b, it) }
                     // iOS "Assigned to me": the job's tasks under Active that are assigned to the viewer, Active order.
@@ -514,7 +523,7 @@ class TasksData(
                 TaskBoardState.RulesUnavailable -> TaskDetailState.RulesUnavailable
                 is TaskBoardState.Ready -> {
                     val task = b.visible.firstOrNull { it.text("id") == taskId }
-                    if (task == null) TaskDetailState.NotFound else detail(b, task) ?: TaskDetailState.RulesUnavailable
+                    if (task == null) b.tasksMissing?.let { TaskDetailState.Unread(it) } ?: TaskDetailState.NotFound else detail(b, task) ?: TaskDetailState.RulesUnavailable
                 }
             }
         }

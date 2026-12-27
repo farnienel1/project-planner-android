@@ -150,6 +150,7 @@ import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) {
     DeadlinesUi.Loading -> PageState.Loading
     DeadlinesUi.RulesUnavailable, DeadlinesUi.NotFound -> PageState.RulesUnavailable
+    is DeadlinesUi.Unread -> PageState.RecordUnread(why)
     is DeadlinesUi.Ready -> PageState.Ready(this, offline, unread)
 }
 

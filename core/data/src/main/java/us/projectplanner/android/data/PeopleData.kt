@@ -157,6 +157,9 @@ sealed interface PersonState {
      */
     data class NotFound(val offline: Boolean = false) : PersonState
 
+    /** Not among the rows this phone has, and nobody can say that it is not there ([missingNotRead]). */
+    data class Unread(val why: NotRead) : PersonState
+
     data class Ready(
         val person: JsonObject,
         /** `userLevelLabel`. */
@@ -172,6 +175,8 @@ sealed interface PersonState {
         val pay: ProfilePay,
         /** Null when the rules had no answer: "Qualifications could not be loaded. Try again." */
         val qualifications: List<ProfileQualification>?,
+        /** Why nobody can say that somebody without [qualifications] has none: the company's list of them was not read. */
+        val qualificationsUnread: NotRead? = null,
         val fromCache: Boolean,
         val failedSources: Int,
         /** A read failed, or the server did not answer within the wait and what shows is the phone's cache: the offline banner. */
@@ -576,10 +581,10 @@ class PeopleData(
         if (lists.any { it == null }) return PersonState.Loading
         val (users, operatives, orgDoc) = lists.map { it as Live.Rows }
         // Not in the roster: while the roster is the phone's cache only, wait for the server; after the wait, "not
-        // found" with the offline banner. The same while somebody of another company is still to be read.
+        // found" only if the server answered without them, else "not loaded". The same while somebody of another company is still to be read.
         val person = users.items.firstOrNull { it.text("id") == id } ?: return when {
             (users.fromCache || users.moreToCome) && users.failedSources == 0 && !waited -> PersonState.Loading
-            else -> PersonState.NotFound(offline = users.fromCache || users.failedSources > 0)
+            else -> users.missingNotRead()?.let { PersonState.Unread(it) } ?: PersonState.NotFound(offline = users.fromCache)
         }
         val unavailable = PersonState.RulesUnavailable
         val zone = session.timeZone
@@ -630,6 +635,7 @@ class PeopleData(
             lineManager = engine.lineManagerSummaryLabel(person, users.items) ?: return unavailable,
             pay = pay,
             qualifications = qualifications(person, users.items, operatives.items, claims, zone),
+            qualificationsUnread = operatives.missingNotRead(),
             fromCache = lists.any { (it as Live.Rows).fromCache },
             failedSources = lists.sumOf { (it as Live.Rows).failedSources },
             offline = lists.any { (it as Live.Rows).failedSources > 0 } ||
