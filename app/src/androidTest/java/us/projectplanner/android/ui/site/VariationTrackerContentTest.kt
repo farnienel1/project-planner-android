@@ -11,12 +11,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -138,10 +141,17 @@ class VariationTrackerContentTest {
 
     /** Row 1783: while the settings have not come the rows stand, and the page says why none can be moved. */
     @Test fun aTrackerStillWaitedForSaysSoAndMovesNothing() {
-        rule.setContent(content(page(tracker.copy(base = null)).let { it.copy(value = it.value.copy(trackerUnread = NotRead.WAITING), offline = true) }))
+        var state by mutableStateOf(page(movable))
+        rule.setContent { content(state)() }
+        rule.onNodeWithTag("variationTracker.info").assertTextEquals(dragWords)
+        val arrows = rule.onAllNodes(hasContentDescription("Move ", substring = true) and isEnabled())
+        assertTrue("the open rows can be moved once it is read", arrows.fetchSemanticsNodes().isNotEmpty())
+        state = page(movable.copy(base = null)).let { it.copy(value = it.value.copy(trackerUnread = NotRead.WAITING), offline = true) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("variationTracker.loading").assertExists()
         rule.onNodeWithTag("variationTracker.info").assertDoesNotExist()
         rule.onNodeWithTag("variationTracker.rows").assertExists()
-        rule.onNodeWithText(dragWords).assertDoesNotExist()
+        arrows.assertCountEquals(0)
     }
 
     /** Row 1783: Change number was open while the settings are read again: Save waits, it does not do nothing. */
