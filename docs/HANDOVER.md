@@ -9,7 +9,7 @@ reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "St
 it is history.
 
 **Where it stands.** **81 of the 82 screens** are ✅ in the checklist. The last one, A78 (error reports), waits for the owner to switch Crashlytics
-on. Rulebook **1.199.0** is the newest taken (#466); 1.200.0 is built on the website and waits there for the owner's six answers about people in several companies. **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
+on. Rulebook **1.199.0** is the newest taken (#466); 1.200.0 is built on the website and waits there for the owner's six answers about people in several companies. **When the iPhone's main moves again, compare from `e48a9a2`**; its screens stay as they
 are until after launch. **The owner has tried none of it on a real phone yet**, so what is left on the launch
 checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 108 of 134 lines (81%). Launch stays 1 January. The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
 `docs/reports/NOT_FINISHED_27DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
@@ -21,7 +21,7 @@ four for the owner, a few need words nobody has written yet. #690, #797, #843, #
 
 **The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android. The owner agreed the points on 26 Dec; rulebooks
 1.186.0 to 1.199.0 brought the functions and each is built, last small signature pictures, an offline booking refused with its real reason, two people changing one record, and a refused booking that keeps its page open.
-**A check of every kind of record on all three apps** (the owner asked for it on 26 Dec) is done: Android's own faults from it are cured (rows 1570 to 1599 and 1618 to 1636), and so are the small ones only Android had (rows 1640 to 1670). Six questions about people in several companies wait for the owner in the web chat; nothing of them is built. Nothing is built on a version before it is on web's main.
+**A check of every kind of record on all three apps** (the owner asked for it on 26 Dec) is done: Android's own faults from it are cured (rows 1570 to 1599 and 1618 to 1636), and so are the small ones only Android had (rows 1640 to 1673). Six questions about people in several companies wait for the owner in the web chat; nothing of them is built. Nothing is built on a version before it is on web's main.
 
 **What to do next, in this order:** (1) faults the owner or the whole-app walk (`whole-app-walk.yml`) finds; (2) a new rulebook version once it is on web's main, with what waits for it; (3) after launch, what
 the known issues list says "after the launch".
