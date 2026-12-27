@@ -796,7 +796,8 @@ class UserAdder(
             lookBy = LookBy("organizationId", session.organizationId), id = ghost.id, changedLater = true,
         )
         // Once the ghost is saved the rest of it always follows, also when the page has gone or the answer comes late.
-        val answer = when (val save = records.save(record) { rest.finish(it) }) {
+        // It is followed to its answer also when the company was left meanwhile: the app says then what the page cannot.
+        val answer = when (val save = withContext(NonCancellable) { records.save(record) { rest.finish(it) } }) {
             NewRecordSave.RulesUnavailable -> return rules
             NewRecordSave.NotAllowed -> return AddUserResult.Failed(NOT_ALLOWED_MESSAGE, partly = false)
             is NewRecordSave.Answer -> save
@@ -965,6 +966,8 @@ class UserAdder(
         const val NOT_CONFIRMED_MESSAGE = "The server did not confirm the save. Check your connection and try again."
         // A ghost whose answer was lost. The rulebook has no words for it: these are the app's own (known issue #1550).
         const val GHOST_UNCONFIRMED_MESSAGE = "The connection dropped before this was confirmed, so they may already be added. Check the connection and try again: they won't be added twice."
+        /** The same once Add user has closed: its next form is another ghost. */
+        const val GHOST_UNCONFIRMED_LEFT_MESSAGE = "The connection dropped before this was confirmed, so they may already be added. Look for them under Operatives before you add them again."
         const val GHOST_NOT_ADDED_MESSAGE = "The server did not take this, so they were not added. Check your connection and try again."
 
         /** After "<name> was added, but:". */

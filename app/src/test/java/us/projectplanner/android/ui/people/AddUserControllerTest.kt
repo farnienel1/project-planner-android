@@ -26,6 +26,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserContextState
 import us.projectplanner.android.data.AddUserResult
@@ -86,6 +87,8 @@ class AddUserControllerTest {
         override val connection = MutableStateFlow(true)
         /** Held until this completes, when there is one: adding still running. */
         var running: CompletableDeferred<Unit>? = null
+        /** Held until this completes: the checks before anything is sent, which end with the company. */
+        var checking: CompletableDeferred<Unit>? = null
         val invites = mutableListOf<Pair<NewInvite, Boolean>>()
         val ghosts = mutableListOf<NewGhost>()
         val formers = mutableListOf<FormerLink?>()
@@ -96,18 +99,19 @@ class AddUserControllerTest {
         override suspend fun invite(session: Session, context: AddUserContext, invite: NewInvite, nameConfirmed: Boolean, former: FormerLink?): AddUserResult {
             invites += invite to nameConfirmed
             formers += former
+            checking?.await()
             // As [UserAdder]: from the invitation on it runs to its end.
             withContext(NonCancellable) { running?.await() }
             return result
         }
         override suspend fun createGhost(session: Session, context: AddUserContext, ghost: NewGhost, nameConfirmed: Boolean): AddUserResult {
             ghosts += ghost
-            running?.await()
+            withContext(NonCancellable) { running?.await() }
             return result
         }
         var emailProblem: String? = null
         val resent = mutableListOf<UnsentInvite>()
-        override suspend fun resendSetupEmail(invite: UnsentInvite): String? { resent += invite; return emailProblem }
+        override suspend fun resendSetupEmail(invite: UnsentInvite): String? { resent += invite; running?.await(); return emailProblem }
     }
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -159,6 +163,7 @@ class AddUserControllerTest {
         scope: CoroutineScope = backgroundScope,
         pageOpen: () -> Boolean = { true },
         late: (LateReason) -> Unit = {},
+        lateEmail: (String, String, UnsentInvite) -> Unit = { _, _, _ -> },
     ): Setup {
         // `staffTradeLabel` (the header's chip and the Review step's Trade row), as the rulebook words a listed trade and none.
         val trade = listOf(
@@ -171,7 +176,7 @@ class AddUserControllerTest {
         val adding = Adding()
         val controller = AddUserController(
             scope, session, engine, adding, contexts, operativeOnly, startAsGhost,
-            invitesOn = invitesOn, sharing = sharing, pageOpen = pageOpen, late = late,
+            invitesOn = invitesOn, sharing = sharing, pageOpen = pageOpen, late = late, lateEmail = lateEmail,
         )
         runCurrent()
         return Setup(engine, adding, controller)
@@ -297,7 +302,8 @@ class AddUserControllerTest {
     }
 
     /** The ghost form filled in as above, on its last step. */
-    private fun TestScope.filledGhost(): Setup = setup(context = context(ghosts = true)).also { s ->
+    private fun TestScope.filledGhost(scope: CoroutineScope = backgroundScope, pageOpen: () -> Boolean = { true }, late: (LateReason) -> Unit = {}): Setup =
+        setup(context = context(ghosts = true), scope = scope, pageOpen = pageOpen, late = late).also { s ->
         s.controller.setGhost(true)
         runCurrent()
         s.controller.next()
@@ -435,6 +441,115 @@ class AddUserControllerTest {
         runCurrent()
         assertEquals("linked: not again", 2, s.adding.linked.size)
         assertEquals(3, s.adding.invites.size)
+    }
+
+    /**
+     * "Creating…", and the page is closed, or its company left: whatever was not added, or not wholly, is said over the app. While the
+     * page is there it says it itself.
+     */
+    @Test
+    fun whatWasNotAddedIsToldOnceThePageHasClosed() = runTest {
+        val ghost = "Gus Ghost"
+        val cases = listOf(
+            AddUserResult.Unconfirmed("again is safe") { null } to LateReason.Words(UserAdder.GHOST_UNCONFIRMED_LEFT_MESSAGE, ghost),
+            AddUserResult.Failed("NOT TAKEN", partly = false) to LateReason.Words("NOT TAKEN", ghost),
+            AddUserResult.Refused("REFUSED") to LateReason.Words("REFUSED", ghost),
+            AddUserResult.Offline to LateReason.Words("Connect to the internet to change this", ghost),
+            AddUserResult.RulesUnavailable to LateReason.NoRules(ghost),
+            AddUserResult.SameName(emptyList()) to LateReason.Own(R.string.add_user_late_question, ghost),
+            AddUserResult.Created(null, notSaved = "PAY", savedAs = "Gus Goose") to LateReason.Own(R.string.add_user_late_not_saved, "Gus Goose", "PAY"),
+            AddUserResult.Created(null) to null,
+        )
+        for (leaving in listOf("stays", "closed", "company left")) for ((result, told) in cases) {
+            val scope = CoroutineScope(backgroundScope.coroutineContext + Job())
+            var open = true
+            val late = mutableListOf<LateReason>()
+            val s = filledGhost(scope, { open }) { late += it }
+            s.adding.result = result
+            val answer = CompletableDeferred<Unit>()
+            s.adding.running = answer
+            s.controller.create()
+            runCurrent()
+            assertEquals("$leaving: ${s.engine.missed}", 1, s.adding.ghosts.size)
+            when (leaving) {
+                "closed" -> open = false
+                "company left" -> scope.cancel()
+            }
+            answer.complete(Unit)
+            runCurrent()
+            assertEquals("$leaving: $result", if (leaving == "stays") emptyList() else listOfNotNull(told), late)
+            scope.cancel()
+        }
+    }
+
+    /** The page said that it was not confirmed, and closed: that they were not added after all is said over the app. */
+    @Test
+    fun aGhostsLateRefusalIsToldOnceThePageHasClosed() = runTest {
+        for (closed in listOf(false, true)) {
+            var open = true
+            val told = mutableListOf<LateReason>()
+            val s = filledGhost(pageOpen = { open }) { told += it }
+            val late = CompletableDeferred<AddUserResult?>()
+            s.adding.result = AddUserResult.Unconfirmed("they may already be added") { late.await() }
+            s.controller.create()
+            runCurrent()
+            open = !closed
+            late.complete(AddUserResult.Failed("NOT TAKEN", partly = false))
+            runCurrent()
+            assertEquals("$closed", if (closed) listOf(LateReason.Words("NOT TAKEN", "Gus Ghost")) else emptyList(), told)
+        }
+    }
+
+    /** Add user with a login: the same, the question about a former person and the set-up email included. */
+    @Test
+    fun anInvitationThatDidNotGoIsToldOnceThePageHasClosed() = runTest {
+        val nia = "Nia New"
+        val unsent = UnsentInvite("org1", "nia@x.test", "inv1", "a1")
+        for (case in listOf("failed", "asked", "email", "email again", "company left")) {
+            val scope = CoroutineScope(backgroundScope.coroutineContext + Job())
+            var open = true
+            val late = mutableListOf<LateReason>()
+            val emails = mutableListOf<Triple<String, String, UnsentInvite>>()
+            val s = setup(scope = scope, pageOpen = { open }, late = { late += it }, lateEmail = { who, why, invite -> emails += Triple(who, why, invite) })
+            s.controller.selectLevel("operative")
+            runCurrent()
+            s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
+            repeat(3) { s.controller.next() }
+            runCurrent()
+            s.adding.result = when (case) {
+                "failed" -> AddUserResult.Failed("NOT TAKEN", partly = false)
+                "asked" -> AddUserResult.FormerPerson(FormerPersonOffer(emptyList(), "T", "M", "L", "S"))
+                else -> AddUserResult.Created("NO MAIL", unsent = unsent)
+            }
+            val answer = CompletableDeferred<Unit>()
+            if (case == "company left") s.adding.checking = answer else s.adding.running = answer
+            s.controller.create()
+            runCurrent()
+            assertEquals("$case: ${s.engine.missed}", 1, s.adding.invites.size)
+            if (case == "email again") {
+                answer.complete(Unit)
+                runCurrent()
+                assertEquals("the page says it", 0, emails.size)
+                s.adding.running = CompletableDeferred()
+                s.adding.emailProblem = "STILL NO MAIL"
+                s.controller.sendEmailAgain()
+                runCurrent()
+            }
+            if (case == "company left" || case == "email again") scope.cancel() else open = false
+            answer.complete(Unit)
+            s.adding.running?.complete(Unit)
+            runCurrent()
+            val told = when (case) {
+                "failed" -> LateReason.Words("NOT TAKEN", nia)
+                "asked" -> LateReason.Own(R.string.add_user_late_question, nia)
+                // Left before anything was sent.
+                "company left" -> LateReason.Own(R.string.hs_change_not_saved, nia)
+                else -> null
+            }
+            assertEquals(case, listOfNotNull(told), late)
+            assertEquals(case, when (case) { "email" -> listOf(Triple(nia, "NO MAIL", unsent)); "email again" -> listOf(Triple(nia, "STILL NO MAIL", unsent)); else -> emptyList() }, emails)
+            scope.cancel()
+        }
     }
 
     /** Old records that were not linked are said once: by the last page while it is there, over the app once it has closed or its company was left. */

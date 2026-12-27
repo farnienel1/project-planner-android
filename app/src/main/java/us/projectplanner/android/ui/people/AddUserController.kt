@@ -1,7 +1,9 @@
 package us.projectplanner.android.ui.people
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -13,9 +15,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AddUserContext
 import us.projectplanner.android.data.AddUserContextState
 import us.projectplanner.android.data.AddUserData
@@ -28,6 +32,7 @@ import us.projectplanner.android.data.NewInvite
 import us.projectplanner.android.data.NewLeave
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UnlinkedRecords
+import us.projectplanner.android.data.UnsentInvite
 import us.projectplanner.android.data.UserAdder
 import us.projectplanner.android.data.UserAdding
 import us.projectplanner.android.rulebook.DuplicateNameWords
@@ -278,9 +283,11 @@ class AddUserController(
     private val invitesOn: Boolean = UserAdder.INVITES_ON,
     /** For how long the page listens and asks: the app's until it closes (`whileOpen`). Adding runs in [scope], whatever this says. */
     sharing: SharingStarted = SharingStarted.Eagerly,
-    /** Whether the page is still open; once it has closed, old records that were not linked are [late]'s to tell ([LateRefusals]). */
+    /** Whether the page is still open; once it has closed, what was not saved is [late]'s to tell ([LateRefusals]). */
     private val pageOpen: () -> Boolean = { true },
     private val late: (LateReason) -> Unit = {},
+    /** The same for the set-up email of somebody who was added: who they are, why it did not go, and their invitation ([LateInvitations]). */
+    private val lateEmail: (person: String, why: String, unsent: UnsentInvite) -> Unit = { _, _, _ -> },
 ) : AddUserActions {
     private val startGhost = startAsGhost || !invitesOn
     private val form = MutableStateFlow(
@@ -590,16 +597,37 @@ class AddUserController(
         scope.launch {
             val still = adding.linkOldRecords(session, unlinked)
             Feedback.saved(still == null)
-            tellIfLeft(still, f)
+            if (!pageIsThere()) tellNotLinked(still, nameOf(f))
             form.update { now -> now.copy(linking = false, created = now.created?.copy(notLinked = still)) }
         }
     }
 
-    /** The last page says it itself while it is there. [f]: who was added. */
-    private fun tellIfLeft(notLinked: UnlinkedRecords?, f: AddUserForm) {
-        if (notLinked == null || scope.isActive && pageOpen()) return
-        val name = "${f.firstName} ${f.surname}".trim()
-        late(if (notLinked.why == RULES) LateReason.NoRules(name) else LateReason.Words(notLinked.why, name))
+    private fun pageIsThere() = scope.isActive && pageOpen()
+
+    private fun nameOf(f: AddUserForm) = "${f.firstName} ${f.surname}".trim()
+
+    private fun tellNotLinked(notLinked: UnlinkedRecords?, name: String) = notLinked?.let { tell(it.why, name) }
+
+    private fun tell(why: String, name: String) = late(if (why == RULES) LateReason.NoRules(name) else LateReason.Words(why, name))
+
+    /** What [result] left unsaved: the page says it itself while it is there. [f]: who was added, or was to be. */
+    private fun tellIfLeft(result: AddUserResult, f: AddUserForm, ui: AddUserUi) {
+        if (pageIsThere()) return
+        val name = nameOf(f)
+        when (result) {
+            is AddUserResult.Created -> {
+                result.notSaved?.let { late(LateReason.Own(R.string.add_user_late_not_saved, result.savedAs ?: name, it)) }
+                tellNotLinked(result.notLinked, name)
+                result.unsent?.let { lateEmail(name, result.emailProblem.orEmpty(), it) }
+            }
+            is AddUserResult.SameName, is AddUserResult.FormerPerson -> late(LateReason.Own(R.string.add_user_late_question, name))
+            is AddUserResult.Refused -> tell(result.message, name)
+            is AddUserResult.Failed -> tell(result.message, name)
+            // The next form is another ghost: pressing again there would add them twice.
+            is AddUserResult.Unconfirmed -> tell(UserAdder.GHOST_UNCONFIRMED_LEFT_MESSAGE, name)
+            AddUserResult.Offline -> tell(ui.onlineOnlyMessage, name)
+            AddUserResult.RulesUnavailable -> tell(RULES, name)
+        }
     }
 
     override fun sendEmailAgain() {
@@ -608,7 +636,8 @@ class AddUserController(
         if (f.resending) return
         form.value = f.copy(resending = true)
         scope.launch {
-            val problem = adding.resendSetupEmail(unsent)
+            val problem = withContext(NonCancellable) { adding.resendSetupEmail(unsent) }
+            if (problem != null && !pageIsThere()) lateEmail(nameOf(f), problem, unsent)
             form.update { now ->
                 val created = now.created ?: return@update now.copy(resending = false)
                 now.copy(resending = false, created = created.copy(emailProblem = problem, unsent = unsent.takeIf { problem != null }))
@@ -626,22 +655,31 @@ class AddUserController(
         val ui = (ui.value as? PageState.Ready)?.value ?: return
         form.value = f.copy(saving = true, errorMessage = null, rateFieldError = null, sameName = null, former = null)
         scope.launch {
-            val rate = typedRate(f, c, ui.ghostMode)
-            val leaveDays = leaveDays(f, c)
-            val result = when {
-                rate == null || leaveDays == null -> AddUserResult.RulesUnavailable
-                rate is TypedAmount.Refused -> AddUserResult.Refused(rate.message, rateField = true)
-                leaveDays is LeaveDaysCheck.Refused -> AddUserResult.Refused(leaveDays.message)
-                ui.ghostMode -> adding.createGhost(session, c, ghostOf(f, rate, leaveOf(f, leaveDays)), nameConfirmed)
-                else -> adding.invite(session, c, inviteOf(f, c, ui.tradeShown, rate, leaveOf(f, leaveDays)), nameConfirmed, former)
+            val result = try {
+                val rate = typedRate(f, c, ui.ghostMode)
+                val leaveDays = leaveDays(f, c)
+                when {
+                    rate == null || leaveDays == null -> AddUserResult.RulesUnavailable
+                    rate is TypedAmount.Refused -> AddUserResult.Refused(rate.message, rateField = true)
+                    leaveDays is LeaveDaysCheck.Refused -> AddUserResult.Refused(leaveDays.message)
+                    ui.ghostMode -> adding.createGhost(session, c, ghostOf(f, rate, leaveOf(f, leaveDays)), nameConfirmed)
+                    else -> adding.invite(session, c, inviteOf(f, c, ui.tradeShown, rate, leaveOf(f, leaveDays)), nameConfirmed, former)
+                }
+            } catch (e: CancellationException) {
+                // The company was left before anything was sent: from there on [UserAdding] goes on to its end.
+                late(LateReason.Own(R.string.hs_change_not_saved, nameOf(f)))
+                throw e
             }
             Feedback.saved(FeedbackOutcomes.addUser(result))
-            tellIfLeft((result as? AddUserResult.Created)?.notLinked, f)
+            tellIfLeft(result, f, ui)
             val shown = form.updateAndGet { answered(it, result, ui) }
             // A ghost whose answer is still to come: told when it comes. A form changed meanwhile keeps what it says, and the
             // next press gets that answer.
             val late = (result as? AddUserResult.Unconfirmed)?.later?.invoke() ?: return@launch
-            if (form.compareAndSet(shown, answered(shown, late, ui))) Feedback.saved(FeedbackOutcomes.addUser(late))
+            if (form.compareAndSet(shown, answered(shown, late, ui))) {
+                Feedback.saved(FeedbackOutcomes.addUser(late))
+                tellIfLeft(late, f, ui)
+            }
         }
     }
 

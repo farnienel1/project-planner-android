@@ -93,6 +93,8 @@ class NewRecordSaver(
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     /** The longest a press waits, its look at the server included (the website's 15 seconds). */
     private val waitMillis: Long = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
+    /** Waits until there is a signal; false: this account is not the one signed in any more. Null: not known here. */
+    private val signalBack: (suspend (uid: String) -> Boolean)? = null,
 ) {
     /** A form's document: [known] what is saved, once that is known; [told] whether `onSaved` has run for it. */
     private class OpenForm(val id: String) {
@@ -197,9 +199,15 @@ class NewRecordSaver(
             TransactionResult.RulesUnavailable -> return Settled(null, refused = NewRecordSave.RulesUnavailable)
             TransactionResult.NotAllowed -> return Settled(null, refused = NewRecordSave.NotAllowed)
             is TransactionResult.Committed -> ServerCopy(ServerCopyState.FOUND, result.value ?: return Settled(NewRecordOutcome.SAVED, record.fields))
-            is TransactionResult.Failed -> writer.serverCopy(path, record.lookBy)
+            is TransactionResult.Failed -> lookFor(record, path)
         }
         return Settled(engine.newRecordSaveOutcome(record.fields, copy), copy.fields)
+    }
+
+    /** What the server has at [path]; not reached, once more when the signal is back, as Firestore has nothing of it left to answer. */
+    private suspend fun lookFor(record: NewRecord, path: String): ServerCopy {
+        val copy = writer.serverCopy(path, record.lookBy)
+        return if (copy.state == ServerCopyState.UNREACHED && signalBack?.invoke(record.uid) == true) writer.serverCopy(path, record.lookBy) else copy
     }
 
     /** The answer came at the very moment the wait ran out: it is the answer. */

@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import android.app.Activity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -767,12 +770,17 @@ class PayContentTest {
         val sharing = MutableStateFlow(OvertimeReportSharing())
         val made = mutableListOf<CompletableDeferred<File?>>()
         val tester = StateRestorationTester(rule)
+        var here by mutableStateOf(true)
+        var turning = true
+        val phone = rule.runOnUiThread { object : Activity() { override fun isChangingConfigurations() = turning } }
         tester.setContent {
-            PastPayrunsContent(PageState.Ready(payeRanges.copy(past = emptyList())), "overtime", onBack = {}, onRange = { _, _ -> },
-                reports = rememberOvertimeReportItems(PageState.Ready(SavedReports(listOf(report))), sharing) { asked ->
-                    assertEquals("2026-10-26" to "2026-11-25", asked.start to asked.end)
-                    CompletableDeferred<File?>().also { made += it }.await()
-                })
+            CompositionLocalProvider(LocalActivity provides phone) {
+                if (here) PastPayrunsContent(PageState.Ready(payeRanges.copy(past = emptyList())), "overtime", onBack = {}, onRange = { _, _ -> },
+                    reports = rememberOvertimeReportItems(PageState.Ready(SavedReports(listOf(report))), sharing) { asked ->
+                        assertEquals("2026-10-26" to "2026-11-25", asked.start to asked.end)
+                        CompletableDeferred<File?>().also { made += it }.await()
+                    })
+            }
         }
         rule.onNodeWithTag("pay.past.reports.r1").performClick()
         rule.waitForIdle()
@@ -789,6 +797,16 @@ class PayContentTest {
         rule.onNodeWithTag("pay.past.reports.r1").performClick()
         rule.onNodeWithTag("pay.past.reports.shareFailed").assertDoesNotExist()
         assertEquals(3, made.size)
+        // A range opened before it is made, and Back: no share sheet by itself, and Share is there to press.
+        turning = false
+        here = false
+        rule.waitForIdle()
+        here = true
+        rule.waitForIdle()
+        assertEquals("another page was opened: not wanted any more", 3, made.size)
+        rule.onNodeWithTag("pay.past.reports.r1").performClick()
+        rule.waitForIdle()
+        assertEquals(4, made.size)
     }
 
     /**

@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.snapshotFlow
@@ -1638,7 +1640,10 @@ internal fun rememberOvertimeReportItems(
 ): LazyListScope.(PayePagesCopy) -> Unit {
     val context = LocalContext.current
     val now by sharing.collectAsStateWithLifecycle()
+    val activity = LocalActivity.current
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.clean(context) } } }
+    // Something else was opened: the share sheet must not come up by itself on the way back.
+    DisposableEffect(sharing) { onDispose { if (activity?.isChangingConfigurations != true) sharing.value = OvertimeReportSharing() } }
     ShareOnceUnlocked(now.report) { report ->
         val file = make(report)
         if (file != null) OvertimeReportPdf.share(context, file)
