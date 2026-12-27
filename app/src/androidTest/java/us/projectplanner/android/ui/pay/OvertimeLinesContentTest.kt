@@ -292,6 +292,14 @@ class OvertimeLinesContentTest {
         assertTrue(calls.calls.isEmpty())
     }
 
+    /** Every line is marked and the bookings are still being read: the grey button says so. */
+    @Test fun whileTheBookingsAreStillReadGenerateSaysLoading() {
+        show(mine(page = minePage().copy(stillReading = true), generate = OvertimeReadiness(false, null)))
+        scrollTo("overtime.generateReport.note")
+        rule.onNodeWithTag("overtime.generateReport").assertIsNotEnabled()
+        rule.onNodeWithTag("overtime.generateReport.note").assertTextEquals("Loading…")
+    }
+
     /** 1.198.0: the list of saved reports was not read, so whether there is one already is not known. */
     @Test fun whenTheSavedReportsWereNotReadTryAgainReadsThemAgain() {
         val notRead = "Saved reports could not be loaded, so a new one cannot be made yet."
