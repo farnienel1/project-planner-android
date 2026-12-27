@@ -68,6 +68,7 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 | #472 | The walk on Android 14 and the versions between; the rules need a web engine of version 110 or later; filter buttons that could not be read |
 | #473 | Faint words put right, and measured on every page of the walk |
 | #474 | A list or a page says "none" or "not found" only when it was read; a renamed company keeps no old name; the walk on the shrunk build testers get (`-f 'inputs[app]=shrunk'`) |
+| #475 | Three faint labels; new Google Play pictures; the walk measures words where they stand |
 
 ### Open with the website, none needed for launch
 
