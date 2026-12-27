@@ -38,6 +38,9 @@
     <string name="deadline_form_has_start_why">Needed for pace tracking and the timeline</string>
     <string name="deadline_form_starts">Starts</string>
     <string name="deadline_form_due">Due</string>
+    <string name="deadline_form_no_due">No due date</string>
+    <string name="deadline_form_add_due">Adds a due date</string>
+    <string name="deadline_form_clear_due">Clear due date</string>
     <string name="deadline_form_choose_day">Choose a day</string>
     <string name="deadline_form_who">Who</string>
     <string name="deadline_form_select_live">Select all live users</string>

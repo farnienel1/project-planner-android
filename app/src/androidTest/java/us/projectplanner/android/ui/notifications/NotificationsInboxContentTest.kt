@@ -334,6 +334,7 @@ class NotificationsInboxContentTest {
     @Test fun anInboxThatWasNotReadIsNotAnEmptyOne() {
         rule.setContent { WithSignal(online = false) { NotificationsInboxContent(AccountLoad.Ready(emptyList(), unread = NotRead.WAITING), "Europe/London", onBack = {}, onOpen = {}) } }
         rule.onNodeWithTag("notifications.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("notifications.notRead.title").assertTextEquals("Couldn’t load notifications")
         rule.onNodeWithTag("notifications.empty").assertDoesNotExist()
     }
 }

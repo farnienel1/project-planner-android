@@ -178,14 +178,7 @@ class VariationsViewModel @Inject constructor(
 
     /** Said over the app when it comes once this page has closed ([SaysWhatFailed]), under the alert's own title. */
     override val failed: Flow<LateReason?>
-        get() = _editor.flatMapLatest { it?.alert ?: flowOf(null) }.map { alert ->
-            when {
-                alert == null || alert.about == VariationAlert.About.EDIT -> null
-                alert.about == VariationAlert.About.SAVED -> LateReason.Warning(alert.title, context.resources.variationErrorText(alert.error))
-                alert.error == VariationEditorError.Rules -> LateReason.NoRules(context.getString(alert.title))
-                else -> LateReason.Words(context.resources.variationErrorText(alert.error), context.getString(alert.title))
-            }
-        }
+        get() = _editor.flatMapLatest { it?.alert ?: flowOf(null) }.map { alert -> alert?.lateReason(context.resources::variationErrorText, context::getString) }
 
     override fun failedTold() {
         _editor.value?.dismissAlert()

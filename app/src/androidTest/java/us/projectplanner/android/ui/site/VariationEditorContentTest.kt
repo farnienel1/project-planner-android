@@ -392,14 +392,12 @@ class VariationEditorContentTest {
         rule.onNodeWithText("Electrician merged — 16 hrs").assertIsDisplayed()
     }
 
-    /** The form has closed on the saved variation: the page says which trade is not on the list, and why. */
+    /** The form has closed on the saved variation: "Trade not added" and the iPhone's sentence, never a title about the variation. */
     @Test fun aTypedTradeThatWasNotAddedIsSaidOverThePage() {
-        var why: VariationEditorError by mutableStateOf(VariationEditorError.Words("Connect to the internet to change this."))
         var closed = 0
-        rule.setContent { VariationAlertDialog(VariationAlert(VariationAlert.About.SAVE, VariationEditorError.TradeNotSaved("Glazier", why)), onDismiss = { closed++ }) }
-        rule.onNodeWithTag("variation.alert.message").assertTextEquals("The variation is saved, but “Glazier” was not added to your trade list. Connect to the internet to change this.")
-        why = VariationEditorError.Rules
-        rule.onNodeWithTag("variation.alert.message").assertTextEquals("The variation is saved, but “Glazier” was not added to your trade list. Couldn't load the rules — try again.")
+        rule.setContent { VariationAlertDialog(VariationAlert(VariationAlert.About.TRADE, VariationEditorError.TradeNotAdded), onDismiss = { closed++ }) }
+        rule.onNodeWithTag("variation.alert.title").assertTextEquals("Trade not added")
+        rule.onNodeWithTag("variation.alert.message").assertTextEquals("Variation saved. The new trade was not added to the company list.")
         rule.onNodeWithTag("variation.alert.ok").performClick()
         assertEquals(1, closed)
     }

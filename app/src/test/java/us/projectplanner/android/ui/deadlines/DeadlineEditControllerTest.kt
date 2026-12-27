@@ -606,6 +606,53 @@ class DeadlineEditControllerTest {
         assertEquals(engine.missed.toString(), 0, engine.missed.size)
     }
 
+    /** iOS "No due date" and "Clear due date": today goes in with a tap, and out again only on one stored without a day. */
+    @Test fun aDueDateIsPutInWithATapAndCanBeTakenOutAgain() = runTest {
+        val c = controller()
+        c.openEdit("D-2")
+        runCurrent()
+        assertTrue(c.form.value!!.mayClearDue)
+        c.addDue()
+        runCurrent()
+        c.openedDue().let { (day, words) ->
+            assertEquals("2026-12-24", day)
+            assertTrue(words, words.isNotEmpty())
+        }
+        c.change(c.form.value!!.fields.copy(dueDayKey = "2027-01-15"))
+        c.addDue()
+        runCurrent()
+        assertEquals("a day that is there stays", "2027-01-15", c.openedDue().first)
+        c.clearDue()
+        runCurrent()
+        assertEquals(null to "", c.openedDue())
+        editing.answers += DeadlineSave.Saved("D-2")
+        c.saveForm()
+        runCurrent()
+        assertNull("what no day means is the rulebook's", editing.drafts.single().dueDayKey)
+        // Stored with a day, or new: it can be changed, not taken out.
+        for (open in listOf<() -> Unit>({ c.openEdit("D-1") }, { c.openNew() })) {
+            open()
+            runCurrent()
+            val day = c.openedDue().first
+            assertFalse(c.form.value!!.mayClearDue)
+            c.clearDue()
+            runCurrent()
+            assertEquals(day, c.openedDue().first)
+            assertTrue(day != null)
+            c.closeForm()
+        }
+        // Without the company's day nothing is put in.
+        c.openEdit("D-2")
+        runCurrent()
+        engine.without += "dayKeyInOrganizationZone"
+        c.addDue()
+        runCurrent()
+        assertNull(c.openedDue().first)
+        assertTrue(c.alert.value is DeadlineAlert.RulesUnavailable)
+    }
+
+    private fun DeadlineEditController.openedDue() = form.value!!.let { it.fields.dueDayKey to it.dueText }
+
     /** A refusal keeps the page and everything typed, says why, and can be tried again. */
     @Test fun aRefusedSaveKeepsWhatWasTyped() = runTest {
         val c = controller()

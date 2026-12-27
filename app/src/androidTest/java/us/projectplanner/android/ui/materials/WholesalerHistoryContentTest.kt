@@ -53,10 +53,12 @@ class WholesalerHistoryContentTest {
         assertEquals("lee", asked)
     }
 
-    /** Known issue #1678: a search without a match said "No wholesalers yet". The website's words. */
+    /** Known issue #1678: a search without a match said "No wholesalers yet". The iPhone's words (`ListNotRead`). */
     @Test fun aSearchWithoutAMatchIsNotAnEmptyList() {
         rule.setContent { WholesalersContent(PageState.Ready(emptyList()), onBack = {}, onWholesaler = {}, onAdd = {}, query = "zz", totals = WholesalerTotals(7, 12)) }
-        rule.onNodeWithTag("wholesalers.noMatch").assertTextEquals("No wholesalers match your search.")
+        rule.onNodeWithTag("wholesalers.page").performScrollToNode(hasTestTag("wholesalers.noMatch"))
+        rule.onNodeWithText("No wholesalers match your search.").assertExists()
+        rule.onNodeWithText("Try another word.").assertExists()
         rule.onNodeWithTag("wholesalers.empty").assertDoesNotExist()
     }
 
