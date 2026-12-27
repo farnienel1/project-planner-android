@@ -1,7 +1,10 @@
 package us.projectplanner.android.ui.clients
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -28,10 +31,11 @@ class JobTypesControllerTest {
         val answers = ArrayDeque<JobTypeSave>()
         val calls = mutableListOf<String>()
         override suspend fun blocked(): JobTypeSave? = blockedAnswer
-        /** A slow connection: when set, an add answers with it, once it is completed. */
+        /** A slow connection: when set, an add or a remove answers with it, once it is completed. */
         var hold: CompletableDeferred<JobTypeSave>? = null
         override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave { calls += "add $name to $shown"; return hold?.await() ?: answers.removeFirst() }
-        override suspend fun remove(session: Session, name: String, jobs: Live?): JobTypeSave { calls += "remove $name"; askedWith += jobs; return answers.removeFirst() }
+        override suspend fun remove(session: Session, name: String, jobs: Live?): JobTypeSave { calls += "remove $name"; askedWith += jobs; return (hold?.await() ?: answers.removeFirst()).also { removed++ } }
+        var removed = 0
         val askedWith = mutableListOf<Live?>()
     }
 
@@ -183,6 +187,21 @@ class JobTypesControllerTest {
         assertEquals("said over the app once the page has closed", LateReason.Words("$title. $why"), c.failed.first())
         c.dismissRemoveProblem()
         assertNull(c.ui.value.removeProblem)
+    }
+
+    /** Known issue #1871: another company or a changed access takes the page, not the delete, and a refusal is still there to be said. */
+    @Test fun aDeleteFinishesWhenThePageGoesMeanwhile() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<JobTypeSave>()
+        val editing = FakeEditing().apply { hold = slow }
+        val page = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = JobTypesController(editing, page, session, shown = { shown }, jobs = { jobs })
+        c.askRemove("Roofing")
+        c.remove("Roofing")
+        page.cancel()
+        assertEquals(listOf("remove Roofing") to 0, editing.calls to editing.removed)
+        slow.complete(JobTypeSave.Failed("You don't have permission"))
+        assertEquals(1, editing.removed)
+        assertEquals(LateReason.Words("You don't have permission"), c.failed.first())
     }
 
     @Test fun aRemovedNameSaysNothingAndARefusalSaysWhy() = runTest(UnconfinedTestDispatcher()) {

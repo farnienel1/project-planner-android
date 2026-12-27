@@ -268,11 +268,15 @@ class WorksListViewModel @Inject constructor(
         sheetState.value = null
     }
 
-    /** A tick: the rulebook's `myWorksPicksAfterToggle` gives the new list; the tick is kept to replay later. */
+    /** The last tick made: [pickLock] serves them in turn, so once it has ended every tick before it has too. */
+    private var lastTick: Job? = null
+
+    /** A tick: the rulebook's `myWorksPicksAfterToggle` gives the new list; the tick is kept to replay later. None once Save was tapped. */
     fun togglePick(jobId: String, picked: Boolean) {
         val engine = data.value?.first ?: return
-        if (sheetState.value?.ready != true) return
-        viewModelScope.launch {
+        val sheet = sheetState.value ?: return
+        if (!sheet.ready || sheet.saving) return
+        lastTick = viewModelScope.launch {
             // One tick at a time, each on the list the one before gave (and never during a replay).
             pickLock.withLock {
                 val before = sheetState.value ?: return@withLock
@@ -313,10 +317,13 @@ class WorksListViewModel @Inject constructor(
         if (!open.ready || open.blocked != null || open.saving) return
         sheetState.update { it?.copy(saving = true, error = null) }
         viewModelScope.launch {
+            // A tick the rulebook has not answered yet is part of the list that is saved. Cancelled meanwhile, nothing is.
+            lastTick?.join()
+            val picked = sheetState.value?.takeIf { it.saving } ?: return@launch
             var generation: Int? = null
             // Online behind a queued My list, this waits for the queue to send it, as iOS waits for Firestore's answer
             // ([OwnAccountWriter.saveMyWorksPicks]); the haptic plays once, when it settles.
-            val result = writer.saveMyWorksPicks(s, open.kind, open.ids, storedIds = latestPicker?.storedIds) {
+            val result = writer.saveMyWorksPicks(s, picked.kind, picked.ids, storedIds = latestPicker?.storedIds) {
                 generation = ++saveGeneration
                 // Not a sheet opened again since (its own Save has not been tapped).
                 if (sheetState.value?.saving == true) closePicker()
