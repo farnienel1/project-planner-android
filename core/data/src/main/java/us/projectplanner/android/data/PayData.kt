@@ -2169,6 +2169,7 @@ class PayData(
                         jobs = labourRead.inputs.jobs.map { job -> JsonObject(job.filterKeys { it == "jobNumber" || it == "siteName" }) },
                         today = b.today,
                     ),
+                    OwnTimesheetLabour(engine, zone).days(labourRead.inputs, sheetStart, sheetEnd) ?: return unavailable,
                 ) { engine.formatMoney(it, b.currency) } ?: return unavailable
             }
             OwnSheetSigning(engine, zone).build(request, savedSheet, labour, operativeSigned, who.subjectSelfSigned, b.users) ?: return unavailable

@@ -15,6 +15,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetEntryChangeWarning
 import us.projectplanner.android.rulebook.timesheetEntryEffectiveAmount
+import us.projectplanner.android.rulebook.timesheetEntryStartDayKey
 import us.projectplanner.android.rulebook.timesheetLateExtraLabel
 import us.projectplanner.android.rulebook.timesheetLateExtraSignedAmount
 import us.projectplanner.android.rulebook.timesheetLineAmountsShown
@@ -85,6 +86,8 @@ data class OwnEntryFormData(
     val jobs: List<JsonObject>,
     /** Today in the organisation's zone. */
     val today: String,
+    /** The day a new entry starts on (`timesheetEntryStartDayKey`): one that counts on the sheet it is added to. */
+    val startDay: String = today,
 )
 
 /**
@@ -93,8 +96,11 @@ data class OwnEntryFormData(
  */
 class OwnSheetEntriesBuilder(private val engine: RulebookEngine, private val timeZone: String) {
 
-    /** [sheet] is `timesheetLoadedSheet`'s answer; [money] formats an amount (null: no answer). */
-    suspend fun build(request: OwnEntriesRequest, sheet: JsonObject, form: OwnEntryFormData, money: suspend (Double) -> String?): OwnSheetEntries? {
+    /**
+     * [sheet] is `timesheetLoadedSheet`'s answer; [days] the days of its pay run that count for the person
+     * (`timesheetDaysForPerson`, as [OwnTimesheetLabour.days] asks it); [money] formats an amount (null: no answer).
+     */
+    suspend fun build(request: OwnEntriesRequest, sheet: JsonObject, form: OwnEntryFormData, days: List<String>, money: suspend (Double) -> String?): OwnSheetEntries? {
         val add = engine.timesheetOwnerCanAddExtras(sheet, request.selfSigned) ?: return null
         val late = engine.timesheetOwnerCanAddLateExtras(sheet, request.selfSigned) ?: return null
         val edit = engine.canEditTimesheetEntry(sheet, viewerIsOwner = true, selfSigned = request.selfSigned) ?: return null
@@ -127,7 +133,7 @@ class OwnSheetEntriesBuilder(private val engine: RulebookEngine, private val tim
                 (lateRow(sheet, row, money) ?: return null).copy(actionable = first)
             },
             starts = starts,
-            form = form,
+            form = form.copy(startDay = engine.timesheetEntryStartDayKey(form.today, days) ?: return null),
         )
     }
 

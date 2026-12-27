@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -39,6 +40,7 @@ class OwnSheetEntriesTest {
             "timesheetOwnerCanAddLateExtras" to { _ -> allowed(false) },
             "canEditTimesheetEntry" to { _ -> allowed(true) },
             "timesheetEntryChangeWarning" to { _ -> JsonNull },
+            "timesheetEntryStartDayKey" to { a -> a[0].jsonObject.getValue("dayKeys").jsonArray.last() },
             "dayKeyInOrganizationZone" to { a -> JsonPrimitive((a[0] as JsonPrimitive).content.take(10)) },
             "timesheetEntryEffectiveAmount" to { a -> if ((a[0] as JsonPrimitive).content == "edited") a[1] else a[2] },
             "timesheetLineAmountShown" to { a ->
@@ -60,7 +62,7 @@ class OwnSheetEntriesTest {
     }
 
     private suspend fun build(rules: Map<String, (JsonArray) -> JsonElement> = answers()) =
-        OwnSheetEntriesBuilder(CannedEngine(rules), "Europe/London").build(request, sheet, form) { "£$it" }
+        OwnSheetEntriesBuilder(CannedEngine(rules), "Europe/London").build(request, sheet, form, listOf("2026-11-16", "2026-11-17")) { "£$it" }
 
     @Test fun theFormOpensWithTheEntryAsStored() = runTest {
         val starts = build()!!.starts
@@ -73,6 +75,14 @@ class OwnSheetEntriesTest {
             starts.getValue(OwnEntryRef("expense", "E1")),
         )
         assertEquals("two late extras with one id: the first", "Boxing", starts.getValue(OwnEntryRef("priceWork", "L1", late = true)).input.title)
+    }
+
+    /** Failed before: a new line was dated today, a day that pays nothing on an earlier sheet or for somebody who is PAYE by now. */
+    @Test fun aNewLineStartsOnADayThatCountsOnTheSheet() = runTest {
+        val asked = mutableListOf<JsonObject>()
+        val rules = answers() + ("timesheetEntryStartDayKey" to { a: JsonArray -> asked += a[0].jsonObject; JsonPrimitive("2026-11-17") })
+        assertEquals("2026-11-17", build(rules)!!.form.startDay)
+        assertEquals(listOf(json("""{"todayKey":"2026-11-20","dayKeys":["2026-11-16","2026-11-17"]}""")), asked)
     }
 
     @Test fun aLateExtraShowsWhatTheRulesSayOfIt() = runTest {

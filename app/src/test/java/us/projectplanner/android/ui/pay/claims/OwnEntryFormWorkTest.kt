@@ -84,7 +84,7 @@ class OwnEntryFormWorkTest {
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
     private val session = Session("u1", "sam@example.test", "org1", "Acme", "Europe/London", "operative", json("""{"id":"u1"}"""), JsonObject(emptyMap()))
     private val request = OwnEntriesRequest("timesheet_u1_1", "u1", listOf("u1"), "2026-12-01", "2026-12-15", selfSigned = false, shown = null)
-    private val data = OwnEntryFormData(json("""{"id":"u1","organizationId":"org1"}"""), listOf(json("""{"id":"m1","organizationId":"org1"}""")), listOf(json("""{"jobNumber":"J-1","siteName":"Station Rd"}""")), "2026-12-11")
+    private val data = OwnEntryFormData(json("""{"id":"u1","organizationId":"org1"}"""), listOf(json("""{"id":"m1","organizationId":"org1"}""")), listOf(json("""{"jobNumber":"J-1","siteName":"Station Rd"}""")), today = "2026-12-20", startDay = "2026-12-11")
 
     /** As `timesheetEntryDraft`: here only the amount and an expense's evidence are missed. */
     private fun draft(input: JsonObject): JsonElement {
@@ -150,7 +150,8 @@ class OwnEntryFormWorkTest {
         }
     }
 
-    @Test fun addPriceWorkOpensOnTodayAndSaysWhatIsMissing() = runTest {
+    /** On the sheet's own day, which here is not today. */
+    @Test fun addPriceWorkOpensOnTheSheetsDayAndSaysWhatIsMissing() = runTest {
         val engine = engine()
         val form = form(engine, OwnEntryRef("priceWork", "P1"))
         form.open(null)

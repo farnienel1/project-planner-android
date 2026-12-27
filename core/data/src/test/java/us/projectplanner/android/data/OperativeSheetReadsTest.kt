@@ -172,6 +172,7 @@ class OperativeSheetReadsTest {
         "timesheetPayrollLines" to { json("""{"lines":[],"calculationFailed":false}""") },
         "timesheetLineDisplayOrder" to { a -> a[0] },
         "timesheetDaysForPerson" to { empty },
+        "timesheetEntryStartDayKey" to { a -> a[0].jsonObject.getValue("todayKey") },
         "timesheetEntryFingerprintMap" to { json("{}") },
         "formatMoney" to { JsonPrimitive("£255.00") },
         "timesheetLoadedSheet" to { json("{}") },
