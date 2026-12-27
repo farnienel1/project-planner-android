@@ -20,6 +20,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.first
 import us.projectplanner.android.data.CatalogueUploadOutcome
 import us.projectplanner.android.ui.feedback.Feedback
+import us.projectplanner.android.ui.files.unlessItHangs
 
 /** Which file Download gives (iOS `CatalogueDownloadKind`). */
 enum class CsvDownload { Catalogue, Template }
@@ -29,8 +30,8 @@ interface CsvSource {
     /** The file's name as the picker gives it (`OpenableColumns.DISPLAY_NAME`), or null when it has none. */
     val name: String?
 
-    /** At most [limit] bytes of the file. Throws when it cannot be read. */
-    fun read(limit: Long): ByteArray
+    /** At most [limit] bytes of the file; [moreCame] is told each time some of it has come. Throws when it cannot be read. */
+    fun read(limit: Long, moreCame: () -> Unit): ByteArray
 }
 
 /**
@@ -233,12 +234,15 @@ class CatalogueCsvController(
             _alert.value = CsvAlert.RulesUnavailable { picked(source) }
             return
         }
-        // The name and the bytes both come from the content resolver, so both are read off the main thread.
-        val (name, bytes) = try {
-            withContext(io) { source.name.orEmpty() to source.read(limit) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
+        // The name and the bytes both come from the content resolver, so both are read off the main thread, and given up when a
+        // cloud drive stops answering: the page's model lives until sign-out, so its buttons would stay grey until then.
+        val (name, bytes) = unlessItHangs(io = io) { moreCame ->
+            try {
+                source.name.orEmpty() to source.read(limit, moreCame)
+            } catch (e: Exception) {
+                null
+            }
+        } ?: run {
             _alert.value = CsvAlert.CannotRead
             return
         }
