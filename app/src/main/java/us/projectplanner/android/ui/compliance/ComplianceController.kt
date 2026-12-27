@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.compliance
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapLatest
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import us.projectplanner.android.data.ComplianceActions
 import us.projectplanner.android.data.ComplianceEditor
@@ -28,6 +30,7 @@ import us.projectplanner.android.data.ComplianceSharer
 import us.projectplanner.android.data.ComplianceZipItem
 import us.projectplanner.android.data.ComplianceZipOutcome
 import us.projectplanner.android.data.ComplianceZipper
+import us.projectplanner.android.data.FileLinkUnreachable
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadCheckResult
@@ -39,6 +42,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.orgComplianceDocTypeLabel
 import us.projectplanner.android.rulebook.orgComplianceExpiryDayText
 import us.projectplanner.android.rulebook.orgComplianceShareLinksHeading
+import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.PickedFacts
 import us.projectplanner.android.ui.files.PreparedPick
@@ -98,6 +102,12 @@ sealed interface ComplianceProblem {
 
     /** A photo the phone cannot read or draw again: never uploaded as picked (iOS `StorageUploadPolicy.photoReadFailedMessage`). */
     data object PhotoUnreadable : ComplianceProblem
+
+    /** View: no link `safeExternalUrl` accepts, or no app to open it: iOS "This file cannot be opened.". */
+    data object FileCannotOpen : ComplianceProblem
+
+    /** View: no connection, or no answer in time. */
+    data object FileNoConnection : ComplianceProblem
 }
 
 /** The form's fields as typed (iOS `OrgComplianceDocumentForm`'s state). [expiresOn] is a `YYYY-MM-DD` day. */
@@ -135,8 +145,12 @@ data class ComplianceUi(
     /** Ticked documents (`section:id`). */
     val selected: Set<String> = emptySet(),
     val zipping: Boolean = false,
-    /** The page's last problem (a remove or the zip), under the stats as iOS shows its message. */
+    /** The page's last problem (a View, a remove, the zip or a new share link), under the stats: one line, as iOS's `message`. */
     val problem: ComplianceProblem? = null,
+    /** The stored path of the document whose link is being fetched, which can take a while: its row says so. */
+    val opening: String? = null,
+    /** The link of the document asked for, which `safeExternalUrl` accepted, waiting to be opened once. */
+    val fileLink: String? = null,
     /** A zip ready for the share sheet, handed over once. */
     val zip: File? = null,
     /** `OFFLINE_ONLINE_ONLY_MESSAGE` while `offlineAvailability("compliance.save")` greys the changes; null when allowed. */
@@ -168,8 +182,11 @@ data class ComplianceUi(
     val mayShare: Boolean get() = linksReachable && !zipping && !sharing
 }
 
+/** How long View waits for a file's link. */
+private const val LINK_TIMEOUT_MS = 15_000L
+
 /**
- * Upload, Edit details, Replace file, Remove, Download zip and share links on Insurance & accreditations (parity A47; iOS
+ * View, Upload, Edit details, Replace file, Remove, Download zip and share links on Insurance & accreditations (parity A47; iOS
  * `InsuranceAccreditationsView` and its `OrgComplianceDocumentForm`). It keeps what is typed, picked and ticked; every
  * check and write is the rulebook's, through [ComplianceEditor], [ComplianceZipper] and [ComplianceSharer]. Nothing is
  * uploaded until Save.
@@ -211,6 +228,7 @@ class ComplianceController(
             problem.message?.takeIf { it.isNotBlank() }?.let { LateReason.Words(it, about) } ?: LateReason.Own(R.string.compliance_not_saved, about)
         ComplianceProblem.PhotoUnreadable -> LateReason.Own(R.string.upload_photo_unreadable, about)
         ComplianceProblem.ZipFailed, is ComplianceProblem.ZipTooMany, is ComplianceProblem.ZipNotDownloaded, is ComplianceProblem.ZipCannotOpen, null -> null
+        ComplianceProblem.FileCannotOpen, ComplianceProblem.FileNoConnection -> null
     }
 
     private var saving: Job? = null
@@ -487,8 +505,9 @@ class ComplianceController(
         visit++
         loadingLinks?.cancel()
         zipping?.cancel()
+        viewing?.cancel()
         if (_ui.value.form != null && saving?.isActive != true) closeForm()
-        _ui.update { it.copy(removing = null, zipping = false, zip = null, selected = emptySet(), createdLink = null, links = emptyList(), linksRead = false, linksHeading = null, linksProblem = null) }
+        _ui.update { it.copy(problem = null, opening = null, fileLink = null, removing = null, zipping = false, zip = null, selected = emptySet(), createdLink = null, links = emptyList(), linksRead = false, linksHeading = null, linksProblem = null) }
     }
 
     /** The page is gone ([scope] is cancelled): stop a save and delete the picks on this thread. */
@@ -508,6 +527,41 @@ class ComplianceController(
     private fun delete(file: PickedComplianceFile) {
         scope.launch(io) { file.source.file.delete() }
     }
+
+    // MARK: - View
+
+    private var viewing: Job? = null
+
+    /**
+     * "View" (iOS `open(_:)`): the file's link from Storage ([address]), in [ComplianceUi.fileLink] once the rulebook's
+     * `safeExternalUrl` accepts it. Taps while a link is being fetched are ignored; closing the page stops it, so nothing opens
+     * by itself at the next visit.
+     */
+    fun view(entry: ComplianceEntryView, address: suspend (String) -> String) {
+        if (viewing?.isActive == true) return
+        _ui.update { it.copy(opening = entry.path, problem = null) }
+        viewing = scope.launch {
+            val (link, problem) = linkOf(entry.path, address)
+            _ui.update { it.copy(opening = null, fileLink = link, problem = problem ?: it.problem) }
+        }
+    }
+
+    private suspend fun linkOf(path: String, address: suspend (String) -> String): Pair<String?, ComplianceProblem?> {
+        val url = try {
+            withTimeoutOrNull(LINK_TIMEOUT_MS) { address(path) } ?: return null to ComplianceProblem.FileNoConnection
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FileLinkUnreachable) {
+            return null to ComplianceProblem.FileNoConnection
+        } catch (e: Exception) {
+            return null to ComplianceProblem.FileCannotOpen // Missing, or no access.
+        }
+        val safe = engine.safeExternalUrl(url) ?: return null to ComplianceProblem.RulesUnavailable
+        return safe.value to if (safe.value == null) ComplianceProblem.FileCannotOpen else null
+    }
+
+    /** The link was handed to the phone; [opened] false when no app could open it. */
+    fun linkHandled(opened: Boolean) = _ui.update { it.copy(fileLink = null, problem = if (opened) it.problem else ComplianceProblem.FileCannotOpen) }
 
     // MARK: - Remove
 

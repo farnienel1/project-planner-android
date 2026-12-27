@@ -614,6 +614,28 @@ class PayDataTest {
 
     // MARK: - A line manager on somebody's sheet (A67): the person's bookings and pay, read by the page itself
 
+    /**
+     * Known issue #1981, through the real rulebook: Ollie added a receipt, under the login he has now, to a sheet kept under his older one.
+     * Failed before: his line manager's page had no file to open. A file of somebody else's stays out.
+     */
+    @Test fun aReceiptAddedUnderThePresentLoginIsOnAnOlderLoginsSheet() = runTest(timeout = 120.seconds) {
+        val id = engine.timesheetDocumentId("old-ollie", "2026-11-30", zone)!!
+        val files = listOf("ollie", "old-ollie", "pat").map { who ->
+            mapOf("path" to "organizations/orgA/payeClaims/$who/${who}_1796200000000.jpg", "name" to "Receipt", "kind" to "photo", "contentType" to "image/jpeg")
+        }
+        val sheet = doc(
+            id, "userId" to "old-ollie", "weekStartKey" to "2026-11-30", "weekEndKey" to "2026-12-06",
+            "expenseEntries" to listOf(mapOf("id" to "e1", "title" to "Fuel", "amount" to 20.0, "date" to at("2026-12-02T12:00:00Z"), "evidence" to files)),
+        )
+        val people = users.map { if (it.id == "ollie") StoredDocument("ollie", JsonObject(it.data + ("formerUserIds" to JsonArray(listOf(JsonPrimitive("old-ollie")))))) else it }
+        suspend fun fuel(viewer: String) =
+            ready(data(viewer, change = mapOf("users" to people, "settings" to listOf(sheet))).sheet(id, "ollie", "2026-11-30", "2026-12-06")).expenses.single()
+        val reviewed = fuel("mia")
+        assertEquals(files.take(2).map { it["path"] }, reviewed.evidence.map { it.text("path") })
+        assertEquals("2 pieces of evidence", reviewed.evidenceCount)
+        assertEquals("his own page counts them too", "2 pieces of evidence", fuel("ollie").evidenceCount)
+    }
+
     /** Ollie and Mia were each at work on Wednesday 2 December: only his day is on his sheet. */
     private val booked = mapOf(
         "projects" to listOf(doc("p1", "jobNumber" to "J-1", "siteName" to "Station Rd", "isLive" to true)),

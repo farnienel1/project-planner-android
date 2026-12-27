@@ -149,14 +149,15 @@ class HomeFiguresBuilderTest {
         operativeMode: Boolean = false,
         warnings: HomeWarningsCount = HomeWarningsCount.Count(2),
         chosen: HomeStoredChoice = HomeStoredChoice.Loaded(null),
+        tasks: List<JsonObject> = listOf(obj("id" to "t1"), obj("id" to "t2")),
     ) = HomeFiguresInputs(
         viewer = viewer(operativeMode),
         users = listOf(obj("id" to "u1", "email" to "me@example.test")),
-        operatives = listOf(obj("id" to "op1", "email" to "op@example.test", "isActive" to true, "name" to "Not passed")),
+        operatives = listOf(obj("id" to "op1", "email" to "op@example.test", "linkedUserId" to "u-op", "isActive" to true, "name" to "Not passed")),
         managers = listOf(obj("id" to "m1", "email" to "m@example.test", "name" to "Not passed")),
         bookings = listOf(obj("id" to "b1", "operativeId" to "op1", "dayKey" to "2026-12-09", "dateMs" to 1L, "status" to "Confirmed", "notes" to "x")),
         managerBookings = listOf(obj("id" to "s1", "userId" to "m1", "dateMs" to 2L, "locationType" to "project", "notes" to "x")),
-        tasks = listOf(obj("id" to "t1"), obj("id" to "t2")),
+        tasks = tasks,
         jobs = emptyList(),
         leave = listOf(obj("id" to "h1", "userId" to "m1", "startDayKey" to "2026-12-09")),
         nonWorkingDayKeys = listOf("2026-12-25"),
@@ -209,6 +210,20 @@ class HomeFiguresBuilderTest {
         assertEquals("2 active", header.chips.warnings)
         assertNull(state.customise)
         assertNull(state.taskLimit)
+    }
+
+    /** Known issue #1930: `parseTaskDocument` says `dueDateMs`, `homeOverviewMetrics` reads `dueDate`. Fails without the fix: no due date went in, so "Tasks Due Today" was 0. */
+    @Test fun theFiguresGetEachTasksDueDate() = runTest {
+        val due = 1_765_270_800_000L
+        for (role in listOf("manager", "operative", "admin")) {
+            metricsInput = null
+            build(role, inputs(operativeMode = role == "operative", tasks = listOf(obj("id" to "t1", "status" to "To Do", "dueDateMs" to due))))
+            val task = metricsInput!!["tasks"]!!.jsonArray.single().jsonObject
+            assertEquals(role, JsonPrimitive(due), task["dueDate"])
+            assertEquals("the rest of the task stays", listOf("t1", "To Do"), listOf("id", "status").map { task[it]!!.jsonPrimitive.content })
+        }
+        build("manager", inputs(tasks = listOf(obj("id" to "t1", "dueDateMs" to null))))
+        assertEquals("none stays none", JsonNull, metricsInput!!["tasks"]!!.jsonArray.single().jsonObject["dueDate"])
     }
 
     @Test fun theTasksCountGetsTheInputsAsTheRulebookReadsThem() = runTest {
@@ -316,8 +331,11 @@ class HomeFiguresBuilderTest {
         assertEquals(2, tasksInput!!["tasks"]!!.jsonArray.size)
         assertEquals(setOf("operativeId", "dayKey", "date", "status"), input["bookings"]!!.jsonArray[0].jsonObject.keys)
         assertEquals(setOf("userId", "date", "locationType"), input["managerSiteBookings"]!!.jsonArray[0].jsonObject.keys)
-        assertEquals(listOf(setOf("id", "email", "isActive")), input["operatives"]!!.jsonArray.map { it.jsonObject.keys })
-        assertEquals(listOf(setOf("id", "email")), input["managers"]!!.jsonArray.map { it.jsonObject.keys })
+        // The rows as Tasks gives them, the stored account link included (#1830).
+        for (rows in listOf(input, tasksInput!!)) {
+            assertEquals(listOf(obj("id" to "op1", "email" to "op@example.test", "linkedUserId" to "u-op", "isActive" to true)), rows["operatives"]!!.jsonArray.toList())
+            assertEquals(listOf(obj("id" to "m1", "email" to "m@example.test", "linkedUserId" to null)), rows["managers"]!!.jsonArray.toList())
+        }
         assertEquals(listOf("2026-12-25"), input["nonWorkingDayKeys"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertEquals(obj("kind" to "all"), input["scope"])
         assertEquals(1, input["holidays"]!!.jsonArray.size)

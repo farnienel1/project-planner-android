@@ -123,7 +123,7 @@ internal class PickedCsv(private val context: Context, private val uri: Uri) : C
         }.getOrNull() ?: uri.lastPathSegment
     }
 
-    override fun read(limit: Long): ByteArray {
+    override fun read(limit: Long, moreCame: () -> Unit): ByteArray {
         val stream = context.contentResolver.openInputStream(uri) ?: error("no stream for the picked file")
         return stream.use { input ->
             val out = java.io.ByteArrayOutputStream()
@@ -134,6 +134,7 @@ internal class PickedCsv(private val context: Context, private val uri: Uri) : C
                 if (n < 0) break
                 out.write(buffer, 0, n)
                 total += n
+                moreCame()
             }
             out.toByteArray()
         }

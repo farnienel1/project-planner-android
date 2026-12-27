@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.updateAndGet
 import us.projectplanner.android.R
 import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.PushTapResolver
@@ -112,6 +113,9 @@ class PushTapInbox @Inject constructor() {
      */
     fun takeAfterSwitch(uid: String): Map<String, String>? = afterSwitch.getAndUpdate { null }?.takeIf { it.uid == uid }?.raw
 
+    /** That tap, left where it is until it has been answered ([takeAfterSwitch]), so one cut short is tried again; another account's is dropped. */
+    fun keptAfterSwitch(uid: String): Map<String, String>? = afterSwitch.updateAndGet { kept -> kept?.takeIf { it.uid == uid } }?.raw
+
     /** Takes [raw] off the inbox, unless a newer tap has replaced it. */
     fun taken(raw: Map<String, String>) {
         pending.compareAndSet(raw, null)
@@ -158,8 +162,10 @@ class PushTapViewModel internal constructor(
     fun routes(session: Session): Flow<PushRoute> = flow {
         // A tap kept across a switch is tried once here. If this session is still not its company, it is dropped, so a
         // switch that lands elsewhere never loops. One still in the inbox was cut short before its answer: asked below.
-        inbox.takeAfterSwitch(session.uid)?.takeIf { it != inbox.taps.value }?.let { raw ->
-            val outcome = resolve(raw, session)
+        // Taken only once answered, as below: the phone turned while the rulebook is asked leaves it for the next collector.
+        inbox.keptAfterSwitch(session.uid)?.let { raw ->
+            val outcome = if (raw == inbox.taps.value) null else resolve(raw, session)
+            inbox.takeAfterSwitch(session.uid)
             (outcome as? PushTapResolver.Outcome.Route)?.let { emit(PushRoute(pushTarget(it.destination, it.weekStartMs))) }
         }
         emitAll(inbox.taps.filterNotNull().mapNotNull { raw ->

@@ -249,6 +249,8 @@ class OvertimeActions(
     /**
      * Return overtime for the pending [requestId] with the decider's [decisions] (`{ bookingId: decision }` from
      * `overtimeChoiceDecision`). iOS: `returnOvertimeRequest` → `runOvertimeReturn`, then `notifyOvertimeReturned`.
+     * When only the answer of the save got lost Firestore runs the transaction again over it: a request that is as this press
+     * left it is returned, and the notices go out.
      */
     suspend fun returnRequest(page: OvertimePage, requestId: String, decisions: JsonObject): OvertimeWriteResult {
         if (page.mine || !page.canDecide) return OvertimeWriteResult.NotAllowed
@@ -273,8 +275,12 @@ class OvertimeActions(
             }
         }
         val requestPath = path(REQUESTS, id)
-        val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
+        // What an earlier run of this press wrote to the request, and its answer: Firestore runs it again when that answer was lost.
+        var sent: Pair<JsonObject, ReturnAnswer.Returned>? = null
+        val result = writer.transaction<ReturnAnswer>(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(requestPath) ?: return@transaction ReturnAnswer.Refused(notPending)
+            // Asked before the bookings are read: one that this Return deleted may no longer be read.
+            sent?.let { (fields, returned) -> if (OWN_RETURN.all { stored.text(it) == fields.text(it) }) return@transaction returned }
             val request = engine.parseOvertimeRequests(listOf(StoredDocument(id, stored)))?.firstOrNull() ?: noAnswer()
             val live = LinkedHashMap<String, JsonElement>()
             // The stored copies, for the "Booking cancelled" notice of each booking the Return deletes.
@@ -319,8 +325,9 @@ class OvertimeActions(
             for (review in objects(plan["reviewWrites"])) {
                 set(path(REVIEWS, review.text("docId") ?: noAnswer()), review["fields"] as? JsonObject ?: noAnswer(), withMetadata = true, serverTimeFields = listOf(REVIEWED_AT))
             }
-            update(requestPath, RulebookWrite(plan["requestFields"] as? JsonObject ?: noAnswer()), withMetadata = true, serverTimeFields = listOf(DECIDED_AT))
-            ReturnAnswer.Returned(plan.text("message").orEmpty(), request.text("userId").orEmpty(), request.text("rangeStart").orEmpty(), deleted)
+            val fields = plan["requestFields"] as? JsonObject ?: noAnswer()
+            update(requestPath, RulebookWrite(fields), withMetadata = true, serverTimeFields = listOf(DECIDED_AT))
+            ReturnAnswer.Returned(plan.text("message").orEmpty(), request.text("userId").orEmpty(), request.text("rangeStart").orEmpty(), deleted).also { sent = fields to it }
         }
         return when (result) {
             is TransactionResult.Committed -> when (val answer = result.value) {
@@ -630,6 +637,8 @@ class OvertimeActions(
         private const val DELETED_AT = "deletedAt"
         /** What tells this press's own review from one another change left. */
         private val OWN_REVIEW = listOf("fingerprint", "decision")
+        /** What tells this press's own Return from one somebody else made meanwhile. */
+        private val OWN_RETURN = listOf("status", "decidedBy")
         /** Stands for the server time in `notificationCreateFields`' answer (its `serverTimestamp` input). */
         private const val SERVER_TIME_TOKEN = "__overtimeNoticeServerTime__"
     }

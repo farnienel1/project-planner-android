@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.schedulewizard
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -62,10 +64,13 @@ class WizardHoursReviewTest {
     private inner class Recorded : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        private fun answer(key: String): RuleAnswer = answers.also { if (key.startsWith("payrollHoursResult ")) figuresAsked += key }[key]?.let { RuleAnswer.Value(Json.parseToJsonElement(it)) } ?: RuleAnswer.NoAnswer(key)
+        private fun answer(key: String): RuleAnswer = if (key.substringBefore(' ') == silent) RuleAnswer.NoAnswer(key) else answers.also { if (key.startsWith("payrollHoursResult ")) figuresAsked += key }[key]?.let { RuleAnswer.Value(Json.parseToJsonElement(it)) } ?: RuleAnswer.NoAnswer(key)
         override suspend fun call(function: String, args: JsonArray, memo: Boolean) = answer("$function $args")
         override suspend fun batch(calls: List<RuleCall>) = calls.map { answer((if (it.constant) "#" else "") + "${it.function} ${it.args}") }
     }
+
+    /** The function the rulebook has no answer for now. */
+    private var silent: String? = null
 
     /** The questions about the hours' figures. */
     private val figuresAsked = mutableListOf<String>()
@@ -78,7 +83,7 @@ class WizardHoursReviewTest {
         Json.parseToJsonElement("""{"timeSlot":"CUSTOM_HOURS","workStartTime":"${typed.start}","workEndTime":"${typed.end}","isBreakRemoved":${typed.breakRemoved}}""").jsonObject
 
     private fun CoroutineScope.sheet(
-        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), times: Pair<String, String> = "07:30" to "16:00", hours: (ScheduleHoursChoice) -> JsonObject = ::custom, save: suspend (ScheduleHoursChoice) -> String? = { null },
+        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), times: Pair<String, String> = "07:30" to "16:00", hours: (ScheduleHoursChoice) -> JsonObject = ::custom, save: suspend (ScheduleHoursChoice) -> String? = { null }, asked: Flow<Unit>? = null,
     ) = WizardHoursSheet(
         Recorded(), "Europe/London", this,
         WizardHoursSheetInput(
@@ -86,6 +91,7 @@ class WizardHoursReviewTest {
             initial = ScheduleHoursChoice("CUSTOM_HOURS", times.first, times.second, breakRemoved = breakRemoved, rate = null), personName = null,
             review = HoursReview("Mon 14 Dec · J-1", "Saving changes the booking itself.", overtimeLine, revised = { priced += it; amount?.let { a -> Answered(a.value?.let { text -> RevisedBooking(text, hours(it)) }) } }, save = { saved += it; save(it) }),
         ),
+        asked,
     ) { closed += it }
 
     private suspend fun WizardHoursSheet.shown() = ui.first { !it.loading }
@@ -136,6 +142,50 @@ class WizardHoursReviewTest {
         assertTrue("no rulebook answer", backgroundScope.sheet(amount = null).shown().rulesUnavailable)
     }
 
+    /** Try again under "Couldn't load the rules": asked for once more, whether it is what the sheet opens with or one of its figures. */
+    @Test fun tryAgainAsksOnceMoreForWhatHadNoAnswer() = runTest(UnconfinedTestDispatcher()) {
+        for (function in listOf("unpaidBreakAppliesOnDay", "payrollHoursResult")) {
+            val asks = MutableSharedFlow<Unit>()
+            silent = function
+            val sheet = backgroundScope.sheet(asked = asks)
+            assertTrue(function, sheet.shown().rulesUnavailable)
+            silent = null
+            asks.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(function, listOf(false, "07:30", "16:00"), sheet.ui.value.run { listOf(rulesUnavailable, startText, endText) })
+        }
+    }
+
+    /** Closed while the rules were missing, it went on asking for its figures at each Try again until the page went. */
+    @Test fun aClosedSheetHearsNoTryAgain() = runTest(UnconfinedTestDispatcher()) {
+        for (function in listOf("unpaidBreakAppliesOnDay", "payrollHoursResult")) {
+            val asks = MutableSharedFlow<Unit>()
+            silent = function
+            val sheet = backgroundScope.sheet(asked = asks)
+            assertTrue(function, sheet.shown().rulesUnavailable)
+            sheet.cancel()
+            silent = null
+            priced.clear()
+            asks.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(function, emptyList<ScheduleHoursChoice>(), priced)
+            assertEquals(function, 0, asks.subscriptionCount.value)
+        }
+    }
+
+    /** Edit Hours that goes with its timesheet's page is closed as by Cancel: it hears no Try again of the pages after it. */
+    @Test fun theHoursSheetOfAClosedTimesheetHearsNoTryAgain() = runTest(UnconfinedTestDispatcher()) {
+        val asks = MutableSharedFlow<Unit>()
+        val held = LineHoursSheet("t1", backgroundScope.sheet(asked = asks))
+        held.sheet.shown()
+        held.pagesClosed(setOf("t2"))
+        assertTrue("another sheet's page", asks.subscriptionCount.value > 0 && closed.isEmpty())
+        held.pagesClosed(setOf("t1"))
+        advanceUntilIdle()
+        assertEquals(0, asks.subscriptionCount.value)
+        assertEquals(listOf<ScheduleHoursChoice?>(null), closed)
+    }
+
     @Test fun aRefusedSaveKeepsTheSheetOpenAndSaysWhy() = runTest(UnconfinedTestDispatcher()) {
         var answer: String? = "You can't change this booking from the timesheet."
         val sheet = backgroundScope.sheet(save = { answer })
@@ -166,6 +216,19 @@ class WizardHoursReviewTest {
         assertEquals("its answer is still to come", held, held.afterClosing(setOf("t1")))
         answer.complete("No.")
         assertNull(held.afterClosing(setOf("t1")))
+    }
+
+    /** The page goes at the very moment of Save, before the sheet is drawn as saving: it stays for its answer, and the refusal is there to read. */
+    @Test fun savingIsKnownBeforeTheSheetIsDrawnAgain() = runTest {
+        val answer = CompletableDeferred<String?>()
+        val held = LineHoursSheet("t1", backgroundScope.sheet(save = { answer.await() }))
+        held.sheet.shown()
+        held.sheet.save()
+        assertTrue(held.saving)
+        held.pagesClosed(setOf("t1"))
+        assertTrue("not dropped", closed.isEmpty())
+        answer.complete("No.")
+        assertEquals("No.", held.sheet.ui.first { it.review?.refusal != null }.review!!.refusal)
     }
 
     @Test fun timesTheRulebookRefusesAreNotSaved() = runTest(UnconfinedTestDispatcher()) {

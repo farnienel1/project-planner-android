@@ -133,7 +133,7 @@ internal class PdfPages(private val footer: String) {
          * Decodes an image no larger than [maxSide] on its longer side (sampled), turned upright by its EXIF orientation
          * (as iOS draws a `UIImage`), or null, also when there is no memory for it.
          */
-        fun decode(file: File, maxSide: Int = 1600): Bitmap? = try {
+        fun decode(file: File, maxSide: Int): Bitmap? = try {
             decodeUpright(file, maxSide)
         } catch (e: OutOfMemoryError) {
             null
@@ -178,7 +178,8 @@ internal class PdfPages(private val footer: String) {
         /**
          * Renders the pages of the PDF [file] one at a time (about 150 dpi, at most [MAX_PDF_PAGE_PX] on the longer
          * side, as the in-app viewer caps them) and hands each to [draw] with its own width and height in points,
-         * recycling it after: only one page bitmap is held at once. False when the file cannot be read or has no pages.
+         * recycling it after: only one page bitmap is held at once. False when the file cannot be read or has no pages, or
+         * there is no memory for one of them.
          */
         fun eachPdfPage(file: File, draw: (Bitmap, Int, Int) -> Unit): Boolean = try {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
@@ -201,6 +202,8 @@ internal class PdfPages(private val footer: String) {
                 }
             }
         } catch (e: Exception) {
+            false
+        } catch (e: OutOfMemoryError) {
             false
         }
 
@@ -243,6 +246,9 @@ class ClaimReportPdf(
             throw e
         } catch (e: Exception) {
             null
+        } catch (e: OutOfMemoryError) {
+            // Too much evidence for this phone: said as any report that could not be made, instead of closing the app.
+            null
         } finally {
             files.values.forEach { it.delete() }
         }
@@ -262,7 +268,8 @@ class ClaimReportPdf(
             file.outputStream().use(document::writeTo)
             return ClaimPdf(file, listed + pages.failed)
         } finally {
-            document.close()
+            // A failure to close never hides the error that stopped the drawing.
+            runCatching { document.close() }
         }
     }
 }

@@ -80,10 +80,13 @@ internal fun readScheduleQuickAddTarget(answer: JsonElement?): Answered<Schedule
 suspend fun RulebookEngine.scheduleQuickAddTarget(input: JsonObject): Answered<ScheduleQuickAddTarget>? =
     readScheduleQuickAddTarget(call("scheduleQuickAddTarget", args(input)).valueOrNull())
 
-/** [scheduleQuickAddTarget] for each of [inputs], in order (one trip). Null when any of them has no answer. */
+/**
+ * [scheduleQuickAddTarget] for each of [inputs], in order, in trips sized by the people every row of a grid carries
+ * ([batchInTrips]). Null when any of them has no answer.
+ */
 suspend fun RulebookEngine.scheduleQuickAddTargets(inputs: List<JsonObject>): List<ScheduleQuickAddTarget?>? {
     if (inputs.isEmpty()) return emptyList()
-    val answers = batch(inputs.map { RuleCall("scheduleQuickAddTarget", args(it)) })
+    val answers = batchInTrips(inputs.map { RuleCall("scheduleQuickAddTarget", args(it)) }, TripSize.carryingLongestOf(inputs))
     if (answers.size != inputs.size) return null
     return answers.map { (readScheduleQuickAddTarget(it.valueOrNull()) ?: return null).value }
 }
@@ -132,12 +135,12 @@ suspend fun RulebookEngine.personDayHours(input: JsonObject): PersonDayHours? =
     readPersonDayHours(call("personDayHours", args(input)).valueOrNull())
 
 /**
- * `scheduleEmptyDayLabel({ personName, dayKey, canQuickAdd })` for each of [inputs], in order (one trip; 1.127.0,
- * P203): "Pat Lee, Wednesday 16 December, not booked. Quick add a booking." Null when any has no answer.
+ * `scheduleEmptyDayLabel({ personName, dayKey, canQuickAdd })` for each of [inputs], in order, in trips ([batchInTrips];
+ * 1.127.0, P203): "Pat Lee, Wednesday 16 December, not booked. Quick add a booking." Null when any has no answer.
  */
 suspend fun RulebookEngine.scheduleEmptyDayLabels(inputs: List<JsonObject>): List<String>? {
     if (inputs.isEmpty()) return emptyList()
-    val answers = batch(inputs.map { RuleCall("scheduleEmptyDayLabel", args(it)) })
+    val answers = batchInTrips(inputs.map { RuleCall("scheduleEmptyDayLabel", args(it)) })
     if (answers.size != inputs.size) return null
     return answers.map { it.valueOrNull().str() ?: return null }
 }

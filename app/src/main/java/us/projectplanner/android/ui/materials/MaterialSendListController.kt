@@ -2,12 +2,15 @@ package us.projectplanner.android.ui.materials
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -495,22 +498,36 @@ class MaterialSendListController(
 
     /**
      * Why the last press sent nothing, or may not have ([us.projectplanner.android.ui.nav.SaysWhatFailed]): the page's own words
-     * under the job's name. A question nobody is left to answer sends nothing either.
+     * under the job's name. A question nobody is left to answer sends nothing either. Before it a mobile not saved
+     * ([mobileAlert]), after it one said under the message page's button, which the list can close over.
      */
-    val failed: Flow<LateReason?> = _email.map { ui ->
-        when {
-            ui.error != null -> ui.error.lateReason(ui.job)
-            ui.oneWholesaler != null -> LateReason.Words(ui.oneWholesaler.message, ui.job)
-            ui.review != null -> LateReason.Own(R.string.materials_email_review_left, ui.job)
-            // It went, but not to everybody: only the closed page's confirmation would have named them.
-            ui.sent?.refused?.isNotEmpty() == true -> LateReason.Own(R.string.materials_email_refused_late, ui.job, ui.sent.refused.joinToString(", "))
-            ui.sent?.recorded == false -> notRecorded(ui.sent.type, ui.job)
-            else -> null
-        }
+    val failed: Flow<LateReason?> get() = combine(_email, _mobileAlert, _whatsApp, mobileHint) { ui, mobile, page, hinted ->
+        mobile?.let(::mobileNotSaved) ?: notSent(ui) ?: hinted?.takeIf { page?.hint == it.first }?.let { mobileNotSaved(it.second) }
     }
 
-    /** [failed] was said over the app. */
+    /**
+     * What of [failed] waits for its OK ([us.projectplanner.android.ui.nav.SaysWhatFailed.unread]): a mobile not saved
+     * ([mobileAlert]), then an email that did not go ("Could not send").
+     */
+    val unread: Flow<LateReason?> get() = combine(_email, _mobileAlert) { ui, mobile -> mobile?.let(::mobileNotSaved) ?: ui.error?.lateReason(ui.job) }
+
+    private fun notSent(ui: SendEmailUi): LateReason? = when {
+        ui.error != null -> ui.error.lateReason(ui.job)
+        ui.oneWholesaler != null -> LateReason.Words(ui.oneWholesaler.message, ui.job)
+        ui.review != null -> LateReason.Own(R.string.materials_email_review_left, ui.job)
+        // It went, but not to everybody: only the closed page's confirmation would have named them.
+        ui.sent?.refused?.isNotEmpty() == true -> LateReason.Own(R.string.materials_email_refused_late, ui.job, ui.sent.refused.joinToString(", "))
+        ui.sent?.recorded == false -> notRecorded(ui.sent.type, ui.job)
+        else -> null
+    }
+
+    private fun mobileNotSaved(alert: WholesalerAlert): LateReason =
+        if (alert is WholesalerAlert.SaveFailed) LateReason.Words(alert.message, alert.firm) else LateReason.NoRules()
+
+    /** [failed] was said over the app: the first of what it holds, in its order. */
     fun failedTold() {
+        if (_mobileAlert.value != null) return dismissMobileAlert()
+        if (notSent(_email.value) == null) return _whatsApp.update { it?.copy(hint = null) }
         dismissSendError()
         dismissOneWholesaler()
         cancelReview()
@@ -661,6 +678,18 @@ class MaterialSendListController(
 
     // MARK: - "Save mobile to this contact" (iOS `MaterialsWhatsAppSheet.saveMobileToContact`)
 
+    private val _mobileAlert = MutableStateFlow<WholesalerAlert?>(null)
+
+    /** Why a mobile was not saved, when the message page that asked has closed or shows another contact by then. */
+    val mobileAlert: StateFlow<WholesalerAlert?> = _mobileAlert
+
+    /** The hint a mobile not saved left on the message page, and the same with the firm's name; over once the page has another hint. */
+    private val mobileHint = MutableStateFlow<Pair<WhatsAppHint, WholesalerAlert>?>(null)
+
+    fun dismissMobileAlert() {
+        _mobileAlert.value = null
+    }
+
     private fun askWhoMayManageContacts() {
         val editing = wholesalers ?: return
         val s = session ?: return
@@ -674,7 +703,8 @@ class MaterialSendListController(
      * Stores the typed mobile on the chosen contact: the wholesaler editor's save of the firm as last read with that one
      * phone changed (`wholesalerFields` → `wholesalerWriteFields`, only what changed), as iOS `saveWholesaler`. The firm as
      * last read is what the save is judged against, so only that phone is laid over what is stored. A server that is slow
-     * to answer keeps "Saving…" until it does.
+     * to answer keeps "Saving…" until it does; Back meanwhile stops nothing, and a refusal is then said in [mobileAlert], or
+     * over the app when the list has closed too ([failed]).
      */
     fun saveMobile() {
         val editing = wholesalers ?: return
@@ -691,16 +721,26 @@ class MaterialSendListController(
         val input = read.copy(contacts = read.contacts.map { if (it.id == contact.id) it.copy(phone = mobile) else it })
         _whatsApp.update { it?.copy(savingMobile = true, hint = null) }
         scope.launch {
-            var result = editing.save(s, WholesalerOpened(firmId, read), input)
-            (result as? WholesalerSave.WaitingForServer)?.let { result = it.confirmation.outcome() }
+            // Once started it goes on to its end, also when another company or a changed access takes the page.
+            val result = withContext(NonCancellable) {
+                val first = editing.save(s, WholesalerOpened(firmId, read), input)
+                (first as? WholesalerSave.WaitingForServer)?.confirmation?.outcome() ?: first
+            }
             Feedback.saved(FeedbackOutcomes.wholesaler(result))
-            val hint = when (val r = result) {
+            val hint = when (result) {
                 WholesalerSave.Saved, WholesalerSave.NothingToSave, WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> WhatsAppHint.MobileSaved
-                is WholesalerSave.Failed -> WhatsAppHint.Reason(engine.failureWords(NotSaved.CONTACT_MOBILE, r))
-                is WholesalerSave.OnlineOnly -> WhatsAppHint.Reason(r.message)
-                is WholesalerSave.Incomplete -> WhatsAppHint.Reason(r.message)
+                is WholesalerSave.Failed -> WhatsAppHint.Reason(withContext(NonCancellable) { engine.failureWords(NotSaved.CONTACT_MOBILE, result) })
+                is WholesalerSave.OnlineOnly -> WhatsAppHint.Reason(result.message)
+                is WholesalerSave.Incomplete -> WhatsAppHint.Reason(result.message)
                 WholesalerSave.RulesUnavailable -> WhatsAppHint.RulesUnavailable
             }
+            val refused = when (hint) {
+                is WhatsAppHint.Reason -> WholesalerAlert.SaveFailed(hint.text, contact.wholesalerName)
+                WhatsAppHint.RulesUnavailable -> WholesalerAlert.RulesUnavailable(retry = null)
+                else -> null
+            }
+            if (isActive && _whatsApp.value?.recipientId == contact.id) mobileHint.value = refused?.let { hint to it }
+            else if (refused != null) _mobileAlert.value = refused
             _whatsApp.update { now ->
                 val saved = hint == WhatsAppHint.MobileSaved
                 now?.copy(

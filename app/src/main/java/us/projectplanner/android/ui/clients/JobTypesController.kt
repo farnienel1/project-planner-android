@@ -141,7 +141,8 @@ class JobTypesController(
         if (!_ui.value.canChange) return
         _ui.update { it.copy(busy = true, removing = null, removeProblem = null) }
         scope.launch {
-            val result = editing.remove(session, name, jobs())
+            // As [add]: once started it goes on to its end, also when another company or a changed access takes the page.
+            val result = withContext(NonCancellable) { editing.remove(session, name, jobs()) }
             Feedback.saved(FeedbackOutcomes.jobType(result, adding = false))
             // Nothing to write: somebody else took it off meanwhile.
             _ui.update { it.copy(busy = false, removeProblem = problem(result, null)) }

@@ -72,11 +72,14 @@ class TaskFilesContentTest {
         rule.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { Section(files.copy(coming = coming)) } }
         rule.onNodeWithTag("taskFiles.coming").performScrollTo().assertTextEquals("Preparing\u2026")
         rule.onNodeWithTag("taskFiles.add.camera").performScrollTo().assertIsEnabled()
+        // Nothing is added while files go up, so a file that failed waits for this one.
+        rule.onNodeWithTag("taskFiles.file.2.retry").performScrollTo().assertIsNotEnabled()
         // Known issue #1131: one out of the cloud may never come, so the form can go on without it.
         rule.onNodeWithTag("taskFiles.coming.stop").performScrollTo().performClick()
         assertEquals(listOf("stop"), events)
         coming = false
         rule.onNodeWithTag("taskFiles.coming").assertDoesNotExist()
+        rule.onNodeWithTag("taskFiles.file.2.retry").performScrollTo().assertIsEnabled()
     }
 
     private val draft = TaskDraft(title = "Replace fuse board", locationId = "J1", operativeIds = listOf("op1"), dueDayKey = "2026-12-12", items = listOf(TaskDraftItem("i1", "Isolate supply")))

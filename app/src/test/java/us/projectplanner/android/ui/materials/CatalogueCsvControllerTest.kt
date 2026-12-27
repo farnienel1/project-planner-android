@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.materials
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -53,6 +54,8 @@ import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackHaptic
 import us.projectplanner.android.ui.feedback.FeedbackPlaying
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 /**
  * The catalogue CSV page (parity A50): download, the picked file's checks, and saving an upload through the app's
@@ -95,7 +98,7 @@ class CatalogueCsvControllerTest {
                 nameThread = Thread.currentThread().name
                 return fileName
             }
-        override fun read(limit: Long): ByteArray {
+        override fun read(limit: Long, moreCame: () -> Unit): ByteArray {
             this.limit = limit
             return bytes ?: throw IOException("gone")
         }
@@ -560,6 +563,28 @@ class CatalogueCsvControllerTest {
         c.picked(Source("gone.csv", null))
         advanceUntilIdle()
         assertEquals(CsvAlert.CannotRead, c.alert.value)
+    }
+
+    /** Known issue #1872: a cloud drive that never answers left every button of the page grey until sign-out. */
+    @Test fun aFileThatNeverComesIsGivenUpAndTheButtonsAreBack() = runTest {
+        val phone = Executors.newSingleThreadExecutor()
+        val never = CountDownLatch(1)
+        try {
+            val c = controller(io = phone.asCoroutineDispatcher())
+            c.picked(object : CsvSource {
+                override val name = "catalogue.csv"
+                override fun read(limit: Long, moreCame: () -> Unit): ByteArray {
+                    never.await()
+                    throw IOException("told to stop")
+                }
+            })
+            advanceUntilIdle()
+            assertFalse(c.busy.value)
+            assertEquals(CsvAlert.CannotRead, c.alert.value)
+        } finally {
+            never.countDown()
+            phone.shutdown()
+        }
     }
 
     /** Known issue #1341: what the page says of an upload that did not go through, for the app to say when the page has closed. */

@@ -62,9 +62,8 @@ import us.projectplanner.android.ui.components.spokenFor
 
 // Who a task is for (iOS `assigneePickerRow` and `TaskPeoplePickerSheet`): one line on the form that opens the list of people.
 
-/** The people of [this] who are on the task, by name. */
-private fun List<PersonChoice>.on(picked: List<String>): List<PersonChoice> =
-    filter { person -> picked.any { it.equals(person.id, ignoreCase = true) } }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+/** Those of [people] who are on the task, by name. */
+private fun TaskFormUi.chosen(people: List<PersonChoice>): List<PersonChoice> = people.filter(::isOn).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 
 /**
  * "Assign to" on the form: the line that opens the list, with how many are on the task (iOS `assigneePickerRow`), then
@@ -72,8 +71,8 @@ private fun List<PersonChoice>.on(picked: List<String>): List<PersonChoice> =
  */
 @Composable
 internal fun AssigneesCard(ui: TaskFormUi, onOpen: () -> Unit, onTogglePerson: (manager: Boolean, id: String) -> Unit) {
-    val managers = ui.managers.on(ui.draft.managerIds)
-    val operatives = ui.operatives.on(ui.draft.operativeIds)
+    val managers = ui.chosen(ui.managers)
+    val operatives = ui.chosen(ui.operatives)
     PPCard(radius = 16.dp, tag = "taskForm.assignees") {
         Row(
             Modifier.fillMaxWidth().clickable(enabled = !ui.busy, role = Role.Button, onClick = onOpen).padding(14.dp).testTag("taskForm.people.open"),
@@ -118,7 +117,8 @@ internal fun TaskPeopleContent(ui: TaskFormUi, onTogglePerson: (manager: Boolean
     var search by rememberSaveable { mutableStateOf("") }
     var trade by rememberSaveable { mutableStateOf<String?>(null) }
     val trades = remember(ui.managers, ui.operatives) { tradeChoices(ui.managers + ui.operatives) }
-    val draft = ui.draft
+    val chosenManagers = ui.chosen(ui.managers)
+    val chosenOperatives = ui.chosen(ui.operatives)
     PPPage(
         plainBar = true,
         title = stringResource(R.string.task_edit_people),
@@ -134,7 +134,7 @@ internal fun TaskPeopleContent(ui: TaskFormUi, onTogglePerson: (manager: Boolean
     ) {
         item {
             PPCard(Modifier.padding(top = 8.dp), radius = 16.dp, tag = "taskPeople.chosen") {
-                ChosenChips(ui.managers.on(draft.managerIds), ui.operatives.on(draft.operativeIds), onTogglePerson)
+                ChosenChips(chosenManagers, chosenOperatives, onTogglePerson)
             }
         }
         item {
@@ -158,8 +158,8 @@ internal fun TaskPeopleContent(ui: TaskFormUi, onTogglePerson: (manager: Boolean
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp).testTag("taskForm.people.none"),
             )
         }
-        peopleGroup(R.string.task_edit_managers, ui.managers.shownFor(search, trade, draft.managerIds), draft.managerIds, "taskForm.manager") { onTogglePerson(true, it) }
-        peopleGroup(R.string.task_edit_operatives, ui.operatives.shownFor(search, trade, draft.operativeIds), draft.operativeIds, "taskForm.operative") { onTogglePerson(false, it) }
+        peopleGroup(R.string.task_edit_managers, ui.managers.shownFor(search, trade, chosenManagers.map { it.id }), ui::isOn, "taskForm.manager") { onTogglePerson(true, it) }
+        peopleGroup(R.string.task_edit_operatives, ui.operatives.shownFor(search, trade, chosenOperatives.map { it.id }), ui::isOn, "taskForm.operative") { onTogglePerson(false, it) }
     }
 }
 
@@ -226,7 +226,7 @@ private fun TradeFilter(trade: String?, trades: List<String>, onTrade: (String?)
 }
 
 /** "MANAGERS" with how many are shown (iOS `pickerSectionHeader`), then a row for each, drawn as it comes into sight. */
-private fun LazyListScope.peopleGroup(title: Int, people: List<PersonChoice>, picked: List<String>, tag: String, onToggle: (String) -> Unit) {
+private fun LazyListScope.peopleGroup(title: Int, people: List<PersonChoice>, isOn: (PersonChoice) -> Boolean, tag: String, onToggle: (String) -> Unit) {
     item(key = "$tag.heading") {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp).testTag("$tag.heading"),
@@ -240,7 +240,7 @@ private fun LazyListScope.peopleGroup(title: Int, people: List<PersonChoice>, pi
         }
     }
     cardRows(people, tag, { it.id }, CardLook(radius = 16.dp), divider = { RowDivider(start = 50.dp) }) { index, person ->
-        PersonRow(person, picked.any { it.equals(person.id, ignoreCase = true) }, "$tag.$index") { onToggle(person.id) }
+        PersonRow(person, isOn(person), "$tag.$index") { onToggle(person.id) }
     }
 }
 

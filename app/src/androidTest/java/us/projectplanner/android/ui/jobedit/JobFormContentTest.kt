@@ -118,6 +118,25 @@ class JobFormContentTest {
         rule.onNodeWithTag("jobForm.saveHint").assertIsDisplayed().assertTextEquals("Fill the required fields to continue")
     }
 
+    /** While it is saved the form is off and still to be read: what would be typed or picked now is not in what is saved. */
+    @Test fun theFormIsOffWhileItSaves() {
+        var ui by mutableStateOf(ready(creating = false).copy(busy = true, canSave = false))
+        rule.setContent { JobFormContent(ui, creating = false, smallWorks = false, actions = actions) }
+        val controls = listOf("jobForm.reference", "jobForm.siteName", "jobForm.mode.pin", "jobForm.address1", "jobForm.start", "jobForm.client", "jobForm.jobType", "jobForm.managers.add", "jobForm.manager.u-mo.remove", "jobForm.description.field")
+        controls.forEach { tag ->
+            rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag(tag))
+            rule.onNodeWithTag(tag).assertIsNotEnabled()
+        }
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.siteName"))
+        rule.onNodeWithText("High Street").assertIsDisplayed()
+        // It was refused: all of it can be changed again.
+        ui = ready(creating = false)
+        controls.forEach { tag ->
+            rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag(tag))
+            rule.onNodeWithTag(tag).assertIsEnabled()
+        }
+    }
+
     @Test fun aFinishedEditHasNoHint() {
         show(ready(creating = false))
         rule.onNodeWithTag("jobForm.saveHint").assertDoesNotExist()

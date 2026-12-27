@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -245,19 +246,25 @@ private fun UpNextRow(row: HomeUpNextRow, onClick: () -> Unit) {
     }
 }
 
-/** iOS `PPCalendarStub`: 46 wide, weekday upper-case on a red band, the day number below, on the well colour. */
+/**
+ * iOS `PPCalendarStub`: 46 wide, weekday upper-case on a red band, the day number below, on the well colour. The weekday is 9.5 there
+ * at every text size; here it grows as far as "MON" has room for (known issue #1910: "MO" over "N" at the largest).
+ */
 @Composable
 internal fun CalendarStub(weekday: String, day: String) {
+    val weekdaySize = with(LocalDensity.current) { minOf(9.5.sp.toDp(), 14.dp).toSp() }
     Column(
         Modifier.width(46.dp).clip(RoundedCornerShape(12.dp)).background(PPInk.SlateTint),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             weekday.uppercase(),
-            fontSize = 9.5.sp,
+            fontSize = weekdaySize,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
             color = Color.White,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.fillMaxWidth().background(PPInk.RedFill).padding(vertical = 3.dp),
             textAlign = TextAlign.Center,
         )

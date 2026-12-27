@@ -125,6 +125,12 @@ class LeaveDecisionsController(
     /** The records last passed to [check], asked again by [retry]. */
     private var records: Map<String, JsonObject> = emptyMap()
 
+    /**
+     * Each record as it was last asked about, kept when it leaves the page: leave approved here can come back under the same id
+     * as a request to cancel it, which has other buttons.
+     */
+    private var asked: Map<String, JsonObject> = emptyMap()
+
     /** Try again on "Couldn't load the rules — try again": whether a decision may be made now, and unanswered records. */
     fun retry() {
         scope.launch { refreshBlocked() }
@@ -137,15 +143,17 @@ class LeaveDecisionsController(
      * asked again on the next call. A record that changed is asked again (its stored answer is for the old copy).
      */
     fun check(records: Map<String, JsonObject>) {
-        val changed = this.records.filter { (id, record) -> records[id] != null && records[id] != record }.keys
+        val changed = records.filter { (id, record) -> asked[id].let { it != null && it != record } }.keys
         this.records = records
         if (changed.isNotEmpty()) _ui.update { it.copy(offers = it.offers - changed) }
         val known = _ui.value.offers.keys
         val asks = records.filterKeys { it !in known }
         if (asks.isEmpty()) return
+        asked = asked + asks
         scope.launch {
             val b = basis()
-            val answers = asks.mapValues { (_, record) -> b?.let { deciding.offers(it, record) } }
+            // An answer about an older copy than the one asked about since is let go.
+            val answers = asks.mapValues { (_, record) -> b?.let { deciding.offers(it, record) } }.filterKeys { asked[it] == asks[it] }
             _ui.update { ui ->
                 ui.copy(
                     offers = ui.offers + answers.mapNotNull { (id, a) -> a?.let { id to it.value } },

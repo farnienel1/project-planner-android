@@ -87,6 +87,7 @@ class MyProfileLeftTest {
             val value: JsonElement = when (function) {
                 "syncWriteAllowed" -> JsonPrimitive(true)
                 "detailsKeptHere" -> JsonPrimitive(false)
+                "offlineAvailability" -> JsonPrimitive("allowedOffline")
                 "writeMetadataFields" -> JsonObject(mapOf("updatedBy" to args[0], "updatedFrom" to args[1]))
                 "userProfileWriteFields" -> JsonObject(mapOf("set" to args[1], "remove" to JsonArray(emptyList())))
                 "sensitiveProfileDocPath" -> JsonPrimitive("users/u1/private/taxIds")
@@ -161,6 +162,8 @@ class MyProfileLeftTest {
     private val engine = Engine()
     private val sink = Sink()
     private val photos = Photos()
+    private val queue = OutboxStore(engine, EmptyFile, Dispatchers.Unconfined)
+    private val online = MutableStateFlow(true)
 
     private val me = MyProfile(
         displayName = "Me", email = null, mobile = null, photoUrl = null, organizationName = "Test", rateBasis = null, rate = null,
@@ -171,9 +174,10 @@ class MyProfileLeftTest {
         val writer = FirestoreWriter(engine, sink, PendingWrites())
         val model = MyProfileViewModel(
             account = { _, _, _ -> error("opened with a profile of its own") },
-            writer = OwnAccountWriter(engine, writer, OutboxStore(engine, EmptyFile, Dispatchers.Unconfined), MutableStateFlow(true)),
+            writer = OwnAccountWriter(engine, writer, queue, online),
             rowCopier = LinkedRowCopier(engine, writer, NoRows),
             photos = photos,
+            waiting = queue.entries,
             sends = CoroutineScope(sends + Dispatchers.Main.immediate),
             turns = turns,
         )
@@ -257,6 +261,39 @@ class MyProfileLeftTest {
             model.mobileChanged("0700")
             assertEquals("0700" to true, shown())
         }
+    }
+
+    /**
+     * Known issue #1992: numbers saved without a signal are shown as saved only while they wait on the phone. Fails without the fix:
+     * they stayed on the page until sign-out, over what was stored after them.
+     */
+    @Test fun aNumberThatNoLongerWaitsOnThePhoneFollowsWhatIsStored() = runTest(UnconfinedTestDispatcher()) {
+        val profile = MutableStateFlow<AccountLoad<MyProfile>>(AccountLoad.Ready(me))
+        val model = opened(profile = profile)
+        fun shown(): Pair<String, String> {
+            runCurrent()
+            return (profile.value as AccountLoad.Ready).value.let { model.edit.value.savedMobile(it) to model.edit.value.vatSaved(it) }
+        }
+        fun waiting(path: String) = queue.entries.value.single { it.entityId == path }.id
+        online.value = false
+        model.mobileChanged("0711")
+        model.vatChanged("GB1")
+        model.save()
+        assertEquals("both wait", "0711" to "GB1", shown())
+        assertEquals(ProfileNote.SavedOffline to ProfileNote.SavedOffline, model.edit.value.let { it.mobileNote to it.billingNote })
+
+        // The VAT number is sent, and changed on the website after that; the mobile number still waits.
+        queue.remove(waiting("users/u1/private/taxIds"))
+        profile.value = AccountLoad.Ready(me.copy(vatSaved = "GB2"))
+        assertEquals("0711" to "GB2", shown())
+        assertEquals(ProfileNote.SavedOffline to null, model.edit.value.let { it.mobileNote to it.billingNote })
+
+        // Discarded in "Changes to sync": it is not on the account, and typed again it is a change.
+        queue.removeAndRestore(waiting("users/u1"))
+        assertEquals("" to "GB2", shown())
+        assertNull(model.edit.value.mobileNote)
+        model.mobileChanged("0711")
+        assertTrue(model.hasDraft)
     }
 
     @Test fun aPhotoOnItsWayGoesOnWhenAnotherCompanyOpensMeanwhile() = runTest(UnconfinedTestDispatcher()) {

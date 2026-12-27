@@ -34,6 +34,7 @@ import us.projectplanner.android.data.ComplianceZipper
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.DownloadAnswer
+import us.projectplanner.android.data.FileLinkUnreachable
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ObjectStore
 import us.projectplanner.android.data.ReadRetries
@@ -690,6 +691,48 @@ class ComplianceControllerTest {
         r.controller.downloadZip(onePage)
         advanceUntilIdle()
         assertEquals("Insurance-and-accreditations-2026-12-11.zip", r.controller.ui.value.zip!!.name)
+    }
+
+    /** Known issue #1860: the line of a View that failed stood over every later one, so why a zip or a Remove failed was never said. */
+    @Test
+    fun whatWentWrongLastIsWhatThePageSays() = runTest {
+        val r = rig()
+        r.controller.view(pl) { throw FileLinkUnreachable() }
+        assertEquals(pl.path, r.controller.ui.value.opening)
+        advanceUntilIdle()
+        assertEquals(ComplianceProblem.FileNoConnection, r.controller.ui.value.problem)
+        assertNull(r.controller.ui.value.opening)
+        File(tmp, "share").writeText("a file where the folder should be")
+        r.controller.toggle(pl)
+        r.controller.downloadZip(onePage)
+        advanceUntilIdle()
+        assertEquals(ComplianceProblem.ZipFailed, r.controller.ui.value.problem)
+        // And the other way round: the next View starts without the zip's line, and says its own.
+        r.controller.view(pl) { path -> "https://files.test/$path" }
+        assertNull(r.controller.ui.value.problem)
+        advanceUntilIdle()
+        assertEquals("https://files.test/${pl.path}", r.controller.ui.value.fileLink)
+        r.controller.linkHandled(opened = false)
+        assertNull("opened once", r.controller.ui.value.fileLink)
+        assertEquals(ComplianceProblem.FileCannotOpen, r.controller.ui.value.problem)
+    }
+
+    /** Known issue #1860: left while its link was on the way, the document opened by itself at the next visit, under the old red line. */
+    @Test
+    fun closingThePageStopsAViewOnItsWayAndTakesItsLine() = runTest {
+        val r = rig()
+        r.controller.view(pl) { path -> delay(10_000); "https://files.test/$path" }
+        advanceTimeBy(1_000)
+        assertEquals(pl.path, r.controller.ui.value.opening)
+        r.controller.pageClosed()
+        assertNull(r.controller.ui.value.opening)
+        advanceUntilIdle()
+        assertNull("nothing opens by itself", r.controller.ui.value.fileLink)
+        r.controller.view(pl) { error("no such file") }
+        advanceUntilIdle()
+        assertEquals(ComplianceProblem.FileCannotOpen, r.controller.ui.value.problem)
+        r.controller.pageClosed()
+        assertNull("the next visit starts without it", r.controller.ui.value.problem)
     }
 
     private val onePage = us.projectplanner.android.data.CompliancePage(

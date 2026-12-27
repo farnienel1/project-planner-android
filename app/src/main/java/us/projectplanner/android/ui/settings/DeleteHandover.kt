@@ -32,6 +32,7 @@ import us.projectplanner.android.data.UserEditSave
 import us.projectplanner.android.data.UserEditing
 import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.people.ActionButton
 import us.projectplanner.android.ui.people.SuperAdminChoosing
@@ -213,7 +214,7 @@ internal fun LazyListScope.handoverRows(form: DeleteAccountForm, enabled: Boolea
             val done = note is PassingOn.Note.PassedOn || note == PassingOn.Note.MayDelete
             if (done) Text(
                 noteText(note), style = SettingsText.Subheadline, color = PPInk.Ink,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("deleteMyAccount.handoverNote"),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).spokenWhenItAppears().testTag("deleteMyAccount.handoverNote"),
             ) else RedLine(noteText(note), "deleteMyAccount.handoverNote")
         }
     }

@@ -256,7 +256,7 @@ class PayViewModel @Inject constructor(
         claimForms.clear()
         reviewSaves.clear()
         removalState.value = BookingRemovalUi()
-        hoursState.value = null
+        hoursState.value?.sheet?.cancel()
         signState.value = SheetSignUi()
         correctionState.value = SheetCorrectionUi()
         versionState.value = null
@@ -582,12 +582,16 @@ class PayViewModel @Inject constructor(
             if (visit != visits) return@launch
             when (asked) {
                 is BookingHoursAsked.No -> removalState.value = BookingRemovalUi(documentId = request.documentId, notice = removalWords(asked.outcome))
-                is BookingHoursAsked.Open -> hoursState.value = LineHoursSheet(request.documentId, hoursSheet(engine, session, request, asked.hours))
+                is BookingHoursAsked.Open -> {
+                    hoursState.value?.sheet?.cancel()
+                    hoursState.value = LineHoursSheet(request.documentId, hoursSheet(engine, session, request, asked.hours))
+                }
             }
         }
     }
 
-    private fun hoursSheet(engine: RulebookEngine, session: Session, request: ManagerSheetRequest, hours: BookingHours): WizardHoursSheet {
+    /** The Edit Hours sheet itself, listening to the pay pages' Try again ([PayData.asked]). */
+    internal fun hoursSheet(engine: RulebookEngine, session: Session, request: ManagerSheetRequest, hours: BookingHours): WizardHoursSheet {
         fun typed(choice: ScheduleHoursChoice) = HoursTyped(choice.start.orEmpty(), choice.end.orEmpty(), choice.breakRemoved, choice.rate)
         val input = WizardHoursSheetInput(
             dayKeys = listOf(hours.dayKey),
@@ -616,7 +620,7 @@ class PayViewModel @Inject constructor(
                 },
             ),
         )
-        return WizardHoursSheet(engine, session.timeZone, viewModelScope, input) { hoursState.value = null }
+        return WizardHoursSheet(engine, session.timeZone, viewModelScope, input, data?.asked) { hoursState.value = null }
     }
 
     private fun removalWords(outcome: ManagerSaveOutcome): String? =
@@ -708,7 +712,7 @@ class PayViewModel @Inject constructor(
         reviewState.value.documentId?.takeIf { it in closed }?.let(::reviewOpened)
         correctionState.update { if (it.busy || it.documentId !in closed) it else SheetCorrectionUi() }
         claimControllers.startAgain(closed)
-        hoursState.update { it?.afterClosing(closed) }
+        hoursState.value?.pagesClosed(closed)
         // The question, not what an answer said: that is still to be read.
         if (reviewState.value.busy == null && removalState.value.notice == null) closeRemoval()
     }
@@ -796,10 +800,15 @@ data class VersionToOpen(val visit: String, val documentId: String)
 
 /** The Edit Hours sheet open over the sheet [documentId]. */
 class LineHoursSheet(val documentId: String, val sheet: WizardHoursSheet) {
-    val saving: Boolean get() = sheet.ui.value.review?.saving == true
+    val saving: Boolean get() = sheet.saving
 
     /** What is left once the pages of the sheets [closed] have closed: one being saved, and one whose save failed after its own page had, with what was chosen. */
     internal fun afterClosing(closed: Set<String>): LineHoursSheet? = takeIf { documentId !in closed || saving }
+
+    /** The pages of the sheets [closed] have closed: this one with them, unless [afterClosing] leaves it. */
+    internal fun pagesClosed(closed: Set<String>) {
+        if (afterClosing(closed) == null) sheet.cancel()
+    }
 }
 
 /** The start of the key ([PayViewModel.claims]) of the saved claim reports on Past PAYE payruns. */

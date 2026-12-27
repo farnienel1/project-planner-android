@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonObject
@@ -132,6 +134,26 @@ class HealthSafetyPdfContentTest {
         rule.onNodeWithText("The PDF could not be made. Try again.").assertExists()
         rule.onNodeWithTag("healthSafety.pdfOutcome.ok").performClick()
         rule.runOnIdle { assertNull(pdfs.state.value) }
+    }
+
+    /** Known issue #1842: from the press until the PDF is there the viewer's own page says so; it can be closed, and the PDF comes on it. */
+    @Test fun aPdfBeingMadeHasTheViewersLoadingPage() {
+        val file = File(rule.activity.cacheDir, "viewer/talk.pdf")
+        var gate = CompletableDeferred<Unit>()
+        val pdfs = ToolboxTalkPdfs(CoroutineScope(Dispatchers.Unconfined), { it }) { _, _ -> gate.await(); TalkPdfFile(file, 1) }
+        rule.setContent { ToolboxTalkPdfOutcome(pdfs) }
+        rule.runOnIdle { pdfs.make(ToolboxTalkDocument.of(talk)!!) }
+        rule.onNodeWithTag("fileViewer.loading").assertIsDisplayed()
+        rule.onNodeWithText("Loading document…").assertIsDisplayed()
+        rule.onNodeWithTag("fileViewer.title").assertTextEquals("Ladders")
+        rule.onNodeWithTag("fileViewer.done").performClick()
+        rule.onNodeWithTag("fileViewer").assertDoesNotExist()
+        rule.runOnIdle { assertNull(pdfs.state.value) }
+        rule.runOnIdle { gate = CompletableDeferred(); pdfs.make(ToolboxTalkDocument.of(talk)!!, previewTitle = "Signatures") }
+        rule.onNodeWithTag("fileViewer.loading").assertIsDisplayed()
+        rule.runOnIdle { gate.complete(Unit) }
+        rule.onNodeWithTag("fileViewer.loading").assertDoesNotExist()
+        rule.onNodeWithTag("fileViewer.title").assertTextEquals("Signatures")
     }
 
     /** Made while the app lock covers the app, the viewer waits; open, it stays under the lock (sharing from it covers the app too). */

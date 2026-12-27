@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.tasks
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -59,11 +60,13 @@ class TaskFiltersOfferedTest {
     @After fun reset() = Dispatchers.resetMain()
 
     private class StandIn(private val prunes: Boolean = true) : RulebookEngine {
+        /** These have no answer for now. */
+        val silent = mutableSetOf<String>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { c ->
-            answer(c.function, c.args)?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("no stand-in for ${c.function}")
+            answer(c.function, c.args)?.takeUnless { c.function in silent }?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("no stand-in for ${c.function}")
         }
 
         private fun words(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { it.first to JsonPrimitive(it.second) })
@@ -140,6 +143,8 @@ class TaskFiltersOfferedTest {
     private inner class Rig(test: TestScope, engine: StandIn, val store: Kept) {
         val hub = MutableStateFlow<TaskHubState>(at(loaded = false))
         val reminders = MutableStateFlow<OwnQualificationReminders>(OwnQualificationReminders.None)
+        /** "Try again" on the page. */
+        val asked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         val model = TasksHubViewModel(store, never(), never(), never(), never())
 
         fun at(loaded: Boolean): TaskHubState = TaskHubState.Ready(this@TaskFiltersOfferedTest.board.copy(listsLoaded = loaded), "everyone", TaskSlice(emptyMap(), emptyMap()), tasks)
@@ -152,6 +157,7 @@ class TaskFiltersOfferedTest {
                 TaskEditController(engine, TaskEditControllerTest.FakeEditing(), scope, session, nowMs = { 0L }),
                 LeaveDecisionsController(NoLeave, scope, session) { null },
                 reminders,
+                asked,
             )
             scope.launch(UnconfinedTestDispatcher(test.testScheduler)) { model.ui.collect {} }
             scope.launch(UnconfinedTestDispatcher(test.testScheduler)) { model.reminders.collect {} }
@@ -230,6 +236,45 @@ class TaskFiltersOfferedTest {
         rig.hub.value = rig.at(loaded = true)
         assertEquals(gone, rig.shown().filter!!.filters)
         assertEquals(0, rig.store.written)
+    }
+
+    /**
+     * The tasks are there and the rulebook had no answer for their filters, sort or search when the page opened: Try again has them.
+     * Fails without the cure: only the tasks were asked for again, and the page said "Couldn't load the rules — try again" until sign-out.
+     */
+    @Test fun tryAgainAsksForTheFiltersToo() = runTest(UnconfinedTestDispatcher()) {
+        for (rule in listOf("parseTaskFilters", "parseTaskSort", "taskTabCounts", "TASK_COPY")) {
+            val engine = StandIn().apply { silent += rule }
+            val rig = Rig(this, engine, Kept())
+            assertEquals(rule, TasksHubUi.RulesUnavailable, rig.model.ui.value)
+            rig.asked.emit(Unit)
+            assertEquals("still no answer: $rule", TasksHubUi.RulesUnavailable, rig.model.ui.value)
+            engine.silent.clear()
+            rig.asked.emit(Unit)
+            assertEquals(rule, listOf("t1", "t2"), rig.shown().tasks.map { it.id })
+            // Once they are there, a pull changes nothing the person picked.
+            rig.model.setFilters(TaskFilterSet(priority = "High"))
+            rig.asked.emit(Unit)
+            assertEquals(rule, listOf("t1"), rig.shown().tasks.map { it.id })
+        }
+    }
+
+    /** The same on a job's own Tasks page. */
+    @Test fun tryAgainAsksForTheFiltersOfAJobsTasksToo() = runTest(UnconfinedTestDispatcher()) {
+        for (rule in listOf("parseTaskFilters", "taskTabCounts")) {
+            val engine = StandIn().apply { silent += rule }
+            val asked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val model = JobTasksViewModel(Kept(), never(), never(), never())
+            model.open(
+                session, engine, MutableStateFlow(board), MutableStateFlow(JobTasksState.Ready(board, TaskSlice(emptyMap(), emptyMap()), emptyList(), tasks)), "j1",
+                TaskEditController(engine, TaskEditControllerTest.FakeEditing(), backgroundScope, session, nowMs = { 0L }), asked,
+            )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.ui.collect {} }
+            assertEquals(rule, JobTasksUi.RulesUnavailable, model.ui.value)
+            engine.silent.clear()
+            asked.emit(Unit)
+            assertEquals(rule, listOf("t1", "t2"), (model.ui.value as JobTasksUi.Ready).tasks.map { it.id })
+        }
     }
 
     /** A job's Tasks page keeps its own; and an answer that comes late never goes over what was picked meanwhile. */

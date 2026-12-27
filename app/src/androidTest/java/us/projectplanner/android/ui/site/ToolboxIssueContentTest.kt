@@ -8,13 +8,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -205,6 +210,32 @@ class ToolboxIssueContentTest {
         assertEquals(listOf("U-1", "U-5"), form.chosen)
         rule.onNodeWithTag("toolboxIssue.group.Electrician").assertTextEquals("Clear").performClick()
         assertEquals(emptyList<String>(), form.chosen)
+    }
+
+    /** Known issue #1843, as the lists of #1738: only what is on the screen is drawn, and somebody far down is reached and stays ticked. */
+    @Test fun aLongTradeIsDrawnRowByRow() {
+        val many = (1..150).map { ToolboxPerson("P$it", "Person $it", "Glazier", live = it == 150) }
+        // Somebody given twice does not stop the app.
+        val page = issuePage.copy(people = people.copy(groups = listOf(ToolboxPeopleGroup("Glazier", many + many.first())), eligibleUserIds = many.map { it.userId }))
+        rule.setContent { ToolboxIssueContent(form, PageState.Ready(page), false, actions) }
+        fun assertOnlySomeAreDrawn() {
+            val row = Regex("toolboxIssue\\.person\\.P[0-9]+")
+            val drawn = rule.onAllNodes(SemanticsMatcher("a person's row") { node -> node.config.getOrNull(SemanticsProperties.TestTag)?.let(row::matches) == true }).fetchSemanticsNodes().size
+            assertTrue("$drawn rows are drawn", drawn in 1..60)
+        }
+        reach("toolboxIssue.search").performTextInput("person")
+        reach("toolboxIssue.people.Glazier")
+        rule.onNodeWithTag("toolboxIssue.person.P1").assertIsOff().assertTextEquals("Person 1")
+        assertOnlySomeAreDrawn()
+        reach("toolboxIssue.person.P150").assertIsDisplayed().assertIsOff().assertTextEquals("Person 150", "Live").performClick()
+        rule.onNodeWithTag("toolboxIssue.person.P150").assertIsOn()
+        assertOnlySomeAreDrawn()
+        // Up to the search: its words and the keyboard are still there. Down again: still ticked.
+        reach("toolboxIssue.search").assertTextContains("person", substring = true).assertIsFocused()
+        reach("toolboxIssue.person.P150").assertIsOn()
+        assertEquals(listOf("P150"), form.chosen)
+        reach("toolboxIssue.group.Glazier").assertTextEquals("Select all").performClick()
+        assertEquals(many.map { it.userId }.toSet(), form.chosen.toSet())
     }
 
     @Test fun aChosenPersonIsTakenOffFromTheirName() {

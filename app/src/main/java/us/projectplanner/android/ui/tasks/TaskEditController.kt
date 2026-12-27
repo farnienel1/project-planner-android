@@ -43,6 +43,7 @@ import us.projectplanner.android.rulebook.taskDefaultPriority
 import us.projectplanner.android.rulebook.taskEditStatusOptions
 import us.projectplanner.android.rulebook.taskFieldLimits
 import us.projectplanner.android.rulebook.taskItemsTicked
+import us.projectplanner.android.rulebook.taskPersonOf
 import us.projectplanner.android.rulebook.taskPriorityFilterChoices
 import us.projectplanner.android.rulebook.taskShortDateText
 import us.projectplanner.android.rulebook.taskToggleChecklistItem
@@ -122,8 +123,16 @@ data class TaskFormUi(
     val peopleRead: Boolean = false,
     /** The collection of the job it is on, where it is known: a project and a small work may share an id. */
     val kind: String? = null,
+    /** [TaskBoardState.Ready.personKeys]: a manager may have a row on both lists, and an older task another row of theirs. */
+    val personKeys: Map<String, String> = emptyMap(),
 ) {
     val changed: Boolean get() = draft != opened
+
+    /** Everybody on the task, by [personKeys]. */
+    private val onTask: Set<String> = (draft.managerIds + draft.operativeIds).mapTo(HashSet()) { personKeys.taskPersonOf(it) }
+
+    /** Whether [person] is on the task, under whichever of their rows (`isTaskPersonSelected`; iOS `TaskPeopleRulebook.isSelected`). */
+    internal fun isOn(person: PersonChoice): Boolean = personKeys.taskPersonOf(person.id) in onTask
 
     /** A new task whose people lists may still change ([TaskEditController.peopleCame]). */
     val waitsForPeople: Boolean get() = editingId == null && !peopleRead
@@ -394,6 +403,7 @@ class TaskEditController(
                 managers = found.first,
                 operatives = found.second,
                 peopleRead = read,
+                personKeys = board.personKeys,
             )
         }
     }
@@ -458,6 +468,7 @@ class TaskEditController(
             // One brought back is asked about once more: it may have waited when Android closed the app.
             peopleRead = before == null && board.listsLoaded,
             kind = kind,
+            personKeys = board.personKeys,
         )
     }
 
@@ -468,12 +479,21 @@ class TaskEditController(
         return ids.filterIndexed { at, _ -> answers[at] }.toSet()
     }
 
-    /** The picker's people: `taskAssigneeCandidates` plus anyone already on the task, named by `taskAssigneeDisplay`, with their trade (`staffTradeLabel`). */
+    /**
+     * The picker's people: `taskAssigneeCandidates` plus anyone already on the task, named by `taskAssigneeDisplay`, with their trade
+     * (`staffTradeLabel`). Everybody once (`taskPersonKeys`, §21): somebody on both lists stands under Managers, and a row the task
+     * holds is shown by itself only when its person is not in the list already (iOS `TaskPeopleRulebook.pickerPeople`, `extras`).
+     */
     private suspend fun people(board: TaskBoardState.Ready, draft: TaskDraft): Pair<List<PersonChoice>, List<PersonChoice>>? {
         val candidates = engine.taskAssigneeCandidates(board.managerRows, board.operativeRows, board.roster) ?: return null
-        suspend fun choices(rows: List<JsonObject>, offered: List<String>, picked: List<String>): List<PersonChoice>? {
+        val shown = HashSet<String>()
+        fun List<String>.notShownYet() = filter { shown.add(board.personKeys.taskPersonOf(it)) }
+        val offeredManagers = candidates.managerIds.notShownYet()
+        val offeredOperatives = candidates.operativeIds.notShownYet()
+        val managerIds = offeredManagers + draft.managerIds.notShownYet()
+        val operativeIds = offeredOperatives + draft.operativeIds.notShownYet()
+        suspend fun choices(rows: List<JsonObject>, ids: List<String>): List<PersonChoice>? {
             val byId = rows.associateBy { it.text("id")?.lowercase() }
-            val ids = offered + picked.filter { p -> offered.none { it.equals(p, ignoreCase = true) } }
             val people = ids.map { byId[it.lowercase()] }
             val names = engine.taskAssigneeDisplay(people) ?: return null
             val trades = engine.staffTradeLabels(people.map { it ?: JsonObject(emptyMap()) }) ?: return null
@@ -481,8 +501,8 @@ class TaskEditController(
                 PersonChoice(id, names[i].first, people[i]?.text("email").orEmpty().trim(), trades[i].takeUnless { it == NO_TRADE }.orEmpty())
             }
         }
-        val managers = choices(board.managerRows, candidates.managerIds, draft.managerIds) ?: return null
-        val operatives = choices(board.operativeRows, candidates.operativeIds, draft.operativeIds) ?: return null
+        val managers = choices(board.managerRows, managerIds) ?: return null
+        val operatives = choices(board.operativeRows, operativeIds) ?: return null
         return managers to operatives
     }
 
@@ -494,11 +514,22 @@ class TaskEditController(
 
     fun change(draft: TaskDraft) = edit { it.copy(draft = draft) }
 
-    /** A manager or operative tapped in the picker: on when off, off when on. */
+    /**
+     * A manager or operative tapped in the picker: on when off, off when on, as `toggleTaskPerson` (§21; iOS `TaskPeopleRulebook.toggle`).
+     * Off takes every row of theirs off the task; on adds the row that was tapped.
+     */
     fun togglePerson(manager: Boolean, id: String) = edit { ui ->
         val d = ui.draft
-        fun flip(list: List<String>) = if (list.any { it.equals(id, ignoreCase = true) }) list.filterNot { it.equals(id, ignoreCase = true) } else list + id
-        ui.copy(draft = if (manager) d.copy(managerIds = flip(d.managerIds)) else d.copy(operativeIds = flip(d.operativeIds)))
+        val person = ui.personKeys.taskPersonOf(id)
+        fun List<String>.others() = filterNot { ui.personKeys.taskPersonOf(it) == person }
+        val without = d.copy(managerIds = d.managerIds.others(), operativeIds = d.operativeIds.others())
+        ui.copy(
+            draft = when {
+                without != d -> without
+                manager -> d.copy(managerIds = d.managerIds + id)
+                else -> d.copy(operativeIds = d.operativeIds + id)
+            },
+        )
     }
 
     /** "Add checklist item": an empty line with its own id, up to `checklistMaxItems`. */

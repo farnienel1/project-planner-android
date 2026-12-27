@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
@@ -87,9 +88,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -99,8 +98,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import us.projectplanner.android.data.FileLinkUnreachable
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ComplianceData
 import us.projectplanner.android.data.ComplianceEntryView
@@ -111,10 +108,9 @@ import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.rulebook.ComplianceShareCard
-import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.safeExternalUrl
 import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -126,9 +122,6 @@ import us.projectplanner.android.ui.site.asPage
 import us.projectplanner.android.ui.site.openSafeLink
 import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
-
-/** Why a document could not be opened: no safe link (or no app), no connection (or no answer in time), or no rulebook answer. */
-enum class OpenProblem { CannotOpen, NoConnection, RulesUnavailable }
 
 /**
  * Insurance & accreditations (A47), read only, over [ComplianceData]. "View" asks Storage for the file's link (iOS
@@ -152,15 +145,6 @@ class InsuranceAccreditationsViewModel @Inject constructor(
 
     /** Picked files waiting for Save (`cache/compliance-picks`): their own folder, so no sweep removes a pick while its form is open. */
     fun pickFolder(): File = File(context.cacheDir, "compliance-picks").apply { mkdirs() }
-    private var engine: RulebookEngine? = null
-    private val _link = MutableStateFlow<String?>(null)
-    private val _problem = MutableStateFlow<OpenProblem?>(null)
-
-    /** A link `safeExternalUrl` accepted, waiting to be opened once. */
-    val link: StateFlow<String?> = _link.asStateFlow()
-
-    /** The last "View" problem, shown under the stats as iOS shows its message. */
-    val problem: StateFlow<OpenProblem?> = _problem.asStateFlow()
 
     val state: StateFlow<SiteState<CompliancePage>> = data
         .flatMapLatest { it?.page ?: flowOf(SiteState.Loading) }
@@ -168,7 +152,6 @@ class InsuranceAccreditationsViewModel @Inject constructor(
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        engine = shared.engine
         data.value = ComplianceData(shared.engine, shared.listener, session, viewModelScope)
         val controller = ComplianceController(
             shared.engine, editor, zipper, sharer, session, viewModelScope,
@@ -217,63 +200,9 @@ class InsuranceAccreditationsViewModel @Inject constructor(
         super.onCleared()
     }
 
-    private var viewing: Job? = null
-    private val _opening = MutableStateFlow<String?>(null)
-
-    /** The stored path of the document whose link is being fetched, which can take [LINK_TIMEOUT_MS]: its row says so. */
-    val opening: StateFlow<String?> = _opening.asStateFlow()
-
-    /** Taps while a link is being fetched are ignored. */
+    /** "View" on a document ([ComplianceController.view]). */
     fun view(entry: ComplianceEntryView) {
-        val engine = engine ?: return
-        if (viewing?.isActive == true) return
-        _opening.value = entry.path
-        viewing = viewModelScope.launch {
-            fetchLink(engine, entry)
-            _opening.value = null
-        }
-    }
-
-    private suspend fun fetchLink(engine: RulebookEngine, entry: ComplianceEntryView) {
-        val url = try {
-            withTimeoutOrNull(LINK_TIMEOUT_MS) { files.downloadUrl(entry.path) } ?: run {
-                _problem.value = OpenProblem.NoConnection
-                return
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: FileLinkUnreachable) {
-            _problem.value = OpenProblem.NoConnection
-            return
-        } catch (e: Exception) {
-            null // Missing, or no access: "This file cannot be opened."
-        }
-        val accepted = if (url == null) {
-            null
-        } else {
-            val safe = engine.safeExternalUrl(url)
-            if (safe == null) {
-                _problem.value = OpenProblem.RulesUnavailable
-                return
-            }
-            safe.value
-        }
-        if (accepted == null) {
-            _problem.value = OpenProblem.CannotOpen
-        } else {
-            _problem.value = null
-            _link.value = accepted
-        }
-    }
-
-    private companion object {
-        const val LINK_TIMEOUT_MS = 15_000L
-    }
-
-    /** The link was handed to the phone; [opened] false when no app could open it. */
-    fun linkHandled(opened: Boolean) {
-        _link.value = null
-        if (!opened) _problem.value = OpenProblem.CannotOpen
+        _controller.value?.view(entry, files::downloadUrl)
     }
 }
 
@@ -281,15 +210,12 @@ class InsuranceAccreditationsViewModel @Inject constructor(
 fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel, viewModel: InsuranceAccreditationsViewModel, onBack: () -> Unit) {
     LaunchedEffect(session) { viewModel.open(session, shared) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val link by viewModel.link.collectAsStateWithLifecycle()
-    val problem by viewModel.problem.collectAsStateWithLifecycle()
-    val opening by viewModel.opening.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsStateWithLifecycle()
     val closed = remember { MutableStateFlow(ComplianceUi()) }
     val ui by (controller?.ui ?: closed).collectAsStateWithLifecycle()
     val context = LocalContext.current
     // The link of the document asked for, once it is here: the phone's browser would open over the app lock too.
-    ShareOnceUnlocked(link) { viewModel.linkHandled(openSafeLink(context, it)) }
+    ShareOnceUnlocked(ui.fileLink) { controller?.linkHandled(openSafeLink(context, it)) }
     // A ready zip goes to the share sheet once (iOS `HSDocumentActivityView`).
     ShareOnceUnlocked(ui.zip) { file ->
         shareViewerFile(context, file, "application/zip")
@@ -313,15 +239,10 @@ fun InsuranceAccreditationsScreen(session: Session, shared: SessionDataViewModel
     }
     InsuranceAccreditationsContent(
         state.asPage(),
-        message = when (problem) {
-            OpenProblem.CannotOpen -> stringResource(R.string.compliance_cannot_open)
-            OpenProblem.NoConnection -> stringResource(R.string.compliance_no_connection)
-            OpenProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
-            null -> ui.problem?.let { problemText(it) }
-        },
+        message = ui.problem?.let { problemText(it) },
         onBack = onBack,
         onView = viewModel::view,
-        opening = opening,
+        opening = ui.opening,
         ui = ui,
         actions = ComplianceActionsUi(
             onUpload = { section -> page?.let { controller?.openAdd(section, it.todayKey) } },
@@ -394,6 +315,8 @@ internal fun problemText(problem: ComplianceProblem): String = when (problem) {
     is ComplianceProblem.ZipNotDownloaded -> stringResource(R.string.compliance_zip_not_downloaded, problem.title)
     is ComplianceProblem.ZipCannotOpen -> stringResource(R.string.compliance_zip_cannot_open, problem.title)
     ComplianceProblem.PhotoUnreadable -> stringResource(R.string.upload_photo_unreadable)
+    ComplianceProblem.FileCannotOpen -> stringResource(R.string.compliance_cannot_open)
+    ComplianceProblem.FileNoConnection -> stringResource(R.string.compliance_no_connection)
 }
 
 /** The page's change actions (wave 6 slice 3). The defaults do nothing (read-only tests). */
@@ -418,7 +341,8 @@ class ComplianceActionsUi(
  * iOS `InsuranceAccreditationsView` for one state (tests): subtitle, the three stat chips, the tick line with Download
  * zip and Create share link and the link just made, one block per section with Upload and its rows (tick box, title,
  * issuer · reference · cover, the status in its tone, and the actions menu: View, Edit details, Replace file, Remove), and
- * the active share links with Turn off.
+ * the active share links with Turn off. The links are a read of their own: while the documents were not read ([NotReadCard]) the
+ * links that were stand under that card, where the iPhone has none, as a link can be on and must be there to turn off.
  */
 @Composable
 internal fun InsuranceAccreditationsContent(
@@ -426,12 +350,13 @@ internal fun InsuranceAccreditationsContent(
     message: String?,
     onBack: () -> Unit,
     onView: (ComplianceEntryView) -> Unit,
-    /** The path of the document being fetched to be opened ([InsuranceAccreditationsViewModel.opening]). */
+    /** The path of the document being fetched to be opened ([ComplianceUi.opening]). */
     opening: String? = null,
     ui: ComplianceUi = ComplianceUi(),
     actions: ComplianceActionsUi = ComplianceActionsUi(),
 ) {
     val ready = (state as? PageState.Ready)?.value
+    val unread = (state as? PageState.Ready)?.unread
     PPPage(
         systemBar = true,
         title = ready?.title ?: stringResource(R.string.compliance_title),
@@ -439,11 +364,17 @@ internal fun InsuranceAccreditationsContent(
         onBack = onBack,
         subtitle = ready?.takeIf { it.allowed }?.subtitle,
     ) {
-        stateItems(state, "orgCompliance") { page ->
+        stateItems(state, "orgCompliance", saysUnread = true) { page ->
             if (!page.allowed) {
                 item {
                     Text(page.noAccess, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(20.dp).testTag("orgCompliance.noAccess"))
                 }
+                return@stateItems
+            }
+            if (unread != null) {
+                item { NotReadCard(unread, "orgCompliance") }
+                linksItem(ui, actions)
+                if (ui.links.isNotEmpty()) item { Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { GreyedReason(ui) } }
                 return@stateItems
             }
             item { Stats(page) }
@@ -457,9 +388,14 @@ internal fun InsuranceAccreditationsContent(
                 item(key = "section.${section.key}") { SectionHeader(section, page.labels["upload"].orEmpty(), ui.mayChange) { actions.onUpload(section) } }
                 item(key = "card.${section.key}") { SectionCard(section, page, ui, actions, opening, onView) }
             }
-            if (ui.links.isNotEmpty() || ui.linksProblem != null) item(key = "links") { LinksBlock(ui, actions) }
+            linksItem(ui, actions)
         }
     }
+}
+
+/** The share links that are on, or why they could not be read; nothing while there is neither, as on the iPhone. */
+private fun LazyListScope.linksItem(ui: ComplianceUi, actions: ComplianceActionsUi) {
+    if (ui.links.isNotEmpty() || ui.linksProblem != null) item(key = "links") { LinksBlock(ui, actions) }
 }
 
 /** iOS `shareAndZipBar`: the tick line, Download zip, Create share link, the link just made, and the greyed reason when offline. */
@@ -490,12 +426,18 @@ private fun ShareAndZipBar(page: CompliancePage, ui: ComplianceUi, actions: Comp
             if (ui.zipping || ui.sharing) CircularProgressIndicator(Modifier.size(20.dp).testTag(if (ui.zipping) "orgCompliance.zipping" else "orgCompliance.sharing"), strokeWidth = 2.dp)
         }
         ui.createdLink?.let { CreatedLinkCard(it.url, page.shareCard, busy = ui.sharing, actions) }
-        when {
-            ui.gateUnavailable -> RulesUnavailableRow("orgCompliance.offline", modifier = Modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "orgCompliance.offline")
-            ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
-            ui.zipOffline != null -> Text(ui.zipOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
-            ui.shareOffline != null -> Text(ui.shareOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
-        }
+        GreyedReason(ui)
+    }
+}
+
+/** Why the page's changes are grey: no answer from the rules, or the phone has no connection. Nothing when they are not. */
+@Composable
+private fun GreyedReason(ui: ComplianceUi) {
+    when {
+        ui.gateUnavailable -> RulesUnavailableRow("orgCompliance.offline", modifier = Modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "orgCompliance.offline")
+        ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
+        ui.zipOffline != null -> Text(ui.zipOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
+        ui.shareOffline != null -> Text(ui.shareOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
     }
 }
 

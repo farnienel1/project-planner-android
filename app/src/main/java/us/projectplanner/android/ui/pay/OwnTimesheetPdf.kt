@@ -57,12 +57,14 @@ class OwnTimesheetPdf(private val engine: RulebookEngine, private val fetcher: S
         }
     }
 
-    /** Null when it failed; being cancelled is not a failure. */
+    /** Null when it failed, for want of memory too (many photos on a small phone); being cancelled is not a failure. */
     private suspend fun <T> attempt(block: suspend () -> T): T? = try {
         block()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
+        null
+    } catch (_: OutOfMemoryError) {
         null
     }
 }

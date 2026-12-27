@@ -267,9 +267,11 @@ class PersonLeaveBooker(
         val id = record.text("id")?.trim().orEmpty()
         if (id.isEmpty() || '/' in id) return PersonLeaveBookResult.RulesUnavailable
         val path = "organizations/$org/$HOLIDAY_BOOKINGS/$id"
+        // The record an earlier run of this press removed: Firestore runs the transaction again when its answer was lost.
+        var sent: Removal.Removed? = null
         val result = writer.transaction<Removal>(basis.uid, SyncWriteTrigger.USER_ACTION) {
             // Already gone (removed elsewhere meanwhile): nothing to delete, and nobody is told again.
-            val stored = read(path) ?: return@transaction Removal.Gone
+            val stored = read(path) ?: return@transaction sent ?: Removal.Gone
             val parsed = engine.parseHolidays(listOf(StoredDocument(id, stored)), basis.timeZone) ?: noAnswer()
             val current = parsed.singleOrNull() ?: return@transaction Removal.NotAllowed
             val requester = engine.leaveDecisionRequester(current, basis.roster) ?: noAnswer()
@@ -277,7 +279,7 @@ class PersonLeaveBooker(
             val may = engine.canDecideLeave(basis.viewer, who, basis.roster) ?: noAnswer()
             if (!may) return@transaction Removal.NotAllowed
             delete(path)
-            Removal.Removed(current)
+            Removal.Removed(current).also { sent = it }
         }
         return when (result) {
             is TransactionResult.Committed -> when (val removal = result.value) {

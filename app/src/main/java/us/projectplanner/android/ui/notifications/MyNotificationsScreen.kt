@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
+import us.projectplanner.android.data.offline.OfflineSyncControl
 import us.projectplanner.android.data.push.PushRegistrationStatus
 import us.projectplanner.android.data.push.PushTestResult
 import us.projectplanner.android.data.push.PushTestSender
@@ -104,6 +105,7 @@ class MyNotificationsViewModel @Inject constructor(
     private val writer: OwnAccountWriter,
     private val pushTokens: PushTokenRegistrar,
     private val pushTest: PushTestSender,
+    private val sync: OfflineSyncControl,
 ) : ViewModel() {
     private val pushChecking = MutableStateFlow(false)
     private val pushSaved = MutableStateFlow<Boolean?>(null)
@@ -196,6 +198,7 @@ class MyNotificationsViewModel @Inject constructor(
         viewModelScope.launch {
             toggles.collect { load -> (load as? AccountLoad.Ready)?.let { ready -> editState.update { it.settled(ready.value) } } }
         }
+        viewModelScope.launch { editState.followQueue(sync.entries) }
     }
 
     private var visit: String? = null

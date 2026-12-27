@@ -91,6 +91,14 @@ class HelpContentTest {
         rule.onNodeWithTag("help.row.bookings").assertDoesNotExist()
     }
 
+    /** Known issue #1911: a word taken from the keyboard's suggestions ends in a space, and "Clients " found no topic at all. */
+    @Test fun aWordFromTheKeyboardsSuggestionsFindsItsTopic() {
+        rule.setContent { HelpContent(onBack = {}, onTopic = {}) }
+        rule.onNodeWithTag("help.searchTopics").performTextInput("Clients ")
+        rule.onNodeWithTag("help.row.clients").assertExists()
+        rule.onNodeWithTag("help.row.projects").assertDoesNotExist()
+    }
+
     @Test fun topicShowsItsCardStepsAndTips() {
         rule.setContent { HelpTopicContent(HelpTopic.Clients, onDone = {}) }
         rule.onNodeWithTag("categoryHelp.title").assertTextEquals("Clients")

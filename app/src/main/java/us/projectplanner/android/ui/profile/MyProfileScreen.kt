@@ -63,6 +63,8 @@ import us.projectplanner.android.data.MyProfileFiguresState
 import us.projectplanner.android.data.PhotoOwner
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.offline.OfflineSyncControl
+import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.stateItems
@@ -134,12 +136,15 @@ class MyProfileViewModel internal constructor(
     private val writer: OwnAccountWriter,
     private val rowCopier: LinkedRowCopier,
     photos: ProfilePhotoSaving,
+    /** The person's changes waiting on the phone ([OfflineSyncControl.entries]). */
+    private val waiting: StateFlow<List<OutboxEntry>>,
     /** Save and a photo being sent go on to their end when the page, or its company, is left meanwhile, as the iPhone's do. */
     private val sends: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val turns: OwnSaveTurns = OwnSaveTurns(),
 ) : ViewModel(), SaysWhatFailed {
-    @Inject constructor(config: PlatformConfigRepository, writer: OwnAccountWriter, rowCopier: LinkedRowCopier, photos: ProfilePhotoSaver, turns: OwnSaveTurns) :
-        this({ session, shared, scope -> accountData(session, shared, config, scope) }, writer, rowCopier, photos, turns = turns)
+    @Inject constructor(
+        config: PlatformConfigRepository, writer: OwnAccountWriter, rowCopier: LinkedRowCopier, photos: ProfilePhotoSaver, sync: OfflineSyncControl, turns: OwnSaveTurns,
+    ) : this({ session, shared, scope -> accountData(session, shared, config, scope) }, writer, rowCopier, photos, sync.entries, turns = turns)
 
     private val data = MutableStateFlow<Flow<AccountLoad<MyProfile>>?>(null)
     private var session: Session? = null
@@ -194,6 +199,7 @@ class MyProfileViewModel internal constructor(
             val max = engine.sensitiveValueMax()
             editState.update { it.copy(maxLength = max) }
         }
+        viewModelScope.launch { editState.followQueue(waiting, session.uid) }
     }
 
     /** The photo's Change (iOS `SettingsProfileDetailView`): the person's own photo. */

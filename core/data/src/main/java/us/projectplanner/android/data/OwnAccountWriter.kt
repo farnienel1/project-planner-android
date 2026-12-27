@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -97,8 +98,13 @@ class OwnAccountWriter(
      * iOS's write wait ([FirestoreWriter.DEFAULT_WAIT_MILLIS], `FirestoreWriteAck.defaultTimeoutSeconds`).
      */
     private val queueWaitMillis: Long = FirestoreWriter.DEFAULT_WAIT_MILLIS,
-    /** Where billing details the server confirms late remove their old copies; it outlives the page. */
-    lateScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /** Where billing details the server confirms late remove their old copies, and a late refusal gets its words; it outlives the page. */
+    private val lateScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /**
+     * A change that was said to wait for the server was refused after all: its action id ([PROFILE_ACTION], [TOGGLES_ACTION],
+     * [MY_LIST_ACTION]) and why, null without a rulebook answer. The app says it ([LateRefusals.refusedFor]).
+     */
+    private val lateRefused: (session: Session, actionId: String, why: String?) -> Unit = { _, _, _ -> },
 ) {
     private val taxIds = TaxIdsSave(engine, writer, lateScope)
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
@@ -166,7 +172,7 @@ class OwnAccountWriter(
             writerUserId = session.uid, writerIsAdmin = false,
         ) ?: return OwnSave.RulesUnavailable
         if (split.refused.isNotEmpty()) return OwnSave.Failed(NOT_SENT)
-        return outcome(writer.batch(split.ops(session.uid), session.uid, SyncWriteTrigger.USER_ACTION, onSettledAfterTimeout = { error -> if (error == null) onConfirmedLater() }))
+        return outcome(writer.batch(split.ops(session.uid), session.uid, SyncWriteTrigger.USER_ACTION, onSettledAfterTimeout = answeredLate(session, PROFILE_ACTION, onConfirmedLater)))
     }
 
     /**
@@ -274,6 +280,7 @@ class OwnAccountWriter(
                 trigger = SyncWriteTrigger.USER_ACTION,
                 withMetadata = false,
                 serverTimeFields = serverTime,
+                onSettledAfterTimeout = answeredLate(session, MY_LIST_ACTION, isCreate = true),
                 onSending = onHandedOver,
             ),
         )
@@ -345,9 +352,21 @@ class OwnAccountWriter(
                 uid = session.uid,
                 trigger = SyncWriteTrigger.USER_ACTION,
                 withMetadata = withMetadata,
-                onSettledAfterTimeout = { error -> if (error == null) onConfirmedLater() },
+                onSettledAfterTimeout = answeredLate(session, actionId, onConfirmedLater),
             ),
         )
+    }
+
+    /** The server's answer to a change of [actionId] whose wait had run out, or whose page was left: a refusal has no page to say it. */
+    private fun answeredLate(session: Session, actionId: String, onConfirmed: () -> Unit = {}, isCreate: Boolean = false): (Throwable?) -> Unit = { error ->
+        if (error == null) onConfirmed() else lateScope.launch {
+            val why = when (val refused = writer.outcomeOf(error, isCreate)) {
+                is WriteResult.Refused -> refused.message
+                is WriteResult.Failed -> refused.message
+                else -> null
+            }
+            lateRefused(session, actionId, why)
+        }
     }
 
     /**

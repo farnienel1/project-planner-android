@@ -412,6 +412,33 @@ class JobFormViewModelTest {
         assertNull("nor once it is saved", again.filled())
     }
 
+    /**
+     * As a task's form (known issue #1735): what is typed while the job is being saved would be lost, as the page then closes with
+     * what was on it when Save was pressed. So nothing is taken until the answer. Fails without the cure.
+     */
+    @Test fun nothingIsTypedOverAJobThatIsBeingSaved() = keeps { engine ->
+        val model = opened(engine)
+        model.edit { full }
+        engine.texts["offlineAvailability"] = "onlineOnly"
+        val answers = CompletableDeferred<Unit>().also { engine.slow = it }
+        model.save()
+        runCurrent()
+        assertTrue((model.ui.value as JobFormUi.Ready).busy)
+        model.edit { it.copy(description = "typed while it saves") }
+        model.postcode("N1 1AA")
+        model.locationMode(pin = true)
+        runCurrent()
+        assertEquals(full, model.shown())
+        // No answer for the new job: it is not saved, and the form can be typed in again.
+        answers.complete(Unit)
+        runCurrent()
+        assertFalse(model.closed.value)
+        assertFalse((model.ui.value as JobFormUi.Ready).busy)
+        model.edit { it.copy(description = "typed after") }
+        runCurrent()
+        assertEquals("typed after", model.shown().description)
+    }
+
     @Test fun aKeptJobGoesToNobodyElseAndOneThatCannotBeReadIsDropped() = keeps { engine ->
         val kept = opened(engine).also { it.edit { full } }.filled()!!
         val others = listOf(opened(engine, kept = kept, uid = "u2"), opened(engine, kept = kept, company = "org2"), opened(engine, kept = "not a form"), opened(engine, kept = """{"input":{}}"""))

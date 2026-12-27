@@ -128,10 +128,7 @@ class OpenPages(
         val onPage = mutableListOf<LateReason>()
         scope.launch { hear(model, onPage, isOpen, late) }
         scope.launch {
-            isOpen.distinctUntilChanged().filter { !it }.collect {
-                late(model.unread.first() ?: return@collect)
-                model.failedTold()
-            }
+            isOpen.distinctUntilChanged().filter { !it }.collect { sayUnread(model, onPage, late) }
         }
         // Somebody's access changed, or another company was opened: the page and its model go, the save does not.
         // Undispatched, so that a model that has gone already is heard too.
@@ -149,11 +146,26 @@ class OpenPages(
      * then), and [STILL_SAVING] longer for what is saved apart from it.
      */
     private suspend fun hearAfter(model: SaysWhatFailed, saving: Job?, onPage: MutableList<LateReason>, late: (LateReason) -> Unit) = coroutineScope {
-        model.unread.first()?.let { why -> late(why); model.failedTold() }
+        sayUnread(model, onPage, late)
         val hearing = launch { hear(model, onPage, flowOf(false), late) }
         saving?.join()
         delay(STILL_SAVING)
         hearing.cancel()
+    }
+
+    /**
+     * What [model]'s page left unread. Of two alerts the one under it comes next, once: here when the page had it up
+     * already ([onPage]), else [hear] says it.
+     */
+    private suspend fun sayUnread(model: SaysWhatFailed, onPage: List<LateReason>, late: (LateReason) -> Unit) {
+        val told = mutableListOf<LateReason>()
+        while (true) {
+            val why = model.unread.first() ?: return
+            if (told.isNotEmpty() && (why in told || why !in onPage)) return
+            told += why
+            late(why)
+            model.failedTold()
+        }
     }
 
     private suspend fun hear(model: SaysWhatFailed, onPage: MutableList<LateReason>, isOpen: Flow<Boolean>, late: (LateReason) -> Unit) =

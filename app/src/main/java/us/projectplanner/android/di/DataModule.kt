@@ -201,6 +201,7 @@ import us.projectplanner.android.data.replaceFollowUps
 import us.projectplanner.android.data.FirestoreSubcontractorBookingReads
 import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.LateBookingRefusals
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.ReplaceQuestions
 import us.projectplanner.android.data.offline.OutboxSync
@@ -814,7 +815,16 @@ object DataModule {
         writer: FirestoreWriter,
         store: OutboxStore,
         connectivity: Connectivity,
-    ): OwnAccountWriter = OwnAccountWriter(engine, writer, store, connectivity.isOnline)
+        lateRefusals: LateRefusals,
+        @ApplicationContext context: Context,
+    ): OwnAccountWriter = OwnAccountWriter(
+        engine, writer, store, connectivity.isOnline,
+        // The page may be closed by then: "Change not saved" over the app, under the change's name on the sync list.
+        lateRefused = { session, change, why ->
+            val about = ownChangeTitle(change)?.let { context.getString(it) }
+            lateRefusals.refusedFor(session, if (why == null) LateReason.NoRules(about) else LateReason.Words(why, about))
+        },
+    )
 
     /**
      * Edits and deletes existing bookings (wave 3 slice 3B; parity A26, A29, A32, A33): rulebook permission, builders
