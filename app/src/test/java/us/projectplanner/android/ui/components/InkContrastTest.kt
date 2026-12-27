@@ -194,6 +194,9 @@ class InkContrastTest {
         Triple("Materials' green words on a card", { MaterialsTheme.SuccessText }, { PPInk.Card }),
         Triple("muted words on the grouped grey", { RevampColors.Muted }, { if (PPAppearance.isDark) Color.Black else Color(0xFFF2F2F7) }),
         Triple("muted words on the works canvas", { RevampColors.Muted }, { RevampColors.Canvas }),
+        Triple("Home's Soon badge", { PPInk.AmberText }, { over(PPFamily.Trade.bottom.copy(alpha = 0.14f), PPInk.SlateTint) }),
+        Triple("a sent quote's label", { PPInk.BlueText }, { over(PPFamily.Plan.top.copy(alpha = 0.16f), PPInk.Card) }),
+        Triple("a sent order's label", { PPInk.GreenText }, { over(PPFamily.Sites.top.copy(alpha = 0.16f), PPInk.Card) }),
         Triple("a quick day choice", { PPInk.BlueText }, { PPInk.BlueTint }),
     )
 

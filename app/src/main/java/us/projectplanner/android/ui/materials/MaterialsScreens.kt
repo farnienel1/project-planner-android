@@ -606,7 +606,7 @@ private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(if (send.isQuote) R.string.materials_history_quote else R.string.materials_history_order),
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold, color = family.bottom,
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (send.isQuote) PPInk.BlueText else PPInk.GreenText,
                         modifier = Modifier.clip(CircleShape).background(family.top.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 3.dp).testTag("materialsHistory.send.${send.id}.kind"),
                     )
                     Spacer(Modifier.weight(1f))
