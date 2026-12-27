@@ -352,7 +352,7 @@ class WholesalerEditorController(
                     _alert.value = when (late) {
                         is WholesalerSave.Failed -> WholesalerAlert.SaveFailed(late.message, firm)
                         is WholesalerSave.OnlineOnly -> WholesalerAlert.SaveFailed(late.message, firm)
-                        is WholesalerSave.Incomplete -> WholesalerAlert.Incomplete(late.message)
+                        is WholesalerSave.Incomplete -> WholesalerAlert.SaveFailed(late.message, firm)
                         // The sheet is closed, so there is nothing to repeat: the words with OK only.
                         else -> WholesalerAlert.RulesUnavailable(retry = null)
                     }
@@ -361,7 +361,8 @@ class WholesalerEditorController(
             WholesalerSave.Saved, WholesalerSave.NothingToSave, WholesalerSave.PendingSync -> if (sheet == mine) close()
             // Try again only on the sheet that saved: closed, there is nothing to repeat.
             WholesalerSave.RulesUnavailable -> _alert.value = WholesalerAlert.RulesUnavailable(retry = if (sheet == mine) ::save else null)
-            is WholesalerSave.Incomplete -> _alert.value = WholesalerAlert.Incomplete(result.message)
+            is WholesalerSave.Incomplete ->
+                _alert.value = if (sheet == mine) WholesalerAlert.Incomplete(result.message) else WholesalerAlert.SaveFailed(result.message, firm)
             is WholesalerSave.OnlineOnly -> _alert.value = WholesalerAlert.SaveFailed(result.message, firm.takeIf { sheet != mine })
             is WholesalerSave.Failed -> _alert.value = WholesalerAlert.SaveFailed(result.message, firm.takeIf { sheet != mine })
         }

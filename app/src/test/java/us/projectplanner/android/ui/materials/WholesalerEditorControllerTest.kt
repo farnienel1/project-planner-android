@@ -401,6 +401,22 @@ class WholesalerEditorControllerTest {
         assertNull(c.editor.value)
     }
 
+    /** A contact refused once the sheet has closed: over the page the firm is named, as for every other late refusal. */
+    @Test fun aContactRefusedAfterTheSheetWasClosedNamesTheFirm() = runTest(UnconfinedTestDispatcher()) {
+        val refused = WholesalerSave.Incomplete(CONTACT_REQUIRED, "C2")
+        for (waits in listOf(false, true)) {
+            val slow = CompletableDeferred<WholesalerSave>()
+            val editing = FakeEditing().apply { if (waits) answers += WholesalerSave.WaitingForServer(ServerConfirmation { slow.await() }) else hold = slow }
+            val c = controller(editing)
+            c.openEdit(bolt)
+            c.save()
+            c.cancel()
+            slow.complete(refused)
+            assertEquals("waits: $waits", WholesalerAlert.SaveFailed(CONTACT_REQUIRED, "Bolt Trade"), c.alert.value)
+            assertNull(c.editor.value)
+        }
+    }
+
     /** Known issue #1341: Save or Delete, then Back, and only then the answer. The alert of a page left before its OK is said too. */
     @Test fun aFirmNotSavedOrDeletedAfterThePageWasLeftIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
         val editing = FakeEditing()
