@@ -314,8 +314,8 @@ sealed interface AddUserResult {
     data class FormerPerson(val offer: FormerPersonOffer) : AddUserResult
     /** Refused before anything was written. [rateField]: the message belongs under the rate field too. */
     data class Refused(val message: String, val rateField: Boolean = false) : AddUserResult
-    /** A write failed. [partly]: something was already written (the invitation exists). */
-    data class Failed(val message: String, val partly: Boolean) : AddUserResult
+    /** The save of the person failed: nobody was added. */
+    data class Failed(val message: String) : AddUserResult
     /**
      * A ghost that may or may not have been added: the server's answer was lost. [message] says that pressing again is safe.
      * [later] waits for the answer that is still to come, null when it says nothing new.
@@ -563,17 +563,17 @@ class UserAdder(
         // From here to the end whatever becomes of the page, or of the company it was opened in: a person half added, or their old
         // records left unlinked, would be told nowhere.
         return withContext(NonCancellable) {
-            failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)?.let { return@withContext it }
+            failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION))?.let { return@withContext it }
             // From here the person is added: a failed pay or tax write is reported with the success, never instead of it,
             // and the set-up email is still sent.
             val notSaved = mutableListOf<String>()
             if (payPath != null) {
                 val op = BatchWrite.SetDocument(payPath, payFields!!.value!!, withMetadata = true, merge = true)
-                notSaved += listOfNotNull(notSavedNote(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), PAY_NOT_SAVED_NOTE))
+                notSaved += listOfNotNull(notSavedNote(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), PAY_NOT_SAVED_NOTE, PAY_UNCONFIRMED_NOTE))
             }
             if (tax != null) {
                 val result = writer.setDocument(tax.first, tax.second, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
-                notSaved += listOfNotNull(notSavedNote(result, TAX_IDS_NOT_SAVED_NOTE))
+                notSaved += listOfNotNull(notSavedNote(result, TAX_IDS_NOT_SAVED_NOTE, TAX_IDS_UNCONFIRMED_NOTE))
             }
             val notLinked = linking?.let { link(session, userId, it) }
 
@@ -590,7 +590,7 @@ class UserAdder(
                     "email" to JsonPrimitive(emailLower),
                 )))
             }
-            AddUserResult.Created(emailProblem, notSaved.distinct().joinToString(" ").ifEmpty { null }, if (emailProblem == null) null else setupEmail, notLinked)
+            AddUserResult.Created(emailProblem, notSaved.joinToString(" ").ifEmpty { null }, if (emailProblem == null) null else setupEmail, notLinked)
         }
     }
 
@@ -752,7 +752,7 @@ class UserAdder(
             BatchWrite.SetDocument(plan.invitationPath, plan.invitation, withMetadata = false, serverTimeFields = listOf(CREATED_AT)),
             BatchWrite.SetDocument(plan.claimPath, plan.claim, withMetadata = false),
         )
-        return when (val failed = failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)) {
+        return when (val failed = failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION))) {
             null -> {
                 val unsent = UnsentInvite(organizationId, emailLower, invitationId, session.uid)
                 AppAccessResult.Given(emailLower, this.email.send(unsent), unsent)
@@ -799,7 +799,7 @@ class UserAdder(
         // It is followed to its answer also when the company was left meanwhile: the app says then what the page cannot.
         val answer = when (val save = withContext(NonCancellable) { records.save(record) { rest.finish(it) } }) {
             NewRecordSave.RulesUnavailable -> return rules
-            NewRecordSave.NotAllowed -> return AddUserResult.Failed(NOT_ALLOWED_MESSAGE, partly = false)
+            NewRecordSave.NotAllowed -> return AddUserResult.Failed(NOT_ALLOWED_MESSAGE)
             is NewRecordSave.Answer -> save
         }
         if (answer.outcome == NewRecordOutcome.UNKNOWN) {
@@ -814,7 +814,7 @@ class UserAdder(
      * what an earlier press asked for and this one left out (a trade cleared), still stored.
      */
     private suspend fun ghostResult(answer: NewRecordSave.Answer, rest: GhostRest, asked: JsonObject): AddUserResult {
-        if (!answer.saved) return AddUserResult.Failed(GHOST_NOT_ADDED_MESSAGE, partly = false)
+        if (!answer.saved) return AddUserResult.Failed(GHOST_NOT_ADDED_MESSAGE)
         val notSaved = withContext(NonCancellable) { rest.finish(answer) }
         val otherLists = asked.any { (field, value) -> value !is JsonPrimitive && answer.stored?.get(field) != value }
         val leftOut = (rest.asked - asked.keys).any { field -> answer.stored?.get(field).let { it != null && it !is JsonNull } }
@@ -851,7 +851,7 @@ class UserAdder(
             if (wanted != null && (wanted != tried || saved.kept && problem != null)) {
                 tried = wanted
                 val result = writer.setDocument(wanted.path, wanted.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = wanted.serverTimeFields)
-                problem = notSavedNote(result, PAY_NOT_SAVED_NOTE)
+                problem = notSavedNote(result, PAY_NOT_SAVED_NOTE, PAY_UNCONFIRMED_NOTE)
             }
             if (!told) {
                 told = true
@@ -927,21 +927,21 @@ class UserAdder(
     private suspend fun answer(rows: Flow<PlannedRows>): PlannedRows? =
         withTimeoutOrNull(readWaitMillis) { rows.first { !it.fromCache || it.failedSources > 0 } }
 
-    /** What is said of a later step of somebody who is added: null when it was saved, [refused] when it was not. */
-    private fun notSavedNote(result: WriteResult, refused: String): String? = when (result) {
+    /** What is said of a later step of somebody who is added: null when it was saved, [refused] when it was not, [unconfirmed] when no answer came. */
+    private fun notSavedNote(result: WriteResult, refused: String, unconfirmed: String): String? = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite -> null
-        WriteResult.PendingSync -> DETAILS_UNCONFIRMED_NOTE
+        WriteResult.PendingSync -> unconfirmed
         else -> refused
     }
 
-    private fun failure(result: WriteResult, partly: Boolean): AddUserResult? = when (result) {
+    private fun failure(result: WriteResult): AddUserResult? = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite -> null
         // Online only: a write left waiting for the server did not reach it.
-        WriteResult.PendingSync -> AddUserResult.Failed(NOT_CONFIRMED_MESSAGE, partly)
-        WriteResult.RulesUnavailable -> if (partly) AddUserResult.Failed(RULES_MESSAGE, true) else AddUserResult.RulesUnavailable
-        WriteResult.NotAllowed -> AddUserResult.Failed(NOT_ALLOWED_MESSAGE, partly)
-        is WriteResult.Refused -> AddUserResult.Failed(result.message, partly)
-        is WriteResult.Failed -> AddUserResult.Failed(result.message, partly)
+        WriteResult.PendingSync -> AddUserResult.Failed(NOT_CONFIRMED_MESSAGE)
+        WriteResult.RulesUnavailable -> AddUserResult.RulesUnavailable
+        WriteResult.NotAllowed -> AddUserResult.Failed(NOT_ALLOWED_MESSAGE)
+        is WriteResult.Refused -> AddUserResult.Failed(result.message)
+        is WriteResult.Failed -> AddUserResult.Failed(result.message)
     }
 
     companion object {
@@ -983,8 +983,9 @@ class UserAdder(
         const val PAY_NOT_SAVED_NOTE = "Their pay details (PAYE or self-employed, and the rate) were not saved. Open their profile and set them."
         /** The website's words (`INVITE_TAX_IDS_NOT_SAVED_NOTE`). */
         const val TAX_IDS_NOT_SAVED_NOTE = "Their VAT and UTR numbers were not saved. Open their profile and add them."
-        /** The same for either when no answer came: the save may still arrive. */
-        const val DETAILS_UNCONFIRMED_NOTE = "The connection dropped before all their details were confirmed. Check their pay and VAT and UTR numbers in their profile."
+        /** The app's own words, when no answer came: the save may still arrive. */
+        const val PAY_UNCONFIRMED_NOTE = "The connection dropped before their pay details were confirmed. Check them in their profile."
+        const val TAX_IDS_UNCONFIRMED_NOTE = "The connection dropped before their VAT and UTR numbers were confirmed. Check them in their profile."
         const val NOT_ALLOWED_MESSAGE = "You don't have permission to add this person."
         const val RULES_MESSAGE = "Couldn't load the rules — try again"
 

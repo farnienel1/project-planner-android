@@ -500,7 +500,7 @@ private fun SeverityRow(title: String, detail: String, dot: Color, text: Color, 
 
 /**
  * iOS `excludedUsersPreview`: the excluded people the page knows, someone who has left included, each with a remove
- * button; "No users excluded" when none is known. An id nobody on the list has is only in the full list ("Removed user").
+ * button; "No users excluded" when none is known, and "Not loaded yet" while not everybody was read. An id nobody on the list has is only in the full list ("Removed user").
  */
 @Composable
 private fun ExcludedPreview(d: WarningsDraft, people: AccountLoad<List<ExcludablePerson>>, enabled: Boolean, actions: OrgEditActions, tag: String) {

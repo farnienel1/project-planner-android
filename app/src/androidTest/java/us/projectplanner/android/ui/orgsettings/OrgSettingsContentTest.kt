@@ -535,7 +535,10 @@ class OrgSettingsContentTest {
         rule.setContent {
             OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = people)
         }
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.manageExcluded"))
+        rule.onNodeWithTag("orgSettings.warnings.manageExcluded").performClick()
         rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.openFullExclusionList"))
+        rule.onNodeWithTag("orgSettings.warnings.noneExcluded").assertTextEquals("Not loaded yet")
         rule.onNodeWithTag("orgSettings.warnings.openFullExclusionList").performClick()
         rule.onAllNodesWithText("Not loaded yet", useUnmergedTree = true).assertCountEquals(warningsBase.warnings!!.excluded.size)
         rule.onNodeWithText("Removed user", useUnmergedTree = true).assertDoesNotExist()

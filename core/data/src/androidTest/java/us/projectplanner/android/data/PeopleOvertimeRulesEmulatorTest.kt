@@ -284,7 +284,7 @@ class PeopleOvertimeRulesEmulatorTest {
             val invite = newInvite("$user@example.test", "operative", listOf(pip.uid))
             assertEquals(AddUserResult.Refused(UserAdder.NOT_ALLOWED_MESSAGE), adder().invite(session, context, invite, nameConfirmed = true))
             val out = adder(user, id("invitation")).invite(session, context.copy(canManageOperatives = true), invite, nameConfirmed = true)
-            assertTrue("$out", out is AddUserResult.Failed && !out.partly)
+            assertTrue("$out", out is AddUserResult.Failed)
             assertFalse(onRoster(user))
             assertNull(stored("organizations/${session.organizationId}/userEmails/$user@example.test"))
         }
