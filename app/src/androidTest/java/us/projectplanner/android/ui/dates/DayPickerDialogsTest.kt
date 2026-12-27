@@ -170,6 +170,38 @@ class DayPickerDialogsTest {
         assertEquals("moved on by itself, not picked", emptyList<String>(), events)
     }
 
+    /** Two days tapped quickly: the first one's late answer does not take the calendar back to it. */
+    @Test fun dateOverviewsCalendarStaysOnTheDayTappedLast() {
+        var day by mutableStateOf("2026-12-12")
+        val bounds = DayPickerBounds("2026-12-12", "2025-12-12", "2027-12-12")
+        rule.setContent { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = {}, dayKey = day) } }
+        rule.waitForDayGrid("December 2026")
+        rule.onNode(decemberDay(15)).performClick()
+        rule.onNode(decemberDay(17)).performClick()
+        listOf("2026-12-15", "2026-12-17").forEach { answer ->
+            rule.runOnIdle { day = answer }
+            rule.waitForIdle()
+            rule.onNode(decemberDay(17) and isSelected()).assertExists()
+        }
+        // Answered: from here on a day that moves on by itself is followed again.
+        rule.runOnIdle { day = "2026-12-18" }
+        rule.waitForIdle()
+        rule.onNode(decemberDay(18) and isSelected()).assertExists()
+    }
+
+    /** My Schedule's page moved on to the new day under the open picker: yesterday can be tapped again. */
+    @Test fun chooseADayFollowsThePagesDay() {
+        var day by mutableStateOf("2026-12-08")
+        rule.setContent { WithOrgCalendar(calendar) { ChooseDayDialog(day, onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) } }
+        rule.waitForDayGrid("December 2026")
+        rule.runOnIdle { day = "2026-12-09" }
+        rule.waitForIdle()
+        rule.onNode(decemberDay(9) and isSelected()).assertExists()
+        rule.onNode(decemberDay(8)).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("picked:${PickedDay.utcMillis("2026-12-08")}", "dismiss"), events)
+    }
+
     @Test fun atTwiceTheFontSizeTheCalendarsDaysCanStillBeReachedAndPicked() {
         val bounds = DayPickerBounds("2026-12-12", "2026-12-10", "2026-12-14")
         rule.setContent { SmallPhoneLargeFont { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }) } } }
