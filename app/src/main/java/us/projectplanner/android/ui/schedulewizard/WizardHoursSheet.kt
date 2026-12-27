@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.schedulewizard
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -193,6 +195,9 @@ class WizardHoursSheet(
     )
     private var done = false
 
+    /** The sheet's figures and its ear for [asked], until it closes ([finish]). A save on its way is [scope]'s, and goes on. */
+    private val whileOpen = CoroutineScope(scope.coroutineContext + Job(scope.coroutineContext[Job]))
+
     val ui: StateFlow<BookingEditorUi> = combine(load, inputs) { l, i -> l to i }
         .mapLatest { (l, i) ->
             when (l) {
@@ -209,12 +214,12 @@ class WizardHoursSheet(
             }
         }
         .startedAgain(asked) { it.rulesUnavailable }
-        .stateIn(scope, SharingStarted.Eagerly, base)
+        .stateIn(whileOpen, SharingStarted.Eagerly, base)
 
     init {
-        scope.launch {
+        whileOpen.launch {
             open()
-            asked?.collect { if (load.value == Load.Failed && !done) open() }
+            asked?.collect { if (load.value == Load.Failed) open() }
         }
     }
 
@@ -477,6 +482,7 @@ class WizardHoursSheet(
     private fun finish(choice: ScheduleHoursChoice?) {
         if (done) return
         done = true
+        whileOpen.cancel()
         onDone(choice)
     }
 
