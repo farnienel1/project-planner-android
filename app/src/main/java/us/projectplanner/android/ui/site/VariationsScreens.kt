@@ -393,7 +393,7 @@ internal fun VariationsListContent(
 ) = Column(Modifier.fillMaxSize()) {
     Box(Modifier.weight(1f)) { VariationsListPage(state, filter, onFilter, onBack, onOpen, export, onExport, onTracker) }
     // iOS: "Add variation" stays at the foot of the list for everyone who may see the page (`WorkAccess.canAccessVariations`).
-    (state as? PageState.Ready)?.value?.takeIf { it.allowed }?.let { AddVariationBar(VariationEditorController.canAdd(it), onAdd) }
+    (state as? PageState.Ready)?.value?.takeIf { it.allowed }?.let { AddVariationBar(VariationEditorController.canAdd(it), it.trackerUnread, onAdd) }
 }
 
 @Composable

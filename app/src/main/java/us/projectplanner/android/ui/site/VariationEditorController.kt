@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.VariationEvidenceFile
@@ -187,9 +188,11 @@ data class VariationEditorUi(
     val editingId: String?,
     /** The job's name: as a new variation stores it ([VariationsPage.jobStoredName]), or as the one being edited has it. */
     val jobName: String,
-    /** The number shown and saved: typed, else the next one; null while the rulebook has not answered. */
+    /** The number shown and saved: typed, else the next one; null while the rulebook has not answered, or with [trackerUnread]. */
     val number: String?,
     val numberNote: VariationNumberNote,
+    /** A new one, and the job's tracker was not read ([VariationsPage.trackerUnread]): its next number is not known, and Save is off. */
+    val trackerUnread: NotRead? = null,
     val heading: String = "",
     val description: String = "",
     /** Lines as the rulebook's builders made them, or as `variationSaveRow` read them while nobody touched them. */
@@ -241,7 +244,7 @@ data class VariationEditorUi(
     val focus: VariationEditorField? = null,
 ) {
     /** iOS `canSave` (a heading, nothing on its way), online, with a number and the person's name to save. */
-    val canSave: Boolean get() = heading.isNotBlank() && !busy && !checkingFiles && blocked == null && !noName && !rulesUnavailable && number != null
+    val canSave: Boolean get() = heading.isNotBlank() && !busy && !checkingFiles && blocked == null && !noName && !rulesUnavailable && number != null && trackerUnread == null
 
     /** iOS `tradeChips`: the typed ones and the first five of the list, six at most. */
     val tradeChips: List<String> get() = trades.take(minOf(typedTrades + 5, 6))
@@ -565,8 +568,10 @@ class VariationEditorController(
         val page = page ?: return
         working?.cancel()
         working = scope.launch {
+            val unread = page.trackerUnread.takeIf { ui.editingId == null }
             val number = when {
                 ui.editingId != null -> ui.number
+                unread != null -> typedNumber
                 else -> typedNumber ?: engine.nextVariationNumber(others(page), page.numberPrefix, page.numberPadding)
             }
             val figures = figures(ui, page.currency)
@@ -580,7 +585,8 @@ class VariationEditorController(
                         page.trackerEnabled -> VariationNumberNote.NEXT_IN_TRACKER
                         else -> VariationNumberNote.NEXT
                     },
-                    rulesUnavailable = now.rulesUnavailable || number == null,
+                    trackerUnread = unread,
+                    rulesUnavailable = now.rulesUnavailable || (number == null && unread == null),
                     figures = figures,
                 )
             }
@@ -1115,7 +1121,7 @@ class VariationEditorController(
         val page = page ?: return
         if (!ui.canSave) return
         val base = opened
-        if (ui.editingId != null && base == null) return
+        if (ui.editingId != null && base == null || ui.editingId == null && page.trackerUnread != null) return
         _editor.value = ui.copy(busy = true, error = null)
         val mine = sheet
         val id = addingId
@@ -1239,8 +1245,9 @@ class VariationEditorController(
 
         /**
          * A new variation is saved with its job's name, whatever the rulebook answers ([VariationsPage.jobStoredName]).
-         * Without an answer to store (the job's own row is not loaded) Add stays off.
+         * Without an answer to store (the job's own row is not loaded) Add stays off, and so it does until the job's tracker,
+         * which numbers it, was read.
          */
-        fun canAdd(page: VariationsPage): Boolean = page.allowed && page.jobStoredName != null
+        fun canAdd(page: VariationsPage): Boolean = page.allowed && page.jobStoredName != null && page.trackerUnread == null
     }
 }

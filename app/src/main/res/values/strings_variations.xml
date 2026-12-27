@@ -97,6 +97,8 @@
     <!-- Add, edit and status (A52, iOS VariationEditorSheet, VariationDetailView, VariationsListView). -->
     <string name="variations_add">Add variation</string>
     <string name="variations_add_no_name">A variation can\'t be added yet: this job\'s details have not loaded.</string>
+    <!-- Web's words (trackerReads.ts VARIATION_TRACKER_NOT_LOADED): the job's tracker settings were not read, so the next number is not known. -->
+    <string name="variations_tracker_not_loaded">Variation numbering settings did not load. Check the connection and reload before adding variations.</string>
     <string name="variation_edit">Edit</string>
     <string name="variation_status_of">Status of %1$s</string>
     <string name="variation_status_who">An admin, or a manager assigned to this job, can mark it submitted or closed.</string>

@@ -53,7 +53,7 @@ data class PlannedRows(
      * What the security rules refused and a list may do without (`PlannedQuery.Where.skipRefused`): the ids, or the field
      * of a read that has none. Empty for every other read, so nothing signed or paid from is ever missing a person quietly
      * (the rulebook's own exceptions, both `bookingQueryPlan`'s, where refused is none: an operative's days from when they were
-     * a manager, and a login from before in another company).
+     * a manager, and a login from before in another company; and a person's own sheets and claims under their other ids).
      */
     val skipped: List<String> = emptyList(),
     /**
