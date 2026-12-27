@@ -56,11 +56,18 @@ private fun SemanticsNode.spokenName(): String =
  * field named by nothing but what is typed in it has no name.
  */
 fun SemanticsNodeInteractionsProvider.assertEveryControlIsNamed() {
-    val controls = onAllNodes(hasClickAction() or hasSetTextAction() or isToggleable() or isSelectable()).fetchSemanticsNodes()
-    val unnamed = controls.filter { it.spokenName().isEmpty() }
-    assertTrue("controls with no name: ${unnamed.map { it.config }}", unnamed.isEmpty())
-    val twice = controls.filter { it.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty() }.groupingBy { it.spokenName() }.eachCount().filterValues { it > 1 }
-    assertTrue("pictures with the same name: $twice", twice.isEmpty())
+    val faults = badlyNamed(onAllNodes(aControl()).fetchSemanticsNodes())
+    assertTrue(faults.joinToString("\n"), faults.isEmpty())
+}
+
+/** What a finger or TalkBack can use: a button, a row, a switch, a day, a field. */
+fun aControl(): SemanticsMatcher = hasClickAction() or hasSetTextAction() or isToggleable() or isSelectable()
+
+/** What [assertEveryControlIsNamed] says of [controls], the merged nodes of one window: one line for each fault. */
+fun badlyNamed(controls: List<SemanticsNode>): List<String> {
+    val unnamed = controls.filter { it.spokenName().isEmpty() }.map { "a control with no name: ${it.config}" }
+    val twice = controls.filter { it.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty() }.groupingBy { it.spokenName() }.eachCount().filter { it.key.isNotEmpty() && it.value > 1 }
+    return unnamed + twice.map { (name, times) -> "$times pictures with the same name: $name" }
 }
 
 /** A title that TalkBack says is a heading, and can jump to. */
