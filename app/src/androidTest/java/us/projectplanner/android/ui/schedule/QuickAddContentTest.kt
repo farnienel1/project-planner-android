@@ -24,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.PersonDayHoursLine
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsDrawnAt
@@ -89,8 +90,7 @@ class QuickAddContentTest {
         shortfall = "Short of a full Saturday (07:30–13:00)" to "1.5h",
         showNotes = false,
         check = QuickAddCheck(
-            rows = listOf(WizardConflictRow("p1|2026-12-19", "p1", "Ann Ay", "Sat 19 Dec", "Already booked · 08:00–12:00 · C2 Two", null, replaceOffered = true, resolved = false)),
-            decisions = emptyMap(),
+            rows = listOf(WizardConflictRow("p1|2026-12-19", "p1", "Ann Ay", "Sat 19 Dec", "Already booked · 08:00–12:00 · C2 Two", null, replaceOffered = true, resolved = false, clashBookingIds = listOf("B-9"))),
             heading = "Some selected days clash. Tick to confirm, or ✕ to drop that day.",
             replaceLabel = "Replace",
             replaceHelp = "Replace the existing booking with this one",
@@ -152,7 +152,7 @@ class QuickAddContentTest {
     }
 
     @Test fun aSaturdayShowsCustomTimesTheShortfallAndTheRowToDecide() {
-        val decided = mutableListOf<Pair<String, String>>()
+        val decided = mutableListOf<Pair<String, BookingConflictAnswer>>()
         rule.setContent { QuickAddContent(saturday, QuickAddActions(onDecide = { id, d -> decided += id to d })) }
         rule.onNodeWithText("Saturday 19 Dec").assertIsDisplayed()
         rule.onNodeWithTag("scheduleQuickAdd.custom").assertIsSelected()
@@ -164,6 +164,8 @@ class QuickAddContentTest {
         rule.onNodeWithTag("scheduleQuickAdd.notes").assertDoesNotExist()
         rule.onNodeWithTag("scheduleQuickAdd.conflicts").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Already booked · 08:00–12:00 · C2 Two").assertExists()
+        rule.onNodeWithTag("checkDays.row.p1|2026-12-19.confirm").performScrollTo().performClick()
+        assertEquals(listOf("p1|2026-12-19" to BookingConflictAnswer("confirm", listOf("B-9"))), decided)
     }
 
     @Test fun aTimeIsPickedFromTheMenu() {

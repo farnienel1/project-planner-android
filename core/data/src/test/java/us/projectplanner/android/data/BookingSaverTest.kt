@@ -41,6 +41,7 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.rulebook.ReplaceSignedQuestion
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 
@@ -170,7 +171,9 @@ class BookingSaverTest {
                 otMultiplierOverride = (o["otMultiplierOverride"] as? JsonPrimitive)?.doubleOrNull,
             )
         }
-        val decisions = c.getValue("decisions").jsonObject.mapValues { it.value.jsonPrimitive.content }
+        val decisions = c.getValue("decisions").jsonObject.mapValues { (_, given) ->
+            BookingConflictAnswer(given.jsonObject.text("value")!!, given.jsonObject.getValue("bookingIds").jsonArray.map { it.jsonPrimitive.content })
+        }
         return BookingSaveInput(requests, existing, decisions, booker, notices = if (notify) noticeContext else null)
     }
 
@@ -710,6 +713,34 @@ class BookingSaverTest {
         assertTrue(sink.written.isEmpty())
         assertTrue(store.entries.value.isEmpty())
         assertFalse(outcome.clearsSelection)
+    }
+
+    /** §5, 1.200.1 (P964): B-8 came in after ✓ or Replace was given for B-9. Nothing is booked over it, nothing is removed, and the page gets the row back. */
+    @Test fun aBookingThatCameInAfterTheAnswerIsAskedAbout() = runTest {
+        for (case in listOf("CONFIRMED_THEN_ANOTHER", "REPLACED_THEN_ANOTHER")) {
+            val (saver, store) = saver(engine())
+            val outcome = saver.save(session, input(case)).outcome as BookingSaveOutcome.NotReady
+            assertEquals(listOf("B-9", "B-8") to null, outcome.plan.rows.single().let { it.clashBookingIds to it.decision })
+            assertEquals(listOf("r1"), outcome.plan.unresolvedRequestIds)
+            assertTrue(sink.written.isEmpty() && store.entries.value.isEmpty())
+        }
+    }
+
+    /** The answers stay after a refused day (§37): the day the page has saved is no question, and the refused one keeps its own. */
+    @Test fun aDayThePageHasSavedIsNoQuestionWhenTheAnswersStay() = runTest {
+        val monday = input("TWO_PEOPLE").requests.first()
+        val (saver, _) = saver(engine())
+        val plan = saver.plan(
+            input("CLASH_TWO").copy(
+                requests = listOf(monday, monday.copy(requestId = "r3", dayKey = "2026-12-15")),
+                existing = listOf(annsBooking(), input("CLASH_TWO").existing.first().copy(id = "B-5", dayKey = "2026-12-15")),
+                decisions = mapOf("r1" to BookingConflictAnswer("replace", listOf("B-9")), "r3" to BookingConflictAnswer("replace", listOf("B-5"))),
+                savedHere = SavedHere(listOf(SavedHere.Booking(monday, "ID-2")), setOf("U-1"), null),
+            ),
+            "Europe/London", "G-NEW",
+        )!!
+        assertEquals(listOf(Triple("r3", "replace", true)), plan.rows.map { Triple(it.requestId, it.decision, it.resolved) })
+        assertTrue(plan.canBook)
     }
 
     /** Ended before anything was written: the one booking it holds is named, and of several none (some may be booked already). */
