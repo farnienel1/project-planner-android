@@ -120,7 +120,7 @@ sealed interface SubAlert {
      */
     data class Outcome(val outcome: BookingSaveOutcome) : SubAlert
 
-    /** The server has not said whether it was saved: the rulebook's words, no title, and everything picked stays to confirm again. */
+    /** The server has not said whether it was saved, and refused no day: the rulebook's words, no title, and everything picked stays to confirm again. */
     data class NotKnown(val message: String) : SubAlert
 }
 
@@ -553,7 +553,9 @@ class ScheduleSubcontractorModel(
      */
     private fun finished(report: SubcontractorSaveReport) {
         val outcome = report.outcome
-        report.notKnown?.let { words ->
+        // With another day refused the outcome says both, each under its day: which was refused and why, and that this one is not known.
+        val saysBoth = outcome is BookingSaveOutcome.Finished && outcome.leavesSomethingUnsaved
+        report.notKnown?.takeUnless { saysBoth }?.let { words ->
             draft.update { it.copy(saving = false) }
             return post(SubAlert.NotKnown(words))
         }

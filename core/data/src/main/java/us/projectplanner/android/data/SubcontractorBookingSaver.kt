@@ -169,7 +169,27 @@ class SubcontractorBookingSaver(
     /** By who, company and everything the booking holds. A late refusal takes its day out: nothing is kept of it. */
     private val openDays = ConcurrentHashMap<String, OpenDay>()
 
-    private class PressDay(val key: String, val dayKey: String, val dateMs: Long, val booking: JsonObject, var open: OpenDay, val firmName: String?)
+    /** One picked day of a press as it was picked, so the same day at the next press. */
+    private data class PickedDay(val uid: String, val organizationId: String, val firmId: String, val jobId: String?, val contactIds: List<String>, val day: SubcontractorBookingDay)
+
+    private fun picked(session: Session, request: SubcontractorBookingRequest, day: SubcontractorBookingDay) =
+        PickedDay(session.uid, session.organizationId, request.firmId, request.job.text("id"), request.contactIds, day)
+
+    /**
+     * The days saved by a press that another of its days was not (yet) saved in: its page is still open for the rest (RULEBOOK §37),
+     * so when that is refused again the outcome names these as saved. Forgotten once a press of them leaves nothing over. Words only:
+     * what is written is `subcontractorBookingSavePlan`'s. Used only inside [oneSave].
+     */
+    private val savedBefore = HashSet<PickedDay>()
+
+    /** The days of [request] that an earlier press saved; none when all of them were, as nothing is left over then. */
+    private fun savedBefore(session: Session, request: SubcontractorBookingRequest): List<SubcontractorBookingDay> =
+        request.days.filter { picked(session, request, it) in savedBefore }.takeIf { it.size < request.days.size }.orEmpty()
+
+    /** [before]: an earlier press saved it ([savedBefore]). */
+    private class PressDay(
+        val key: String, val dayKey: String, val dateMs: Long, val booking: JsonObject, var open: OpenDay, val firmName: String?, val picked: PickedDay, val before: Boolean,
+    )
 
     override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport =
         oneSave.withLock {
@@ -186,26 +206,26 @@ class SubcontractorBookingSaver(
 
     private suspend fun saveNow(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport {
         val noRules = SubcontractorSaveReport(BookingSaveOutcome.RulesUnavailable)
-        val notSaved = SubcontractorSaveReport(outcome(listOf(BookingRequestResult.NotSaved(null))))
         if (request.days.isEmpty()) return SubcontractorSaveReport(outcome(emptyList()))
         when (val g = gate.gate(CREATE_ACTION, online.value)) {
             ActionGate.Enabled -> Unit
-            is ActionGate.Disabled -> return SubcontractorSaveReport(outcome(listOf(BookingRequestResult.NotSaved(g.message))))
+            is ActionGate.Disabled -> return nothingSaved(session, request, g.message)
             ActionGate.RulesUnavailable -> return noRules
         }
         val jobId = request.job.text("id") ?: return noRules
-        val viewer = request.viewer ?: return notSaved
+        val viewer = request.viewer ?: return nothingSaved(session, request)
         val asked = JsonObject(mapOf(
             "collection" to JsonPrimitive(BookingCollection.SUBCONTRACTOR),
             "projectId" to JsonPrimitive(jobId),
         ))
         val allowed = engine.canWriteBooking(viewer, asked, request.job, request.managers) ?: return noRules
-        if (!allowed) return notSaved
+        if (!allowed) return nothingSaved(session, request)
         val bookedBy = engine.bookingBookedByText(session.user) ?: return noRules
         val timings = engine.bookingWriteTimings() ?: return noRules
         val people = engine.subcontractorBookingPeopleWriteFields(request.contactIds, request.firm) ?: return noRules
 
         val unknown = engine.subcontractorBookingUnknownMessage() ?: return noRules
+        val before = savedBefore(session, request)
         val press = ArrayList<PressDay>()
         for (day in request.days.sortedBy { it.dayKey }) {
             val dateMs = engine.organizationDayStartMs(day.dayKey, session.timeZone) ?: return noRules
@@ -213,7 +233,7 @@ class SubcontractorBookingSaver(
             val hours = day.times?.let {
                 when (val fields = engine.customHoursBookingFields(it.start, it.end, isBreakRemoved = false, chosenMultiplier = null, organizationMultiplier = null) ?: return noRules) {
                     is CustomHoursFields.Ok -> fields.fields
-                    is CustomHoursFields.Refused -> return SubcontractorSaveReport(outcome(listOf(BookingRequestResult.NotSaved(fields.message))))
+                    is CustomHoursFields.Refused -> return nothingSaved(session, request, fields.message)
                 }
             }
             val booking = JsonObject(buildMap {
@@ -228,18 +248,26 @@ class SubcontractorBookingSaver(
                 put("jobCollection", JsonPrimitive(request.jobCollection))
             })
             val key = "${session.uid}|${session.organizationId}|$booking"
-            press += PressDay(key, day.dayKey, dateMs, booking, openDays[key] ?: OpenDay(newId()), request.firm?.text("name"))
+            press += PressDay(key, day.dayKey, dateMs, booking, openDays[key] ?: OpenDay(newId()), request.firm?.text("name"), picked(session, request, day), day in before)
         }
         press.forEach { it.open.watched = true }
         try {
-            return savePress(session, press, unknown, timings, noRules)
+            return savePress(session, request, press, unknown, timings, noRules)
         } finally {
             press.forEach { it.open.watched = false }
         }
     }
 
+    /** A press refused as a whole, before anything was written, in the words of [message]: what an earlier one saved is still said to be. */
+    private suspend fun nothingSaved(session: Session, request: SubcontractorBookingRequest, message: String? = null): SubcontractorSaveReport {
+        fun SubcontractorBookingDay.asked() = AskedBooking(request.firm?.text("name"), dayKey)
+        val before = savedBefore(session, request).sortedBy { it.dayKey }
+        val labels = if (before.isEmpty()) emptyMap() else engine.bookingSaveLabels(request.days.map { it.asked() })
+        return SubcontractorSaveReport(outcome(before.map { BookingRequestResult.Saved } + BookingRequestResult.NotSaved(message), before.map { labels[it.asked()] }))
+    }
+
     private suspend fun savePress(
-        session: Session, press: List<PressDay>, unknown: String, timings: BookingWriteTimings, noRules: SubcontractorSaveReport,
+        session: Session, request: SubcontractorBookingRequest, press: List<PressDay>, unknown: String, timings: BookingWriteTimings, noRules: SubcontractorSaveReport,
     ): SubcontractorSaveReport {
         // What the server has on those days. A day either side: a booking stored at another zone's midnight still counts on its own day.
         val sent = press.filter { it.open.answer != null }
@@ -249,7 +277,8 @@ class SubcontractorBookingSaver(
             is ServerRead.Failed -> {
                 // Nothing is sent now: a booking needs a connection. What an earlier press sent is as far as is known.
                 val notSent = BookingRequestResult.NotSaved(if (read.refused) null else engine.textConstant("OFFLINE_ONLINE_ONLY_MESSAGE") ?: return noRules)
-                return report(press.map { day -> day to if (day in sent && !day.open.refused) leave(day, unknown) else notSent }, unknown)
+                val (before, rest) = press.partition { it.before }
+                return report(rest.map { day -> day to if (day in sent && !day.open.refused) leave(day, unknown) else notSent }, unknown, left = before)
             }
         }
         val there = stored.map { it.document.id }.toSet()
@@ -272,7 +301,7 @@ class SubcontractorBookingSaver(
             when (val answer = engine.subcontractorBookingCreateDocument(input) ?: return noRules) {
                 is CreateDocumentAnswer.Ok -> documents[day] = answer.document
                 // The builder's error ids are for the log, not the person: nothing is written.
-                is CreateDocumentAnswer.Refused -> return SubcontractorSaveReport(outcome(listOf(BookingRequestResult.NotSaved(null))))
+                is CreateDocumentAnswer.Refused -> return nothingSaved(session, request)
             }
             JsonObject(input + ("dayKey" to JsonPrimitive(day.dayKey)))
         }
@@ -315,16 +344,21 @@ class SubcontractorBookingSaver(
     private fun leave(day: PressDay, unknown: String): BookingRequestResult =
         day.open.left(unknown).also { if (it !is BookingRequestResult.Pending) openDays.remove(day.key, day.open) }
 
-    /** [left]: days that repeat a booking that is there, so they are booked too. */
+    /** [left]: days that repeat a booking that is there, so they are booked too; with a refusal, those of an earlier press are named as saved. */
     private suspend fun report(results: List<Pair<PressDay, BookingRequestResult>>, unknown: String, left: List<PressDay> = emptyList()): SubcontractorSaveReport {
         fun PressDay.asked() = AskedBooking(firmName, dayKey)
         val labels = engine.bookingSaveLabels((results.map { it.first } + left).map { it.asked() })
         // Beside a refused day the outcome names the days that are saved: one without an answer is not said to be, but gives the
         // rulebook's words for it, and `partialSaveMessage` then does not call it not saved either.
         val refused = results.any { it.second is BookingRequestResult.NotSaved }
-        val said = results.map { (_, result) -> if (refused && result is BookingRequestResult.Pending) BookingRequestResult.NotSaved(unknown) else result }
+        val before = if (refused) left.filter { it.before }.map { it to BookingRequestResult.Saved } else emptyList()
+        val said = (before + results.map { (day, result) -> day to if (refused && result is BookingRequestResult.Pending) BookingRequestResult.NotSaved(unknown) else result })
+            .sortedBy { (day, _) -> day.dayKey }
+        savedBefore -= results.mapTo(HashSet()) { it.first.picked }
+        val (saved, open) = results.partition { it.second == BookingRequestResult.Saved }
+        if (open.isNotEmpty()) savedBefore += saved.map { it.first.picked } else savedBefore -= left.mapTo(HashSet()) { it.picked }
         return SubcontractorSaveReport(
-            outcome(said, results.map { (day, _) -> labels[day.asked()] }),
+            outcome(said.map { it.second }, said.map { (day, _) -> labels[day.asked()] }),
             (results.filter { it.second !is BookingRequestResult.NotSaved }.map { it.first.dayKey } + left.map { it.dayKey }).sorted(),
             notKnown = unknown.takeIf { results.any { it.second is BookingRequestResult.Pending } },
             notSaved = results.filter { it.second is BookingRequestResult.NotSaved }.map { (day, _) -> day.asked().let { it.copy(label = labels[it]) } },

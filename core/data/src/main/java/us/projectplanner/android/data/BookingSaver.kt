@@ -294,8 +294,8 @@ sealed interface BookingRequestResult {
  */
 sealed interface BookingSaveOutcome {
     /**
-     * The save ran (or the plan had nothing to write): [text] is `bookingSaveOutcome`'s answer. [rulesUnavailable]: the
-     * refusal the message is taken from had no words because the rulebook did not answer, so the screen says "Couldn't
+     * The save ran (or the plan had nothing to write): [text] is `bookingSaveOutcome`'s answer. [rulesUnavailable]:
+     * nothing was kept, and no refusal had words of its own because the rulebook did not answer, so the screen says "Couldn't
      * load the rules — try again" for the message.
      */
     data class Finished(val text: BookingSaveOutcomeText, val rulesUnavailable: Boolean = false) : BookingSaveOutcome
@@ -358,10 +358,11 @@ internal suspend fun bookingSaveOutcomeOf(
     }
     val text = engine.bookingSaveOutcome(inputs, everyClashingDayDropped)?.value
         ?: return if (results.isEmpty()) BookingSaveOutcome.RulesUnavailable else BookingSaveOutcome.Unworded
-    // The first refusal has no words of its own because the rulebook did not answer: the screen says so rather than a
-    // generic "could not be saved".
-    val first = results.filterIsInstance<BookingRequestResult.NotSaved>().firstOrNull()
-    return BookingSaveOutcome.Finished(text, rulesUnavailable = first != null && first.message.isNullOrBlank() && first.rulesUnavailable)
+    // Nothing was kept and no refusal has words of its own, because the rulebook did not answer: the screen says so rather than
+    // a generic "could not be saved". Otherwise its words stay, as they say who was refused and who is saved.
+    val refused = results.filterIsInstance<BookingRequestResult.NotSaved>()
+    val noRules = refused.size == results.size && refused.all { it.message.isNullOrBlank() } && refused.any { it.rulesUnavailable }
+    return BookingSaveOutcome.Finished(text, rulesUnavailable = noRules)
 }
 
 /**
@@ -518,23 +519,26 @@ class BookingSaver(
 
     /** `bookingSavePlan` for [input] (the rows, blocks and Book button of "Check these days"). Null: no answer. */
     override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? =
-        planned(input, timeZone, newGroupId)?.second
+        planned(input, timeZone, newGroupId)?.plan
+
+    /** What is left of a press ([rest]) and its [plan]; [done]: what its page has saved of it before. */
+    private data class Planned(val input: BookingSaveInput, val plan: BookingSavePlan, val done: List<BookingSaveRequest>)
 
     /**
      * The [rest] of [asked], and its plan. Who is booked that day already is asked for everybody [asked] names, not for the rest
      * alone: `multiPersonBookingBlocks` leaves a press for one person be, and this is none (§5). Nothing is asked about whom the
      * page has saved, whatever else they have been booked for since (§37). Null: no answer.
      */
-    private suspend fun planned(asked: BookingSaveInput, timeZone: String, newGroupId: String?): Pair<BookingSaveInput, BookingSavePlan>? {
+    private suspend fun planned(asked: BookingSaveInput, timeZone: String, newGroupId: String?): Planned? {
         val (input, done) = rest(asked) ?: return null
         val plan = engine.bookingSavePlan(planInput(input, timeZone, newGroupId)) ?: return null
-        if (done.isEmpty()) return input to plan
+        if (done.isEmpty()) return Planned(input, plan, done)
         val everybody = engine.bookingSavePlan(planInput(asked.copy(existing = input.existing), timeZone, newGroupId)) ?: return null
         val blocks = everybody.blocks.mapNotNull { block ->
             val days = block.dayKeys.filter { day -> done.none { it.personId == block.personKey && it.dayKey == day } }
             block.copy(dayKeys = days).takeIf { days.isNotEmpty() }
         }
-        return input to plan.copy(canBook = plan.canBook && blocks.isEmpty(), blocks = blocks)
+        return Planned(input, plan.copy(canBook = plan.canBook && blocks.isEmpty(), blocks = blocks), done)
     }
 
     /**
@@ -629,11 +633,12 @@ class BookingSaver(
 
     private suspend fun saveNow(session: Session, asked: BookingSaveInput): BookingSaveReport {
         val zone = session.timeZone
-        val (input, plan) = planned(asked, zone, newId()) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
+        val press = planned(asked, zone, newId()) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
+        val (input, plan) = press
         if (plan.unresolvedRequestIds.isNotEmpty() || plan.blocks.isNotEmpty()) return BookingSaveReport(BookingSaveOutcome.NotReady(plan))
         // Nothing to write (every request repeats a booking, or every clashing day was dropped): the rulebook words it.
         val notListed = listOfNotNull(input.notListed?.let { BookingRequestResult.NotSaved(it) })
-        if (!plan.canBook) return BookingSaveReport(outcome(notListed, plan), savedHere = asked.savedHere)
+        if (!plan.canBook) return BookingSaveReport(outcome(asked, press, others = notListed), savedHere = asked.savedHere)
         val words = engine.bookingRefusalWords() ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
         val byId = input.requests.associateBy { it.requestId }
         val existingByRef = input.existing.associateBy { refKey(it.collection, it.id) }
@@ -647,15 +652,15 @@ class BookingSaver(
         if (!online.value && (!createQueueable || !replaceQueueable)) {
             val message = engine.offlineOnlineOnlyMessage() ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
             // Nothing written: the one refusal is `OFFLINE_ONLINE_ONLY_MESSAGE`, worded as any refused save.
-            return BookingSaveReport(outcome(listOf(BookingRequestResult.NotSaved(message)), plan))
+            return BookingSaveReport(outcome(asked, press, others = listOf(BookingRequestResult.NotSaved(message))))
         }
 
         // Asked before anything is written; "Cancel" saves nothing at all.
         val question = (signedQuestion(session, input, plan) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)).value
         // The sheets are read from the server first: whoever is here by now is not asked about a booking that is not theirs.
-        if (question != null) sessionLeft(session, words)?.let { return BookingSaveReport(outcome(listOf(it), plan)) }
+        if (question != null) sessionLeft(session, words)?.let { return BookingSaveReport(outcome(asked, press, others = listOf(it))) }
         if (question != null && !askReplace(question)) {
-            return BookingSaveReport(outcome(listOf(BookingRequestResult.NotSaved(question.nothingSavedMessage)), plan))
+            return BookingSaveReport(outcome(asked, press, others = listOf(BookingRequestResult.NotSaved(question.nothingSavedMessage))))
         }
 
         // The waits count from here, never the time the question was on screen.
@@ -714,15 +719,29 @@ class BookingSaver(
 
         val savedNow = results.filterValues { it !is BookingRequestResult.NotSaved }.keys
             .mapNotNull { id -> documents.getValue(id).let { built -> built.document?.let { SavedHere.Booking(built.request, it.documentId, built.queuedAs) } } }
-        val labels = asked.labels()
         return BookingSaveReport(
-            outcome(results.values + notListed, plan, results.keys.map { labels[byId.getValue(it).asked()] }), results, tellBooked(session, input, results, byId, documents),
+            outcome(asked, press, results, notListed), results, tellBooked(session, input, results, byId, documents),
             savedHere = asked.savedHereWith(savedNow, plan.bookingGroupId),
         )
     }
 
-    private suspend fun outcome(results: Collection<BookingRequestResult>, plan: BookingSavePlan, labels: List<String?> = emptyList()): BookingSaveOutcome =
-        bookingSaveOutcomeOf(engine, results, plan.everyClashingDayDropped, labels)
+    /**
+     * `bookingSaveOutcome` for this [press] of [asked]: its own [results] by request, and [others] that are about nobody in
+     * particular. With a refusal among them, also what the page had saved before, as saved: the words are then true of everybody
+     * picked, and name the last one left over. Words only: nothing is counted, told or grouped by it.
+     */
+    private suspend fun outcome(
+        asked: BookingSaveInput, press: Planned, results: Map<String, BookingRequestResult> = emptyMap(), others: List<BookingRequestResult> = emptyList(),
+    ): BookingSaveOutcome {
+        val refused = (results.values + others).any { it is BookingRequestResult.NotSaved }
+        val before = if (refused) press.done.mapTo(HashSet()) { it.requestId } else emptySet()
+        val labels = if (results.isEmpty() && before.isEmpty()) emptyMap() else asked.labels()
+        val said = asked.requests.mapNotNull { request ->
+            val result = results[request.requestId] ?: BookingRequestResult.Saved.takeIf { request.requestId in before }
+            result?.let { it to labels[request.asked()] }
+        } + others.map { it to null }
+        return bookingSaveOutcomeOf(engine, said.map { it.first }, press.plan.everyClashingDayDropped, said.map { it.second })
+    }
 
     // MARK: - Build
 
