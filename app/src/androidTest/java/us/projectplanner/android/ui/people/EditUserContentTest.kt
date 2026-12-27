@@ -1005,12 +1005,12 @@ class EditUserContentTest {
         rule.waitUntil(5_000) { controller.ui.value is PageState.Ready }
         rule.onNodeWithText("Saving…").assertExists()
         rule.onNodeWithTag("editUser.save").assertIsNotEnabled()
-        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.changeType"))
-        rule.onNodeWithTag("editUser.changeType").assertIsNotEnabled()
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.changeUserType"))
+        rule.onNodeWithTag("editUser.changeUserType").assertIsNotEnabled()
         rule.runOnIdle { over.complete(Unit) }
         rule.waitUntil(5_000) { rule.runOnIdle { !(controller.ui.value as PageState.Ready).value.saving } }
         rule.onNodeWithText("Saving…").assertDoesNotExist()
-        rule.onNodeWithTag("editUser.changeType").assertIsEnabled()
+        rule.onNodeWithTag("editUser.changeUserType").assertIsEnabled()
     }
 
     /**
