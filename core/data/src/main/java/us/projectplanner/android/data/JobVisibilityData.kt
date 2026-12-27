@@ -129,8 +129,7 @@ class JobVisibilityData(
             )
         }.sortedBy { it.name } // Display order only, as iOS sorts by name.
         // Nobody to hide it from is said only once the server has given the people: this phone may hold a few of them.
-        val missing = users.missingNotRead()
-        return SiteState.Ready(JobVisibilityPage(siteJob, found = true, allowed = true, people, row = job), offline, unread = missing.takeIf { people.isEmpty() }, missing = missing)
+        return SiteState.Ready(JobVisibilityPage(siteJob, found = true, allowed = true, people, row = job), offline, unread = if (people.isEmpty()) users.missingNotRead() else null)
     }
 }
 

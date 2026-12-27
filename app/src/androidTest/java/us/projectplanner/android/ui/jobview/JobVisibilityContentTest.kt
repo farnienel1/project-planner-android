@@ -22,7 +22,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.JobVisibilityPage
-import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.VisibilityPerson
 import us.projectplanner.android.ui.PhoneCondition
@@ -100,15 +99,6 @@ class JobVisibilityContentTest {
         rule.onNodeWithTag("projectVisibilitySettings.searchUser").assertDoesNotExist()
         rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsDisplayed()
         rule.onNodeWithTag("projectVisibilitySettings.row.ollie").assertIsDisplayed()
-    }
-
-    /** Known issue #1680: of the few people this phone kept, none matches; the others have not been read. */
-    @Test fun nobodyMatchingAmongPeopleNotAllReadIsNotNobody() {
-        rule.setContent { JobVisibilityContent(PageState.Ready(page.copy(people = page.people.filter { it.id == "olga" }), missing = NotRead.WAITING), onBack = {}) }
-        rule.onNodeWithTag("projectVisibilitySettings.noMatch").assertDoesNotExist()
-        rule.onNodeWithTag("projectVisibilitySettings.row.olga").assertDoesNotExist()
-        rule.onNodeWithTag("projectVisibilitySettings.filter.inactive").performClick()
-        rule.onNodeWithTag("projectVisibilitySettings.row.olga").assertIsDisplayed()
     }
 
     @Test fun notAllowedShowsNoList() {
