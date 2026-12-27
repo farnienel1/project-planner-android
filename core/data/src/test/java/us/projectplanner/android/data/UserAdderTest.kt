@@ -1128,6 +1128,7 @@ class UserAdderTest {
         )
         assertEquals(AddUserResult.Created(null), result { fine })
         assertEquals("no answer is not a refusal", AddUserResult.Created(null, UserAdder.PAY_UNCONFIRMED_NOTE), result { if ("/payProfiles/" in it) null else fine })
+        assertEquals(AddUserResult.Created(null, UserAdder.TAX_IDS_UNCONFIRMED_NOTE), result { if ("/sensitive/" in it) null else fine })
         assertEquals(
             AddUserResult.Created(null, "${UserAdder.PAY_UNCONFIRMED_NOTE} ${UserAdder.TAX_IDS_NOT_SAVED_NOTE}"),
             result { if ("/payProfiles/" in it) null else if ("/sensitive/" in it) refused else fine },
