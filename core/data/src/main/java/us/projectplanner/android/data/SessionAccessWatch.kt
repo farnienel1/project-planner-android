@@ -48,7 +48,9 @@ import us.projectplanner.android.rulebook.withOrganizationSuperAdmin
  *   (the heartbeat's `lastSeenAt`, push tokens) leaves the open session, its pages and typed text alone.
  * - A corrected name, a new photo or phone number gives no other access: the open session takes it over in place
  *   ([takeOwnDetails]), so what the person signs or sends next carries it, as on the iPhone, whose pages read
- *   `userStore.currentUser`. Known issue #1164.
+ *   `userStore.currentUser`. Known issue #1164. So does the company's new name.
+ * - A company moved to another country has another time zone, and every day and time on every page is worked out in it: the
+ *   session is replaced, as the iPhone changes its zone with each copy of the company (`OrganizationRulebookContext`).
  *
  * The listeners are the app's own ([PlannedListener.listenDocument]): a refused one is attached again when the ID token
  * was refreshed for newer claims ([AuthClaimsRefreshes]) and when the app comes back to the front.
@@ -158,11 +160,13 @@ class SessionAccessWatch(
     }
 
     /**
-     * How the person is named, pictured and reached, as [now] has it, put into the [open] session. Which fields those are
-     * is the rulebook's (`USER_DOCUMENT_KEYS`); without its answer the session keeps what it has, until the next change.
+     * How the company is named, and how the person is named, pictured and reached, as [now] has it, put into the [open]
+     * session. Which fields of the person those are is the rulebook's (`USER_DOCUMENT_KEYS`); without its answer the session keeps what it has, until the next change.
      */
     private suspend fun takeOwnDetails(open: Session?, now: Session?) {
-        if (open == null || now == null || (open.user == now.user && open.userDocument == now.userDocument)) return
+        if (open == null || now == null) return
+        open.organizationName = now.organizationName
+        if (open.user == now.user && open.userDocument == now.userDocument) return
         open.takeOwnDetails(now, engine.userDocumentKeys() ?: return)
     }
 
@@ -175,6 +179,7 @@ class SessionAccessWatch(
         val after = now.openSession()
         if (before == null || after == null) return shown == now
         if (shown::class != now::class || before.organizationId != after.organizationId || before.permissionLevel != after.permissionLevel) return false
+        if (before.timeZone != after.timeZone) return false
         if (shown is SessionGate.LegalTerms && now is SessionGate.LegalTerms && shown.isSuperAdmin != now.isSuperAdmin) return false
         if (before.userDocument == after.userDocument && before.organizationCreatorUserId == after.organizationCreatorUserId) return true
         return (engine.access(before) ?: return null) == (engine.access(after) ?: return null)

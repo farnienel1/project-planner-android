@@ -44,7 +44,8 @@ data class Session(
     val uid: String,
     val email: String?,
     val organizationId: String,
-    val organizationName: String,
+    /** Follows the server while the session is open ([SessionAccessWatch]), so read it when it is used and don't keep a copy. */
+    @Volatile var organizationName: String,
     /** The organisation's IANA zone (`organizationTimeZone`). Every date uses it, never the phone's zone. */
     val timeZone: String,
     /** `permissionLevelOf`: "admin", "manager" or "operative". */
