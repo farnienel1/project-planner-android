@@ -883,7 +883,8 @@ class OrgSettingsEditControllerTest {
     /** 1.201.0: a weekly payment run shorter than a week, in the rulebook's words, gone once it covers the week. */
     @Test fun aWeeklyRunShorterThanAWeekIsSaidOnThePage() = scope {
         val (c, _) = controller(edit = base(payRuns = twoRuns))
-        val whole = c.currentPayRuns()!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date", recurringStart = "monday", recurringEnd = "sunday")
+        c.payRunMode("recurring_timeframe")
+        val whole = c.currentPayRuns()!!.copy(recurringStart = "monday", recurringEnd = "sunday")
         c.payRuns(whole.copy(recurringEnd = "friday"))
         assertEquals(PayRunCheck.Refused(WHOLE_WEEK), c.state.value.payRunCheck)
         c.payRuns(whole)

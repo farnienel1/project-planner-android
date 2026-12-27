@@ -1718,8 +1718,8 @@ class OperativeSheetReadsTest {
     @Test fun theCardIsTheListedRunOfTodayWhenAStoredSheetTookTheFirstDayOfThisRun() = switchOffAndOn { on ->
         val now = "activePaymentRunSummary" to { _: JsonArray -> json("""{"start":"2026-12-01","end":"2026-12-15","label":"1 – 15 Dec"}""") }
         val periodText = "paymentRunPeriodText" to { a: JsonArray -> JsonPrimitive(a.joinToString(" to ") { it.jsonPrimitive.content }) }
-        fun sam(stored: List<StoredDocument>, vararg given: Pair<String, String>, rules: Map<String, (JsonArray) -> JsonElement> = emptyMap()) =
-            pages("sam", Rules("sam", on, data = this.stored + ("settings" to stored)), on, listed + now + periodText + ("selectableTimesheetPaymentRunPeriods" to runs(*given)) + rules)
+        fun sam(sheets: List<StoredDocument>, vararg given: Pair<String, String>, rules: Map<String, (JsonArray) -> JsonElement> = emptyMap()) =
+            pages("sam", Rules("sam", on, data = stored + ("settings" to sheets)), on, listed + now + periodText + ("selectableTimesheetPaymentRunPeriods" to runs(*given)) + rules)
         // The days the stored sheet does not hold are a run of their own, which nobody opened yet.
         val rest = mine(sam(listOf(sheet("sam", "2026-12-01", "2026-12-05", "awaiting")), "2026-12-06" to "2026-12-15", "2026-12-01" to "2026-12-05", "2026-11-16" to "2026-11-30")).value
         assertEquals(PayRun("2026-12-06", "2026-12-15", "2026-12-06 to 2026-12-15"), rest.run)
