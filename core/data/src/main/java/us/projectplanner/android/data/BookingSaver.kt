@@ -439,7 +439,8 @@ data class BookingSaveReport(
  *
  * - **The rest** (RULEBOOK §37, 1.199.0): a page stays open after somebody was refused. What it has saved itself
  *   ([BookingSaveInput.savedHere]) is left out of the next plan and save while it is the same booking (`isSameBookingRequest`),
- *   with the booking made of it, which blocks nobody then ([rest]). A changed one is planned and asked about as any other.
+ *   with the booking made of it, which blocks nobody then ([rest]). A changed one is planned and asked about as any other. The
+ *   press is still for everybody it names, so one person left over is asked about as one of several ([planned]).
  *
  * - **Words** (1.125.0): the outcome is `bookingSaveOutcome`; a refusal's words are the rulebook's
  *   (`BOOKING_REPLACE_*_MESSAGE`, `BOOKING_ORGANIZATION_CHANGED_MESSAGE`, `BOOKING_PERSON_UNRESOLVED_MESSAGE`), read
@@ -497,28 +498,52 @@ class BookingSaver(
 
     /** `bookingSavePlan` for [input] (the rows, blocks and Book button of "Check these days"). Null: no answer. */
     override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? =
-        rest(input)?.let { engine.bookingSavePlan(planInput(it, timeZone, newGroupId)) }
+        planned(input, timeZone, newGroupId)?.second
 
     /**
-     * [input] without what its page has saved itself: each request that is still the same booking, and the booking made of it. The
-     * same people pressed again stay in their group (§5). Null: no answer.
+     * The [rest] of [asked], and its plan. Who is booked that day already is asked for everybody [asked] names, not for the rest
+     * alone: `multiPersonBookingBlocks` leaves a press for one person be, and this is none (§5). Nothing is asked about whom the
+     * page has saved, whatever else they have been booked for since (§37). Null: no answer.
      */
-    private suspend fun rest(input: BookingSaveInput): BookingSaveInput? {
-        val here = input.savedHere ?: return input
-        val saved = here.bookings.filter { it.documentId !in refusedLate }.groupBy { it.request.requestId }
+    private suspend fun planned(asked: BookingSaveInput, timeZone: String, newGroupId: String?): Pair<BookingSaveInput, BookingSavePlan>? {
+        val (input, done) = rest(asked) ?: return null
+        val plan = engine.bookingSavePlan(planInput(input, timeZone, newGroupId)) ?: return null
+        if (done.isEmpty()) return input to plan
+        val everybody = engine.bookingSavePlan(planInput(asked.copy(existing = input.existing), timeZone, newGroupId)) ?: return null
+        val blocks = everybody.blocks.mapNotNull { block ->
+            val days = block.dayKeys.filter { day -> done.none { it.personId == block.personKey && it.dayKey == day } }
+            block.copy(dayKeys = days).takeIf { days.isNotEmpty() }
+        }
+        return input to plan.copy(canBook = plan.canBook && blocks.isEmpty(), blocks = blocks)
+    }
+
+    /**
+     * [input] without what its page has saved itself, and what that is: each request that is still the same booking, and the
+     * booking made of it as long as it is stored as it was saved. The same people pressed again stay in their group (§5). Null: no
+     * answer.
+     */
+    private suspend fun rest(input: BookingSaveInput): Pair<BookingSaveInput, List<BookingSaveRequest>>? {
+        val here = input.savedHere ?: return input to emptyList()
+        val saved = here.bookings
+            .filter { it.documentId !in refusedLate && (it.queuedAs == null || !outbox.leftUnsent(it.queuedAs)) }
+            .groupBy { it.request.requestId }
         val done = LinkedHashMap<String, SavedHere.Booking>()
         for (request in input.requests) for (booking in saved[request.requestId].orEmpty()) {
             if (engine.isSameBookingRequest(booking.request.planJson(), request.planJson()) ?: return null) done[request.requestId] = booking
         }
-        if (done.isEmpty()) return input
-        val made = done.values.mapTo(HashSet()) { refKey(it.request.collection, it.documentId) }
+        if (done.isEmpty()) return input to emptyList()
+        val made = done.values.associate { refKey(it.request.collection, it.documentId) to it.request }
         val group = here.groupId?.takeIf { input.askedFor() == here.people }
         return input.copy(
             requests = input.requests.filter { it.requestId !in done },
-            existing = input.existing.filter { refKey(it.collection, it.id) !in made },
+            // Moved or changed since by somebody else, it is a booking like any other (compared as the plan compares them).
+            existing = input.existing.filterNot { row ->
+                val request = made[refKey(row.collection, row.id)] ?: return@filterNot false
+                engine.isSameBookingRequest(request.planJson(), row.copy(personId = request.personId).planJson()) ?: return null
+            },
             editingGroupId = group ?: input.editingGroupId,
             keptGroupCount = if (group == null) input.keptGroupCount else done.size,
-        )
+        ) to done.values.map { it.request }
     }
 
     /**
@@ -566,12 +591,11 @@ class BookingSaver(
 
     private suspend fun saveNow(session: Session, asked: BookingSaveInput): BookingSaveReport {
         val zone = session.timeZone
-        val input = rest(asked) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
-        val plan = engine.bookingSavePlan(planInput(input, zone, newId())) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
+        val (input, plan) = planned(asked, zone, newId()) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
         if (plan.unresolvedRequestIds.isNotEmpty() || plan.blocks.isNotEmpty()) return BookingSaveReport(BookingSaveOutcome.NotReady(plan))
         // Nothing to write (every request repeats a booking, or every clashing day was dropped): the rulebook words it.
         val notListed = listOfNotNull(input.notListed?.let { BookingRequestResult.NotSaved(it) })
-        if (!plan.canBook) return BookingSaveReport(outcome(notListed, plan))
+        if (!plan.canBook) return BookingSaveReport(outcome(notListed, plan), savedHere = asked.savedHere)
         val words = engine.bookingRefusalWords() ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
         val byId = input.requests.associateBy { it.requestId }
         val existingByRef = input.existing.associateBy { refKey(it.collection, it.id) }
@@ -651,7 +675,7 @@ class BookingSaver(
         kept.keys.removeAll { id -> BOOKING_COLLECTIONS.any { refKey(it, id) in alreadyReplaced } }
 
         val savedNow = results.filterValues { it !is BookingRequestResult.NotSaved }.keys
-            .mapNotNull { id -> documents.getValue(id).let { built -> built.document?.let { SavedHere.Booking(built.request, it.documentId) } } }
+            .mapNotNull { id -> documents.getValue(id).let { built -> built.document?.let { SavedHere.Booking(built.request, it.documentId, built.queuedAs) } } }
         return BookingSaveReport(
             outcome(results.values + notListed, plan), results, tellBooked(session, input, results, byId, documents),
             savedHere = asked.savedHereWith(savedNow, plan.bookingGroupId),
@@ -663,7 +687,10 @@ class BookingSaver(
 
     // MARK: - Build
 
-    private class Built(val request: BookingSaveRequest, val document: CreateDocument?, val refusal: String? = null)
+    private class Built(val request: BookingSaveRequest, val document: CreateDocument?, val refusal: String? = null) {
+        /** The queued change it waits in, once it is kept on this phone ([SavedHere.Booking.queuedAs]). */
+        var queuedAs: String? = null
+    }
 
     private sealed interface Build {
         data class Ready(val built: Built) : Build
@@ -805,7 +832,7 @@ class BookingSaver(
             session.organizationId, built.request.collection, built.document!!, session.timeZone, built.request.summary,
         ) ?: return BookingRequestResult.NotSaved(null)
         val entry = entry(session, CREATE_ACTION, OutboxOperation.BOOKING_SAVE, payload.documentId, json.encodeToJsonElement(payload) as JsonObject)
-        return enqueued(outbox.enqueueBookingSave(entry))
+        return enqueued(outbox.enqueueBookingSave(entry)).also { built.queuedAs = entry.id }
     }
 
     // MARK: - Replace
@@ -1016,7 +1043,7 @@ class BookingSaver(
         val replaced = targets.map { ReplacedBookingPayload(it.row.collection, it.row.id, it.fingerprint, stored = it.row.stored) }
         val payload = BookingReplacePayload(booking, replaced)
         val entry = entry(session, REPLACE_ACTION, OutboxOperation.BOOKING_REPLACE, booking.documentId, json.encodeToJsonElement(payload) as JsonObject)
-        return enqueued(outbox.enqueueBookingReplace(entry))
+        return enqueued(outbox.enqueueBookingReplace(entry)).also { built.queuedAs = entry.id }
     }
 
     // MARK: - Notices

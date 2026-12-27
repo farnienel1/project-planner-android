@@ -9,8 +9,11 @@ package us.projectplanner.android.data
  *   1.190.0, point 61).
  */
 data class SavedHere(val bookings: List<Booking>, val people: Set<String>, val groupId: String?) {
-    /** One [request] saved, or kept on this phone without a signal, and the id its booking is stored under. */
-    data class Booking(val request: BookingSaveRequest, val documentId: String)
+    /**
+     * One [request] saved, or kept on this phone without a signal, and the id its booking is stored under. [queuedAs]: the queued
+     * change it waited in, if it did; one that leaves the queue without being sent was not saved after all.
+     */
+    data class Booking(val request: BookingSaveRequest, val documentId: String, val queuedAs: String? = null)
 }
 
 /** What the page has saved once this save has kept [kept] too, in the group [groupId]. Null: nothing so far. */

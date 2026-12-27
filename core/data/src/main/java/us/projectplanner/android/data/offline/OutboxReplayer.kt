@@ -814,6 +814,7 @@ class OutboxReplayer(
         }
         when (outcome) {
             is ReplayOutcome.Refused -> {
+                store.removeAndRestore(entry.id)
                 refuse(entry, outcome.message)
                 tell { followUps.settled(entry, confirmed = false) }
                 // Outside a pass: the person is told now, as after a pass.
