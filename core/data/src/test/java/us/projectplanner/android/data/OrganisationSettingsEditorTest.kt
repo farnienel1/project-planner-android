@@ -48,6 +48,7 @@ class OrganisationSettingsEditorTest {
     private val builders: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "permissionLevelOf" to { a -> JsonPrimitive(if (a[0].jsonObject["adminAccess"] == JsonPrimitive(true)) "admin" else "manager") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "UNKNOWN_PERSON_LABEL" to { _ -> JsonPrimitive("Unknown person") },
         "dayKeyInOrganizationZone" to { _ -> JsonPrimitive("2026-12-11") },
         "normalizeBankHolidayRegionId" to { a -> if (a[0] == JsonPrimitive("GB-ENG")) JsonPrimitive("GB-ENG-WLS") else a[0] },
         "companyDetailsValidationError" to { a ->
@@ -1033,6 +1034,14 @@ class OrganisationSettingsEditorTest {
         assertEquals("bea@example.test", people[0].name)
         assertEquals(setOf("u2", "inv-u2"), people[0].ids)
         assertNull(editor(engine(silent = setOf("rosterSegment"))).excludablePeople(users))
+    }
+
+    /** Somebody who works here and whose account the server does not show this person: known by nobody's name, never offered. */
+    @Test fun aColleagueWhoseAccountIsNotShownIsUnknownAndNotGone() = runTest {
+        val users = listOf(json("""{"id":"u3","displayName":"Cal","email":"cal@example.test"}"""))
+        val people = editor().excludablePeople(users, setOf("Away1"))!!
+        assertEquals(listOf(ExcludablePerson("Away1", "Unknown person", "", setOf("away1"), current = false, hidden = true)), people.filterNot { it.current })
+        assertNull("no words from the rulebook", editor(engine(silent = setOf("UNKNOWN_PERSON_LABEL"))).excludablePeople(users, setOf("Away1")))
     }
 
     private companion object {

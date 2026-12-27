@@ -126,6 +126,8 @@ sealed interface Live {
         val moreToCome: Boolean = false,
         /** [PlannedRows.everySourceSpoke], for the lists made by `read` (an operative's jobs are one source each); true on any other. */
         val everySourceSpoke: Boolean = true,
+        /** [OrganizationData.users] only: people of this company whose account the server does not show to the person looking. */
+        val hiddenIds: Set<String> = emptySet(),
     ) : Live {
         /**
          * [OrganizationData.jobs] only: the jobs of one collection, [kind] `projects` or `smallWorks`, as iOS
@@ -406,6 +408,7 @@ class OrganizationData(
         val failedSources: Int = 0,
         /** As [Visiting] has them. */
         val namingNoCompany: Set<String> = emptySet(),
+        val hiddenIds: Set<String> = emptySet(),
     )
 
     /** The roster as read; [rows] null: the rulebook had no answer. [visitingIds], [whole]: as [StoredRoster] and [wholeRoster] say. */
@@ -417,6 +420,8 @@ class OrganizationData(
         /** As [StoredRoster] has them. */
         val namingNoCompany: Set<String> = emptySet(),
         val togglesHeld: Map<String, JsonObject> = emptyMap(),
+        /** As [Visiting] has them. */
+        val hiddenIds: Set<String> = emptySet(),
     )
 
     /**
@@ -472,9 +477,13 @@ class OrganizationData(
 
     /**
      * The visiting people as read ([people]; null: no answer) and [memberships], what was heard of each one's membership here, by
-     * id. [namingNoCompany]: the ids of those whose account names no company ([accountsNamingNoCompany]).
+     * id. [namingNoCompany]: the ids of those whose account names no company ([accountsNamingNoCompany]). [hiddenIds]: of those
+     * whose account the server refused, with nothing kept of it (web `rosterHiddenIds`).
      */
-    private data class Visiting(val people: List<PersonHere>?, val memberships: Map<String, PlannedRows>, val whole: Boolean, val namingNoCompany: Set<String> = emptySet()) {
+    private data class Visiting(
+        val people: List<PersonHere>?, val memberships: Map<String, PlannedRows>, val whole: Boolean, val namingNoCompany: Set<String> = emptySet(),
+        val hiddenIds: Set<String> = emptySet(),
+    ) {
         /** Those whose status here is asked for: not the signed-in person ([uid]), whose session has it. */
         fun away(uid: String) = people.orEmpty().filter { it.visiting && it.document.id != uid }
         fun membership(person: PersonHere): JsonObject? = memberships[person.document.id]?.documents?.firstOrNull()?.data
@@ -497,7 +506,7 @@ class OrganizationData(
             val people = answers.mapNotNull { it.documents.firstOrNull() }.map { here(it, unlisted, held[it.id]?.documents?.firstOrNull()?.data) ?: return@combine Visiting(null, held, whole = true) }
             // What is kept of a read the server refused since, or that failed, says nothing of the account as it is now.
             val none = engine.accountsNamingNoCompany(answers.filter { !it.refused && it.failedSources == 0 }.flatMap { it.documents }) ?: return@combine Visiting(null, held, whole = true)
-            Visiting(people, held, whole = answers.all { it.documents.isNotEmpty() || it.serverAnswered }, namingNoCompany = none)
+            Visiting(people, held, whole = answers.all { it.documents.isNotEmpty() || it.serverAnswered }, namingNoCompany = none, hiddenIds = ids.zip(answers.toList()).filter { (_, it) -> it.refused && it.documents.isEmpty() }.mapTo(LinkedHashSet()) { it.first })
         }.distinctUntilChanged().flatMapLatest { visiting ->
             val status = when {
                 visiting.people == null -> flowOf(null)
@@ -548,6 +557,7 @@ class OrganizationData(
             statusUnread = unread,
             failedSources = away.sumOf { visiting.memberships[it.document.id]?.takeUnless { read -> read.refused }?.failedSources ?: 0 } + (staff?.unread?.failedSources ?: 0),
             namingNoCompany = visiting.namingNoCompany,
+            hiddenIds = visiting.hiddenIds,
         )
     }
 
@@ -596,6 +606,7 @@ class OrganizationData(
                 // Those listed were asked for by this company's id, so each of their accounts names it.
                 added.map { it.document.id }.filterTo(LinkedHashSet()) { it in unlisted.namingNoCompany },
                 added.mapNotNull { one -> one.togglesHeld?.let { one.document.id to it } }.toMap(),
+                unlisted.hiddenIds.filterTo(LinkedHashSet()) { it.lowercase() !in ids },
             )
         }.distinctUntilChanged().collect { send(it) }
     }.shareIn(scope, sharing, 1)
@@ -614,11 +625,11 @@ class OrganizationData(
     /** One reading of the roster: the documents, whether they are [whole], the leave defaults and the company's own names. */
     private data class RosterInput(
         val rows: PlannedRows?, val whole: Boolean, val leaveDefaults: JsonObject?, val names: List<StoredDocument>?, val details: Map<String, MemberDetailsRead>,
-        val namingNoCompany: Set<String>,
+        val namingNoCompany: Set<String>, val hiddenIds: Set<String>,
     )
 
     private fun people(documents: Flow<RosterRead>): Flow<Live> =
-        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { read, defaults, names -> RosterInput(read.rows, read.whole, defaults.map, names, read.details, read.namingNoCompany) }
+        combine(documents.distinctUntilChanged(), leaveDefaults, memberNames) { read, defaults, names -> RosterInput(read.rows, read.whole, defaults.map, names, read.details, read.namingNoCompany, read.hiddenIds) }
             .readAgain(listener.retryAsks) { snapshots ->
                 // The same documents are not read again only because the last of the visiting members has been asked for.
                 var last: Pair<RosterInput, List<JsonObject>>? = null
@@ -627,14 +638,14 @@ class OrganizationData(
                     refuseUnread = true,
                     rowCount = { it.size },
                     parse = { input ->
-                        last?.takeIf { (read, _) -> read.copy(whole = input.whole) == input }?.second ?: run {
+                        last?.takeIf { (read, _) -> read.copy(whole = input.whole, hiddenIds = input.hiddenIds) == input }?.second ?: run {
                             val people = input.rows?.let { withContext(readsOn) { engine.parseUsers(it.documents, input.leaveDefaults, zone, readUsers) } }
                             val named = if (people == null || input.names == null) people else engine.withMemberNames(people, input.names)
                             named?.let { rows -> withDetailsReads(rows, input.details).map { namingNoCompany(it, none = it.text("id") in input.namingNoCompany) } }
                         }?.also { last = input to it }
                     },
                 ) { input, items ->
-                    Live.Rows(items, input.rows?.fromCache ?: true, input.rows?.failedSources ?: 0, serverAnswered = input.rows?.serverAnswered ?: false, moreToCome = !input.whole)
+                    Live.Rows(items, input.rows?.fromCache ?: true, input.rows?.failedSources ?: 0, serverAnswered = input.rows?.serverAnswered ?: false, moreToCome = !input.whole, hiddenIds = input.hiddenIds)
                 }
             }
             .distinctUntilChanged()

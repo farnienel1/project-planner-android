@@ -510,6 +510,21 @@ class OrgSettingsContentTest {
         assertEquals(listOf(listOf("u2")), changes)
     }
 
+    /** As the website: a colleague whose account this person may not see still works here, and is not called removed. */
+    @Test fun aColleagueWhoseAccountIsNotShownIsNotCalledRemoved() {
+        val people = AccountLoad.Ready(warningsPeople.value + ExcludablePerson("gone", "Unknown person", "", setOf("gone"), current = false, hidden = true))
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = people)
+        }
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.openFullExclusionList"))
+        rule.onNodeWithTag("orgSettings.warnings.openFullExclusionList").performClick()
+        rule.onNodeWithTag("warningExcludedUsersPicker.removed.gone").assertIsDisplayed()
+        rule.onNodeWithText("Unknown person", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Works here, but you cannot see their account", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("Removed user", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("No longer a current user of this organisation", substring = true).assertDoesNotExist()
+    }
+
     /** Two people are left out and who they are is not known: never "No users excluded" beside the number 2. */
     @Test fun peopleLeftOutAreNotCalledNobodyWhileTheyAreNotKnown() {
         var people by mutableStateOf<AccountLoad<List<ExcludablePerson>>>(AccountLoad.Loading)

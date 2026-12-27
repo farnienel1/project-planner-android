@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -236,7 +238,7 @@ class OrgSettingsEditControllerTest {
             val shown = draft.coverage ?: WeekendCoverDraft(CoverDraft(draft.includeWeekends), CoverDraft(draft.includeWeekends))
             return WarningsPreview("2026-12-20", "2026-12-26", null, shown, CoverDraft(true, "07:30", "13:00"), CoverDraft(true, "07:30", "16:00"))
         }
-        override suspend fun excludablePeople(users: List<JsonObject>) = listOf(ExcludablePerson("u2", "Bea", "bea@example.test", setOf("u2")))
+        override suspend fun excludablePeople(users: List<JsonObject>, hiddenIds: Set<String>) = listOf(ExcludablePerson("u2", "Bea", "bea@example.test", setOf("u2")))
         override suspend fun saveWarnings(session: Session, draft: WarningsDraft, opened: WarningsDraft?): SettingsSave {
             this.opened[OrgSettingsSave.Warnings] = opened
             warningsCall = draft
@@ -1969,7 +1971,7 @@ class OrgSettingsEditControllerTest {
         var answer: List<ExcludablePerson>? = null
         var asks = 0
         val seen = mutableListOf<AccountLoad<List<ExcludablePerson>>>()
-        backgroundScope.launch { exclusionList(users, tryAgain) { asks++; answer }.collect { seen += it } }
+        backgroundScope.launch { exclusionList(users, tryAgain) { _, _ -> asks++; answer }.collect { seen += it } }
         // The users are here now, the list of them still has no answer.
         users.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
         assertEquals(AccountLoad.RulesUnavailable, seen.last())
@@ -1985,10 +1987,17 @@ class OrgSettingsEditControllerTest {
     @Test fun peopleToLeaveOutThatWereNotReadAreToldToThePage() = runTest(UnconfinedTestDispatcher()) {
         val users = MutableStateFlow<Live>(Live.Rows(emptyList(), fromCache = true, failedSources = 0))
         val seen = mutableListOf<AccountLoad<List<ExcludablePerson>>>()
-        backgroundScope.launch { exclusionList(users, null) { emptyList() }.collect { seen += it } }
+        backgroundScope.launch { exclusionList(users, null) { _, _ -> emptyList() }.collect { seen += it } }
         assertEquals(AccountLoad.Ready(emptyList<ExcludablePerson>(), unread = NotRead.WAITING), seen.last())
         users.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
         assertEquals("the server says there is nobody", AccountLoad.Ready(emptyList<ExcludablePerson>()), seen.last())
+    }
+
+    @Test fun theListIsToldWhoseAccountsAreNotShown() = runTest(UnconfinedTestDispatcher()) {
+        val users = flowOf<Live>(Live.Rows(emptyList(), fromCache = false, failedSources = 0, hiddenIds = setOf("away1")))
+        var told: Set<String>? = null
+        exclusionList(users, null) { _, hidden -> told = hidden; emptyList() }.first { it is AccountLoad.Ready }
+        assertEquals(setOf("away1"), told)
     }
 }
 

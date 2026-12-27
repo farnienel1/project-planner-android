@@ -126,6 +126,9 @@ internal fun removedIds(people: List<ExcludablePerson>, excluded: List<String>):
 /** iOS `removedUserDetail`: the name or email of a removed person still on the organisation's list, else their id. */
 internal fun removedDetail(people: List<ExcludablePerson>, id: String): String = people.firstOrNull { it.id == id }?.name.orEmpty().ifEmpty { id }
 
+/** The colleague a stored [id] names whose account this person may not see; null: anybody else. */
+internal fun hiddenPerson(people: List<ExcludablePerson>, id: String): ExcludablePerson? = people.firstOrNull { it.hidden && idKey(id) in it.ids }
+
 /** iOS `filteredUsers`: name or email contains the search, without case. */
 internal fun filterPeople(people: List<ExcludablePerson>, query: String): List<ExcludablePerson> {
     val q = query.trim()
@@ -575,11 +578,16 @@ internal fun ExcludedUsersPicker(
                     SettingsCard(tag = "$tag.removed") {
                         removed.forEachIndexed { index, id ->
                             if (index > 0) CardDivider()
-                            PickRow(stringResource(R.string.org_warn_picker_removed), removedDetail(list, id), true, "$tag.removed.$id", enabled) { onChange(excluded.filterNot { it == id }) }
+                            val hidden = hiddenPerson(list, id)
+                            PickRow(
+                                hidden?.name ?: stringResource(R.string.org_warn_picker_removed),
+                                if (hidden != null) stringResource(R.string.org_warn_picker_hidden) else removedDetail(list, id),
+                                true, "$tag.removed.$id", enabled,
+                            ) { onChange(excluded.filterNot { it == id }) }
                         }
                     }
                 }
-                item { SettingsFooter(stringResource(R.string.org_warn_picker_removed_footer)) }
+                if (removed.any { hiddenPerson(list, it) == null }) item { SettingsFooter(stringResource(R.string.org_warn_picker_removed_footer)) }
             }
             if (current.isEmpty()) {
                 item { SettingsCard { Text(stringResource(R.string.org_warn_picker_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp).testTag("$tag.empty")) } }
