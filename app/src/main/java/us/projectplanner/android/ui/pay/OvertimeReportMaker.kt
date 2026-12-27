@@ -20,6 +20,9 @@ data class OvertimeReportShare(val rows: JsonObject, val start: String, val end:
     val fileName: String get() = "overtime-$start-$end.pdf"
 }
 
+/** Share PDF on Past PAYE payruns: the [report] asked for, until the share sheet has it, and whether the last one could not be made. */
+data class OvertimeReportSharing(val report: OvertimeReportShare? = null, val failed: Boolean = false)
+
 /**
  * A saved overtime report's PDF, the same from its range's page and from Past PAYE payruns (iOS `OvertimeReportPDFBuilder`).
  * [brand]: the company's logo and name ([PayReportBrands]).

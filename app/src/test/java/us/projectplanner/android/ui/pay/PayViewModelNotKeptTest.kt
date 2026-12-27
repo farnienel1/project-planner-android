@@ -254,6 +254,16 @@ class PayViewModelNotKeptTest {
 
     private val who = SheetReviewer(reviewer = true, subjectSelfSigned = false)
 
+    /** A report asked for on Past PAYE payruns is not shared by itself at the next visit of the page. */
+    @Test fun aReportAskedForGoesWithItsPage() {
+        val model = model("pat")
+        model.overtimeSharing.value = OvertimeReportSharing(OvertimeReportShare(json("{}"), "2026-10-26", "2026-11-25"))
+        model.startAgain()
+        assertEquals("another page closed", "2026-10-26", model.overtimeSharing.value.report?.start)
+        model.savedReports.startAgain()
+        assertEquals(OvertimeReportSharing(), model.overtimeSharing.value)
+    }
+
     @Test fun aDecisionThatWasNotKeptIsNotToldAsSaved() {
         val parking = SheetEntry("e1", "Parking", "", "2026-12-04", "£12.50", "pending", kind = "expense")
         val sheet = SheetDetail(

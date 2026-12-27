@@ -9,6 +9,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
@@ -1626,18 +1628,24 @@ internal fun PastPayrunsContent(
 @Composable
 internal fun rememberOvertimeReportItems(vm: PayViewModel, person: String): LazyListScope.(PayePagesCopy) -> Unit {
     val state by vm.state("overtimeReports|$person") { it.overtimeReports(person) }.collectAsStateWithLifecycle()
+    return rememberOvertimeReportItems(state, vm.overtimeSharing, vm::overtimeReportPdf)
+}
+
+/** [sharing] outlives what is drawn: a report still being made ([make]) as the phone is turned is made again, and shared. */
+@Composable
+internal fun rememberOvertimeReportItems(
+    state: PageState<SavedReports<OvertimeReportItem>>, sharing: MutableStateFlow<OvertimeReportSharing>, make: suspend (OvertimeReportShare) -> File?,
+): LazyListScope.(PayePagesCopy) -> Unit {
     val context = LocalContext.current
-    var sharing by remember { mutableStateOf<OvertimeReportShare?>(null) }
-    var shareFailed by remember { mutableStateOf(false) }
+    val now by sharing.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { OvertimeReportPdf.clean(context) } } }
-    ShareOnceUnlocked(sharing) { report ->
-        val file = vm.overtimeReportPdf(report)
-        shareFailed = file == null
+    ShareOnceUnlocked(now.report) { report ->
+        val file = make(report)
         if (file != null) OvertimeReportPdf.share(context, file)
-        sharing = null
+        sharing.value = OvertimeReportSharing(failed = file == null)
     }
-    val busy = sharing != null
-    return { words -> overtimeReportItems(state, words, busy, shareFailed) { if (!busy) sharing = OvertimeReportShare(it.rows, it.start, it.end) } }
+    val busy = now.report != null
+    return { words -> overtimeReportItems(state, words, busy, now.failed) { if (!busy) sharing.value = OvertimeReportSharing(OvertimeReportShare(it.rows, it.start, it.end)) } }
 }
 
 /** What [rememberOvertimeReportItems] draws. Separate so the page tests can draw it from a made-up state. */
