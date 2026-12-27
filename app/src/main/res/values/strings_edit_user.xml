@@ -132,7 +132,7 @@
     <string name="edit_user_start_today">Today</string>
     <string name="edit_user_start_tomorrow">Tomorrow</string>
     <string name="edit_user_rate_change_title">Rate change</string>
-    <string name="edit_user_rate_change_message">When the day rate is changed, the weekly report and invoicing use the new rate from the working day you choose. If you want the new rate to apply from tomorrow, choose Tomorrow.</string>
+    <string name="edit_user_rate_change_message">When the rate is changed, the weekly report and invoicing use the new rate from the working day you choose. If you want the new rate to apply from tomorrow, choose Tomorrow.</string>
     <string name="edit_user_paye_rate_title">PAYE day rate</string>
     <string name="edit_user_paye_rate_message">This user is currently set as PAYE. If you add a rate, it will appear on the weekly report and on their timesheet.</string>
     <!-- Android's own words: the iPhone shows "no rate" when private pay could not be read (known issue #150). -->
