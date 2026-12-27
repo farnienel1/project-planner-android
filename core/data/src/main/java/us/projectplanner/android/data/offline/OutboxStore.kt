@@ -68,8 +68,9 @@ class AtomicOutboxFile internal constructor(private val file: File, private val 
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeTextToDisk(text, sync)
         if (!tmp.renameTo(file)) {
-            file.delete()
-            if (!tmp.renameTo(file)) throw java.io.IOException("Couldn't save the offline queue")
+            // The old copy is never deleted to make way: if the new one could not take its place then either, both would be gone.
+            tmp.delete()
+            throw java.io.IOException("Couldn't save the offline queue")
         }
     }
 

@@ -267,4 +267,17 @@ class OutboxStoreTest {
         assertEquals("one", target.readText())
         assertFalse(File(folder, "queue.json.tmp").exists())
     }
+
+    /** The new copy cannot take the old one's place (here: it is gone again): the old one is never deleted to make way for it. */
+    @Test fun aNewCopyThatCannotTakeItsPlaceLeavesTheOldOne() {
+        val target = File(folder, "queue.json")
+        AtomicOutboxFile(target).write("one")
+        try {
+            AtomicOutboxFile(target) { File(folder, "queue.json.tmp").delete() }.write("two")
+            fail("told as written")
+        } catch (_: IOException) {
+        }
+        assertEquals("one", AtomicOutboxFile(target).read())
+        assertFalse(File(folder, "queue.json.tmp").exists())
+    }
 }

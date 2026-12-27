@@ -320,6 +320,23 @@ class BookingReplayTest {
         }
     }
 
+    /** The "Not synced" page's file cannot be written (no space left): nothing is said yet, and it is told once the row can be kept. */
+    @Test fun aRefusedNewBookingWhoseRowCannotBeKeptIsToldLater() = runTest {
+        val file = MemoryOutboxFile().apply { full = true }
+        val rows = OfflineSyncResultStore(engine, file, Dispatchers.Unconfined)
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L)), id = "c1"))
+        val r = OutboxReplayer(store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, createGuard = allowAll), engine, backgroundScope, results = rows) { 42L }
+        assertEquals(ReplayReport(0, 1, 0), r.replay("u1"))
+        assertEquals("still queued, and not counted as a try", listOf("c1" to 0), store.entries.value.map { it.id to it.attemptCount })
+        assertTrue(rows.records.value.isEmpty() && r.refused.value.isEmpty())
+        file.full = false
+        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        assertEquals(listOf("c1"), rows.records.value.map { it.id })
+        assertEquals(1, r.refused.value.size)
+        assertTrue(store.entries.value.isEmpty())
+    }
+
     // MARK: - An edit refused for permission: the reason is looked up as a new booking's is
 
     /** An edit made offline, sent and refused with the server holding [onServer]: the alert's words, and its record. */
