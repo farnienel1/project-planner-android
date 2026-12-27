@@ -15,7 +15,12 @@ import us.projectplanner.android.data.offline.OutboxFile
 class LocalReminderScheduleTest {
     private class MemoryFile(var text: String? = null) : OutboxFile {
         override fun read() = text
-        override fun write(text: String) { this.text = text }
+        /** The phone has no space left: every write is refused, and the file holds what it held. */
+        var full = false
+        override fun write(text: String) {
+            if (full) throw java.io.IOException("No space left on device")
+            this.text = text
+        }
         override fun keepAside(text: String) = Unit
     }
 
@@ -266,5 +271,39 @@ class LocalReminderScheduleTest {
         schedule.open(pat)
         schedule.replace(pat, ReminderKind.DEADLINE, listOf(deadline("a", 2_000)))
         assertEquals(2_000L, phone.alarmAt)
+    }
+
+    /** The refused file closed the app some ten seconds after it was opened, each time. The reminders go on, each shown once. */
+    @Test fun aFullPhoneNeitherClosesTheAppNorShowsOneTwice() = runTest {
+        file.full = true
+        val schedule = schedule()
+        schedule.open(pat)
+        schedule.replace(pat, ReminderKind.DEADLINE, listOf(deadline("a", 2_000), deadline("b", 5_000)))
+        assertEquals("the alarm is set all the same", 2_000L, phone.alarmAt)
+        now = 2_000
+        schedule.wake("u-pat")
+        schedule.wake("u-pat")
+        assertEquals(listOf("a"), phone.shown.map { it.key })
+        assertEquals(5_000L, phone.alarmAt)
+        // There is space again: the next look keeps the list as it stands now.
+        file.full = false
+        schedule.wake("u-pat")
+        val restarted = Phone()
+        now = 5_000
+        schedule(restarted).wake("u-pat")
+        assertEquals(listOf("b"), restarted.shown.map { it.key })
+    }
+
+    /** Signing out on a full phone closed the app too, with the reminders still set. */
+    @Test fun signingOutOnAFullPhoneCancelsThem() = runTest {
+        val schedule = schedule()
+        schedule.open(pat)
+        schedule.replace(pat, ReminderKind.DEADLINE, listOf(deadline("a", 2_000)))
+        file.full = true
+        schedule.clear()
+        assertNull(phone.alarmAt)
+        now = 2_000
+        schedule.wake("u-pat")
+        assertEquals(emptyList<LocalReminder>(), phone.shown)
     }
 }
