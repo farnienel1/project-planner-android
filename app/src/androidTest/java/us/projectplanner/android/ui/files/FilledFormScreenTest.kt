@@ -52,6 +52,24 @@ class FilledFormScreenTest {
         assertEquals("typed", form)
     }
 
+    /** Add user and the job form start from what was kept, so it has to be there before the page opens them. */
+    @Test fun whatWasKeptIsThereBeforeThePageOpensItsForm() {
+        var kept: String? = null
+        var open: String? = null
+        val tester = StateRestorationTester(rule)
+        tester.setContent {
+            DisposableEffect(Unit) { onDispose { kept = null; open = null } }
+            KeepFilledForm(now = { open ?: kept }, reopen = { if (open == null) kept = it })
+            LaunchedEffect(Unit) { if (open == null) open = kept ?: "new" }
+        }
+        rule.waitForIdle()
+        assertEquals("new", open)
+        open = "typed"
+        tester.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        assertEquals("typed", open)
+    }
+
     /** Turning the phone leaves the form open: there is nothing to give back, now or once it is saved. */
     @Test fun aTurnOfThePhoneGivesNothingBack() = assertEquals(listOf(null, null), restored(closes = false))
 }
