@@ -214,20 +214,9 @@ class TaskEditControllerTest {
      * Operatives): listed once, under Managers, ticked under either row, and taken off whole.
      */
     @Test fun somebodyOnBothListsIsOnePersonInThePicker() = runTest {
-        val max = """{"id":"op9","firstName":"Max","lastName":"Field","email":"max@site.example"}"""
-        val operatives = JsonArray(rows("operatives") + Json.parseToJsonElement(max).jsonObject)
-        val engine = Canned(
-            canned["calls"]!!.jsonArray.map { it.jsonObject } + listOf(
-                canned("newTaskAssignees", """{"email":"$makerEmail","managers":${refs["managers"]},"operatives":$operatives}""", """{"managerIds":[],"operativeIds":["OP9"]}"""),
-                canned(
-                    "taskAssigneeCandidates", """{"managers":${refs["managers"]},"operatives":$operatives,"roster":${refs["roster"]}}""",
-                    """{"managerIds":["m1"],"operativeIds":["op1","op9"],"goneIds":[],"leftovers":[]}""",
-                ),
-            ),
-        )
-        val keys = mapOf("m1" to "account:max", "op9" to "account:max", "op1" to "account:olu")
+        val engine = withMaxOnBothLists(canned("newTaskAssignees", """{"email":"$makerEmail","managers":${refs["managers"]},"operatives":$withMax}""", """{"managerIds":[],"operativeIds":["OP9"]}"""))
         val c = TaskEditController(engine, FakeEditing(), this, makerSession(), nowMs = { clock })
-        c.openNew(board().copy(operativeRows = operatives.map { it.jsonObject }, personKeys = keys), "J1")
+        c.openNew(maxBoard(), "J1")
         advanceUntilIdle()
         assertTrue(engine.missed.toString(), engine.missed.isEmpty())
         val opened = c.form.value!!
@@ -242,6 +231,53 @@ class TaskEditControllerTest {
         assertEquals("on by the row that was tapped", listOf("m1") to listOf("op1"), c.form.value!!.draft.run { managerIds to operativeIds })
         assertTrue(c.form.value!!.isOn(shown))
     }
+
+    /** An older task may hold both of one person's rows: opened and saved with nothing changed, it keeps both. */
+    @Test fun anOlderTaskWithBothRowsOfSomebodyKeepsThemUntilTheyAreTakenOff() = runTest {
+        val editing = FakeEditing().apply { answers += TaskSave.NothingToSave }
+        val c = TaskEditController(withMaxOnBothLists(), editing, this, session, nowMs = { clock })
+        c.openEdit(maxBoard(), JsonObject(task + mapOf("assignedManagerIds" to JsonArray(listOf(JsonPrimitive("m1"))), "assignedOperativeIds" to JsonArray(listOf(JsonPrimitive("OP9"))))))
+        advanceUntilIdle()
+        val opened = c.form.value!!
+        assertEquals(listOf("m1") to listOf("op1"), opened.managers.map { it.id } to opened.operatives.map { it.id })
+        assertTrue(opened.isOn(opened.managers.single()))
+        c.saveForm()
+        advanceUntilIdle()
+        assertEquals(listOf("m1") to listOf("OP9"), editing.updated.single().second.run { managerIds to operativeIds })
+    }
+
+    /** The lists coming after the form: the same person is known by the keys that came with them. */
+    @Test fun thePeopleThatComeLaterAreKnownByTheirOwnKeys() = runTest {
+        val engine = withMaxOnBothLists(
+            canned("newTaskAssignees", """{"email":"$makerEmail","managers":[],"operatives":[]}""", """{"managerIds":[],"operativeIds":[]}"""),
+            canned("taskAssigneeCandidates", """{"managers":[],"operatives":[],"roster":${refs["roster"]}}""", """{"managerIds":[],"operativeIds":[],"goneIds":[],"leftovers":[]}"""),
+            canned("newTaskAssignees", """{"email":"$makerEmail","managers":${refs["managers"]},"operatives":$withMax}""", """{"managerIds":[],"operativeIds":["OP9"]}"""),
+        )
+        val c = TaskEditController(engine, FakeEditing(), this, makerSession(), nowMs = { clock })
+        c.openNew(board().copy(managerRows = emptyList(), operativeRows = emptyList()), "J1")
+        advanceUntilIdle()
+        c.peopleCame(maxBoard().copy(listsLoaded = true))
+        advanceUntilIdle()
+        val ui = c.form.value!!
+        assertEquals(listOf("m1") to listOf("op1"), ui.managers.map { it.id } to ui.operatives.map { it.id })
+        assertTrue("the maker, by the row on the other list", ui.isOn(ui.managers.single()))
+    }
+
+    private val withMax: JsonArray
+        get() = JsonArray(rows("operatives") + Json.parseToJsonElement("""{"id":"op9","firstName":"Max","lastName":"Field","email":"max@site.example"}""").jsonObject)
+
+    /** Max (m1) has a row on Operatives too. */
+    private fun maxBoard() = board().copy(
+        operativeRows = withMax.map { it.jsonObject },
+        personKeys = mapOf("m1" to "account:max", "op9" to "account:max", "op1" to "account:olu"),
+    )
+
+    private fun withMaxOnBothLists(vararg more: JsonObject) = Canned(
+        canned["calls"]!!.jsonArray.map { it.jsonObject } + more + canned(
+            "taskAssigneeCandidates", """{"managers":${refs["managers"]},"operatives":$withMax,"roster":${refs["roster"]}}""",
+            """{"managerIds":["m1"],"operativeIds":["op1","op9"],"goneIds":[],"leftovers":[]}""",
+        ),
+    )
 
     /** The rulebook's answers for [makerEngine] when nobody is loaded yet: it names and offers nobody (`taskOwnPerson`, `taskAssigneeCandidates`). */
     private fun slowPeopleEngine() = Canned(slowPeopleAnswers())

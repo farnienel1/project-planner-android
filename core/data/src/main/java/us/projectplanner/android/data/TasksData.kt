@@ -293,6 +293,16 @@ private fun JsonObject.linkList(name: String): List<String> =
     (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
 
 /**
+ * A row of the Managers list as the task rules read it (iOS `TaskViewingRulebook.managerRow`). With its stored account link: two rows
+ * of one person may be on different emails, and `taskPersonKeys` then knows them by the account (known issue #1830).
+ */
+internal fun taskManagerRow(row: JsonObject): JsonObject =
+    JsonObject(listOf("id", "email", "linkedUserId").associateWith { row[it] ?: JsonNull })
+
+/** A row of the Operatives list as the task rules read it, as [taskManagerRow] (iOS `TaskViewingRulebook.operativeRow`). */
+internal fun taskOperativeRow(row: JsonObject): JsonObject = JsonObject(taskManagerRow(row) + ("isActive" to (row["isActive"] ?: JsonNull)))
+
+/**
  * Tasks (RULEBOOK §34), read only: the Tasks hub, a job's Tasks page and a task's page. iOS: `TaskStoreAnswers`,
  * `TasksDetailView`, `ProjectDetailView.tasksContent`, `CompletedTaskDetailView`. Which tasks a person sees, which tab
  * each is under, the counts, the order and every word are the rulebook's.
@@ -330,10 +340,8 @@ class TasksData(
         val zone = session.timeZone
         val role = viewer.viewer.viewer["role"] as? JsonObject ?: return no
 
-        val operativeRows = operatives.items.map { row ->
-            JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "isActive" to (row["isActive"] ?: JsonNull)))
-        }
-        val managerRows = managers.items.map { row -> JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull))) }
+        val operativeRows = operatives.items.map(::taskOperativeRow)
+        val managerRows = managers.items.map(::taskManagerRow)
         val email = session.user.text("email")?.let(::JsonPrimitive) ?: JsonNull
         // iOS `RulebookRosterLists.levelRow(viewer)`: the stored level flags with the id and email.
         val levelViewer = JsonObject(session.userDocument + mapOf("id" to JsonPrimitive(session.uid), "email" to email))

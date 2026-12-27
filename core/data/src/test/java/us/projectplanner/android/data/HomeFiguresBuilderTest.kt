@@ -152,7 +152,7 @@ class HomeFiguresBuilderTest {
     ) = HomeFiguresInputs(
         viewer = viewer(operativeMode),
         users = listOf(obj("id" to "u1", "email" to "me@example.test")),
-        operatives = listOf(obj("id" to "op1", "email" to "op@example.test", "isActive" to true, "name" to "Not passed")),
+        operatives = listOf(obj("id" to "op1", "email" to "op@example.test", "linkedUserId" to "u-op", "isActive" to true, "name" to "Not passed")),
         managers = listOf(obj("id" to "m1", "email" to "m@example.test", "name" to "Not passed")),
         bookings = listOf(obj("id" to "b1", "operativeId" to "op1", "dayKey" to "2026-12-09", "dateMs" to 1L, "status" to "Confirmed", "notes" to "x")),
         managerBookings = listOf(obj("id" to "s1", "userId" to "m1", "dateMs" to 2L, "locationType" to "project", "notes" to "x")),
@@ -316,8 +316,11 @@ class HomeFiguresBuilderTest {
         assertEquals(2, tasksInput!!["tasks"]!!.jsonArray.size)
         assertEquals(setOf("operativeId", "dayKey", "date", "status"), input["bookings"]!!.jsonArray[0].jsonObject.keys)
         assertEquals(setOf("userId", "date", "locationType"), input["managerSiteBookings"]!!.jsonArray[0].jsonObject.keys)
-        assertEquals(listOf(setOf("id", "email", "isActive")), input["operatives"]!!.jsonArray.map { it.jsonObject.keys })
-        assertEquals(listOf(setOf("id", "email")), input["managers"]!!.jsonArray.map { it.jsonObject.keys })
+        // With the stored account link, as the iPhone's rows: it may be all that ties a row to its person (#1830).
+        for (rows in listOf(input, tasksInput!!)) {
+            assertEquals(listOf(obj("id" to "op1", "email" to "op@example.test", "linkedUserId" to "u-op", "isActive" to true)), rows["operatives"]!!.jsonArray.toList())
+            assertEquals(listOf(obj("id" to "m1", "email" to "m@example.test", "linkedUserId" to null)), rows["managers"]!!.jsonArray.toList())
+        }
         assertEquals(listOf("2026-12-25"), input["nonWorkingDayKeys"]!!.jsonArray.map { it.jsonPrimitive.content })
         assertEquals(obj("kind" to "all"), input["scope"])
         assertEquals(1, input["holidays"]!!.jsonArray.size)
