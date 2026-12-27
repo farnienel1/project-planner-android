@@ -67,7 +67,7 @@ internal fun WalkRig.signTheTalk(words: String) {
     val after = await(30) { "healthSafety.signOutcome.ok" in it.tags || "hsSignTalk.submitSignature" !in it.tags }
     shot("talk submitted")
     if ("healthSafety.signOutcome.ok" !in after.tags && "hsSignTalk.submitSignature" in after.tags) throw WalkRig.NotThere("Submit signature did not close the page: ${after.texts.takeLast(12)}")
-    // The page closes at once; a box comes a moment later, and only when the signature was not saved.
+    // The page closes once the signature is kept; a box says that it was not saved, now or later.
     if ("healthSafety.signOutcome.ok" in await(5) { "healthSafety.signOutcome.ok" in it.tags }.tags) {
         fault("Submit signature says: ${wordsOf("healthSafety.signOutcome")}")
         tap("healthSafety.signOutcome.ok")

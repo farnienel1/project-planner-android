@@ -2274,6 +2274,15 @@ class OperativeSheetReadsTest {
         assertTrue("their own refused is said", settled(pages("pia", Rules("pia", on, refused = setOf("priceWorkItems")), on).pay.claims("pia", "priceWork", FROM, TO)).offline)
     }
 
+    /** Row 1763: some of her bookings kept on this phone are not all of them, so an empty range is not "no overtime" yet. */
+    @Test fun keptBookingsAreNotNoOvertimeBeforeTheServerAnswered() = switchOffAndOn { on ->
+        val reads = Rules("pia", on).apply { fromPhone.value = setOf("bookings") }
+        val waiting = settled(pages("pia", reads, on).pay.overtimeLines("pia", FROM, TO))
+        assertEquals("her kept bookings", listOf("b-pia", "b-pia-row"), bookingsGiven())
+        assertEquals(emptyList<Any>() to NotRead.WAITING, waiting.value.lines to waiting.unread)
+        assertNull(settled(pages("pia", Rules("pia", on), on).pay.overtimeLines("pia", FROM, TO)).unread)
+    }
+
     /** 1.190.0: overtime, price work and expenses of a range are not listed as if the odd one were not there. */
     @Test fun aStoredDateNoCalendarHasIsSaidOnTheOvertimeAndClaimsPages() = switchOffAndOn { on ->
         val data = stored + mapOf(

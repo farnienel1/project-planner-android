@@ -93,6 +93,23 @@ class LeaveDecisionsControllerTest {
         assertEquals(listOf("h1" to LeaveDecision.Decline("Busy week")), deciding.decided)
     }
 
+    /** Row 1766: the sheet went before the answer, and the reason typed with it when the decision was not saved. */
+    @Test fun aReasonIsKeptUntilTheDecisionIsSaved() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding().apply { answer = LeaveDecisionResult.Failed("No access."); slow = CompletableDeferred() }
+        val c = controller(deciding)
+        c.openDecline("h1", "Ollie Op", "18 Dec 2026")
+        c.changeReason("Busy week")
+        c.confirmDecline()
+        assertEquals("Busy week" to false, c.decline.value?.reason to c.ui.value.enabled)
+        deciding.slow!!.complete(Unit)
+        assertEquals(LeaveDecisionAlert.Failed("No access."), c.alert.value)
+        assertEquals("Busy week" to true, c.decline.value?.reason to c.ui.value.enabled)
+        // Somebody else answered it: there is nothing left to decline.
+        deciding.answer = closed
+        c.confirmDecline()
+        assertNull(c.decline.value)
+    }
+
     /** Point 34: what is decided on is the request as the person saw it; for Decline, as it was when the sheet opened. */
     @Test fun theRequestAsItWasShownGoesWithTheDecision() = runTest(UnconfinedTestDispatcher()) {
         val deciding = FakeDeciding()

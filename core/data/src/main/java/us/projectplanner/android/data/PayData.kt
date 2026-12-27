@@ -2520,7 +2520,7 @@ class PayData(
                 emptyMessage = empty,
             ),
             offline = b.offline || offline,
-            unread = if (lines.isEmpty()) notReadAmong(labourRows, siteRows) else null,
+            unread = if (lines.isEmpty()) missingNotReadAmong(labourRows, siteRows) else null,
         )
     }
 
