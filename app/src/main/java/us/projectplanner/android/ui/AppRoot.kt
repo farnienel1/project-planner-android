@@ -256,9 +256,10 @@ private fun SignedInScreens(s: SessionUi.SignedIn, viewModel: SessionViewModel, 
             }
         }
         // RULEBOOK §14 (P265): the rulebook's words when another company may not be opened, with Try again, and
-        // Switch organisation so a person offline with a remembered other company can go back to another one.
-        is SessionGate.OrganizationRefused -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, _ ->
-            AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut, message = gate.message, onSwitch = switch)
+        // Switch organisation so a person offline with a remembered other company can go back to another one; Delete my
+        // account under Sign Out, as iOS `CompanyOpeningView`.
+        is SessionGate.OrganizationRefused -> GateWithSwitch(s.user, gate, gate.organizationId) { switch, delete ->
+            AccountUnreadableScreen(onRetry = viewModel::retry, onSignOut = viewModel::signOut, message = gate.message, onSwitch = switch, onDelete = delete)
         }
         // iOS shows the deactivated company's list without that company (`excludedOrganizationId`).
         is SessionGate.Deactivated -> GateWithSwitch(s.user, gate, gate.organizationId, excludedId = gate.organizationId) { switch, delete ->

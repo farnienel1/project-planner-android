@@ -218,7 +218,7 @@ sealed interface PayQuestion {
 /** The organisation's today and the day after (`YYYY-MM-DD`), the two days a pay change is offered from. */
 data class StartDays(val today: String, val tomorrow: String)
 
-/** The pay rows as shown (iOS `ManageUserDayRateEditRow`, "Employment type", "Employment date", "Previous day rates"). */
+/** The pay rows as shown (iOS `ManageUserDayRateEditRow`, "Employment type", "Employment date", "Previous rates"). */
 data class EditPayUi(
     /** "paye" or "self_employed", the draft's until saved; blank while nobody has chosen one ([typeNotSet]). */
     val employmentType: String,

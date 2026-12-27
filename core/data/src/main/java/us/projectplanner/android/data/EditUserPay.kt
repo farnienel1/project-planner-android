@@ -69,8 +69,11 @@ import us.projectplanner.android.rulebook.textConstant
  */
 data class PaySource(val profile: JsonObject?, val privatePay: Boolean)
 
-/** One row of "Previous day rates": the day it starts and its amount, null for "Not set" (a cleared rate). */
-data class PreviousRate(val day: String, val amount: String?)
+/**
+ * One row of "Previous rates": the day it starts and its amount, null for "Not set" (a cleared rate). [hourly]: the amount is
+ * for an hour, else for a day, by the row's own basis, whatever the person is paid by now.
+ */
+data class PreviousRate(val day: String, val amount: String?, val hourly: Boolean)
 
 /** What Edit user shows and starts from for a person whose pay the viewer may see (`canViewPersonPay`). */
 data class EditPay(
@@ -262,15 +265,22 @@ internal suspend fun editPay(
         record = record,
         currencySymbol = engine.organizationCurrencySymbolOrBlank(organization),
         saveNote = engine.textConstant("PAY_BASIS_SAVE_NOTE") ?: return null,
-        previousRates = history.shown.asReversed().map { row ->
-            PreviousRate(
-                day = engine.englishDayKeyText(row.text("effectiveDayKey") ?: return null, "dayShortMonthYear") ?: return null,
-                amount = row.number("dayRate")?.let { engine.formatMoney(it, currency) ?: return null },
-            )
-        },
+        previousRates = previousRates(engine, history.shown, currency) ?: return null,
         history = history.rows,
         typeNotSet = typeNotSet,
         rateVisitor = RateVisitor(session.organizationId, own, if (typeNotSet == null) terms.type else "", basis, rate),
+    )
+}
+
+/**
+ * [rows] (`parsePayRateHistoryDocuments`, oldest first) as "Previous rates" lists them, newest first. The reader has each row's
+ * basis: one stored without a basis is a day rate there, as on the iPhone. Null: no rulebook answer.
+ */
+internal suspend fun previousRates(engine: RulebookEngine, rows: List<JsonObject>, currency: String): List<PreviousRate>? = rows.asReversed().map { row ->
+    PreviousRate(
+        day = engine.englishDayKeyText(row.text("effectiveDayKey") ?: return null, "dayShortMonthYear") ?: return null,
+        amount = row.number("dayRate")?.let { engine.formatMoney(it, currency) ?: return null },
+        hourly = row.text("payBasis") == HOURLY,
     )
 }
 

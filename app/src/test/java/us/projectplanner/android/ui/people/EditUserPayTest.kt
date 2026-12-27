@@ -56,7 +56,7 @@ class EditUserPayTest {
 
     private fun pay(type: String = "self_employed", amount: Double? = 200.0, basis: String = "day", canChange: Boolean = true, shown: Double? = amount) = EditPay(
         terms = EmploymentTerms(type), employmentDate = "Effective immediately", amount = PayAmount(amount, basis), rateShown = shown, canChange = canChange,
-        privatePay = false, record = json("{}"), currencySymbol = "£", saveNote = "NOTE", previousRates = listOf(PreviousRate("11 May 2026", "£200.00")),
+        privatePay = false, record = json("{}"), currencySymbol = "£", saveNote = "NOTE", previousRates = listOf(PreviousRate("11 May 2026", "£200.00", hourly = false)),
         history = emptyList(),
     )
 
@@ -147,7 +147,7 @@ class EditUserPayTest {
         assertEquals("200.00", pay.rateText)
         assertEquals("£", pay.currencySymbol)
         assertTrue(pay.canChange && !pay.hourly)
-        assertEquals(listOf(PreviousRate("11 May 2026", "£200.00")), pay.previousRates)
+        assertEquals(listOf(PreviousRate("11 May 2026", "£200.00", hourly = false)), pay.previousRates)
         assertEquals(NameEdit("Olly", "Op"), run.ui.name)
         assertFalse(run.ui.canSave)
     }

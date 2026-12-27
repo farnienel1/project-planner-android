@@ -676,7 +676,7 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         else StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
         RowDivider(start = 58.dp)
         ui.pay?.previousRates?.takeIf { it.isNotEmpty() }?.let { rates ->
-            PreviousRates(rates, tag, hourly = ui.pay?.hourly == true)
+            PreviousRates(rates, tag)
             RowDivider(start = 58.dp)
         }
         QualificationsRow(enabled = !ui.payLoading, tag, onQualifications)

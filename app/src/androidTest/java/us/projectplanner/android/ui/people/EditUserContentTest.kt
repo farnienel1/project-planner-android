@@ -719,6 +719,9 @@ class EditUserContentTest {
         val sheet = TypeSheet("operative", "manager", listOf(PermissionToggleRow("operatives", "Operatives", "Manage operatives.", true, true, false, null)))
         var shown by mutableStateOf(sheet)
         rule.setContent { ChangeUserTypeSheet(shown, "Olly Operative", actions) }
+        rule.onNodeWithText(
+            "Choose how this account should behave in the app. Permissions are set as when somebody of that type is added. Existing annual leave, approved and pending, is kept.",
+        ).assertUsable()
         rule.onNodeWithTag("changeUserType.row.operatives").assertUsable()
         rule.onNodeWithTag("changeUserType.kind.admin").performClick()
         rule.onNodeWithTag("changeUserType.apply").assertUsable().assertIsEnabled()

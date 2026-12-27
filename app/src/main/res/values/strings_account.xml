@@ -318,7 +318,7 @@
     </string-array>
     <string-array name="help_topic_small_works_step_descriptions">
         <item>Tap \'Small Works\' in the bottom menu bar to view all small works jobs.</item>
-        <item>Tap the + button to create a new small works job. These are separate from regular projects and have their own collection.</item>
+        <item>Tap the + button to create a new small works job. These are separate from regular projects and have their own list.</item>
         <item>Choose a job type for display (e.g., \'CAT A\', \'CAT B\'). If no job type is selected, \'N/A\' will be shown on the card.</item>
         <item>View and edit small works jobs just like regular projects. They appear in their own separate list.</item>
     </string-array>
@@ -444,12 +444,12 @@
     </string-array>
     <string-array name="help_faq_answers">
         <item>Navigate to Projects tab, tap the + button in the top right, fill in all required fields (job number, site name, address, dates, client), select a job type if desired, assign a manager if needed, then tap Create.</item>
-        <item>Projects and Small Works are separate collections. Small Works are typically smaller jobs that you want to track separately. Both function similarly but are stored in different Firebase collections for better organization.</item>
+        <item>Projects and Small Works are separate lists. Small Works are typically smaller jobs that you want to track separately. Both work in the same way.</item>
         <item>Open the project details page, tap \'Schedule Operative\' (located below the week navigation), select one or more operatives, choose dates, and select time slots (AM, PM, or Full Day).</item>
         <item>First, check that you\'re logged in and online. Then close the app and open it again. If something is still missing, ask your admin whether you should see it, or contact support.</item>
         <item>For your own, open My Qualifications and tap Add qualifications. For someone else, open them from Manage Users, tap Edit, then Qualifications. Set the expiry date and upload the certificate there, then tap Save. Organisation templates are managed under Qualifications → Organisation Qualifications (admins, or managers with Manage Qualifications on).</item>
         <item>Projects and small works can\'t be deleted. For operatives, use the delete button in the edit view, but be careful as deletion is permanent. Consider deactivating instead of deleting to preserve history.</item>
-        <item>Job types are optional. When creating or editing a project/small works, select a job type from the dropdown, or leave it empty to show \'N/A\'. Changing job type does not move the item between Projects and Small Works - those are determined by which collection it was created in.</item>
+        <item>Job types are optional. When creating or editing a project/small works, select a job type from the dropdown, or leave it empty to show \'N/A\'. Changing job type does not move the item between Projects and Small Works - those are determined by which list it was created in.</item>
         <item>This usually means the manager ID wasn\'t properly linked. Edit the project and select a manager from the dropdown. The manager\'s name should then appear correctly on the card.</item>
         <item>Use the blue chevron back arrow in the top left corner. This will take you back to the Home tab. The grey default back button should be hidden.</item>
         <item>Check your internet connection first. If you\'re online, close the app, open it again and retry. If it still doesn\'t save, contact support.</item>

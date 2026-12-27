@@ -11,6 +11,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -132,6 +133,25 @@ class AccountGatesContentTest {
         rule.onNodeWithText("Couldn't load your account — try again").assertDoesNotExist()
         rule.onNodeWithText("Try again").assertIsDisplayed().performClick()
         assertEquals(1, retries)
+    }
+
+    /** iOS `CompanyOpeningView`: Switch organisation, Sign Out and, last, Delete my account; not there where it is not given. */
+    @Test fun aCompanyThatRefusesThemStillLetsThemDeleteTheirAccountUnderEachCondition() {
+        var deletes = 0
+        var given by mutableStateOf(true)
+        val onDelete: () -> Unit = { deletes++ }
+        rule.showUnderEachCondition(content = {
+            AccountUnreadableScreen(onRetry = {}, onSignOut = {}, message = "Refused", onSwitch = {}, onDelete = onDelete.takeIf { given })
+        }) { condition ->
+            rule.onNodeWithTag("accountUnreadable.deleteMyAccount").assertUsable().performClick()
+            rule.textOf("accountUnreadable.deleteMyAccount").assertTextEquals("Delete my account").assertTextNotCut()
+            if (condition.dark) rule.textOf("accountUnreadable.deleteMyAccount").assertStandsOutInDark()
+            val tops = listOf("switchOrganisation", "signOut", "deleteMyAccount").map { rule.onNodeWithTag("accountUnreadable.$it").getUnclippedBoundsInRoot().top }
+            assertEquals("in the iPhone's order", tops.sorted(), tops)
+        }
+        assertEquals(PhoneCondition.entries.size, deletes)
+        given = false
+        rule.onNodeWithTag("accountUnreadable.deleteMyAccount").assertDoesNotExist()
     }
 
     @Test fun atTwiceTheFontSizeTheUnreadableAccountsButtonsCanStillBeReached() {
