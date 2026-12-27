@@ -22,10 +22,13 @@ import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.rulebook.SubcontractorDocument
 import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.PickedFacts
 import us.projectplanner.android.ui.files.PreparedPick
 import us.projectplanner.android.ui.files.preparePick
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
+import us.projectplanner.android.ui.files.whileWanted
+import java.io.File
 import us.projectplanner.android.ui.orgsettings.LogoRedraw
 
 /**
@@ -150,9 +153,34 @@ class SubcontractorDocumentsController(
     fun wanted(pick: Int): Boolean = pick == picks
 
     /**
+     * The files [picked] for [kind], one after the other: each one's [facts], `uploadAllowed` on its size, then its [copy]; all
+     * of them go to the sheet ([picked]). Nobody waiting for [pick] any more, the one on its way is let go at once
+     * ([whileWanted]) and the rest is not copied: they would hold a slow line beside the next ones.
+     */
+    internal suspend fun <T> bring(
+        kind: String, label: String, files: List<T>, pick: Int, unreadable: String, facts: suspend (T) -> PickedFacts?, copy: suspend (T, name: String) -> File?,
+    ) {
+        val stillWanted = { wanted(pick) }
+        val here = mutableListOf<PendingFile>()
+        val refusals = mutableListOf<String>()
+        for (file in files) {
+            if (!stillWanted()) break
+            val known = whileWanted(stillWanted) { facts(file) }
+            val name = known?.name.orEmpty()
+            val refusal = known?.size?.let { size -> refusalBeforeCopy(name, known.type, size) }
+            if (refusal != null) {
+                refusals += line(name, refusal)
+                continue
+            }
+            val copied = whileWanted(stillWanted) { copy(file, name) }
+            if (copied == null) refusals += line(name, unreadable) else here += PendingFile(UploadSource(copied, name, known?.type, photo = false), name)
+        }
+        picked(kind, label, here, refusals, pick)
+    }
+
+    /**
      * The page has closed: its sheets go, and so do files still being copied for it. A copy that never ends (a cloud drive
-     * that stops answering) cannot be stopped, and kept every Upload off until the app was started again. An upload on its
-     * way carries on.
+     * that stops answering) kept every Upload off until the app was started again. An upload on its way carries on.
      */
     fun pageClosed() {
         picks++

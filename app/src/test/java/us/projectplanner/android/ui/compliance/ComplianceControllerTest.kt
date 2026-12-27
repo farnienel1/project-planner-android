@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.compliance
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +54,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.files.FakeRedraw
 import us.projectplanner.android.ui.files.PLACE
+import us.projectplanner.android.ui.files.PickedFacts
 import us.projectplanner.android.ui.files.photoWithPlace
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -427,6 +429,40 @@ class ComplianceControllerTest {
         assertEquals(second, r.controller.ui.value.form!!.file)
         assertNull(r.controller.ui.value.form!!.problem)
         assertFalse("and its copy is gone", late.source.file.exists())
+    }
+
+    /** Known issue #1131: one no longer waited for is let go at once. Failed before: it used a slow line beside the next one until it had come. */
+    @Test
+    fun aFileReplacedOrClosedOnItsWayIsLetGo() = runTest {
+        for (slow in listOf("name", "copy")) {
+            val r = rig()
+            val letGo = mutableListOf<String>()
+            /** Answers [what] unless that is the slow one, which never does. */
+            suspend fun <T> say(what: String, answer: T): T = if (what != slow) answer else try { awaitCancellation() } finally { letGo += what }
+            fun bring(file: PickedComplianceFile, slowly: Boolean) {
+                val form = r.controller.pickStarted()!!
+                val facts = PickedFacts(file.name, null, "application/pdf")
+                launch {
+                    r.controller.bring(form, "Unreadable", facts = { if (slowly) say("name", facts) else facts }) { if (slowly) say("copy", file.source.file) else file.source.file }
+                }
+            }
+            r.controller.openAdd(insurance, "2026-12-11")
+            bring(pick("stuck.pdf"), slowly = true)
+            advanceTimeBy(60_000)
+            assertEquals("waited for while the form has no other", emptyList<String>(), letGo)
+            val second = pick("second.pdf")
+            bring(second, slowly = false)
+            advanceTimeBy(1_000)
+            assertEquals(listOf(slow), letGo)
+            assertEquals(second.source.file, r.controller.ui.value.form!!.file!!.source.file)
+            assertNull("nothing is said of it", r.controller.ui.value.form!!.problem)
+
+            bring(pick("stuck too.pdf"), slowly = true)
+            advanceTimeBy(1_000)
+            r.controller.closeForm()
+            advanceTimeBy(1_000)
+            assertEquals("nor once the form has closed", listOf(slow, slow), letGo)
+        }
     }
 
     /** Cancelled while its file was still being copied, then another document's form: the file is not that one's. */

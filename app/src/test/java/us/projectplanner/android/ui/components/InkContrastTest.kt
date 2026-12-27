@@ -562,6 +562,35 @@ class InkContrastTest {
         }
     }
 
+    /**
+     * The words of a text button (OK, Cancel, Try again) on what it can stand on: a question's box and a date picker's card
+     * (`surfaceContainerHigh`), and a bottom sheet in Material's colour or the app's page and card. The box is the only one
+     * where dark mode's plain blue is too dark, so only there it is another ([onADialog]).
+     */
+    @Test fun textButtonsReachFourAndAHalfToOne() {
+        for ((mode, page) in listOf(ThemeChoice.Light to LightColors, ThemeChoice.Dark to DarkColors)) inMode(mode) {
+            val dialog = page.onADialog()
+            listOf(
+                Triple("dialog and date picker", dialog.primary, dialog.surfaceContainerHigh),
+                Triple("bottom sheet", page.primary, page.surfaceContainerLow),
+                Triple("bottom sheet in the page's colour", page.primary, PPInk.Page),
+                Triple("dialog window in a card's colour", page.primary, PPInk.Card),
+            ).forEach { (name, words, surface) ->
+                val ratio = contrast(words, surface)
+                assertTrue("text button on a $name in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
+        }
+        inMode(ThemeChoice.Dark) { assertTrue("the plain blue would do", contrast(DarkColors.primary, DarkColors.surfaceContainerHigh) < 4.5) }
+    }
+
+    /** A dialog changes that blue only, in dark mode only; light mode's reads at 6.2:1 and stays. */
+    @Test fun aDialogChangesNothingButTheBlueInDarkMode() {
+        inMode(ThemeChoice.Light) { assertEquals(slots(LightColors), slots(LightColors.onADialog())) }
+        inMode(ThemeChoice.Dark) {
+            assertEquals(slots(DarkColors).map { if (it.first == "primary") "primary" to PPInk.BlueText else it }, slots(DarkColors.onADialog()))
+        }
+    }
+
     private fun slots(c: ColorScheme): List<Pair<String, Color>> = listOf(
         "primary" to c.primary, "onPrimary" to c.onPrimary, "primaryContainer" to c.primaryContainer,
         "onPrimaryContainer" to c.onPrimaryContainer, "inversePrimary" to c.inversePrimary,

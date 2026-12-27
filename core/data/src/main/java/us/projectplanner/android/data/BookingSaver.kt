@@ -469,9 +469,10 @@ class BookingSaver(
     /**
      * Told when a create the server had not answered in time is refused afterwards (iOS
      * `SDKPendingWrites.lateRefusalNotification`, the app-wide "Change not saved" alert: `LATE_REFUSAL_TITLE` /
-     * `LATE_REFUSAL_MESSAGE`). The booking already showed as Pending sync; nothing else is undone here.
+     * `LATE_REFUSAL_MESSAGE`). The booking already showed as Pending sync; nothing else is undone here. Given whose booking it
+     * is and its day ([LateBookingRefusals]).
      */
-    private val lateRefusal: () -> Unit = {},
+    private val lateRefusal: (session: Session, personName: String?, dayKey: String) -> Unit = { _, _, _ -> },
     /** The account signed in now: a save stops before its next booking when that is not the one it was made by. Null: not checked. */
     private val signedInUid: (() -> String?)? = null,
     /** Who may write what, as this phone's lists stand now: asked again when the server refuses a Replace. Null: cannot be asked. */
@@ -807,7 +808,7 @@ class BookingSaver(
             onSettledAfterTimeout = { error ->
                 if (error != null) {
                     refusedLate += document.documentId
-                    lateRefusal()
+                    lateRefusal(session, built.request.personName, built.request.dayKey)
                 }
             },
         )

@@ -40,11 +40,13 @@ import us.projectplanner.android.rulebook.orgComplianceDocTypeLabel
 import us.projectplanner.android.rulebook.orgComplianceExpiryDayText
 import us.projectplanner.android.rulebook.orgComplianceShareLinksHeading
 import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.PickedFacts
 import us.projectplanner.android.ui.files.PreparedPick
 import us.projectplanner.android.ui.files.preparePick
 import us.projectplanner.android.ui.orgsettings.LogoRedraw
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
+import us.projectplanner.android.ui.files.whileWanted
 import java.io.File
 
 /** What the form is doing (iOS `OrgComplianceFormMode`). */
@@ -353,6 +355,22 @@ class ComplianceController(
         if (_ui.value.form == null) return null
         _ui.update { ui -> ui.copy(form = ui.form?.copy(reading = true)) }
         return ++picks
+    }
+
+    /** Whether the form still waits for the file of [pickStarted]'s answer [pickedFor]: not once it has closed, or another file was picked. */
+    private fun wanted(pickedFor: Int): Boolean = pickedFor == picks && _ui.value.form != null
+
+    /**
+     * The file picked for [form] ([pickStarted]'s answer): its [facts], `uploadAllowed` on its size, its [copy], then [pick]. No
+     * longer [wanted], it is let go at once ([whileWanted]) and nothing is said: it would hold a slow line beside the next one.
+     */
+    internal suspend fun bring(form: Int, unreadable: String, facts: suspend () -> PickedFacts?, copy: suspend (name: String) -> File?) {
+        val stillWanted = { wanted(form) }
+        val picked = whileWanted(stillWanted, facts) ?: return pickFailed(ComplianceProblem.Words(unreadable), form)
+        picked.size?.let { size -> refusalBeforeCopy(picked.name, picked.type, size) }?.let { return pickFailed(it, form) }
+        val copied = whileWanted(stillWanted) { copy(picked.name) } ?: return pickFailed(ComplianceProblem.Words(unreadable), form)
+        // A file the picker gives no name keeps an empty name: `orgComplianceFileName` then names it from its stored path.
+        pick(PickedComplianceFile(UploadSource(copied, picked.name, picked.type, photo = picked.type?.startsWith("image/") == true), picked.name), form)
     }
 
     /**

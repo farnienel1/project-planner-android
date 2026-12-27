@@ -7,12 +7,20 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.PersonalAuditDraft
 import us.projectplanner.android.data.PersonalAuditOutcome
 import us.projectplanner.android.data.PersonalAuditPhoto
@@ -31,6 +39,7 @@ import us.projectplanner.android.rulebook.dayKeyTextEach
 import us.projectplanner.android.rulebook.personSignatureName
 import us.projectplanner.android.rulebook.personalSiteAuditCreateLabel
 import us.projectplanner.android.rulebook.personalSiteAuditPrivateNote
+import us.projectplanner.android.rulebook.personalSiteAuditTitles
 import us.projectplanner.android.rulebook.siteAuditFieldCounters
 import us.projectplanner.android.rulebook.siteAuditFieldLabels
 import us.projectplanner.android.rulebook.siteAuditPhotoSpec
@@ -129,6 +138,8 @@ class PersonalAuditFormController(
     private val unreadable: String,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Why an audit was not saved, once its form has closed or its page's model has gone: the app says it then. */
+    private val late: (LateReason) -> Unit = {},
 ) {
     private val _ui = MutableStateFlow<PersonalAuditFormUi?>(null)
 
@@ -420,12 +431,17 @@ class PersonalAuditFormController(
             val shown = generation
             _ui.update { it?.copy(progress = null, serverWait = ServerWaitState.WAITING) }
             scope.launch {
-                val late = followServerAnswer(outcome.confirmation) {
+                val answer = followServerAnswer(outcome.confirmation) {
                     if (generation == shown) _ui.update { if (it?.serverWait != null) it.copy(serverWait = ServerWaitState.NOT_CONFIRMED) else it }
                 }
-                if (generation != shown) return@launch
-                _ui.update { it?.copy(serverWait = null) }
-                show(late, draft)
+                if (generation == shown && currentCoroutineContext().isActive) {
+                    _ui.update { it?.copy(serverWait = null) }
+                    return@launch show(answer, draft)
+                }
+                // The form is closed, or its page has gone with the person's access (known issue #1341): only a refusal is told.
+                val why = answer.lateReason(withContext(NonCancellable) { titleOf(draft) }) ?: return@launch
+                Feedback.saved(FeedbackOutcomes.personalAudit(answer))
+                late(why)
             }
             return
         }
@@ -447,6 +463,12 @@ class PersonalAuditFormController(
                 },
             )
         }
+    }
+
+    /** The audit's name in the person's list (`personalSiteAuditTitle`); null with no answer. */
+    private suspend fun titleOf(draft: PersonalAuditDraft): String? {
+        val fields = mapOf("jobNumber" to draft.jobNumber, "jobName" to draft.jobName, "customTitle" to draft.customTitle, "type" to draft.type, "date" to draft.date)
+        return engine.personalSiteAuditTitles(listOf(JsonObject(fields.mapValues { JsonPrimitive(it.value) })))?.firstOrNull()
     }
 
     /** The counters, the date's text and each photo's "Taken" words, from the rulebook, for what is typed now. */
@@ -494,4 +516,15 @@ class PersonalAuditFormController(
     private fun deleteFile(file: File) {
         scope.launch(Dispatchers.IO) { file.delete() }
     }
+}
+
+/** Why an audit was not saved, in the form's words, for the app to say once the form has gone; [about]: its name. Null: it was, or it is kept. */
+internal fun PersonalAuditOutcome.lateReason(about: String?): LateReason? = when (this) {
+    is PersonalAuditOutcome.Saved, PersonalAuditOutcome.Kept, is PersonalAuditOutcome.WaitingForServer -> null
+    PersonalAuditOutcome.NotKept -> LateReason.Own(R.string.site_audit_not_kept, about)
+    is PersonalAuditOutcome.Offline -> LateReason.Words(message, about)
+    is PersonalAuditOutcome.Refused -> LateReason.Words(message, about)
+    PersonalAuditOutcome.RulesUnavailable -> LateReason.NoRules(about)
+    PersonalAuditOutcome.NotSaveable -> LateReason.Own(R.string.personal_audit_cannot_save, about)
+    is PersonalAuditOutcome.Failed -> message?.takeIf(String::isNotBlank)?.let { LateReason.Words(it, about) } ?: LateReason.Own(R.string.personal_audit_failed, about)
 }

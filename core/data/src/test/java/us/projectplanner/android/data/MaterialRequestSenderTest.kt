@@ -11,6 +11,8 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -51,7 +53,7 @@ class MaterialRequestSenderTest {
     private val saved = refs["saved"]!!.jsonArray.map { it.jsonPrimitive.content }
     private val delivery = refs["delivery"]!!.jsonPrimitive.content
 
-    private class Canned(private val calls: List<JsonObject>, private val silent: Set<String> = emptySet()) : RulebookEngine {
+    private class Canned(private val calls: List<JsonObject>, var silent: Set<String> = emptySet()) : RulebookEngine {
         val missed = mutableListOf<String>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
@@ -78,7 +80,7 @@ class MaterialRequestSenderTest {
         }
     }
 
-    private fun engine(silent: Set<String> = emptySet(), more: List<JsonObject> = emptyList()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + recipientKeys + more, silent)
+    private fun engine(silent: Set<String> = emptySet(), more: List<JsonObject> = emptyList()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + recipientKeys + otherRecords + more, silent)
 
     private val unconfirmedWords = JsonObject(mapOf(
         "function" to JsonPrimitive("MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE"), "args" to JsonArray(emptyList()), "answer" to JsonPrimitive("It may already have been sent."),
@@ -205,7 +207,11 @@ class MaterialRequestSenderTest {
             "args" to JsonArray(listOf(JsonObject(mapOf(
                 "recipients" to JsonArray(twice.recipients.map { JsonPrimitive(it.email) }), "savedContactEmails" to JsonArray(saved.map(::JsonPrimitive)), "senderEmail" to JsonPrimitive(session.email),
             )))),
-        )) + key("SAM@supplies.test")
+        )) + key("SAM@supplies.test") + recordWith { row ->
+            mapOf("recipients" to JsonArray(row["recipients"]!!.jsonArray + JsonObject(mapOf(
+                "name" to JsonPrimitive("Sam's twin"), "email" to JsonPrimitive("SAM@supplies.test"), "wholesalerName" to JsonNull,
+            ))))
+        }
         val transport = FakeTransport(sentAnswer)
         val engine = Canned(rules + recipientKeys)
         sender(engine, FakeSink(), transport).send(session, twice)
@@ -228,15 +234,28 @@ class MaterialRequestSenderTest {
     /** And the address the service names as refused. */
     private val keys = listOf(key("one@other.test"))
 
-    /** The canned record of this order without its second recipient, in what is asked and in the answer; every other field as canned. */
-    private fun recordWithoutTheSecond(): JsonObject {
-        fun JsonObject.firstOnly() = JsonObject(this + ("recipients" to JsonArray(this["recipients"]!!.jsonArray.take(1))))
+    /** The canned record of this order as [change] has it, in what is asked and in the answer; every other field as canned. */
+    private fun recordWith(change: (JsonObject) -> Map<String, JsonElement>): JsonObject {
         val call = canned["calls"]!!.jsonArray.map { it.jsonObject }.first { it["function"]!!.jsonPrimitive.content == "materialSendRecordCreateDocument" }
         val answer = call["answer"]!!.jsonObject
+        fun JsonObject.changed() = JsonObject(this + change(this))
         return JsonObject(call + mapOf(
-            "args" to JsonArray(listOf(call["args"]!!.jsonArray.single().jsonObject.firstOnly())),
-            "answer" to JsonObject(answer + ("set" to answer["set"]!!.jsonObject.firstOnly())),
+            "args" to JsonArray(listOf(call["args"]!!.jsonArray.single().jsonObject.changed())),
+            "answer" to JsonObject(answer + ("set" to answer["set"]!!.jsonObject.changed())),
         ))
+    }
+
+    /** That record without its second recipient. */
+    private fun recordWithoutTheSecond() = recordWith { mapOf("recipients" to JsonArray(it["recipients"]!!.jsonArray.take(1))) }
+
+    /** That record of the email after another one (its own id), and with the second recipient's name put right ([renamed]). */
+    private val otherRecords: List<JsonObject> = (1..9).flatMap { id ->
+        listOf("One Off", "Ana").map { name ->
+            recordWith { row ->
+                val (first, second) = row["recipients"]!!.jsonArray.map { it.jsonObject }
+                mapOf("id" to JsonPrimitive("r$id"), "recipients" to JsonArray(listOf(first, JsonObject(second + ("name" to JsonPrimitive(name))))))
+            }
+        }
     }
 
     /**
@@ -297,10 +316,17 @@ class MaterialRequestSenderTest {
         val logged = mutableListOf<String>()
         val sink = FakeSink().apply { answerAtOnce = Result.failure(IllegalStateException("No document at organizations/org1/materials/m1")) }
         sender(engine(more = keys + recordWithoutTheSecond()), sink, FakeTransport(oneRefused)) { logged += it }.send(session, input())
-        sender(engine(silent = setOf("materialSendStatusUpdate", "materialSendRecordCreateDocument")), FakeSink(), FakeTransport(sentAnswer)) { logged += it }
-            .send(session, input())
+        val falling = engine()
+        val silencing = object : MaterialEmailTransport {
+            override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
+                falling.silent = setOf("materialRecipientEmailKey")
+                return oneRefused
+            }
+        }
+        sender(falling, FakeSink(), silencing) { logged += it }.send(session, input())
         assertTrue(logged.toString(), "materials/send: addresses refused: 1" in logged)
         assertTrue("a write that failed is still logged: $logged", logged.any { "was not written" in it })
+        assertTrue("so is a record the rules gave no answer for: $logged", logged.any { "no rulebook answer" in it })
         val ids = lines.map { it["id"]!!.jsonPrimitive.content }
         val personal = listOf("@", "org1", "organizations/", "No document", "r1") + ids
         assertEquals(emptyList<String>(), logged.filter { line -> personal.any { it in line } })
@@ -420,13 +446,46 @@ class MaterialRequestSenderTest {
     }
 
     @Test fun noRulebookAnswerSendsNothing() = runTest {
-        for (fn in listOf("canSendMaterialOrders", "offlineAvailability", "materialOrderRecipientCheck", "materialOrderIncludesDeliveryRequired", "materialSendLineQuantityFields", "personSignatureName", "materialRecipientEmailKey")) {
+        for (fn in listOf("canSendMaterialOrders", "offlineAvailability", "materialOrderRecipientCheck", "materialOrderIncludesDeliveryRequired", "materialSendLineQuantityFields", "personSignatureName", "materialRecipientEmailKey",
+            // What is stored once it has gone. Failed before: the email went, and the order was in no history.
+            "organizationDayStartMs", "syncWriteAllowed", "writeMetadataFields", "materialSendStatusUpdate", "materialSendRecordCreateDocument",
+        )) {
             val transport = FakeTransport(sentAnswer)
             val sink = FakeSink()
             assertEquals(fn, MaterialSendResult.RulesUnavailable, sender(engine(setOf(fn)), sink, transport).send(session, input()))
             assertTrue(fn, transport.sent.isEmpty())
             assertTrue(fn, sink.written.isEmpty())
         }
+    }
+
+    /** The rules answer until the email goes and not after it. Failed before: sent, with the lines as they were and no record. */
+    @Test fun anOrderTheRulesFallSilentAfterIsStillRecorded() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val transport = object : MaterialEmailTransport {
+            override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
+                engine.silent = setOf("materialSendStatusUpdate", "materialSendRecordCreateDocument", "organizationDayStartMs", "materialRecipientEmailKey")
+                return sentAnswer
+            }
+        }
+        assertEquals(MaterialSendResult.Sent(2, 2), sender(engine, sink, transport).send(session, input()))
+        assertEquals(listOf<Any?>("ordered", "ordered"), statusesOf(sink))
+        val (path, record) = recordOf(sink).single()
+        assertEquals("organizations/org1/materialSendRecords/r1", path)
+        ids = 0
+        val whole = FakeSink().also { sender(engine(), it, FakeTransport(sentAnswer)).send(session, input()) }
+        assertEquals("the same record", recordOf(whole).single().second, record)
+    }
+
+    /** Nothing went for want of the rules: pressed again it goes, and the order after that is a new email. */
+    @Test fun aPressTheRulesDidNotAnswerLeavesNothingBehind() = runTest {
+        val engine = engine(silent = setOf("materialSendRecordCreateDocument"))
+        val transport = FakeTransport(sentAnswer)
+        val s = sender(engine, FakeSink(), transport)
+        assertEquals(MaterialSendResult.RulesUnavailable, s.send(session, input()))
+        engine.silent = emptySet()
+        repeat(2) { assertEquals(MaterialSendResult.Sent(2, 2), s.send(session, input())) }
+        assertEquals("two emails", 2, transport.sent.map { it.requestId }.toSet().size)
     }
 
     @Test fun anUnconfirmedEmailKeepsItsRequestIdForSendAgain() = runTest {
@@ -559,6 +618,30 @@ class MaterialRequestSenderTest {
             s.send(session, input())
             assertNotEquals("$second", "r1", sent.last().requestId)
         }
+    }
+
+    /**
+     * Pressed again while the first is on its way, and the rules give that press no answer: "try again" after the first was
+     * sent is still that email, so the supplier gets one. The press after it is a new one.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun aSecondPressTheRulesDidNotAnswerKeepsTheFirstOnesRequestId() = runTest {
+        val pressedAgain = CompletableDeferred<Unit>()
+        val transport = ScriptedTransport({ pressedAgain.await(); sentAnswer }, { sentAnswer })
+        val engine = engine()
+        val s = sender(engine, FakeSink(), transport)
+        val first = async { s.send(session, input()) }
+        testScheduler.runCurrent()
+        assertEquals("the first is on its way", 1, transport.sent.size)
+        engine.silent = setOf("materialSendRecordCreateDocument")
+        assertEquals(MaterialSendResult.RulesUnavailable, s.send(session, input()))
+        engine.silent = emptySet()
+        pressedAgain.complete(Unit)
+        assertEquals(MaterialSendResult.Sent(2, 2), first.await())
+        assertEquals(MaterialSendResult.Sent(2, 2), s.send(session, input()))
+        assertEquals(listOf("r1", "r1"), transport.sent.map { it.requestId })
+        s.send(session, input())
+        assertNotEquals("r1", transport.sent.last().requestId)
     }
 
     /** Each call is answered by the next of [answers], which may wait; the last one again when they run out. */

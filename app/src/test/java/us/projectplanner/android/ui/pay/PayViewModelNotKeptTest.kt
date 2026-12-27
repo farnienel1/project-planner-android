@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.pay
 
+import us.projectplanner.android.data.LateRefusals
 import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -215,6 +216,7 @@ class PayViewModelNotKeptTest {
             OwnTimesheetNotes(entries, Drafts, scope),
             notSaved,
             StoredFileFetcher(engine, { error("not here") }, { _, _ -> error("not here") }, { app.cacheDir }),
+            LateRefusals(),
             app,
         ).also { model ->
             models += model

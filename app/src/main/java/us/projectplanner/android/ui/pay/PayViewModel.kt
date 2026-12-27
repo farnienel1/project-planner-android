@@ -22,6 +22,7 @@ import us.projectplanner.android.data.BookingHoursAsked
 import us.projectplanner.android.data.BookingRemoval
 import us.projectplanner.android.data.BookingRemovalAsked
 import us.projectplanner.android.data.HoursTyped
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.ManagerBookingEditor
 import us.projectplanner.android.data.ManagerLabourLine
@@ -121,6 +122,7 @@ class PayViewModel @Inject constructor(
     private val ownNotes: OwnTimesheetNotes,
     private val notSaved: TimesheetNotSaved,
     private val fetcher: StoredFileFetcher,
+    private val lateRefusals: LateRefusals,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     private var data: PayData? = null
@@ -295,7 +297,7 @@ class PayViewModel @Inject constructor(
             brand = { brands.load(it, right = ClaimReportPages.MARGIN + ClaimReportPages.WIDTH, maxWidth = ClaimReportPages.WIDTH / 2) },
             folder = ::viewerFolder,
         )
-        ClaimsController(engine, editor, session, viewModelScope, pdf)
+        ClaimsController(engine, editor, session, viewModelScope, pdf) { lateRefusals.refusedFor(session, it) }
     }
 
     /** The saved overtime report being shared from Past PAYE payruns, kept here so a turned phone goes on with it, until the page closes ([savedReports]). */
@@ -330,6 +332,7 @@ class PayViewModel @Inject constructor(
             prepare = photos::prepare,
             photoName = { context.getString(R.string.pay_claims_photo_name, it) },
             fileNotChecked = context.getString(R.string.pay_claims_file_not_checked),
+            late = { lateRefusals.refusedFor(session, it) },
         )
     }
 

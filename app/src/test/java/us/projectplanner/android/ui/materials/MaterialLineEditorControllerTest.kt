@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.materials
 
+import us.projectplanner.android.data.write.ServerConfirmation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -725,5 +726,23 @@ class MaterialLineEditorControllerTest {
         assertFalse(c.editor.value!!.suggestionsUnavailable)
         assertEquals(listOf(drumItem), c.editor.value!!.suggestions)
         assertEquals("cable", c.editor.value!!.form.query)
+    }
+
+    /** Known issue #1341: the save waits for the server, the person's access changes and the page's model goes; the refusal comes after. */
+    @Test fun aLineRefusedOnceItsModelHasGoneIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val late = CompletableDeferred<MaterialLineSave>()
+        val model = CoroutineScope(coroutineContext + Job())
+        val rules = engine()
+        val editing = FakeEditing().apply { answers += MaterialLineSave.WaitingForServer(ServerConfirmation { late.await() }) }
+        val c = MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), model, session, "job1", onSaved = { savedDays += it })
+        val page = LeftPage(this, c.failed, c.unread, c::dismissAlert, model)
+        c.openNew("2026-12-21")
+        runCurrent()
+        c.change(c.editor.value!!.form.copy(name = "Glue"))
+        c.save()
+        model.cancel()
+        late.complete(MaterialLineSave.Failed("permission-denied"))
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Glue")), page.said)
     }
 }

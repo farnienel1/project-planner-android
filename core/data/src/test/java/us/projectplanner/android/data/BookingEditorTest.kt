@@ -210,7 +210,11 @@ class BookingEditorTest {
         cancelled = { cancelled += it },
         reopened = { reopened += it.copy(changeId = "") },
         loadedJobs = { loaded },
+        lateRefusal = { asker, about -> refusedLate += asker.uid to about },
     )
+
+    /** Each late refusal: who had saved, and which booking it was about. */
+    private val refusedLate = mutableListOf<Pair<String, String>>()
 
     /** The jobs the open session has loaded; null: none yet. */
     private var loaded: ReplayBookingAccess? = null
@@ -533,9 +537,10 @@ class BookingEditorTest {
     @Test fun anEditTheServerRefusesOrTheQueueHoldsTellsNobody() = runTest {
         // Refused late.
         sink.answerAtOnce = null
-        assertEquals(BookingEditResult.PendingSync, editor().saveEdit(session, mine, labour(), times))
+        assertEquals(BookingEditResult.PendingSync, editor().saveEdit(session, mine, labour(), times, about = "Sam Lee, Wed 9 Dec"))
         sink.deliverHeld(Refusal("permission-denied"))
         testScheduler.runCurrent()
+        assertEquals("the page said Pending sync: the app says it (iOS `SDKPendingWrites`)", listOf("m1" to "Sam Lee, Wed 9 Dec"), refusedLate)
         // Refused at once.
         sink.answerAtOnce = Result.failure(Refusal("not-found"))
         editor().saveEdit(session, mine, labour(), times)
@@ -543,6 +548,7 @@ class BookingEditorTest {
         online.value = false
         assertEquals(BookingEditResult.Queued, editor().saveEdit(session, mine, labour(), times))
         assertTrue(reopened.isEmpty())
+        assertEquals("the other two are the page's own", 1, refusedLate.size)
     }
 
     @Test fun theOvertimeRateRidesOnTheSameWrite() = runTest {

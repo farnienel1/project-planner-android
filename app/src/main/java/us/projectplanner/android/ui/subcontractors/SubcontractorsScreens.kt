@@ -88,7 +88,6 @@ import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SubcontractorDocumentEditor
 import us.projectplanner.android.data.SubcontractorFirmEditing
-import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.WorkCatalogueData
 import us.projectplanner.android.data.firmDocuments
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -374,32 +373,16 @@ class SubcontractorsViewModel @Inject constructor(
     fun pickFolder(): File = pickDir.apply { mkdirs() }
 
     /**
-     * Copies the picked [uris] for [kind] into [pickFolder] and hands them to [docs] (which checks each and draws a
-     * photo again). Runs in the view model's scope, so a rotation or leaving the page does not leave half-copied files.
-     * A file over the cap is refused before it is copied (the picker's size). Once the page has closed the rest is not copied.
+     * Copies the picked [uris] for [kind] into [pickFolder] for [docs] ([SubcontractorDocumentsController.bring], which checks
+     * each and draws a photo again). Runs in the view model's scope, so a rotation or leaving the page does not leave
+     * half-copied files.
      */
     fun adoptPicked(kind: String, label: String, uris: List<Uri>) {
         val pick = docs.copying(kind)
         viewModelScope.launch {
-            val files = mutableListOf<PendingFile>()
-            val refusals = mutableListOf<String>()
-            for (uri in uris) {
-                if (!docs.wanted(pick)) break
-                val facts = pickedFacts(context, uri)
-                val name = facts?.name.orEmpty()
-                val refusal = facts?.size?.let { size -> docs.refusalBeforeCopy(name, facts?.type, size) }
-                if (refusal != null) {
-                    refusals += docs.line(name, refusal)
-                    continue
-                }
-                val copy = copyPicked(context, uri, ::pickFolder, "subdoc", name)
-                if (copy == null) {
-                    refusals += docs.line(name, context.getString(R.string.pay_claims_file_unreadable))
-                    continue
-                }
-                files += PendingFile(UploadSource(copy, name, facts?.type, photo = false), name)
+            docs.bring(kind, label, uris, pick, context.getString(R.string.pay_claims_file_unreadable), facts = { pickedFacts(context, it) }) { uri, name ->
+                copyPicked(context, uri, ::pickFolder, "subdoc", name)
             }
-            docs.picked(kind, label, files, refusals, pick)
         }
     }
 

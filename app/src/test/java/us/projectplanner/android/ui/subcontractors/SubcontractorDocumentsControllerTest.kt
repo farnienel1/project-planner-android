@@ -8,6 +8,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -46,6 +48,7 @@ import us.projectplanner.android.rulebook.SubcontractorDocument
 import us.projectplanner.android.ui.nav.LeftPage
 import us.projectplanner.android.ui.files.FakeRedraw
 import us.projectplanner.android.ui.files.PLACE
+import us.projectplanner.android.ui.files.PickedFacts
 import us.projectplanner.android.ui.files.photoWithPlace
 import java.io.File
 
@@ -277,6 +280,45 @@ class SubcontractorDocumentsControllerTest {
         r.controller.picked("rams", "RAMS", listOf(file("Next.pdf")), pick = next)
         assertEquals(listOf("Next.pdf"), r.controller.state.value.pending!!.files.map { it.name })
         assertNull(r.controller.state.value.busyKind)
+    }
+
+    /** Known issue #1131: files no longer waited for are let go at once, the rest not asked for. Failed before: they used a slow line until they had come. */
+    @Test
+    fun filesReplacedOnTheirWayAreLetGo() = runTest {
+        for (slow in listOf("name", "copy")) {
+            val r = rig()
+            val asked = mutableListOf<String>()
+            val letGo = mutableListOf<String>()
+            suspend fun never(what: String): Nothing = try { awaitCancellation() } finally { letGo += what }
+            val stuck = r.controller.copying("insurance")
+            launch {
+                r.controller.bring("insurance", "Insurance", listOf("First.pdf", "Rest.pdf"), stuck, "This file could not be read.", facts = {
+                    asked += it
+                    if (slow == "name") never(slow) else PickedFacts(it, null, "application/pdf")
+                }) { _, _ -> never(slow) }
+            }
+            advanceTimeBy(60_000)
+            assertEquals("waited for while nothing else is picked", emptyList<String>(), letGo)
+            val next = r.controller.copying("rams")
+            val file = file("Next.pdf")
+            r.controller.bring("rams", "RAMS", listOf(file), next, "This file could not be read.", facts = { PickedFacts(it.name, null, "application/pdf") }) { it, _ -> it.source.file }
+            advanceTimeBy(1_000)
+            assertEquals(listOf(slow), letGo)
+            assertEquals(listOf("First.pdf"), asked)
+            assertEquals(listOf("Next.pdf"), r.controller.state.value.pending!!.files.map { it.name })
+            assertNull("nothing is said of them", r.controller.state.value.message)
+        }
+    }
+
+    /** One that could not be read is named, and the others go on to the sheet. */
+    @Test
+    fun aPickedFileThatCannotBeReadIsNamed() = runTest {
+        val r = rig()
+        r.controller.bring("rams", "RAMS", listOf("Gone.pdf", "Here.pdf"), r.controller.copying("rams"), "This file could not be read.", facts = { PickedFacts(it, null, "application/pdf") }) { it, name ->
+            if (it == "Gone.pdf") null else file(name).source.file
+        }
+        assertEquals(listOf("Here.pdf"), r.controller.state.value.pending!!.files.map { it.name })
+        assertTrue(r.controller.state.value.message.orEmpty(), r.controller.state.value.message.orEmpty().endsWith("Gone.pdf: This file could not be read."))
     }
 
     /** The page closing never stops an upload: it stays busy until its files are up. */

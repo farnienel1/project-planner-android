@@ -193,6 +193,18 @@ class BookingHoursEditorContentTest {
         )
     }
 
+    /** A start of 07:20 with its wheel on 07:15 (known issue #1707): the 15 is lit, and a tap on it is a start of 07:15. */
+    @Test fun aTapOnTheLitQuarterTakesIt() {
+        var ui by mutableStateOf(ready.copy(startText = "07:20", startMinutes = 435, openField = TimeField.START, selectedSlot = "FULL DAY"))
+        val taken = actions.copy(onStart = { ui = ui.copy(startText = BookingEditorController.clock(it), startMinutes = it); presses += "start:$it" })
+        rule.setContent { ProjectPlannerTheme { BookingHoursEditorContent(ui, taken) } }
+        rule.onNodeWithTag("bookingEditor.startTile").assert(hasText("07:20"))
+        rule.onNodeWithTag("bookingEditor.minute.15").performScrollTo().assertIsSelected().performClick()
+        rule.onNodeWithTag("bookingEditor.startTile").assert(hasText("07:15"))
+        rule.onNodeWithTag("bookingEditor.minute.15").assertIsSelected()
+        assertEquals(listOf("start:435"), presses)
+    }
+
     /** A 24:00 finish (`midnightFinish`): the finish wheel has 24 after 23 and stands on it, on the hour only; Start has none. */
     @Test fun midnightIsTheLastChoiceOfAMidnightFinishOnly() {
         val midnight = ready.copy(endText = "24:00", endMinutes = 24 * 60, midnightFinish = true)

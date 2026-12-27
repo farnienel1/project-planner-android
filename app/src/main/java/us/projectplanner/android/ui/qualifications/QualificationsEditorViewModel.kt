@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.files.whileWanted
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.StartsAgain
@@ -331,9 +332,9 @@ class QualificationsEditorViewModel @Inject constructor(
         }
     }
 
-    /** [wanted]: whether the form still waits for this file; if not it is dropped, and nothing is said of it. */
+    /** [wanted]: whether the form still waits for this file; if not it is dropped at once ([whileWanted]), and nothing is said of it. */
     private suspend fun makeReady(id: String, uri: Uri, wanted: () -> Boolean) {
-        val facts = pickedFacts(context, uri)
+        val facts = whileWanted(wanted) { pickedFacts(context, uri) }
         val name = facts?.name.orEmpty()
         val early = facts?.size?.let { size -> editor.checkBeforeCopy(name, facts.type, size) }
         if (!wanted()) return
@@ -342,7 +343,7 @@ class QualificationsEditorViewModel @Inject constructor(
             UploadCheckResult.RulesUnavailable -> return refuse(context.getString(R.string.engine_failed))
             null, is UploadCheckResult.Allowed -> Unit
         }
-        val copy = copyPicked(context, uri, ::pickFolder, "certificate", name)
+        val copy = whileWanted(wanted) { copyPicked(context, uri, ::pickFolder, "certificate", name) }
         if (copy == null) {
             if (wanted()) refuse(context.getString(R.string.qualifications_edit_file_unreadable))
             return

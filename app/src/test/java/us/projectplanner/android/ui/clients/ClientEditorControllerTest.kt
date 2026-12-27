@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.clients
 
+import us.projectplanner.android.ui.nav.LeftPage
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -282,5 +284,23 @@ class ClientEditorControllerTest {
         c.cancel()
         refused.complete(ClientSave.Failed("You don't have permission"))
         assertEquals("names the client, whose form has closed", ClientAlert.NotSaved("You don't have permission", "Acme Ltd"), c.alert.value)
+    }
+
+    /** Known issue #1341: the save waits for the server, the person's access changes and the page's model goes; the refusal comes after. */
+    @Test fun aClientRefusedOnceTheModelHasGoneIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        for (closed in listOf(true, false)) {
+            val late = CompletableDeferred<ClientSave>()
+            val model = CoroutineScope(coroutineContext + Job())
+            val editing = FakeEditing().apply { answers += ClientSave.WaitingForServer(ServerConfirmation { late.await() }) }
+            val c = ClientEditorController(editing, model, session, user = { person }, onCreated = { created += it })
+            val page = LeftPage(this, c.failed, modelScope = model, told = c::failedTold)
+            c.openEdit(acme)
+            c.save()
+            if (closed) c.cancel()
+            model.cancel()
+            late.complete(ClientSave.Failed("You don't have permission"))
+            runCurrent()
+            assertEquals("the form closed first: $closed", listOf<LateReason>(LateReason.Words("You don't have permission", "Acme Ltd")), page.said)
+        }
     }
 }

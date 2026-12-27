@@ -145,7 +145,7 @@ class ComingFiles(private val scope: CoroutineScope, private val changed: (Int) 
 }
 
 /** [work]'s answer, or null and [work] stopped as soon as its file is no longer [wanted]: it would hold a slow line beside the next one. */
-private suspend fun <T : Any> whileWanted(wanted: () -> Boolean, work: suspend () -> T?): T? = coroutineScope {
+internal suspend fun <T : Any> whileWanted(wanted: () -> Boolean, work: suspend () -> T?): T? = coroutineScope {
     val made = async { work() }
     while (made.isActive && wanted()) withTimeoutOrNull(WANTED_LOOK_MS) { made.join() }
     if (made.isActive) null.also { made.cancel() } else made.await()

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -187,7 +188,9 @@ class ClientEditorController(
                 if (form == mine) _editor.update { it?.copy(serverWait = null) }
                 Feedback.saved(FeedbackOutcomes.client(result))
             }
-            show(result, form == mine, again, { failed(it, client.takeIf { form != mine }) }, client, deleting)
+            // A page gone with the person's access has no form to stand over: the client is named, as for a closed one.
+            val open = form == mine && isActive
+            show(result, open, again, { failed(it, client.takeUnless { open }) }, client, deleting)
         }
     }
 

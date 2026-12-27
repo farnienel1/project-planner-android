@@ -8,11 +8,17 @@ import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ClaimOutcome
 import us.projectplanner.android.data.ClaimReportOutcome
 import us.projectplanner.android.data.ClaimReportRow
@@ -203,6 +209,8 @@ class ClaimsController(
     private val session: Session,
     private val scope: CoroutineScope,
     private val pdf: ClaimPdfMaker,
+    /** Why an approval was not kept, once its page's model has gone: the app says it then. */
+    private val late: (LateReason) -> Unit = {},
 ) {
     private val _ui = MutableStateFlow(ClaimsUi())
     val ui: StateFlow<ClaimsUi> = _ui
@@ -279,11 +287,18 @@ class ClaimsController(
                 _ui.update { it.copy(busy = false) }
                 return@launch
             }
-            val outcome = editor.approve(session, plan).let { if (it is ClaimOutcome.WaitingForServer) awaitServer(it.confirmation) else it }
+            // Once started, the approval finishes even if the page's model goes meanwhile.
+            val outcome = withContext(NonCancellable) { editor.approve(session, plan).let { if (it is ClaimOutcome.WaitingForServer) awaitServer(it.confirmation) else it } }
             // Guide v1.1 §4 (owner decision 2): `claimsApproved` when the plan counts an approved item (its `approved`,
             // as iOS reads `preview.approved`), else `claimsDeclined`; not saved → `actionRefused`.
             val approvedCount = (plan["approved"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: 0
             Feedback.play(FeedbackOutcomes.claimsReview(outcome, approvedCount))
+            // The page has gone with the person's access (known issue #1341): there is no next visit to say it on.
+            if (!currentCoroutineContext().isActive) {
+                val person = withContext(NonCancellable) { editor.personName(claims.subject) }
+                outcome.lateReason(person)?.let(late)
+                return@launch
+            }
             _ui.update {
                 when (outcome) {
                     is ClaimOutcome.SavedWithMessage -> it.copy(busy = false, decisions = emptyMap(), plan = null, outcomeLabels = emptyMap(), notice = ClaimNotice.Text(outcome.message))
@@ -418,6 +433,21 @@ class ClaimsController(
         ClaimOutcome.Saved -> ClaimNotice.Failed
         is ClaimOutcome.SavedWithMessage -> ClaimNotice.Text(outcome.message)
         is ClaimOutcome.WaitingForServer -> ClaimNotice.WaitingForServer(ServerWaitState.WAITING)
+    }
+}
+
+/**
+ * Why a claim's save or approval was not kept, in the words its page would have shown, for the app to say once that page has
+ * gone; [about]: the claim's title, or whose claims they are. Null: it was kept.
+ */
+internal fun ClaimOutcome.lateReason(about: String?): LateReason? {
+    val name = about?.trim()?.ifEmpty { null }
+    return when (this) {
+        ClaimOutcome.Saved, is ClaimOutcome.SavedWithMessage, is ClaimOutcome.WaitingForServer -> null
+        is ClaimOutcome.Offline -> LateReason.Words(message, name)
+        is ClaimOutcome.Refused -> LateReason.Words(message, name)
+        ClaimOutcome.RulesUnavailable -> LateReason.NoRules(name)
+        is ClaimOutcome.Failed -> message?.takeIf(String::isNotBlank)?.let { LateReason.Words(it, name) } ?: LateReason.Own(R.string.pay_claims_failed, name)
     }
 }
 

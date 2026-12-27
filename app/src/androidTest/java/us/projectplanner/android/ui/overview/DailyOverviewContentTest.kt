@@ -194,10 +194,10 @@ class DailyOverviewContentTest {
     private val edits = mutableListOf<String>()
     private var noticesShown = 0
 
-    private fun showEditable(ui: OverviewUi, notice: BookingEditRouting.Outcome? = null) = rule.setContent {
+    private fun showEditable(ui: OverviewUi, notice: BookingEditRouting.Outcome? = null, about: String? = null) = rule.setContent {
         DailyOverviewContent(
             ui, onClose = {}, onBack = {}, onNext = {},
-            onEditRow = { edits += it }, notice = notice?.let { BookingEditRouting.Notice(1, it) },
+            onEditRow = { edits += it }, notice = notice?.let { BookingEditRouting.Notice(1, it, about) },
             onNoticeShown = { id -> assertEquals(1L, id); noticesShown++ },
         )
     }
@@ -253,9 +253,9 @@ class DailyOverviewContentTest {
     }
 
     @Test fun aRefusedDeleteIsTheBookingNotDeletedAlert() {
-        showEditable(OverviewUi.Ready(view()), BookingEditRouting.Outcome.NotDeleted(null))
+        showEditable(OverviewUi.Ready(view()), BookingEditRouting.Outcome.NotDeleted(null), about = "Sam Lee, Wed 9 Dec")
         rule.onNodeWithText("Booking not deleted").assertIsDisplayed()
-        rule.onNodeWithText("This booking could not be deleted.").assertIsDisplayed()
+        rule.onNodeWithText("Sam Lee, Wed 9 Dec\nThis booking could not be deleted.").assertIsDisplayed()
         rule.onNodeWithTag("dailyOverview.noticeOK").performClick()
         assertEquals(1, noticesShown)
     }

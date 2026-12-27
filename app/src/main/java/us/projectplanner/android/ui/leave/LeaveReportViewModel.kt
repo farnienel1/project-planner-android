@@ -98,6 +98,7 @@ class LeaveReportViewModel @Inject constructor(private val config: PlatformConfi
             LeaveReportState.Loading -> PageState.Loading
             LeaveReportState.RulesUnavailable -> PageState.RulesUnavailable
             LeaveReportState.NotOnTeam -> PageState.Ready(LeaveReportPage.NotOnTeam)
+            is LeaveReportState.Unread -> PageState.RecordUnread(state.why)
             is LeaveReportState.DetailsNotRead -> PageState.Ready(LeaveReportPage.DetailsNotRead(state.message))
             is LeaveReportState.Ready -> run {
                 val report = state.report

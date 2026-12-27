@@ -109,6 +109,8 @@ class BookingSaverTest {
         followedUp += replaced.map { it.id }
         followedUpCopies += replaced.map { it.stored }
     }
+    /** Whose booking and which day, as each late refusal was told. */
+    private val refusedLate = mutableListOf<Pair<String?, String>>()
     private var openOrganization: String? = "o1"
     private var signedIn: String? = "u1"
 
@@ -128,6 +130,7 @@ class BookingSaverTest {
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), store, notices, online,
             scope = backgroundScope, signedSheets = sheets, askReplace = ask, replaceFollowUps = followUps, openOrganizationId = { openOrganization },
             now = { clock }, newId = { ids.removeFirst() }, signedInUid = { signedIn }, accessNow = { access },
+            lateRefusal = { _, person, day -> refusedLate += person to day },
         ) to store
     }
 
@@ -1073,6 +1076,10 @@ class BookingSaverTest {
         assertEquals(3_000L, testScheduler.currentTime)
         report.notices!!.join()
         assertEquals(2, told.single().people.size)
+        assertEquals(emptyList<Pair<String?, String>>(), refusedLate)
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        assertEquals("Change not saved says which booking", listOf("Bob" to "2026-12-14"), refusedLate)
     }
 
     // MARK: - The outcome is the rulebook's `bookingSaveOutcome` (1.125.0, P187)

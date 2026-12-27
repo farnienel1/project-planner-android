@@ -7,9 +7,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.ServerConfirmation
@@ -19,16 +23,26 @@ import us.projectplanner.android.data.write.ServerConfirmation
  * [ServerConfirmation.NOT_CONFIRMED_AFTER_MILLIS] has passed since the write was sent with no answer (the save already waited
  * [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS]), and returns the save's final outcome when the server answers. Screen
  * timing only; the outcome is the editor's.
+ *
+ * The answer is waited for even when the page's model goes meanwhile (the person's access changed, or another company was
+ * opened; known issue #1341): the save was sent, and its refusal is still to be told. The caller goes on after it with its
+ * scope cancelled, so what it asks the rulebook then has to be asked under [NonCancellable] too. An answer that must not be
+ * told any more is dropped by the caller (`ensureActive`).
  */
-suspend fun <T> followServerAnswer(confirmation: ServerConfirmation<T>, onRed: () -> Unit): T = coroutineScope {
-    val red = launch {
-        delay(ServerConfirmation.NOT_CONFIRMED_AFTER_MILLIS - FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)
-        onRed()
-    }
-    try {
-        confirmation.outcome()
-    } finally {
-        red.cancel()
+suspend fun <T> followServerAnswer(confirmation: ServerConfirmation<T>, onRed: () -> Unit): T {
+    val page = currentCoroutineContext()[Job]
+    return withContext(NonCancellable) {
+        val red = launch {
+            delay(ServerConfirmation.NOT_CONFIRMED_AFTER_MILLIS - FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)
+            if (page?.isActive != false) onRed()
+        }
+        try {
+            confirmation.outcome()
+        } finally {
+            // Joined too: a block that ends while a child of it still runs comes back through the caller's own scope, where the
+            // answer would be thrown away once that is cancelled.
+            red.cancelAndJoin()
+        }
     }
 }
 

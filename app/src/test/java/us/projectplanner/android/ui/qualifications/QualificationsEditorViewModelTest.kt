@@ -1,7 +1,14 @@
 package us.projectplanner.android.ui.qualifications
 
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.res.AssetFileDescriptor
+import android.database.Cursor
 import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,6 +26,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -31,9 +39,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import us.projectplanner.android.R
 import us.projectplanner.android.data.DocumentRead
@@ -62,8 +70,8 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.endAll
 import java.io.File
-import java.io.IOException
-import java.io.InputStream
+import java.io.FileNotFoundException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -117,22 +125,52 @@ class QualificationsEditorViewModelTest {
         override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Missing
     }
 
-    /** A picked file whose bytes come only once [arrive] is called. */
-    private class PickedFile(name: String) {
+    /** The cloud drive the picked files are in. */
+    class Drive : ContentProvider() {
+        override fun onCreate(): Boolean = true
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor? = null
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?, signal: CancellationSignal?): Cursor? {
+            files[uri]?.takeIf { it.slowToSay }?.wait(signal)
+            return null
+        }
+        override fun openTypedAssetFile(uri: Uri, mimeTypeFilter: String, opts: Bundle?, signal: CancellationSignal?): AssetFileDescriptor {
+            (files[uri] ?: throw FileNotFoundException("gone")).wait(signal)
+            val bytes = File.createTempFile("picked", ".pdf").apply { deleteOnExit(); writeText("%PDF-1.4") }
+            return AssetFileDescriptor(ParcelFileDescriptor.open(bytes, ParcelFileDescriptor.MODE_READ_ONLY), 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+        }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?): Int = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?): Int = 0
+
+        internal companion object {
+            val files = ConcurrentHashMap<Uri, PickedFile>()
+        }
+    }
+
+    /** A picked file that comes only once [arrive] is called, also when the drive was told to stop: not every one listens. [slowToSay]: nor its name. */
+    internal class PickedFile(name: String, val slowToSay: Boolean = false) {
         val uri: Uri = Uri.parse("content://drive.test/$name")
         private val here = CountDownLatch(1)
+        private val asked = CountDownLatch(1)
+        private val told = CountDownLatch(1)
 
         init {
-            val bytes = "%PDF-1.4".byteInputStream()
-            shadowOf(app.contentResolver).registerInputStream(uri, object : InputStream() {
-                override fun read(): Int {
-                    check(here.await(30, TimeUnit.SECONDS)) { "never let through" }
-                    return bytes.read()
-                }
-            })
+            Drive.files[uri] = this
+        }
+
+        fun wait(signal: CancellationSignal?) {
+            signal?.setOnCancelListener { told.countDown() }
+            asked.countDown()
+            check(here.await(30, TimeUnit.SECONDS)) { "never let through" }
         }
 
         fun arrive(): PickedFile = apply { here.countDown() }
+
+        /** Once the drive has been asked for it. */
+        suspend fun asked() = withContext(Dispatchers.IO) { check(asked.await(30, TimeUnit.SECONDS)) { "never asked for" } }
+
+        suspend fun toldToStop(): Boolean = withContext(Dispatchers.IO) { told.await(10, TimeUnit.SECONDS) }
     }
 
     private companion object {
@@ -147,7 +185,10 @@ class QualificationsEditorViewModelTest {
     private val models = mutableListOf<QualificationsEditorViewModel>()
 
     /** On the real clock: a test's own clock runs on while it waits, and a busy machine then had the file given up as gone quiet. */
-    @Before fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
+    @Before fun main() {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        Robolectric.buildContentProvider(Drive::class.java).create("drive.test")
+    }
 
     @After fun reset() {
         endAll(models)
@@ -178,11 +219,7 @@ class QualificationsEditorViewModelTest {
     }
 
     /** A picked file that cannot be read any more. */
-    private fun gone(name: String): Uri = Uri.parse("content://drive.test/$name").also {
-        shadowOf(app.contentResolver).registerInputStream(it, object : InputStream() {
-            override fun read(): Int = throw IOException("gone")
-        })
-    }
+    private fun gone(name: String): Uri = Uri.parse("content://drive.test/$name").also { Drive.files -= it }
 
     /** Save went ahead with the first certificate and left the second behind, without a word. */
     @Test fun saveWaitsForACertificateStillBeingCopied() = runTest {
@@ -293,6 +330,26 @@ class QualificationsEditorViewModelTest {
         assertTrue(after.canSave)
         assertNull("nothing is said of it", after.problem)
         assertEquals("nor is its copy kept", emptyList<String>(), File(app.cacheDir, "qualification-certificates").list().orEmpty().toList())
+    }
+
+    /**
+     * Known issue #1131: another file picked in the place of one the drive is still asked for, its name or the file itself. Failed
+     * before: the first went on until it came, on the same slow line, and one that never did kept its thread.
+     */
+    @Test fun aCertificateReplacedByAnotherIsNoLongerAskedFor() = runTest {
+        for (slowToSay in listOf(true, false)) {
+            val model = model()
+            val stuck = PickedFile("stuck-$slowToSay.pdf", slowToSay)
+            val copying = model.pick("Q1", stuck)
+            stuck.asked()
+            model.attach("Q1", PickedFile("next.pdf").arrive().uri)
+            copying.join()
+            assertTrue("name $slowToSay: the drive is told to stop", stuck.toldToStop())
+            val form = model.form { it.preparing.isEmpty() && it.rows.first().pending != null }
+            assertTrue(form.canSave)
+            assertNull("nothing is said of the first", form.problem)
+            stuck.arrive()
+        }
     }
 
     /** One that never comes: "Remove Certificate" lets go of it and another takes its place, the rest of the form kept. */

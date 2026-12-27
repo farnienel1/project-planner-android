@@ -551,4 +551,20 @@ class WholesalerEditorControllerTest {
         assertFalse(c.deleted.value)
         assertEquals("w2", c.ui().editingId)
     }
+
+    /** Known issue #1341: the save waits for the server, the person's access changes and the page's model goes; the refusal comes after. */
+    @Test fun aFirmRefusedOnceItsModelHasGoneIsSaidOverTheApp() = runTest(UnconfinedTestDispatcher()) {
+        val late = CompletableDeferred<WholesalerSave>()
+        val model = CoroutineScope(coroutineContext + Job())
+        val c = WholesalerEditorController(FakeEditing().apply { answers += WholesalerSave.WaitingForServer(ServerConfirmation { late.await() }) }, model, session)
+        val page = LeftPage(this, c.failed, c.failed, c::dismissAlert, model)
+        c.openEdit(bolt)
+        c.change(c.ui().input.copy(trade = "Electrical"))
+        c.save()
+        model.cancel()
+        late.complete(WholesalerSave.Failed("permission-denied"))
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Bolt Trade")), page.said)
+        assertNull("once", c.alert.value)
+    }
 }

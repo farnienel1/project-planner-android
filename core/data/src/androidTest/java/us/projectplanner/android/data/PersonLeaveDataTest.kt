@@ -95,7 +95,8 @@ class PersonLeaveDataTest {
             if (queries.any { it.collection in refused }) return flowOf(PlannedRows(emptyList(), false, 1))
             return flowOf(PlannedRows(queries.flatMap { stored[it.collection].orEmpty() }.distinctBy { it.id }, false, 0))
         }
-        override fun listenUsers(organizationId: String) = flowOf(PlannedRows(stored["users"].orEmpty(), false, 0))
+        override fun listenUsers(organizationId: String) =
+            flowOf(if ("users" in refused) PlannedRows(emptyList(), false, 1) else PlannedRows(stored["users"].orEmpty(), false, 0))
         override fun listenOrganization(organizationId: String) = flowOf(PlannedRows(stored["organization"].orEmpty(), false, 0))
         override fun listenDocument(path: String): Flow<PlannedRows> {
             asked += path
@@ -249,6 +250,12 @@ class PersonLeaveDataTest {
         assertEquals(PersonLeaveState.NotOnTeam, person("ollie", "mia"))
         assertEquals(PersonLeaveState.NotOnTeam, person("mia", "ada"))
         assertTrue(person("ada", "mia") is PersonLeaveState.Ready)
+    }
+
+    /** Known issue #1410: with the people not read nobody knows whether they are on the team, so neither page says they are not. */
+    @Test fun aPersonWhoWasNotReadIsNotCalledOffTheTeam() = runTest(timeout = 120.seconds) {
+        assertEquals(PersonLeaveState.Unread(NotRead.FAILED), person("mia", "ollie", refused = setOf("users")))
+        assertEquals(LeaveReportState.Unread(NotRead.FAILED), report("mia", "ollie", refused = setOf("users")))
     }
 
     /**
