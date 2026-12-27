@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.annualLeaveBalance
 import us.projectplanner.android.rulebook.canSelfBookAnnualLeave
 import us.projectplanner.android.rulebook.holidayRequestCreateDocument
 import us.projectplanner.android.rulebook.holidayRequestRanges
+import us.projectplanner.android.rulebook.lateRefusalMessage
 import us.projectplanner.android.rulebook.leaveDaysText
 import us.projectplanner.android.rulebook.leavePicksSummary
 import us.projectplanner.android.rulebook.leaveRequesterName
@@ -368,21 +369,12 @@ class LeaveRequester(
                 payload = json.encodeToJsonElement(DocumentCreatePayload.serializer(), payload) as JsonObject,
                 createdAtMs = now(),
             )
-            // A queue file that cannot be written is a failed save, never a crash with the notice left held.
-            var notWritten: String? = null
-            val queued = try {
-                outbox.enqueue(entry)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                notWritten = e.message ?: e.javaClass.simpleName
-                null
-            }
+            val queued = outbox.enqueue(entry)
             if (queued != OutboxStore.EnqueueResult.Queued) {
                 // Nothing will be sent, so nobody is told.
                 notices.settled(id, org, confirmed = false)
                 val problem = when (queued) {
-                    null -> LeaveRequestResult.Failed(notWritten)
+                    OutboxStore.EnqueueResult.NotKept -> notKept()
                     OutboxStore.EnqueueResult.OnlineOnly -> onlineOnly()
                     else -> LeaveRequestResult.RulesUnavailable
                 }
@@ -426,6 +418,10 @@ class LeaveRequester(
             // As iOS: the request is saved; its notice is not retried.
         }
     }
+
+    /** The phone could not keep it (no space left, say): the rulebook's words for a change not saved (`LATE_REFUSAL_MESSAGE`). */
+    private suspend fun notKept(): LeaveRequestResult =
+        engine.lateRefusalMessage()?.let { LeaveRequestResult.Failed(it) } ?: LeaveRequestResult.RulesUnavailable
 
     private suspend fun onlineOnly(): LeaveRequestResult =
         engine.offlineOnlineOnlyMessage()?.let { LeaveRequestResult.OnlineOnly(it) } ?: LeaveRequestResult.RulesUnavailable

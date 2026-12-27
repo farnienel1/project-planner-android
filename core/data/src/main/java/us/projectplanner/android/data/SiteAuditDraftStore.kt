@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import java.io.File
+import java.io.FileDescriptor
 import java.io.IOException
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import us.projectplanner.android.data.offline.writeTextToDisk
 
 /**
  * The job a site audit is made on: its stored id, which kind (`projects` / `smallWorks`), its number and name. A personal
@@ -87,12 +89,18 @@ data class SiteAuditDraftOwner(val uid: String, val organizationId: String) {
 /**
  * New site audits kept on this phone until they are saved (RULEBOOK §29 "Saving never loses an audit"; iOS
  * `SiteAuditDraftStore`): `site-audit-drafts/{person}/{organisation}/{draft}/draft.json` with each item's photo beside it,
- * in the app's private storage, which is never backed up. The words are written whole to a temporary file first, so a crash
- * leaves the last good copy.
+ * in the app's private storage, which is never backed up. The words are written whole to a temporary file first, which is on
+ * the disk before it takes the old one's place, so a crash or a flat battery leaves the last good copy.
  *
  * Every failure is an answer (false, null), never thrown.
  */
-class SiteAuditDraftStore(private val root: () -> File, private val io: CoroutineDispatcher = Dispatchers.IO) {
+class SiteAuditDraftStore internal constructor(
+    private val root: () -> File,
+    private val io: CoroutineDispatcher,
+    private val sync: (FileDescriptor) -> Unit,
+) {
+    constructor(root: () -> File, io: CoroutineDispatcher = Dispatchers.IO) : this(root, io, FileDescriptor::sync)
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Any()
 
@@ -249,7 +257,7 @@ class SiteAuditDraftStore(private val root: () -> File, private val io: Coroutin
         if (folder in removed) return false
         folder.mkdirs()
         val next = File(folder, "$DRAFT_FILE.tmp")
-        next.writeText(json.encodeToString(SiteAuditDraft.serializer(), draft))
+        next.writeTextToDisk(json.encodeToString(SiteAuditDraft.serializer(), draft), sync)
         if (!next.renameTo(File(folder, DRAFT_FILE))) return false
         changes.update { it + 1 }
         return true

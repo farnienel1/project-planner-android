@@ -1,5 +1,9 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -16,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.MemoryOutboxFile
 import us.projectplanner.android.data.offline.OutboxEntry
+import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
@@ -195,7 +200,7 @@ class BookingLeaveNoticesTest {
     }
     private val rosters = mutableMapOf<String, List<JsonObject>>("o1" to listOf(person("uid-mgr")), "o2" to listOf(person("uid-mgr2")))
     private val queueFile = MemoryOutboxFile()
-    private val queue = DeferredLeaveNoticeQueue(queueFile)
+    private val queue = DeferredLeaveNoticeQueue(queueFile, Dispatchers.Unconfined)
 
     private fun person(id: String) = JsonObject(mapOf("id" to JsonPrimitive(id)))
 
@@ -489,6 +494,41 @@ class BookingLeaveNoticesTest {
         n.settled("H-1", "o1", confirmed = true)
         testScheduler.runCurrent()
         assertEquals(1, sink.sets.size)
+    }
+
+    /** A phone with no space left: the list is always what the file holds, and a confirmed request's approvers are still told. */
+    @Test fun onAFullPhoneTheHeldNoticesAreWhatTheFileHolds() = runTest {
+        suspend fun inTheFile() = DeferredLeaveNoticeQueue(MemoryOutboxFile(queueFile.text)).all()
+        val n = notices()
+        n.leaveRequested(leave(), pendingSync = true)
+        queueFile.full = true
+        val refused = runCatching { n.leaveRequested(leave(holidayId = "H-2"), pendingSync = true) }
+        assertTrue("never told as held", refused.isFailure)
+        assertEquals(listOf(leave()), queue.all())
+        assertEquals(inTheFile(), queue.all())
+        n.settled("H-1", "o1", confirmed = true)
+        testScheduler.runCurrent()
+        assertEquals(listOf("organizations/o1/notifications/L-H-1-UID-MGR-FALSE"), sink.sets.map { it.first })
+        assertEquals(inTheFile(), queue.all())
+        assertTrue(runCatching { n.forgotten(leave().actorUid) }.isFailure)
+        assertEquals(inTheFile(), queue.all())
+    }
+
+    /** A file that cannot be read either: nothing is sent, and nothing reaches the app (an error in the scope fails this test). */
+    @Test fun aHeldNoticeThatCannotBeReadNeverClosesTheApp() = runTest {
+        val unreadable = object : OutboxFile {
+            override fun read(): String? = throw java.io.IOException("I/O error")
+            override fun write(text: String) = Unit
+            override fun keepAside(text: String) = Unit
+        }
+        val crashes = mutableListOf<Throwable>()
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, e -> crashes += e })
+        BookingLeaveNotices(
+            engine, FirestoreWriter(engine, sink, PendingWrites()), reader, NoticeRosterSource { org -> rosters[org] },
+            DeferredLeaveNoticeQueue(unreadable, Dispatchers.Unconfined), appScope, { signedIn },
+        ).settled("H-1", "o1", confirmed = true)
+        assertTrue(crashes.toString(), crashes.isEmpty())
+        assertTrue(sink.written.isEmpty())
     }
 
     @Test fun onlyTheRequestersIdIsKeptOnThePhone() = runTest {

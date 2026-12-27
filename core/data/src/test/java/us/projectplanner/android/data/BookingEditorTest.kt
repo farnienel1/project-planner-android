@@ -920,4 +920,24 @@ class BookingEditorTest {
         assertEquals(labour(), e.withUnsentEdits(session.copy(uid = "m9"), labour()))
         assertEquals(labour(), e.withUnsentEdits(session.copy(organizationId = "o9"), labour()))
     }
+
+    // MARK: - A phone with no space left
+
+    /** An edit, a delete, and the delete of a booking made offline: not kept, said so, and the queue is what the file holds. */
+    @Test fun onAFullPhoneAnEditAndADeleteAreNotSaved() = runTest {
+        online.value = false
+        val file = MemoryOutboxFile()
+        val queue = OutboxStore(engine, file, Dispatchers.Unconfined)
+        val notSaved = BookingEditResult.Failed("This change couldn't be saved on this phone.")
+        file.full = true
+        assertEquals(notSaved, editor(queue = queue).saveEdit(session, mine, labour(), times))
+        assertEquals(notSaved, editor(queue = queue).delete(session, mine, labour()))
+        assertTrue(queue.entries.value.isEmpty())
+        file.full = false
+        val create = saveEntry(savePayload(documentId = "b1", isCreate = true), id = "made").copy(userId = "m1")
+        queue.enqueueBookingSave(create)
+        file.full = true
+        assertEquals("still to be sent", notSaved, editor(queue = queue).delete(session, mine, labour()))
+        assertEquals(listOf("made"), queue.entries.value.map { it.id })
+    }
 }

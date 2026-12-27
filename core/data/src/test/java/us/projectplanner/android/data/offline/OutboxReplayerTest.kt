@@ -239,4 +239,54 @@ class OutboxReplayerTest {
         assertEquals(1, s.entries.value.single().attemptCount)
         assertTrue(r.refused.value.isEmpty())
     }
+
+    // MARK: - A phone with no space left
+
+    /** Each change is sent once in this run, whatever its answer, and the file follows as soon as there is space. */
+    @Test fun onAFullPhoneNothingIsSentTwiceNorLost() = runTest {
+        val file = MemoryOutboxFile()
+        val s = OutboxStore(engine, file, Dispatchers.Unconfined)
+        s.enqueue(partialEntry(id = "sent", path = "users/a"))
+        s.enqueue(partialEntry(id = "refused", path = "users/b"))
+        s.enqueue(partialEntry(id = "again", path = "users/c"))
+        s.enqueue(partialEntry(id = "last", path = "users/d"))
+        file.full = true
+        sink.onUpdate = { path ->
+            sink.answerAtOnce = when (path) {
+                "users/b" -> Result.failure(Refusal("permission-denied"))
+                "users/c" -> Result.failure(Refusal("unavailable"))
+                else -> Result.success(Unit)
+            }
+        }
+        val r = replayer(s = s)
+        assertEquals(ReplayReport(2, 1, 1), r.replay("u1"))
+        assertEquals(listOf("users/a", "users/b", "users/c", "users/d"), sink.written.map { it.first })
+        assertEquals(listOf("refused"), r.refused.value.map { it.entry.id })
+        assertEquals(listOf("again" to 1), s.entries.value.map { it.id to it.attemptCount })
+        assertTrue(s.wasSent("sent"))
+        // The next pass sends only the one that waits.
+        assertEquals(ReplayReport(0, 1, 0), r.replay("u1"))
+        assertEquals("users/c", sink.written.drop(4).single().first)
+        // Killed now, the file still holds all four: nothing is lost. With space again the next pass brings it up to date.
+        fun saved() = OutboxStore(engine, MemoryOutboxFile(file.text), Dispatchers.Unconfined).also { runBlocking { it.load() } }.entries.value
+        assertEquals(4, saved().size)
+        file.full = false
+        r.replay(null)
+        s.load()
+        assertEquals(s.entries.value, saved())
+    }
+
+    /** Refused late and to be tried again: it had left the queue, and it is back in it though the file cannot take it. */
+    @Test fun aLateFailureOnAFullPhoneIsNotLost() = runTest {
+        val file = MemoryOutboxFile()
+        val s = OutboxStore(engine, file, Dispatchers.Unconfined)
+        sink.answerAtOnce = null
+        s.enqueue(partialEntry(id = "a"))
+        replayer(s = s).replay("u1")
+        assertTrue(s.entries.value.isEmpty())
+        file.full = true
+        sink.finish!!(Refusal("unavailable"))
+        testScheduler.runCurrent()
+        assertEquals(listOf("a"), s.entries.value.map { it.id })
+    }
 }

@@ -212,7 +212,7 @@ class OfflineSyncControlTest {
         assertTrue(sink.written.isNotEmpty())
     }
 
-    /** A pass that throws mid-run (the queue file can't be saved) ends "Syncing…" and lets the refresh return. */
+    /** A pass on a phone whose queue file can't be saved ends "Syncing…" and lets the refresh return. */
     @Test fun aPassThatThrowsNeverLeavesTheSpinnerOn() = runTest {
         val failing = object : OutboxFile {
             var fail = false
@@ -229,6 +229,23 @@ class OfflineSyncControlTest {
         val control = OfflineSyncControl(broken, replayer, online, backgroundScope, finishSyncMillis = 5_000)
         broken.enqueue(partialEntry(id = "a"))
         failing.fail = true
+        val start = testScheduler.currentTime
+        assertTrue(control.refreshConnectionAndSync("u1"))
+        assertTrue(testScheduler.currentTime - start < 5_000)
+        assertFalse(replayer.syncing.value)
+        assertFalse(replayer.passRunning.value)
+    }
+
+    /** The same when the pass throws (here: the queue file can't even be read). */
+    @Test fun aPassThatCannotReadTheQueueNeverLeavesTheSpinnerOn() = runTest {
+        val unreadable = object : OutboxFile {
+            override fun read(): String? = throw java.io.IOException("I/O error")
+            override fun write(text: String) = Unit
+            override fun keepAside(text: String) = Unit
+        }
+        val broken = OutboxStore(engine, unreadable, Dispatchers.Unconfined)
+        val replayer = OutboxReplayer(broken, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope)
+        val control = OfflineSyncControl(broken, replayer, online, backgroundScope, finishSyncMillis = 5_000)
         val start = testScheduler.currentTime
         assertTrue(control.refreshConnectionAndSync("u1"))
         assertTrue(testScheduler.currentTime - start < 5_000)

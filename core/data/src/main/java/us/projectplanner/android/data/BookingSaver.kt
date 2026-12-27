@@ -1139,8 +1139,8 @@ class BookingSaver(
         // Refused on the phone before anything is queued (RULEBOOK §2, 1.175.0, P60; iOS `enqueueReplaceBooking`).
         BookingEnqueueResult.Conflict -> refusedWith("OFFLINE_REPLACE_OF_UNSENT_REPLACE_MESSAGE")
         BookingEnqueueResult.BeingSent -> refusedWith("OFFLINE_REPLACE_WHILE_SENDING_MESSAGE")
-        // A payload that did not read, or a create dropped: not kept.
-        BookingEnqueueResult.Unreadable, BookingEnqueueResult.DroppedLocal -> BookingRequestResult.NotSaved(null)
+        // A payload that did not read, a create dropped, or a phone that could not keep it (no space left, say): not kept.
+        BookingEnqueueResult.Unreadable, BookingEnqueueResult.DroppedLocal, BookingEnqueueResult.NotKept -> BookingRequestResult.NotSaved(null)
     }
 
     /** Not saved, in the rulebook's words [constant]; without them, "Couldn't load the rules — try again". */

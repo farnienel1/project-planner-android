@@ -798,6 +798,23 @@ class BookingSaverTest {
         assertEquals("fp-B-9", payload.replaced.single().fingerprint)
     }
 
+    /** A phone with no space left: "This booking could not be saved.", the page stays open, and nobody is told they are booked. */
+    @Test fun onAFullPhoneABookingAndAReplaceAreNotSaved() = runTest {
+        online.value = false
+        val booking = input("FILED").copy(personContext = saverInput("PERSON_CONTEXT"))
+        for ((case, asked) in mapOf("a booking" to booking, "a Replace" to input("CLASH_REPLACE"))) {
+            val file = MemoryOutboxFile()
+            val engine = engine()
+            val store = OutboxStore(engine, file, Dispatchers.Unconfined)
+            file.full = true
+            val report = saver(engine, store).first.save(session, asked)
+            assertEquals(case, BookingRequestResult.NotSaved(null), report.results.values.single())
+            assertOutcome(BookingSaveOutcomeText.NOT_SAVED, report.outcome, constant("BOOKING_NOT_SAVED_MESSAGE"))
+            assertFalse(case, report.outcome.closesScreen)
+            assertTrue(case, store.entries.value.isEmpty() && told.isEmpty())
+        }
+    }
+
     /**
      * The new booking of a waiting Replace can be chosen, as it stands in the lists: the first Replace is kept as it was
      * and the booker is told why and the way out (1.175.0, P60; iOS `replaceOfUnsentReplaceMessage`).
