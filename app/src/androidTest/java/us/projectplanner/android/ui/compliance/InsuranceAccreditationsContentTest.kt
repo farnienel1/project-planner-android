@@ -32,6 +32,7 @@ import us.projectplanner.android.data.ComplianceEntryView
 import us.projectplanner.android.data.CompliancePage
 import us.projectplanner.android.data.ComplianceSectionView
 import us.projectplanner.android.data.ComplianceShareLinkRow
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.rulebook.ComplianceShareCard
 import us.projectplanner.android.rulebook.ComplianceShareLink
 import us.projectplanner.android.rulebook.ComplianceShareLinkLine
@@ -183,6 +184,38 @@ class InsuranceAccreditationsContentTest {
         rule.onNodeWithText("Stopped — creator is no longer an admin").assertExists()
         val url = "https://projectplanner.us/shared/compliance/token-1"
         assertEquals(listOf("create", "copy:$url", "share:$url", "off:link-2"), asked)
+    }
+
+    /** What the data layer gives when the documents were not read ([NotRead]): the page with nothing in it. */
+    private fun unreadPage(why: NotRead) = PageState.Ready(page.copy(counts = ComplianceCounts(0, 0, 0, 0), sections = page.sections.map { it.copy(entries = emptyList()) }), unread = why)
+
+    /** Known issue #1920. Failed before: "Could not load this list" stood in the links' place too, so a link that was on could not be turned off. */
+    @Test fun aLinkThatWasReadCanBeTurnedOffWhileTheDocumentsWereNotRead() {
+        val asked = mutableListOf<String>()
+        val read = ComplianceUi(links = links, linksRead = true, linksHeading = "Links that are on: 2")
+        rule.setContent {
+            InsuranceAccreditationsContent(unreadPage(NotRead.FAILED), message = null, onBack = {}, onView = {}, ui = read, actions = ComplianceActionsUi(onTurnOffLink = { asked += "off:${it.id}" }))
+        }
+        rule.onNodeWithTag("orgCompliance.notRead").assertIsDisplayed()
+        // Still nothing about the documents themselves.
+        for (tag in listOf("orgCompliance.stats", "orgCompliance.zipBar", "orgCompliance.section.insurance")) rule.onNodeWithTag(tag).assertDoesNotExist()
+        rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.links"))
+        rule.onNodeWithText("LINKS THAT ARE ON: 2").assertExists()
+        rule.onNodeWithTag("orgCompliance.link.link-2.turnOff").assertUsable().assertIsEnabled().performClick()
+        assertEquals(listOf("off:link-2"), asked)
+    }
+
+    /** Known issue #1920: links nobody has read either are never said to be none. */
+    @Test fun withNothingReadThePageSaysNothingOfTheLinksButWhyTheyCouldNotBeRead() {
+        var ui by mutableStateOf(ComplianceUi())
+        rule.setContent { InsuranceAccreditationsContent(unreadPage(NotRead.FAILED), message = null, onBack = {}, onView = {}, ui = ui) }
+        rule.onNodeWithTag("orgCompliance.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("orgCompliance.links").assertDoesNotExist()
+        rule.runOnIdle { ui = ComplianceUi(linksProblem = ComplianceProblem.Words("The links could not be loaded. Try again.")) }
+        rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.links"))
+        rule.onNodeWithText("The links could not be loaded. Try again.").assertUsable()
+        rule.onNodeWithText("ACTIVE SHARE LINKS").assertExists() // no number: "0" would say there are none
+        rule.onNodeWithTag("orgCompliance.links.card").assertDoesNotExist()
     }
 
     @Test fun withoutATickNoLinkCanBeMadeAndLinksThatCouldNotBeReadSaySo() {

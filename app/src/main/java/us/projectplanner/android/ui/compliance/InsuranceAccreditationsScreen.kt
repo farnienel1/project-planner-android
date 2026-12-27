@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
@@ -109,6 +110,7 @@ import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.rulebook.ComplianceShareCard
 import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.GroupTitle
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -339,7 +341,8 @@ class ComplianceActionsUi(
  * iOS `InsuranceAccreditationsView` for one state (tests): subtitle, the three stat chips, the tick line with Download
  * zip and Create share link and the link just made, one block per section with Upload and its rows (tick box, title,
  * issuer · reference · cover, the status in its tone, and the actions menu: View, Edit details, Replace file, Remove), and
- * the active share links with Turn off.
+ * the active share links with Turn off. The links are a read of their own: while the documents were not read ([NotReadCard]) the
+ * links that were stand under that card, where the iPhone has none, as a link can be on and must be there to turn off.
  */
 @Composable
 internal fun InsuranceAccreditationsContent(
@@ -353,6 +356,7 @@ internal fun InsuranceAccreditationsContent(
     actions: ComplianceActionsUi = ComplianceActionsUi(),
 ) {
     val ready = (state as? PageState.Ready)?.value
+    val unread = (state as? PageState.Ready)?.unread
     PPPage(
         systemBar = true,
         title = ready?.title ?: stringResource(R.string.compliance_title),
@@ -360,11 +364,16 @@ internal fun InsuranceAccreditationsContent(
         onBack = onBack,
         subtitle = ready?.takeIf { it.allowed }?.subtitle,
     ) {
-        stateItems(state, "orgCompliance") { page ->
+        stateItems(state, "orgCompliance", saysUnread = true) { page ->
             if (!page.allowed) {
                 item {
                     Text(page.noAccess, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(20.dp).testTag("orgCompliance.noAccess"))
                 }
+                return@stateItems
+            }
+            if (unread != null) {
+                item { NotReadCard(unread, "orgCompliance") }
+                linksItem(ui, actions)
                 return@stateItems
             }
             item { Stats(page) }
@@ -378,9 +387,14 @@ internal fun InsuranceAccreditationsContent(
                 item(key = "section.${section.key}") { SectionHeader(section, page.labels["upload"].orEmpty(), ui.mayChange) { actions.onUpload(section) } }
                 item(key = "card.${section.key}") { SectionCard(section, page, ui, actions, opening, onView) }
             }
-            if (ui.links.isNotEmpty() || ui.linksProblem != null) item(key = "links") { LinksBlock(ui, actions) }
+            linksItem(ui, actions)
         }
     }
+}
+
+/** The share links that are on, or why they could not be read; nothing while there is neither, as on the iPhone. */
+private fun LazyListScope.linksItem(ui: ComplianceUi, actions: ComplianceActionsUi) {
+    if (ui.links.isNotEmpty() || ui.linksProblem != null) item(key = "links") { LinksBlock(ui, actions) }
 }
 
 /** iOS `shareAndZipBar`: the tick line, Download zip, Create share link, the link just made, and the greyed reason when offline. */
