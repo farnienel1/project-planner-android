@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -119,6 +120,15 @@ class ExportedListContentTest {
         assertEquals(listOf("timesheet_ollie_0" to "", "timesheet_ollie" to "REV 1"), downloaded)
         to("pay.users.row.timesheet_ollie.versions").performClick()
         none("pay.users.row.timesheet_ollie.versionList")
+    }
+
+    /** Every sheet the company ever exported is on this list: only what is on the screen is drawn, and the last one is reached. */
+    @Test fun aLongListDrawsOnlyWhatIsOnTheScreen() {
+        val many = (1..150).map { row("p$it", "Person", "No $it", "2026-11-16", "2026-11-30", 1_795_000_000_000.0 - it) }
+        show(users.copy(exported = many))
+        to("pay.users.row.timesheet_p150").assertIsDisplayed()
+        val drawn = many.count { rule.onAllNodesWithTag("pay.users.row.${it.key}").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("$drawn rows are drawn", drawn in 1..60)
     }
 
     /** A date of a version could not be read (RULEBOOK §7, 1.190.0): "—" for the money, as on the website; the PDF stays. */
