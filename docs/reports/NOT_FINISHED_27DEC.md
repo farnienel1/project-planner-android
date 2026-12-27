@@ -41,7 +41,6 @@ The worst come first: things that can't be undone.
 | Delete user | [Rare] A staff entry without an email, once linked to the person you delete, can go too although it is somebody else's, with its bookings from today on. It is the same on every app (1020) | Give every staff entry its own email first | Website, P812 (the rest) |
 | Edit task | Somebody saving the same task on an iPhone can take off what you just added (154, 669) | Look at the task again after they save | The iPhone app |
 | Health & Safety | A talk or RAMS signed without a signal is not counted among the changes waiting to be sent, and Sign Out doesn't warn of it; the same on the iPhone (1222) | Open the app with a signal before you sign out | Nobody yet: both phones together |
-| Any page that is saving | [Rare] When an admin changes your access at that moment and the save fails, nothing tells you (1341) | Look whether it was saved | Nobody yet |
 
 ## Home, menus and Notifications
 
@@ -89,7 +88,6 @@ The worst come first: things that can't be undone.
 |---|---|---|---|
 | Site map, and a job's Location | A job whose address has no postcode isn't on the map until it has a pin (689) | On the Site map press "See which", then "Set pin" | Nobody: the iPhone uses Apple's address search |
 | New or Edit job | No "Create manager" inside the form (781) | Use Add user first, as on the website | Nobody |
-| New or Edit job | Without a signal the lists of clients and job types can be too short, and the form doesn't say so (1410) | Wait for a signal | Nobody yet |
 | A job's page | [Rare] A job can go on naming a manager who was deleted; the same on every app (1277) | [Likely] Set the job's manager again | Website, P831 |
 
 ## Variations

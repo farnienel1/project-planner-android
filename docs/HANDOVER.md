@@ -62,6 +62,7 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 | #466 | Rulebooks 1.198.0 and 1.199.0: small signature pictures, two people changing one record, who sees pay, the real reason of a refused booking, a refused booking that keeps its page open |
 | #467 | Late refusals told to the right person and company; the booking sheet and the settings follow what a colleague saves |
 | #468 | The last small faults only Android had; a pale page's words no longer run through the phone's clock |
+| branch `sync-told-after-access` | A save that fails after somebody's access changed is told; the job form's menus say it when a list was not read; every row file applied to the two tables |
 
 ### Open with the website, none needed for launch
 
