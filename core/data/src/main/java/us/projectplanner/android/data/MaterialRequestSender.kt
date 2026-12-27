@@ -275,10 +275,9 @@ class MaterialRequestSender(
             val record = SendRecord(input, lines, sentBy, requestId, materialsDate, delivery)
             val before = whatIsStored(session, record)
             if (before == null) {
-                synchronized(retryIds) {
-                    kept.sending--
-                    kept.presses -= press
-                }
+                // This press counts, as one without a connection does: an earlier one may still be sending this email, and pressed
+                // again after that ended it must still be the same email, never a second one to the supplier.
+                synchronized(retryIds) { kept.sending-- }
                 return@withContext unavailable
             }
             when (val answer = sendWithRetries(request).also { ended(kept, it) }) {

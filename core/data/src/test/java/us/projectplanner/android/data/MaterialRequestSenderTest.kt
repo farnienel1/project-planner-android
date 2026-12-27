@@ -316,10 +316,17 @@ class MaterialRequestSenderTest {
         val logged = mutableListOf<String>()
         val sink = FakeSink().apply { answerAtOnce = Result.failure(IllegalStateException("No document at organizations/org1/materials/m1")) }
         sender(engine(more = keys + recordWithoutTheSecond()), sink, FakeTransport(oneRefused)) { logged += it }.send(session, input())
-        sender(engine(silent = setOf("materialSendStatusUpdate", "materialSendRecordCreateDocument")), FakeSink(), FakeTransport(sentAnswer)) { logged += it }
-            .send(session, input())
+        val falling = engine()
+        val silencing = object : MaterialEmailTransport {
+            override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
+                falling.silent = setOf("materialRecipientEmailKey")
+                return oneRefused
+            }
+        }
+        sender(falling, FakeSink(), silencing) { logged += it }.send(session, input())
         assertTrue(logged.toString(), "materials/send: addresses refused: 1" in logged)
         assertTrue("a write that failed is still logged: $logged", logged.any { "was not written" in it })
+        assertTrue("so is a record the rules gave no answer for: $logged", logged.any { "no rulebook answer" in it })
         val ids = lines.map { it["id"]!!.jsonPrimitive.content }
         val personal = listOf("@", "org1", "organizations/", "No document", "r1") + ids
         assertEquals(emptyList<String>(), logged.filter { line -> personal.any { it in line } })
@@ -611,6 +618,29 @@ class MaterialRequestSenderTest {
             s.send(session, input())
             assertNotEquals("$second", "r1", sent.last().requestId)
         }
+    }
+
+    /**
+     * Pressed again while the first is on its way, and the rules give that press no answer: "try again" after the first was
+     * sent is still that email, so the supplier gets one. The press after it is a new one.
+     */
+    @Test fun aSecondPressTheRulesDidNotAnswerKeepsTheFirstOnesRequestId() = runTest {
+        val pressedAgain = CompletableDeferred<Unit>()
+        val transport = ScriptedTransport({ pressedAgain.await(); sentAnswer }, { sentAnswer })
+        val engine = engine()
+        val s = sender(engine, FakeSink(), transport)
+        val first = async { s.send(session, input()) }
+        testScheduler.runCurrent()
+        assertEquals("the first is on its way", 1, transport.sent.size)
+        engine.silent = setOf("materialSendRecordCreateDocument")
+        assertEquals(MaterialSendResult.RulesUnavailable, s.send(session, input()))
+        engine.silent = emptySet()
+        pressedAgain.complete(Unit)
+        assertEquals(MaterialSendResult.Sent(2, 2), first.await())
+        assertEquals(MaterialSendResult.Sent(2, 2), s.send(session, input()))
+        assertEquals(listOf("r1", "r1"), transport.sent.map { it.requestId })
+        s.send(session, input())
+        assertNotEquals("r1", transport.sent.last().requestId)
     }
 
     /** Each call is answered by the next of [answers], which may wait; the last one again when they run out. */
