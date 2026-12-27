@@ -1,7 +1,9 @@
 package us.projectplanner.android.data.offline
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,23 +29,44 @@ import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineDeleteReplayDecision
 import us.projectplanner.android.rulebook.offlineReplaceReplayDecision
 import java.io.File
+import java.io.FileDescriptor
+import java.io.FileOutputStream
 
 /** Where the queue is kept between launches. [AtomicOutboxFile] on the phone; in memory in tests. */
 interface OutboxFile {
     fun read(): String?
+
+    /** Throws when the text could not be kept (no space left on the phone, say): the file then still holds what it held. */
     fun write(text: String)
 
     /** Keeps an unreadable queue's text beside the queue, for support; the queue then starts empty. */
     fun keepAside(text: String)
 }
 
+/**
+ * [text] as this file's whole content, on the disk itself when it returns ([sync]): a file renamed into place before that can
+ * be empty or short after a flat battery. When it cannot be (no space left, say) it throws and leaves no half copy behind,
+ * which would only take up the space that is missing.
+ */
+internal fun File.writeTextToDisk(text: String, sync: (FileDescriptor) -> Unit) = try {
+    FileOutputStream(this).use {
+        it.write(text.toByteArray())
+        sync(it.fd)
+    }
+} catch (e: java.io.IOException) {
+    delete()
+    throw e
+}
+
 /** The queue in one file in the app's private storage, replaced whole on each change so a crash never half-writes it. */
-class AtomicOutboxFile(private val file: File) : OutboxFile {
+class AtomicOutboxFile internal constructor(private val file: File, private val sync: (FileDescriptor) -> Unit) : OutboxFile {
+    constructor(file: File) : this(file, FileDescriptor::sync)
+
     override fun read(): String? = file.takeIf { it.exists() }?.readText()
 
     override fun write(text: String) {
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(text)
+        tmp.writeTextToDisk(text, sync)
         if (!tmp.renameTo(file)) {
             file.delete()
             if (!tmp.renameTo(file)) throw java.io.IOException("Couldn't save the offline queue")
@@ -93,6 +116,9 @@ sealed interface BookingEnqueueResult {
 
     /** The entry's payload is not the operation's shape (a programming mistake): nothing was queued. */
     data object Unreadable : BookingEnqueueResult
+
+    /** The phone could not keep it (no space left, say): nothing was queued, and the queue is as it was. */
+    data object NotKept : BookingEnqueueResult
 }
 
 /**
@@ -115,6 +141,8 @@ class OutboxStore(
     // The last entries [remove] took out after they were sent (the replayer's `Sent`), for [wasSent]. In memory, bounded.
     private val sent = ArrayDeque<String>()
     private var loaded = false
+    /** The file still holds a queue from before the last [settle], as it could not be written then. */
+    private var fileIsBehind = false
 
     private val shown = MutableStateFlow<List<OutboxEntry>>(emptyList())
     /** Who may see the queue: null until [showOnly] is told (then every entry shows), blank for nobody. */
@@ -154,10 +182,19 @@ class OutboxStore(
 
         /** No rulebook answer: nothing was queued ("Couldn't load the rules — try again"). */
         data object RulesUnavailable : EnqueueResult
+
+        /** The phone could not keep it (no space left, say): nothing was queued, and the queue is as it was. */
+        data object NotKept : EnqueueResult
     }
 
-    /** Reads the saved queue once. An unreadable file is kept aside, never silently dropped. */
-    suspend fun load() = lock.withLock { loadLocked() }
+    /**
+     * Reads the saved queue once. An unreadable file is kept aside, never silently dropped. When the file could not follow the
+     * queue before ([settle]), it is written now if it can be.
+     */
+    suspend fun load() = lock.withLock {
+        loadLocked()
+        if (fileIsBehind) kept(state.value)
+    }
 
     /**
      * Queues [entry] if the rulebook allows its action offline. A [OutboxOperation.PARTIAL_UPDATE] of a document that
@@ -175,23 +212,26 @@ class OutboxStore(
         val availability = engine.offlineAvailability(entry.actionId) ?: return EnqueueResult.RulesUnavailable to null
         if (availability != OfflineAvailability.ALLOWED_OFFLINE) return EnqueueResult.OnlineOnly to null
         val id = lock.withLock {
-            loadLocked()
+            if (!isLoaded()) return EnqueueResult.NotKept to null
             val list = state.value
             val joinIndex = list.indexOfFirst { it.id !in claimed && joins(it, entry) }
             val next = if (joinIndex >= 0) {
                 list.toMutableList().also { it[joinIndex] = joined(it[joinIndex], entry) }
             } else list + entry
-            save(next)
+            if (!kept(next)) return EnqueueResult.NotKept to null
             changeCount.value++
             if (joinIndex >= 0) list[joinIndex].id else entry.id
         }
         return EnqueueResult.Queued to id
     }
 
-    /** Takes [id] out of the queue because it was sent (the replayer's `Sent`). */
+    /**
+     * Takes [id] out of the queue because it was sent (the replayer's `Sent`), also while the file cannot be written ([settle]):
+     * it is never sent again in this run.
+     */
     suspend fun remove(id: String) = lock.withLock {
         loadLocked()
-        save(state.value.filterNot { it.id == id })
+        settle(state.value.filterNot { it.id == id })
         sent.addLast(id)
         while (sent.size > SENT_KEPT) sent.removeFirst()
     }
@@ -212,13 +252,17 @@ class OutboxStore(
      * Removes [id] unsent. A Replace's taken changes go back in the queue (iOS `postReplaceUndone`: a replaced booking's
      * queued create or edit is queued again), so nothing the person did offline is lost. For any other entry this is
      * [remove]. Used for Discard, Undo, a refusal and a Replace the rulebook drops (`dropLocal`).
+     *
+     * [settled]: a pass has its answer for it, so it goes also while the file cannot be written ([settle]). Without that (the
+     * person's own Discard) such a file throws, and it stays: gone from the list, it would come back after a restart.
      */
-    suspend fun removeAndRestore(id: String) = lock.withLock {
+    suspend fun removeAndRestore(id: String, settled: Boolean = false) = lock.withLock {
         loadLocked()
         // Taken for sent while Firestore held it, and refused since.
         sent.remove(id)
         val entry = state.value.firstOrNull { it.id == id } ?: return@withLock
-        save(restoreTaken(state.value.filterNot { it.id == id }, entry))
+        val left = restoreTaken(state.value.filterNot { it.id == id }, entry)
+        if (settled) settle(left) else save(left)
     }
 
     /**
@@ -246,7 +290,7 @@ class OutboxStore(
         allowedOffline(entry.actionId)?.let { return it }
         val later = bookingSave(entry) ?: return BookingEnqueueResult.Unreadable
         lock.withLock {
-            loadLocked()
+            if (!isLoaded()) return BookingEnqueueResult.NotKept
             val list = state.value.toMutableList()
             val replaceIndex = list.indexOfFirst { queued ->
                 queued.id !in claimed && sameAccount(queued, entry) &&
@@ -257,7 +301,7 @@ class OutboxStore(
                 val merged = joinedSave(replace.booking, later)
                 if (merged != null) {
                     list[replaceIndex] = list[replaceIndex].copy(payload = encode(replace.copy(booking = merged)))
-                    save(list)
+                    if (!kept(list)) return BookingEnqueueResult.NotKept
                     changeCount.value++
                     return BookingEnqueueResult.Queued
                 }
@@ -272,7 +316,7 @@ class OutboxStore(
             } else {
                 list.add(entry)
             }
-            save(list)
+            if (!kept(list)) return BookingEnqueueResult.NotKept
             changeCount.value++
         }
         return BookingEnqueueResult.Queued
@@ -292,7 +336,7 @@ class OutboxStore(
         val actionId = engine.bookingDeleteOfflineAction(payload.collection) ?: return BookingEnqueueResult.RulesUnavailable
         allowedOffline(actionId)?.let { return it }
         lock.withLock {
-            loadLocked()
+            if (!isLoaded()) return BookingEnqueueResult.NotKept
             val list = state.value.toMutableList()
             val replace = list.firstOrNull { queued ->
                 queued.id !in claimed && sameAccount(queued, entry) &&
@@ -311,8 +355,8 @@ class OutboxStore(
                     timeZone = item.booking.timeZone,
                 ) ?: return BookingEnqueueResult.RulesUnavailable
                 if (decision.decision == OfflineReplaceDecision.DROP_LOCAL) {
-                    save(restoreTaken(list.filterNot { it.id == replace.id }, replace))
-                    return BookingEnqueueResult.DroppedLocal
+                    val dropped = kept(restoreTaken(list.filterNot { it.id == replace.id }, replace))
+                    return if (dropped) BookingEnqueueResult.DroppedLocal else BookingEnqueueResult.NotKept
                 }
             }
             var fingerprint = payload.fingerprint
@@ -335,8 +379,7 @@ class OutboxStore(
                     ) ?: return BookingEnqueueResult.RulesUnavailable
                     if (decision == OfflineDeleteDecision.DROP_LOCAL) {
                         // The create and every edit queued after it: nothing of this booking is sent.
-                        save(list.filterNot { it.id in savedIds })
-                        return BookingEnqueueResult.DroppedLocal
+                        return if (kept(list.filterNot { it.id in savedIds })) BookingEnqueueResult.DroppedLocal else BookingEnqueueResult.NotKept
                     }
                 } else {
                     // The delete keeps the copy last synced as its baseline: the OLDEST edit's (RULEBOOK §2).
@@ -350,7 +393,7 @@ class OutboxStore(
                     decode<BookingDeletePayload>(queued)?.let { sameIds(it.collection, it.documentId, payload.collection, payload.documentId) } == true
             }
             list.add(entry.copy(actionId = actionId, payload = encode(payload.copy(fingerprint = fingerprint))))
-            save(list)
+            if (!kept(list)) return BookingEnqueueResult.NotKept
             changeCount.value++
         }
         return BookingEnqueueResult.Queued
@@ -371,7 +414,7 @@ class OutboxStore(
         allowedOffline(entry.actionId)?.let { return it }
         val payload = decode<BookingReplacePayload>(entry) ?: return BookingEnqueueResult.Unreadable
         lock.withLock {
-            loadLocked()
+            if (!isLoaded()) return BookingEnqueueResult.NotKept
             val list = state.value.toMutableList()
             val mine = list.filter { sameAccount(it, entry) }
             for (row in payload.replaced) {
@@ -399,7 +442,7 @@ class OutboxStore(
                 else row.copy(fingerprint = payloads.first().baselineFingerprint ?: row.fingerprint, taken = first, alsoTaken = later)
             }
             val next = list.filterNot { it.id in taken } + entry.copy(payload = encode(payload.copy(replaced = rows)))
-            save(next)
+            if (!kept(next)) return BookingEnqueueResult.NotKept
             changeCount.value++
         }
         return BookingEnqueueResult.Queued
@@ -479,7 +522,7 @@ class OutboxStore(
     /** A replay failed and will be tried again. [countsAsAttempt] false for a failure that was not the server's answer. */
     suspend fun markFailed(id: String, error: String, countsAsAttempt: Boolean) = lock.withLock {
         loadLocked()
-        save(state.value.map {
+        settle(state.value.map {
             if (it.id != id) it else it.copy(attemptCount = it.attemptCount + if (countsAsAttempt) 1 else 0, lastError = error)
         })
     }
@@ -497,12 +540,13 @@ class OutboxStore(
      */
     suspend fun putBack(entry: OutboxEntry) = lock.withLock {
         loadLocked()
-        save(listOf(entry) + state.value.filterNot { it.id == entry.id })
+        settle(listOf(entry) + state.value.filterNot { it.id == entry.id })
     }
 
     /**
      * Marks [id] as being sent and returns it as it is now, so two passes never send it at once and a later change
-     * does not join it. Null when it is gone or already being sent.
+     * does not join it. Null when it is gone or already being sent, and for a leave request that could not be marked as handed
+     * over in the file: it waits for the next pass.
      */
     suspend fun claim(id: String): OutboxEntry? = lock.withLock {
         loadLocked()
@@ -511,7 +555,7 @@ class OutboxStore(
         // Saved before it is sent: after this a request the person takes back may already be with the server.
         if (entry.operation == OutboxOperation.LEAVE_CREATE && !entry.handedOver) {
             entry = entry.copy(handedOver = true)
-            save(state.value.map { if (it.id == id) entry else it })
+            if (!kept(state.value.map { if (it.id == id) entry else it })) return@withLock null
         }
         claimed.add(id)
         claimedState.value = claimed.toSet()
@@ -531,6 +575,9 @@ class OutboxStore(
 
         /** Taken out of the queue; nothing of it will be sent. */
         data class TakenOut(val entry: OutboxEntry) : TakenLeave
+
+        /** Still in the queue: the file could not be written, so it would be sent after a restart all the same. */
+        data object NotTakenOut : TakenLeave
     }
 
     /**
@@ -544,8 +591,7 @@ class OutboxStore(
             val entry = state.value.firstOrNull { it.isLeave(userId, organizationId, documentId) } ?: return@withLock TakenLeave.NotQueued
             if (entry.id in claimed) return@withLock TakenLeave.BeingSent
             if (entry.handedOver && !evenIfHandedOver) return@withLock TakenLeave.MaybeStored(entry)
-            save(state.value.filterNot { it.id == entry.id })
-            TakenLeave.TakenOut(entry)
+            if (kept(state.value.filterNot { it.id == entry.id })) TakenLeave.TakenOut(entry) else TakenLeave.NotTakenOut
         }
 
     /** Waits until no pass is sending this account's leave request [documentId], for at most [timeoutMillis]; false when the wait ran out. */
@@ -583,7 +629,7 @@ class OutboxStore(
         loadLocked()
         val back = ids.toSet()
         if (state.value.any { it.id in back && it.keptSinceMs != null }) {
-            save(state.value.map { if (it.id in back) it.copy(keptSinceMs = null) else it })
+            settle(state.value.map { if (it.id in back) it.copy(keptSinceMs = null) else it })
         }
     }
 
@@ -726,10 +772,39 @@ class OutboxStore(
         publish(list)
     }
 
-    /** Saved to the file first: if that fails, the queue on screen still matches the queue on disk. */
-    private suspend fun save(list: List<OutboxEntry>) {
+    /**
+     * Saved to the file first: if that fails, the queue on screen still matches the queue on disk. The two are never parted by a
+     * page that closes meanwhile either.
+     */
+    private suspend fun save(list: List<OutboxEntry>) = withContext(NonCancellable) {
         val text = json.encodeToString(ListSerializer(OutboxEntry.serializer()), list)
         withContext(io) { file.write(text) }
+        fileIsBehind = false
         publish(list)
+    }
+
+    /** [save]; false when the file could not be written (no space left, say): the queue is then as it was. */
+    private suspend fun kept(list: List<OutboxEntry>): Boolean = worked { save(list) }
+
+    /** [loadLocked]; false when the file could not be read: nothing may then be added, as it would be saved over the real queue. */
+    private suspend fun isLoaded(): Boolean = worked { loadLocked() }
+
+    /**
+     * What a pass has already done to the queue (sent, refused, failed): [list] stands for this run also when the file cannot be
+     * written, so nothing is sent twice. The file keeps what it had until the next change, or the next [load], can be written.
+     */
+    private suspend fun settle(list: List<OutboxEntry>) {
+        if (kept(list)) return
+        fileIsBehind = true
+        publish(list)
+    }
+
+    private inline fun worked(fileWork: () -> Unit): Boolean = try {
+        fileWork()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
     }
 }

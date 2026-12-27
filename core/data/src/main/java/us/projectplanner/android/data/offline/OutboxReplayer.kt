@@ -109,7 +109,10 @@ enum class QueuedLeaveAnswer {
     /** Out of the queue, but the server holds it: the stored copy is still to be deleted. */
     STORED,
 
-    /** Being sent, or whether the server holds it is not known (offline, no answer, the read refused): nothing changed. */
+    /**
+     * Being sent, whether the server holds it is not known (offline, no answer, the read refused), or the phone could not take it
+     * out of the queue: nothing changed.
+     */
     CANNOT_TELL,
 }
 
@@ -289,7 +292,7 @@ class OutboxReplayer(
         if (!store.awaitLeaveNotInFlight(userId, organizationId, documentId, takeBackWaitMillis)) return QueuedLeaveAnswer.CANNOT_TELL
         when (val first = store.takeOutLeave(userId, organizationId, documentId)) {
             OutboxStore.TakenLeave.NotQueued -> return QueuedLeaveAnswer.NOT_QUEUED
-            OutboxStore.TakenLeave.BeingSent -> return QueuedLeaveAnswer.CANNOT_TELL
+            OutboxStore.TakenLeave.BeingSent, OutboxStore.TakenLeave.NotTakenOut -> return QueuedLeaveAnswer.CANNOT_TELL
             is OutboxStore.TakenLeave.TakenOut -> return takenBack(first.entry)
             is OutboxStore.TakenLeave.MaybeStored -> Unit
         }
@@ -297,7 +300,7 @@ class OutboxReplayer(
         return when (val taken = store.takeOutLeave(userId, organizationId, documentId, evenIfHandedOver = true)) {
             // Sent while it was looked up: the stored copy is the one to delete.
             OutboxStore.TakenLeave.NotQueued -> QueuedLeaveAnswer.NOT_QUEUED
-            OutboxStore.TakenLeave.BeingSent, is OutboxStore.TakenLeave.MaybeStored -> QueuedLeaveAnswer.CANNOT_TELL
+            OutboxStore.TakenLeave.BeingSent, OutboxStore.TakenLeave.NotTakenOut, is OutboxStore.TakenLeave.MaybeStored -> QueuedLeaveAnswer.CANNOT_TELL
             is OutboxStore.TakenLeave.TakenOut -> if (stored) {
                 tell { followUps.settled(taken.entry, confirmed = false) }
                 QueuedLeaveAnswer.STORED
@@ -432,7 +435,7 @@ class OutboxReplayer(
                 when (outcome) {
                     ReplayOutcome.Sent -> { store.remove(entry.id); synced++ }
                     is ReplayOutcome.Refused -> {
-                        store.removeAndRestore(entry.id)
+                        store.removeAndRestore(entry.id, settled = true)
                         refuse(entry, outcome.message)
                         tell { followUps.settled(entry, confirmed = false) }
                         refused++
@@ -441,7 +444,7 @@ class OutboxReplayer(
                         leaveUnsent(entry)
                         refused++
                     }
-                    ReplayOutcome.Dropped -> { store.removeAndRestore(entry.id); synced++ }
+                    ReplayOutcome.Dropped -> { store.removeAndRestore(entry.id, settled = true); synced++ }
                     is ReplayOutcome.Retry -> {
                         store.markFailed(entry.id, outcome.message, outcome.countsAsAttempt && countsAsAttempt)
                         hold(entry)
@@ -457,7 +460,7 @@ class OutboxReplayer(
     }
 
     private suspend fun leaveUnsent(entry: OutboxEntry) {
-        store.removeAndRestore(entry.id)
+        store.removeAndRestore(entry.id, settled = true)
         tell { followUps.settled(entry, confirmed = false) }
     }
 
@@ -814,7 +817,7 @@ class OutboxReplayer(
         }
         when (outcome) {
             is ReplayOutcome.Refused -> {
-                store.removeAndRestore(entry.id)
+                store.removeAndRestore(entry.id, settled = true)
                 refuse(entry, outcome.message)
                 tell { followUps.settled(entry, confirmed = false) }
                 // Outside a pass: the person is told now, as after a pass.
