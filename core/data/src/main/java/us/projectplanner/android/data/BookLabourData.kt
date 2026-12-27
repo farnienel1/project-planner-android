@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.BookLabourDraft
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.MultiPersonBookingBlock
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -230,7 +231,7 @@ interface BookLabourSource {
         people: List<BookLabourCandidate>,
         place: BookLabourPlace,
         hours: ScheduleHoursChoice,
-        decisions: Map<String, String>,
+        decisions: Map<String, BookingConflictAnswer>,
         saver: BookingSaving,
     ): BookingSaveInput?
 }
@@ -614,7 +615,7 @@ class BookLabourData(
         people: List<BookLabourCandidate>,
         place: BookLabourPlace,
         hours: ScheduleHoursChoice,
-        decisions: Map<String, String>,
+        decisions: Map<String, BookingConflictAnswer>,
         saver: BookingSaving,
     ): BookingSaveInput? {
         if (people.isEmpty()) return null

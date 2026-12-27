@@ -55,7 +55,8 @@ fun LeaveGateContent(
     onCancel: () -> Unit,
 ) {
     val rows = ui.rows.map { row ->
-        if (row.booked) return@map ConflictRowUi(row.id, ConflictKind.DOUBLE_BOOKING, row.personName, row.dayLabel, row.label)
+        val decision = ui.decisions[row.id]?.let { if (it == LeaveDecision.DROP) BookingConflictDecision.DROP else BookingConflictDecision.CONFIRM }
+        if (row.booked) return@map ConflictRowUi(row.id, ConflictKind.DOUBLE_BOOKING, row.personName, row.dayLabel, row.label, decision = decision)
         val slot = if (row.leaveSlot == BookingLeaveConflict.FULL_DAY) stringResource(R.string.leave_gate_full_day) else row.leaveSlot
         ConflictRowUi(
             id = row.id,
@@ -64,21 +65,19 @@ fun LeaveGateContent(
             dayLabel = row.dayLabel,
             detail = stringResource(R.string.leave_gate_row_detail, row.label, slot),
             pending = row.pending,
+            decision = decision,
         )
     }
     CheckDaysContent(
         CheckDaysUi(
             heading = ui.heading,
             rows = rows,
-            decisions = ui.decisions.mapValues { (_, decision) ->
-                if (decision == LeaveDecision.DROP) BookingConflictDecision.DROP else BookingConflictDecision.CONFIRM
-            },
             canBook = ui.canBook,
             // No row here offers Replace, so its words are never shown.
             replaceLabel = "", replaceHelp = "", replaceChosenText = "",
             bookedLegend = ui.bookedLabel,
         ),
-        onDecide = { id, decision -> onDecide(id, if (decision == BookingConflictDecision.DROP) LeaveDecision.DROP else LeaveDecision.CONFIRM) },
+        onDecide = { id, answer -> onDecide(id, if (answer.value == BookingConflictDecision.DROP) LeaveDecision.DROP else LeaveDecision.CONFIRM) },
         onBook = onBook,
         onCancel = onCancel,
         tag = "leaveGate",

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.InlineConflictRows
 import us.projectplanner.android.ui.booking.TextThenControls
@@ -82,7 +83,7 @@ import us.projectplanner.android.ui.theme.PPSystem
 @Composable
 internal fun SelectPeopleContent(
     picker: PickerUi,
-    /** The main screen's words for the rows (heading, Replace) and decisions; null while it loads. */
+    /** The main screen's words for the rows (heading, Replace); null while it loads. */
     check: CheckDaysUi?,
     /** `MULTI_PERSON_ALREADY_BOOKED_REMOVE_LABEL`. */
     removeLabel: String,
@@ -92,7 +93,7 @@ internal fun SelectPeopleContent(
     onFilter: (PeopleFilter) -> Unit,
     onToggle: (String) -> Unit,
     onRemove: (String) -> Unit,
-    onDecide: (String, String) -> Unit,
+    onDecide: (String, BookingConflictAnswer) -> Unit,
     onTrade: (String) -> Unit = {},
 ) {
     // Whose days are open. Somebody ticked with a clash or leave opens at once, because Save waits for an answer to each day,
@@ -234,7 +235,7 @@ private fun PersonRow(
     check: CheckDaysUi?,
     open: Boolean,
     onToggle: (String) -> Unit,
-    onDecide: (String, String) -> Unit,
+    onDecide: (String, BookingConflictAnswer) -> Unit,
     onExpand: () -> Unit,
 ) {
     val person = row.person

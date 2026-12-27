@@ -19,6 +19,7 @@ import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SchedulablePersonRow
 import us.projectplanner.android.rulebook.StoredDocument
@@ -250,7 +251,7 @@ interface ScheduleBookingSource {
         snapshot: ScheduleBookingSnapshot,
         session: Session,
         selection: ScheduleBookingSelection,
-        decisions: Map<String, String>,
+        decisions: Map<String, BookingConflictAnswer>,
         saver: BookingSaving,
     ): BookingSaveInput?
 }
@@ -419,7 +420,7 @@ class ScheduleBookingData(
         snapshot: ScheduleBookingSnapshot,
         session: Session,
         selection: ScheduleBookingSelection,
-        decisions: Map<String, String>,
+        decisions: Map<String, BookingConflictAnswer>,
         saver: BookingSaving,
     ): BookingSaveInput? {
         val days = selection.dayKeys.sorted()
