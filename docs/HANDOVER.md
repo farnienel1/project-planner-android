@@ -11,7 +11,7 @@ it is history.
 **Where it stands.** **81 of the 82 screens** are ✅ in the checklist. The last one, A78 (error reports), waits for the owner to switch Crashlytics
 on. Rulebook **1.199.0** is the newest taken (#466); 1.200.0 is built on the website and waits there for the owner's six answers about people in several companies. **When the iPhone's main moves again, compare from `e48a9a2`**; its screens stay as they
 are until after launch. **The owner has tried none of it on a real phone yet**, so what is left on the launch
-checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 108 of 134 lines (81%). Launch stays 1 January. The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
+checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 103 of 132 lines (78%); the 81% written here before counted four phone tests that the page leaves out. Launch stays 1 January. The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
 `docs/reports/NOT_FINISHED_27DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 
 **Like for like (asked by the owner on 26 Dec), counted from the notes and not by a new look at both phones.** **64 of 82 screens** are settled: no visible difference
