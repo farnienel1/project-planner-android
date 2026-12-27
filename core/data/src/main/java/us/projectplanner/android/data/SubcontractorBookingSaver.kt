@@ -170,7 +170,9 @@ class SubcontractorBookingSaver(
     private val openDays = ConcurrentHashMap<String, OpenDay>()
 
     /** One picked day of a press as it was picked, so the same day at the next press. */
-    private data class PickedDay(val uid: String, val organizationId: String, val firmId: String, val jobId: String?, val contactIds: List<String>, val day: SubcontractorBookingDay)
+    private data class PickedDay(
+        val uid: String, val organizationId: String, val firmId: String, val jobId: String?, val contactIds: List<String>, val day: SubcontractorBookingDay,
+    )
 
     private fun picked(session: Session, request: SubcontractorBookingRequest, day: SubcontractorBookingDay) =
         PickedDay(session.uid, session.organizationId, request.firmId, request.job.text("id"), request.contactIds, day)
@@ -188,7 +190,8 @@ class SubcontractorBookingSaver(
 
     /** [before]: an earlier press saved it ([savedBefore]). */
     private class PressDay(
-        val key: String, val dayKey: String, val dateMs: Long, val booking: JsonObject, var open: OpenDay, val firmName: String?, val picked: PickedDay, val before: Boolean,
+        val key: String, val dayKey: String, val dateMs: Long, val booking: JsonObject, var open: OpenDay, val firmName: String?,
+        val picked: PickedDay, val before: Boolean,
     )
 
     override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport =

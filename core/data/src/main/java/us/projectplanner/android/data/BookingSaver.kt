@@ -734,13 +734,11 @@ class BookingSaver(
         asked: BookingSaveInput, press: Planned, results: Map<String, BookingRequestResult> = emptyMap(), others: List<BookingRequestResult> = emptyList(),
     ): BookingSaveOutcome {
         val refused = (results.values + others).any { it is BookingRequestResult.NotSaved }
-        val before = if (refused) press.done.mapTo(HashSet()) { it.requestId } else emptySet()
-        val labels = if (results.isEmpty() && before.isEmpty()) emptyMap() else asked.labels()
-        val said = asked.requests.mapNotNull { request ->
-            val result = results[request.requestId] ?: BookingRequestResult.Saved.takeIf { request.requestId in before }
-            result?.let { it to labels[request.asked()] }
-        } + others.map { it to null }
-        return bookingSaveOutcomeOf(engine, said.map { it.first }, press.plan.everyClashingDayDropped, said.map { it.second })
+        val before = if (refused) press.done.associate { it.requestId to BookingRequestResult.Saved } else emptyMap()
+        val said = before + results
+        val labels = if (said.isEmpty()) emptyMap() else asked.labels()
+        val byId = asked.requests.associateBy { it.requestId }
+        return bookingSaveOutcomeOf(engine, said.values + others, press.plan.everyClashingDayDropped, said.keys.map { labels[byId.getValue(it).asked()] })
     }
 
     // MARK: - Build
