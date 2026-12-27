@@ -602,6 +602,11 @@ class VariationEditorContentTest {
         rule.onNodeWithText("Edit variation").assertIsDisplayed()
         alert = VariationAlert(VariationAlert.About.SAVE, VariationEditorError.Words("Missing or insufficient permissions."))
         rule.onNodeWithText("Save variation").assertIsDisplayed()
+        // Photos that failed once the form had closed: which variation, on which job; the same words over the app.
+        alert = VariationAlert(VariationAlert.About.SAVE, VariationEditorError.SavedWithoutFiles(2, null), VariationNamed("VO-003", "J-1 · Station Road"))
+        val words = "VO-003 on J-1 · Station Road: The variation was saved. 2 files did not upload."
+        rule.onNodeWithTag("variation.alert.message").assertTextEquals(words)
+        assertEquals(words, rule.activity.resources.variationAlertText(alert))
     }
 
     @Test fun whileAVariationIsReadForEditItsButtonShowsIt() {

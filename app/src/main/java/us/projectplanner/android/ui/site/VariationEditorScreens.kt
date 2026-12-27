@@ -1067,13 +1067,26 @@ internal val VariationAlert.title: Int
         VariationAlert.About.TRADE -> R.string.variation_editor_trade_not_added_title
     }
 
+/** The alert's words, after the variation they are about when it names one ([VariationAlert.of]): "VO-003 on High Street: …". */
+@Composable
+private fun variationAlertText(alert: VariationAlert): String {
+    val words = variationErrorText(alert.error)
+    return alert.of?.let { stringResource(R.string.variation_alert_of, it.number, it.jobName, words) } ?: words
+}
+
+/** [variationAlertText] where no page is drawn: what the app says once the page has closed. */
+internal fun Resources.variationAlertText(alert: VariationAlert): String {
+    val words = variationErrorText(alert.error)
+    return alert.of?.let { getString(R.string.variation_alert_of, it.number, it.jobName, words) } ?: words
+}
+
 /** The alert as the app says it once the page has closed; null: one it does not say. [said] and [named] give the words. */
-internal fun VariationAlert.lateReason(said: (VariationEditorError) -> String, named: (Int) -> String): LateReason? = when {
+internal fun VariationAlert.lateReason(said: (VariationAlert) -> String, named: (Int) -> String): LateReason? = when {
     about == VariationAlert.About.EDIT -> null
     // The variation is saved: never under "Change not saved".
-    about == VariationAlert.About.SAVED || about == VariationAlert.About.TRADE -> LateReason.Warning(title, said(error))
+    about == VariationAlert.About.SAVED || about == VariationAlert.About.TRADE -> LateReason.Warning(title, said(this))
     error == VariationEditorError.Rules -> LateReason.NoRules(named(title))
-    else -> LateReason.Words(said(error), named(title))
+    else -> LateReason.Words(said(this), named(title))
 }
 
 /** iOS alert "Could not update status" / OK; the same for a variation that cannot be opened to edit, or a save whose form was closed. */
@@ -1083,7 +1096,7 @@ internal fun VariationAlertDialog(alert: VariationAlert, onDismiss: () -> Unit) 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(alert.title), modifier = Modifier.testTag("variation.alert.title")) },
-        text = { Text(variationErrorText(alert.error), modifier = Modifier.testTag("variation.alert.message")) },
+        text = { Text(variationAlertText(alert), modifier = Modifier.testTag("variation.alert.message")) },
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("variation.alert.ok")) { Text(stringResource(R.string.catalogue_ok)) } },
     )
 }

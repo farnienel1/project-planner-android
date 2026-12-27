@@ -499,16 +499,17 @@ class OvertimeWorkTest {
     }
 
     /** Lee's Return of both lines of [r1]. Runs 1 and 2 look at each booking, run 3 is the Return itself; [before] is called before each. */
-    private suspend fun returned(before: (sink: FakeSink, run: Int) -> Unit): Pair<Writes, OvertimeWriteResult> {
-        val w = world("lee")
+    private suspend fun returned(decisions: JsonObject? = null, given: Map<String, (JsonArray) -> JsonElement> = emptyMap(), before: (sink: FakeSink, run: Int) -> Unit): Pair<Writes, OvertimeWriteResult> {
+        val w = world("lee", OvertimeCanned.engine(given = given))
         val p = page(w, "sam", listOf(r1))
         val writes = actions(w)
         stored(writes)
         // A booking that is gone may no longer be read.
         writes.sink.refusesMissingRead = { "/bookings/" in it }
+        writes.sink.keepsMaps = true
         writes.sink.beforeTransaction = { run -> before(writes.sink, run) }
         val approve = JsonObject(mapOf("action" to JsonPrimitive("approve")))
-        return writes to writes.actions.returnRequest(p, "r1", JsonObject(mapOf("b1" to approve, "b2" to approve)))
+        return writes to writes.actions.returnRequest(p, "r1", decisions ?: JsonObject(mapOf("b1" to approve, "b2" to approve)))
     }
 
     /**
@@ -535,6 +536,47 @@ class OvertimeWorkTest {
         assertFalse(result is OvertimeWriteResult.Saved)
         assertTrue(writes.sink.committedUpdates.isEmpty())
         assertTrue(writes.sink.sets.none { it.first.contains("/notifications/") })
+    }
+
+    /** Lee returned it on a second device meanwhile, with another decision on a line: that one stands, and this press was not saved. */
+    @Test fun aReturnWithAnotherDecisionByTheSameManagerIsNotOurs() = runTest {
+        val strike = JsonObject(mapOf("action" to JsonPrimitive("strike")))
+        val (writes, result) = returned { sink, run ->
+            if (run == 3) sink.clashes = 1
+            if (run == 4) sink.docs["organizations/o1/overtimeRequests/r1"] = JsonObject(
+                r1.data + mapOf("status" to JsonPrimitive("approved"), "decidedBy" to JsonPrimitive("lee"), "decisions" to JsonObject(mapOf("b1" to strike, "b2" to strike))),
+            )
+        }
+        assertFalse("said to be saved", result is OvertimeWriteResult.Saved)
+        assertTrue(writes.sink.committedUpdates.isEmpty())
+        assertTrue(writes.sink.sets.none { it.first.contains("/notifications/") })
+    }
+
+    /**
+     * Lines changed with the cog: times and a rate (whole or not), and one with no rate of its own (null). Read back as they were
+     * stored they are this press's own; another rate for one line is not.
+     */
+    @Test fun aReturnWithChangedTimesAndRatesIsKnownAgain() = runTest {
+        fun decisions(rate: String) = Json.parseToJsonElement(
+            """{"b1":{"action":"edit","start":"07:30","end":"18:00","multiplier":$rate},"b2":{"action":"edit","start":"08:00","end":"11:00","multiplier":null}}""",
+        ).jsonObject
+        fun fields(rate: String) = JsonObject(mapOf("status" to JsonPrimitive("approved"), "decidedBy" to JsonPrimitive("lee"), "decisions" to decisions(rate)))
+        // The rulebook stores an edit as it was given (`overtimeReturnWrites`); the bookings' own writes are not looked at here.
+        fun rulebook(rate: String) = mapOf<String, (JsonArray) -> JsonElement>("overtimeReturnWrites" to { a ->
+            assertEquals(decisions(rate), a[0].jsonObject["decisions"])
+            JsonObject(mapOf("ok" to JsonPrimitive(true), "message" to JsonPrimitive("Returned 2 lines."), "requestFields" to fields(rate)))
+        })
+        for (rate in listOf("1.5", "2")) {
+            val (writes, result) = returned(decisions(rate), rulebook(rate)) { sink, run -> if (run == 3) sink.lostReplies += null }
+            assertEquals(rate, OvertimeWriteResult.Saved("Returned 2 lines."), result)
+            assertEquals("run again, and written once", 4 to 1, writes.sink.transactionRuns to writes.sink.committedUpdates.size)
+        }
+        val (writes, result) = returned(decisions("1.5"), rulebook("1.5")) { sink, run ->
+            if (run == 3) sink.clashes = 1
+            if (run == 4) sink.docs["organizations/o1/overtimeRequests/r1"] = JsonObject(r1.data + fields("2"))
+        }
+        assertFalse("another rate", result is OvertimeWriteResult.Saved)
+        assertTrue(writes.sink.committedUpdates.isEmpty())
     }
 
     /** A booking that could not be read stops the Return: what was not saved, then why. */

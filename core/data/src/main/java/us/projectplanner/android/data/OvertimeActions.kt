@@ -280,7 +280,7 @@ class OvertimeActions(
         val result = writer.transaction<ReturnAnswer>(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(requestPath) ?: return@transaction ReturnAnswer.Refused(notPending)
             // Asked before the bookings are read: one that this Return deleted may no longer be read.
-            sent?.let { (fields, returned) -> if (OWN_RETURN.all { stored.text(it) == fields.text(it) }) return@transaction returned }
+            sent?.let { (fields, returned) -> if (OWN_RETURN.all { stored[it] == fields[it] }) return@transaction returned }
             val request = engine.parseOvertimeRequests(listOf(StoredDocument(id, stored)))?.firstOrNull() ?: noAnswer()
             val live = LinkedHashMap<String, JsonElement>()
             // The stored copies, for the "Booking cancelled" notice of each booking the Return deletes.
@@ -637,8 +637,11 @@ class OvertimeActions(
         private const val DELETED_AT = "deletedAt"
         /** What tells this press's own review from one another change left. */
         private val OWN_REVIEW = listOf("fingerprint", "decision")
-        /** What tells this press's own Return from one somebody else made meanwhile. */
-        private val OWN_RETURN = listOf("status", "decidedBy")
+        /**
+         * What tells this press's own Return from another made meanwhile: by somebody else, or by the same line manager on a
+         * second device with another decision on a line (web `returnOvertimeRequest`, 1.203.0).
+         */
+        private val OWN_RETURN = listOf("status", "decidedBy", "decisions")
         /** Stands for the server time in `notificationCreateFields`' answer (its `serverTimestamp` input). */
         private const val SERVER_TIME_TOKEN = "__overtimeNoticeServerTime__"
     }
