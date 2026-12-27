@@ -224,7 +224,7 @@ class EditUserPayContentTest {
 
     @Test fun aRateStartsTodayOrTomorrowOnly() {
         rule.setContent { PayQuestionDialog(PayQuestion.RateStart(StartDays("2026-12-24", "2026-12-25")), actions, "editUser") }
-        rule.onNodeWithText("Day rate change").assertExists()
+        rule.onNodeWithText("Rate change").assertExists()
         rule.onAllNodesWithTag("editUser.employmentStart.pick").assertCountEquals(0)
         rule.onNodeWithTag("editUser.rateStart.tomorrow").performScrollTo().performClick()
         assertEquals(listOf("start 2026-12-25"), calls)
@@ -232,7 +232,7 @@ class EditUserPayContentTest {
 
     @Test fun aRateForAPayePersonSaysWhatItDoes() {
         rule.setContent { PayQuestionDialog(PayQuestion.PayeRate, actions, "editUser") }
-        rule.onNodeWithTag("editUser.payeRate").assertTextContains("This user is currently set as PAYE.", substring = true)
+        rule.onNodeWithTag("editUser.payeRate").assertTextEquals("This user is currently set as PAYE. If you add a rate, it will appear on the weekly report and on their timesheet.")
         rule.onNodeWithTag("editUser.payeRate.ok").performClick()
         assertEquals(listOf("close"), calls)
     }

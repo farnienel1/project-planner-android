@@ -243,7 +243,7 @@ private fun TypedField(
     }
 }
 
-/** iOS "Change Employment Type?", the "Employment type" start sheet, "Day rate change", "PAYE day rate" and "Check your email". */
+/** iOS "Change Employment Type?", the "Employment type" start sheet, "Rate change", "PAYE day rate" and "Check your email". */
 @Composable
 internal fun PayQuestionDialog(question: PayQuestion, actions: EditUserActions, tag: String) {
     // What a save said waits for the app lock; the questions a tap opened keep what was chosen in them.
