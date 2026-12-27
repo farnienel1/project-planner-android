@@ -203,6 +203,13 @@ class CatalogueContentTest {
         rule.assertLiftedTile("subcontractors.empty", PPFamily.Trade, on = PPInk.Card)
     }
 
+    /** Known issue #1678: a search or a trade without a match said "No sub contractors yet". The website's words. */
+    @Test fun aSearchWithoutAFirmIsNotAnEmptyList() {
+        rule.setContent { SubcontractorsContent(PageState.Ready(SubcontractorsUi(listOf(firm), canManage = true, shown = emptyList())), {}, {}, query = "zz") }
+        rule.onNodeWithTag("subcontractors.noMatch").assertTextEquals("No sub contractors match.")
+        rule.onNodeWithTag("subcontractors.empty").assertDoesNotExist()
+    }
+
     @Test fun aFirmShowsItsContact() {
         rule.setContent { FirmContent(PageState.Ready(firm), {}) }
         rule.onNodeWithTag("firm.name").assertTextEquals("Sparks Ltd")

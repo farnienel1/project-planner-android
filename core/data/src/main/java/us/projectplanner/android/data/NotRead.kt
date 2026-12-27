@@ -25,6 +25,9 @@ fun Live.Rows.notRead(): NotRead? = notRead(items.isEmpty(), failedSources, serv
  */
 fun Live.Rows.missingNotRead(): NotRead? = notRead(empty = true, failedSources, serverAnswered && !moreToCome)
 
+/** As [Live.Rows.missingNotRead]. */
+internal fun PlannedRows.missingNotRead(): NotRead? = notRead(empty = true, failedSources, serverAnswered)
+
 /**
  * As [notRead], for a figure worked out from a whole list (a leave balance, the hours of a week): also while one of the list's
  * reads has said nothing yet, so that what is here is only a part of it.

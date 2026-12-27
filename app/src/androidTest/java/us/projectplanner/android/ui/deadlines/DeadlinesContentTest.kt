@@ -258,6 +258,16 @@ class DeadlinesContentTest {
         rule.onNodeWithTag("deadlines.rulesUnavailable").assertIsDisplayed()
     }
 
+    /** Known issue #1678: a deadline that is not in this phone's copy may be new, not gone. */
+    @Test fun aDeadlineNobodyCouldReadIsNotGone() {
+        var ui by mutableStateOf(ready().copy(missing = NotRead.WAITING))
+        rule.setContent { WithSignal(online = false) { DeadlineDetailContent(ui, "d-new", onBack = {}) } }
+        rule.onNodeWithTag("deadline.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("deadline.notFound").assertDoesNotExist()
+        rule.runOnIdle { ui = ready() }
+        rule.onNodeWithTag("deadline.notFound").assertIsDisplayed()
+    }
+
     @Test fun aMissingJobSaysNotFound() {
         rule.setContent { DeadlinesContent(DeadlinesUi.NotFound, {}, {}, {}) }
         rule.onNodeWithTag("deadlines.notShown").assertIsDisplayed()

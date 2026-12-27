@@ -43,6 +43,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.SiteMapJobDay
 import us.projectplanner.android.data.SiteMapJobView
 import us.projectplanner.android.data.SiteMapPage
@@ -429,6 +430,14 @@ class SiteMapContentTest {
         rule.onNodeWithTag("siteMap.jobs.rulesUnavailable").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("siteMap.jobs.rulesUnavailable.retry").performScrollTo().performClick()
         assertEquals(1, triedAgain)
+    }
+
+    /** Known issue #1678: jobs nobody had read were "No jobs to show". The map still shows. */
+    @Test fun jobsThatWereNotReadAreNotNone() {
+        show(ui.copy(page = PageState.Ready(page.copy(jobs = emptyList(), unplaced = emptyList(), unplacedText = null), unread = NotRead.FAILED)))
+        rule.onNodeWithTag("siteMap.map").assertExists()
+        scrollTo("siteMap.jobs.notRead")
+        rule.onNodeWithTag("siteMap.empty").assertDoesNotExist()
     }
 
     @Test fun loadingIsNeverEmpty() {

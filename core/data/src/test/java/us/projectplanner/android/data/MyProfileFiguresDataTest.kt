@@ -96,6 +96,15 @@ class MyProfileFiguresDataTest {
         assertEquals(MyProfileFiguresState.Unread(), (r.state.value as MyProfileFiguresState.Ready).unread)
     }
 
+    /** Leave comes from several queries: with one of them silent the days taken were too few, and the allowance left too many. */
+    @Test fun leaveIsNotCountedWhileOneOfItsReadsIsSilent() = runTest {
+        val r = rig()
+        r.leave.value = r.leave.value!!.let { (it as Live.Rows).copy(items = listOf(figuresObj("id" to "l1")), fromCache = true, serverAnswered = false, everySourceSpoke = false) }
+        r.answerAll()
+        runCurrent()
+        assertEquals(NotRead.WAITING, (r.state.value as MyProfileFiguresState.Ready).unread.leave)
+    }
+
     @Test fun answersOnceEverythingIsRead() = runTest {
         val r = rig()
         r.answerAll()

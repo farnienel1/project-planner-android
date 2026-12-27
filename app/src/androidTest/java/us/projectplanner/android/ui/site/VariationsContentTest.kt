@@ -180,6 +180,13 @@ class VariationsContentTest {
         rule.onNodeWithTag("variations.counts").assertDoesNotExist()
     }
 
+    /** Known issue #1678: a variation that is not in this phone's copy may be new, not gone. */
+    @Test fun aVariationNobodyCouldReadIsNotGone() {
+        rule.setContent { WithSignal(online = false) { VariationDetailContent(PageState.Ready(page, missing = NotRead.WAITING), "v-new", "Europe/London", onBack = {}, onOpenFile = {}) } }
+        rule.onNodeWithTag("variation.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("variation.notFound").assertDoesNotExist()
+    }
+
     /** The one card of every such list: with a signal it is still loading; a failed read says so and asks again. */
     @Test fun aListThatWasNotReadSaysWhy() {
         var online by mutableStateOf(true)

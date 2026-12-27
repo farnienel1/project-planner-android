@@ -308,8 +308,11 @@ class OperativeJobReadsTest {
         rig.listener.tasks.value = phoneOnly
         runCurrent()
         assertEquals("the server has not answered", JobDetailState.Loading, page(online = true, waited = false))
-        assertEquals("the wait is over", JobDetailState.NotFound, page(online = true, waited = true))
-        assertEquals("no signal", JobDetailState.NotFound, page(online = false, waited = false))
+        assertEquals("the wait is over", JobDetailState.Unread(NotRead.WAITING), page(online = true, waited = true))
+        assertEquals("no signal", JobDetailState.Unread(NotRead.WAITING), page(online = false, waited = false))
+        rig.listener.tasks.value = phoneOnly.copy(failedSources = 1)
+        runCurrent()
+        assertEquals("a read that failed", JobDetailState.Unread(NotRead.FAILED), page(online = true, waited = true))
         rig.listener.tasks.value = tasked
         runCurrent()
         assertEquals("every list has answered", JobDetailState.NotFound, page(online = true, waited = false))

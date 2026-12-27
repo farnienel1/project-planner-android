@@ -145,6 +145,8 @@ sealed interface DeadlinesState {
         val everyItem: List<JsonObject> = emptyList(),
         /** The job's deadlines were not read ([NotRead]): "No deadlines yet" and "0 of 0 complete" would be a guess. */
         val unread: NotRead? = null,
+        /** Why nobody can say that a deadline that is not in [rows] is not there ([missingNotRead]). */
+        val missing: NotRead? = null,
     ) : DeadlinesState
 }
 
@@ -261,6 +263,7 @@ class DeadlinesData(
             failedSources = rows.failedSources + jobs.failedSources + users.failedSources,
             everyItem = read.map { it.item },
             unread = rows.notRead(),
+            missing = rows.missingNotRead(),
         )
     }
 

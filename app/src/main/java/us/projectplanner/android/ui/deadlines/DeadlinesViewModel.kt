@@ -167,6 +167,8 @@ sealed interface DeadlinesUi {
         val smallWorks: Boolean = false,
         /** The job's deadlines were not read ([NotRead]). */
         val unread: NotRead? = null,
+        /** A deadline that is not among [all] was not read: never "not found". */
+        val missing: NotRead? = null,
     ) : DeadlinesUi
 }
 
@@ -283,6 +285,7 @@ class DeadlinesViewModel @Inject constructor(
                     jobName = state.job.text("siteName").orEmpty(),
                     smallWorks = state.job.text("collection") == "smallWorks",
                     unread = state.unread,
+                    missing = state.missing,
                 )
             }
         }
