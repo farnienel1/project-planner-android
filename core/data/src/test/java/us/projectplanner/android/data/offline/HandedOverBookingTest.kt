@@ -1,7 +1,11 @@
 package us.projectplanner.android.data.offline
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +23,7 @@ import us.projectplanner.android.data.write.WriteSink
  * A new booking the app had given to Firestore when Android closed it: it is on this phone's queue and on Firestore's own,
  * which is kept through the restart. What the person does with it then, still without a signal (known issue #1962).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class HandedOverBookingTest {
     private val engine = CannedEngine(cannedBookingRules)
     private val sink = FakeSink()
@@ -40,6 +45,17 @@ class HandedOverBookingTest {
 
     /** It has not sent it yet. */
     private val stillHoldsIt = FirestoreQueue(sink) { }
+
+    /** The signal is just back: it sends the booking as [fp] a moment after this phone has first looked on the server. */
+    private fun TestScope.sendsItLater(fp: String = "fp-n1") = FirestoreQueue(sink) { sent ->
+        launch {
+            delay(2_000)
+            sink.docs[path] = storedBooking(fp)
+            sent(null)
+        }
+    }
+
+    private fun wrote() = sink.committed.flatten().map { it.first }
 
     private fun TestScope.replayer(store: OutboxStore, to: WriteSink = sink) = OutboxReplayer(
         store, FirestoreWriter(engine, to, PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
@@ -107,6 +123,15 @@ class HandedOverBookingTest {
         assertTrue(tombstone in sink.docs)
     }
 
+    /** Fails when the first look is the last one: it came before Firestore's copy did. */
+    @Test fun lookedForTooEarlyItIsLookedForAgain() = runTest {
+        val store = openedAgain()
+        store.enqueueBookingDelete(delete())
+        assertEquals(ReplayReport(1, 0, 0), replayer(store, sendsItLater()).replay("u1"))
+        assertFalse(path in sink.docs)
+        assertTrue(tombstone in sink.docs)
+    }
+
     /** The same for one that had left this phone's queue after the wait: only Firestore holds it, and nothing marks it. */
     @Test fun aBookingOnlyFirestoreHoldsIsDeletedOnceItHasLanded() = runTest {
         val store = storeOf(MemoryOutboxFile())
@@ -115,6 +140,67 @@ class HandedOverBookingTest {
         assertFalse(path in sink.docs)
         assertTrue(tombstone in sink.docs)
     }
+
+    /** Its tombstone says it is gone, whatever Firestore still holds: nothing is waited for. */
+    @Test fun oneWithItsTombstoneIsDoneThoughFirestoreHoldsMore() = runTest {
+        val store = openedAgain()
+        store.enqueueBookingDelete(delete())
+        sink.docs[tombstone] = storedBooking()
+        val before = currentTime
+        assertEquals(ReplayReport(1, 0, 0), replayer(store, stillHoldsIt).replay("u1"))
+        assertEquals(before, currentTime)
+        assertTrue("nothing written", wrote().isEmpty())
+        assertTrue(store.ids().isEmpty())
+    }
+
+    /** Fails without the cure: their own edit, still with Firestore, was taken for somebody else's and the delete was lost. */
+    @Test fun theirOwnEditStillWithFirestoreIsNotSomebodyElsesChange() = runTest {
+        val store = storeOf(MemoryOutboxFile())
+        sink.docs[path] = storedBooking("fp-before")
+        store.enqueueBookingDelete(delete(fingerprint = "fp-edited"))
+        val r = replayer(store, stillHoldsIt)
+        assertEquals(ReplayReport(0, 1, 0), r.replay("u1"))
+        assertEquals(listOf("d1" to 0), store.entries.value.map { it.id to it.attemptCount })
+        assertTrue(r.refused.value.isEmpty() && results.records.value.isEmpty())
+        assertEquals(ReplayReport(1, 0, 0), replayer(store, sendsItLater("fp-edited")).replay("u1"))
+        assertFalse(path in sink.docs)
+    }
+
+    // MARK: - Several at once
+
+    private fun deleteOf(id: String) = deleteEntry(documentId = id, fingerprint = "fp-$id", id = "d-$id")
+
+    /** Fails without the cure: each waited its 15 seconds, though the server had every one of them. */
+    @Test fun deletesOfBookingsTheServerHasWaitForNothing() = runTest {
+        val store = storeOf(MemoryOutboxFile())
+        val ids = (1..10).map { "b$it" }
+        ids.forEach {
+            sink.docs["organizations/o1/bookings/$it"] = storedBooking("fp-$it")
+            store.enqueueBookingDelete(deleteOf(it))
+        }
+        assertEquals(ReplayReport(10, 0, 0), replayer(store, stillHoldsIt).replay("u1"))
+        assertEquals("no wait at all", 0L, currentTime)
+        assertTrue(ids.none { "organizations/o1/bookings/$it" in sink.docs })
+    }
+
+    /** Fails without the cure: ten waits one after another, with every later change behind them. */
+    @Test fun aWaitThatRanOutIsNotRepeatedInThatPass() = runTest {
+        val store = storeOf(MemoryOutboxFile())
+        (1..10).forEach { store.enqueueBookingDelete(deleteOf("b$it")) }
+        store.enqueueBookingReplace(replaceEntry(newId = "new1", replaced = listOf(ReplacedBookingPayload("bookings", "b11", "fp-b11")), id = "r1"))
+        store.enqueue(partialEntry(id = "p1"))
+        val r = replayer(store, stillHoldsIt)
+        assertEquals("what comes after them is sent", ReplayReport(1, 11, 0), r.replay("u1"))
+        assertEquals("one wait for the whole pass", FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, currentTime)
+        assertEquals(listOf("users/u1"), sink.written.map { it.first })
+        assertTrue(wrote().isEmpty())
+        assertEquals("none of them counted as a try", setOf(0), store.entries.value.map { it.attemptCount }.toSet())
+        // The next pass may wait again: the signal can be back.
+        r.replay("u1")
+        assertEquals(2 * FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS, currentTime)
+    }
+
+    // MARK: - The other answers
 
     @Test fun oneThatNeverReachedTheServerEndsQuietly() = runTest {
         val store = openedAgain()
@@ -173,6 +259,14 @@ class HandedOverBookingTest {
         assertEquals(listOf(path), sink.sets.map { it.first })
     }
 
+    /** Discard of the delete is Undo by another button: fails when the create it had taken goes with it. */
+    @Test fun discardingTheDeleteGivesTheBookingBack() = runTest {
+        val store = openedAgain()
+        store.enqueueBookingDelete(delete())
+        replayer(store).discard("d1")
+        assertEquals(listOf("c1" to true), store.entries.value.map { it.id to it.handedOver })
+    }
+
     /** Changed by somebody meanwhile: the usual answer of a delete, and the create it had taken is not sent again. */
     @Test fun changedElsewhereItIsKeptAndToldAsAnyOther() = runTest {
         val store = openedAgain()
@@ -214,11 +308,34 @@ class HandedOverBookingTest {
         store.enqueueBookingReplace(replaceEntry(newId = "new1", replaced = listOf(ReplacedBookingPayload("bookings", "n1", "fp-n1")), id = "r1"))
         assertFalse(store.entries.value.single().replacePayload().replaced.single().createdOffline)
         assertEquals(ReplayReport(0, 1, 0), replayer(store, stillHoldsIt).replay("u1"))
-        assertTrue("nothing yet", sink.committed.isEmpty())
-        assertEquals(ReplayReport(1, 0, 0), replayer(store, sendsIt).replay("u1"))
+        assertTrue("nothing yet", wrote().isEmpty())
+        assertEquals(ReplayReport(1, 0, 0), replayer(store, sendsItLater()).replay("u1"))
         assertFalse(path in sink.docs)
         assertTrue(tombstone in sink.docs)
         assertTrue("organizations/o1/bookings/new1" in sink.docs)
+    }
+
+    /** Fails without the cure: with no mark left on this phone the new booking was made beside the one it replaces. */
+    @Test fun aReplaceOfABookingOnlyFirestoreHoldsWaitsForIt() = runTest {
+        val store = storeOf(MemoryOutboxFile())
+        store.enqueueBookingReplace(replaceEntry(newId = "new1", replaced = listOf(ReplacedBookingPayload("bookings", "n1", "fp-n1")), id = "r1"))
+        assertEquals(ReplayReport(0, 1, 0), replayer(store, stillHoldsIt).replay("u1"))
+        assertTrue("nothing yet", wrote().isEmpty())
+        assertEquals(listOf("r1" to 0), store.entries.value.map { it.id to it.attemptCount })
+        assertEquals(ReplayReport(1, 0, 0), replayer(store, sendsItLater()).replay("u1"))
+        assertFalse(path in sink.docs)
+        assertTrue(tombstone in sink.docs)
+        assertTrue("organizations/o1/bookings/new1" in sink.docs)
+    }
+
+    /** Its tombstone says it is gone: the new booking is made at once. */
+    @Test fun aReplaceOfADeletedBookingWaitsForNothing() = runTest {
+        val store = storeOf(MemoryOutboxFile())
+        sink.docs[tombstone] = storedBooking()
+        store.enqueueBookingReplace(replaceEntry(newId = "new1", replaced = listOf(ReplacedBookingPayload("bookings", "n1", "fp-n1")), id = "r1"))
+        assertEquals(ReplayReport(1, 0, 0), replayer(store, stillHoldsIt).replay("u1"))
+        assertEquals(0L, currentTime)
+        assertEquals(listOf("organizations/o1/bookings/new1"), wrote())
     }
 
     // MARK: - A phone with no space left

@@ -325,12 +325,37 @@ internal class BookingReplay(
         )
     }
 
+    /** Firestore did not say in time, in this pass, that its own writes have landed ([lookedUp]): not waited for again in it. */
+    @Volatile private var waitRanOut = false
+
+    /** A pass begins. */
+    fun newPass() {
+        waitRanOut = false
+    }
+
     /**
-     * A queued delete with its tombstone. Looked for only once every write this phone gave to Firestore has landed: the
-     * booking's own create may be one of them, and would come after a look that found nothing. Not known to have landed, a
-     * booking that is not there is looked for again at the next pass.
+     * What [look] comes to on the server. It is told whether every write this phone had given to Firestore had landed before
+     * it began, and answers null when one of those could still change what it saw: a booking that is not there (its own create
+     * may be on its way) or is not as it was (its own edit may be). Then they are waited for, and it looks once more. The wait
+     * is at most one a pass; not landed by then, the change is tried again at the next pass and no try is counted.
      */
-    suspend fun delete(entry: OutboxEntry, payload: BookingDeletePayload): ReplayOutcome {
+    private suspend fun lookedUp(look: suspend (landed: Boolean) -> ReplayOutcome?): ReplayOutcome {
+        val own = writer.pendingWritesLanded()
+        look(own.isCompleted && own.await())?.let { return it }
+        if (!waitRanOut || own.isCompleted) {
+            if (withTimeoutOrNull(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS) { own.await() } == true) {
+                look(true)?.let { return it }
+            } else {
+                waitRanOut = true
+            }
+        }
+        return ReplayOutcome.Retry(OutboxReplayer.COULD_NOT_SEND, countsAsAttempt = false)
+    }
+
+    /** A queued delete with its tombstone. */
+    suspend fun delete(entry: OutboxEntry, payload: BookingDeletePayload): ReplayOutcome = lookedUp { landed -> delete(entry, payload, landed) }
+
+    private suspend fun delete(entry: OutboxEntry, payload: BookingDeletePayload, landed: Boolean): ReplayOutcome? {
         val path = bookingPath(entry, payload.collection, payload.documentId)
         val tombstonePath = engine.bookingTombstonePath(entry.organizationId, payload.documentId) ?: return ReplayOutcome.NoRules
         val tombstone = engine.bookingTombstoneWriteFields(payload.documentId, payload.collection, entry.userId)
@@ -341,7 +366,6 @@ internal class BookingReplay(
         if (tombstoneAt == null || tombstoneFields == null) return ReplayOutcome.Retry(OutboxReplayer.UNREADABLE, countsAsAttempt = true)
         val queued = QueuedBookingDelete(payload.documentId, payload.collection, payload.fingerprint, createdOffline = false)
 
-        val landed = writer.awaitPendingWrites(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)
         // Who is asking, read once before the transaction (iOS reads `JobAccessContext` as it stands).
         val access = context?.current(entry.organizationId, entry.userId)?.bookingAccess()
         var live: JsonObject? = null
@@ -360,6 +384,10 @@ internal class BookingReplay(
             }
             decision
         }
+        if (!landed && result is TransactionResult.Committed) {
+            val missing = result.value == OfflineDeleteDecision.ALREADY_GONE && !tombstoneThere
+            if (missing || result.value == OfflineDeleteDecision.REFUSE_CHANGED) return null
+        }
         return when (result) {
             is TransactionResult.Committed -> when (result.value) {
                 OfflineDeleteDecision.APPLY -> {
@@ -367,9 +395,7 @@ internal class BookingReplay(
                     live?.let { told(entry, payload.collection, payload.documentId, it, payload.timeZone) }
                     ReplayOutcome.Sent
                 }
-                OfflineDeleteDecision.ALREADY_GONE ->
-                    if (landed || tombstoneThere) ReplayOutcome.Sent else ReplayOutcome.Retry(OutboxReplayer.COULD_NOT_SEND, countsAsAttempt = false)
-                OfflineDeleteDecision.DROP_LOCAL -> ReplayOutcome.Sent
+                OfflineDeleteDecision.ALREADY_GONE, OfflineDeleteDecision.DROP_LOCAL -> ReplayOutcome.Sent
                 OfflineDeleteDecision.REFUSE_CHANGED -> {
                     val message = engine.textConstant("OFFLINE_DELETE_CHANGED_MESSAGE") ?: return ReplayOutcome.NoRules
                     val change = live?.let {
@@ -450,7 +476,9 @@ internal class BookingReplay(
     }
 
     /** A queued Replace, as one transaction. */
-    suspend fun replace(entry: OutboxEntry, payload: BookingReplacePayload): ReplayOutcome {
+    suspend fun replace(entry: OutboxEntry, payload: BookingReplacePayload): ReplayOutcome = lookedUp { landed -> replace(entry, payload, landed) }
+
+    private suspend fun replace(entry: OutboxEntry, payload: BookingReplacePayload, landed: Boolean): ReplayOutcome? {
         val newBooking = payload.booking
         val newRef = BookingRef(newBooking.collection, newBooking.documentId)
         val newTombstone = engine.bookingTombstonePath(entry.organizationId, newBooking.documentId) ?: return ReplayOutcome.NoRules
@@ -475,11 +503,6 @@ internal class BookingReplay(
         val newDocument = newBooking.createDocument()
         val newCreateHeld = unsendableCreate(newPath, newDocument)
         var unwritable = false
-
-        // A replaced booking whose create Firestore may still send ([OutboxEntry.handedOver]) is looked for after that, as [delete] does.
-        if (payload.replaced.any { row -> row.allTaken().any { it.handedOver } } && !writer.awaitPendingWrites(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)) {
-            return ReplayOutcome.Retry(OutboxReplayer.COULD_NOT_SEND, countsAsAttempt = false)
-        }
 
         // Who is asking, read once before the transaction, as [delete] does.
         val access = context?.current(entry.organizationId, entry.userId)?.bookingAccess()
@@ -507,7 +530,12 @@ internal class BookingReplay(
                     mayCreate = null,
                     timeZone = newBooking.timeZone,
                 ) ?: noAnswer()
-                if (decision.decision == OfflineReplaceDecision.APPLY || decision.decision == OfflineReplaceDecision.CREATE_ONLY) {
+                val creates = decision.decision == OfflineReplaceDecision.APPLY || decision.decision == OfflineReplaceDecision.CREATE_ONLY
+                // Nothing is written on a look that may be too early ([lookedUp]).
+                if (!landed && (decision.decision == OfflineReplaceDecision.REFUSE_CHANGED || creates && rows.any { it.live == null && !it.tombstoned })) {
+                    return@transaction null
+                }
+                if (creates) {
                     // A whole new document (never a merge, RULEBOOK 1.20.2) as the create builder gave it (RULEBOOK §1
                     // "Create documents"), each in its own builder's collection (CreateDocumentFields.BUILDER_COLLECTIONS).
                     when {
@@ -526,7 +554,7 @@ internal class BookingReplay(
             }
             when (result) {
                 is TransactionResult.Committed -> {
-                    val decided = result.value
+                    val decided = result.value ?: return null
                     if (decided.decision == OfflineReplaceDecision.APPLY || decided.decision == OfflineReplaceDecision.CREATE_ONLY) {
                         // Each booking this Replace deleted, as the transaction read it (one already gone is not listed).
                         for (d in decided.deletes) {

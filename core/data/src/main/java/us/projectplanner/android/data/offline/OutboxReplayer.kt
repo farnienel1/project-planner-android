@@ -386,6 +386,7 @@ class OutboxReplayer(
         var refused = 0
         var waiting = 0
         if (uid.isEmpty()) return ReplayReport(0, 0, 0)
+        bookings.newPass()
         store.load()
         val sendable = when (val may = maySend(uid)) {
             MaySend.Everything -> null
