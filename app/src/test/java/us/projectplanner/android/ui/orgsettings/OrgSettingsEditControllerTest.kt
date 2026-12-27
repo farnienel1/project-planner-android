@@ -2190,6 +2190,46 @@ class OrgSettingsEditControllerTest {
         assertFalse(picked.file.exists())
     }
 
+    /**
+     * A colleague saves something else on the page while its save waits for its turn: that stays, as the save is told what the page had
+     * shown at the press. Failed on Company details: the old name counted as changed here, and went back over the colleague's.
+     */
+    @Test fun whatAColleagueSavesWhileASaveWaitsStays() = scope {
+        val start = base()
+        fun changes(c: OrgSettingsEditController) = mapOf(
+            OrgSettingsSave.Company to { c.company(start.company.copy(abbreviation = "ACM")) },
+            OrgSettingsSave.Schedule to { c.schedule(start.scheduleOptions.copy(showOffice = false)) },
+            OrgSettingsSave.CutOff to { c.cutOff(start.cutOff.copy(saturday = true)) },
+            OrgSettingsSave.PayRuns to { c.payRuns(start.payRuns!!.copy(paymentDates = listOf("22", "5"))) },
+            OrgSettingsSave.Warnings to { c.warnings(start.warnings!!.copy(days = 8)) },
+            OrgSettingsSave.Leave to { c.leave(start.leave!!.draft.copy(days = "28")) },
+        )
+        val shown = mapOf(
+            OrgSettingsSave.Company to start.company, OrgSettingsSave.Schedule to start.scheduleOptions, OrgSettingsSave.CutOff to start.cutOff,
+            OrgSettingsSave.PayRuns to start.payRuns, OrgSettingsSave.Warnings to start.warnings, OrgSettingsSave.Leave to start.leave!!.draft,
+        )
+        val theirs = start.copy(
+            company = start.company.copy(name = "Acme Group"), scheduleOptions = start.scheduleOptions.copy(showSiteSurvey = false), cutOff = start.cutOff.copy(sunday = true),
+            payRuns = start.payRuns!!.copy(reminderDays = 3), warnings = start.warnings!!.copy(detectClashes = false), leave = start.leave!!.copy(draft = start.leave!!.draft.copy(carriesOver = true)),
+        )
+        for (page in shown.keys) {
+            val l = Leaving(this)
+            l.saves.hold = CompletableDeferred()
+            changes(l.c).getValue(page)()
+            l.c.save(page)
+            l.pagesGo()
+            val c = l.again()
+            changes(c).getValue(page)()
+            c.save(page)
+            assertEquals("$page waits", 1, l.saves.calls.size)
+            l.saves.opened.clear()
+            c.baseChanged(theirs)
+            l.saves.hold!!.complete(Unit)
+            assertEquals("$page", 2, l.saves.calls.size)
+            assertEquals("$page", shown[page], l.saves.opened[page])
+        }
+    }
+
     /** Firestore sends what it holds in the order it was given, so "Saving…" does not wait for a server that does not answer. Details whose logo is still to come are waited for. */
     @Test fun aSaveThatFirestoreHoldsIsNotWaitedFor() = scope {
         for (logoToCome in listOf(false, true)) {
