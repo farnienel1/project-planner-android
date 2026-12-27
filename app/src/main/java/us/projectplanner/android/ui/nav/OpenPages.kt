@@ -46,6 +46,9 @@ interface SaysWhatFailed {
      * is said over the app then. Null for what stays on the page (a line on a form), which has said it by then.
      */
     val unread: Flow<LateReason?> get() = flowOf(null)
+
+    /** What failed is kept for the whole app and not by this model: its page's next model, or the next sign-in, still says it. */
+    val keptByTheApp: Boolean get() = false
 }
 
 /**
@@ -128,7 +131,7 @@ class OpenPages(
             }
         }
         // Somebody's access changed, or another company was opened: the page and its model go, the save does not.
-        scope.coroutineContext[Job]?.invokeOnCompletion {
+        if (!model.keptByTheApp) scope.coroutineContext[Job]?.invokeOnCompletion {
             afterwards?.launch {
                 withTimeoutOrNull(STILL_SAVING) {
                     model.unread.first()?.let { why -> late(why); model.failedTold() }
@@ -159,7 +162,7 @@ class OpenPages(
     }
 
     private companion object {
-        /** Longer than any save waits for its answer, an upload's too. */
+        /** Longer than a save waits for its answer. An upload that goes on for longer is not heard any more. */
         const val STILL_SAVING = 5 * 60_000L
     }
 }

@@ -676,6 +676,9 @@ class CatalogueCsvViewModel @Inject constructor(
 
     override fun failedTold() = controller.closeResult()
 
+    /** [CatalogueUploadRunner] has it until it is told. */
+    override val keptByTheApp get() = true
+
     /** iOS `MaterialCatalogueBulkImportView`: a question left open goes with the page. An upload runs in the app and goes on. */
     override fun startAgain() = controller.dropQuestion()
 

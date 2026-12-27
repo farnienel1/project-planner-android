@@ -222,6 +222,28 @@ class OpenPagesTest {
         assertEquals("not listened to for ever", 1, said.size)
     }
 
+    /** A catalogue upload's result is the app's: the page's next model says it, so the one that went does not take it. */
+    @Test fun whatTheAppKeepsIsLeftForThePagesNextModel() = runTest {
+        val pages = OpenPages(afterwards = backgroundScope)
+        val page = Page(Routes.WARNINGS).also { pages.now(listOf(it)) }
+        val stopped = MutableStateFlow<LateReason?>(null)
+        val model = object : SaysWhatFailed {
+            override val failed = stopped
+            override val unread = stopped
+            override val keptByTheApp get() = true
+            override fun failedTold() { stopped.value = null }
+        }
+        val session = CoroutineScope(coroutineContext + Job())
+        val said = mutableListOf<LateReason>()
+        pages.sayWhatFailed(model, session, page) { said += it }
+        runCurrent()
+        session.cancel()
+        stopped.value = photo
+        runCurrent()
+        assertTrue(said.isEmpty())
+        assertEquals("still there", photo, stopped.value)
+    }
+
     /** The same with an alert still up: nobody has read it, and the page's new model does not have it. */
     @Test fun anAlertStillUpWhenItsModelGoesIsSaidOverTheApp() = runTest {
         val pages = OpenPages(afterwards = backgroundScope)
