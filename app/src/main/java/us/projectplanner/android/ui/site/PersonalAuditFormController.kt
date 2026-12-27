@@ -53,6 +53,7 @@ import us.projectplanner.android.ui.files.readFilled
 import java.io.File
 import java.time.Instant
 import java.util.UUID
+import us.projectplanner.android.ui.session.SendTurn
 
 /** The rulebook's words of the form: its title, privacy note, field labels (`SITE_AUDIT_FIELD_LABELS`) and `SITE_AUDIT_TYPES`. */
 data class PersonalAuditWords(val title: String, val note: String, val labels: Map<String, String>, val types: List<String> = emptyList()) {
@@ -103,9 +104,13 @@ data class PersonalAuditFormUi(
     val kept: Boolean = false,
     /** Saved on this phone, waiting for the server (known issue #128): the form is locked and says so. */
     val serverWait: ServerWaitState? = null,
+    /** An audit is still being saved from the page this one stands for ([SendTurn]): nothing to fill in until then. */
+    val waitsForEarlier: Boolean = false,
+    /** That audit was saved: the form closes, as it would have there. */
+    val earlierSaved: Boolean = false,
 ) {
-    val canSave: Boolean get() = words != null && progress == null && offlineMessage == null && savedId == null && !kept && serverWait == null && photosComing == 0
-    val canEdit: Boolean get() = progress == null && savedId == null && !kept && serverWait == null
+    val canSave: Boolean get() = words != null && !waitsForEarlier && !earlierSaved && progress == null && offlineMessage == null && savedId == null && !kept && serverWait == null && photosComing == 0
+    val canEdit: Boolean get() = !waitsForEarlier && !earlierSaved && progress == null && savedId == null && !kept && serverWait == null
 
     companion object {
         /** The counter key of a top-level field, or of a photo's field ([photoId] given). */
@@ -138,7 +143,12 @@ class PersonalAuditFormController(
     private val unreadable: String,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString() },
-    /** Why an audit was not saved, once its form has closed or its page's model has gone: the app says it then. */
+    /**
+     * Where a save runs, uploads included: it goes on to its end when the page's model goes with the person's access or their
+     * company ([us.projectplanner.android.ui.session.PageSends]; known issue #1695), and the form opened after it waits for it.
+     */
+    private val sends: SendTurn,
+    /** Why an audit was not saved, once its form has closed or its page's model has gone: the app says it then. Also that it was, for a model that has gone. */
     private val late: (LateReason) -> Unit = {},
 ) {
     private val _ui = MutableStateFlow<PersonalAuditFormUi?>(null)
@@ -196,7 +206,24 @@ class PersonalAuditFormController(
         val gone = if (before == null || draft == null) 0 else before.gone + before.photos.size - draft.photos.size
         forGone = before?.forGone == true
         _ui.value = PersonalAuditFormUi(words = null, draft = draft ?: PersonalAuditDraft(), photosGone = gone)
+        waitForEarlier()
         load()
+    }
+
+    /**
+     * The page was opened again while its earlier audit was still being saved: this form shows that and takes nothing until it is over.
+     * Saved: it closes, with the audit in the list; not saved: it is this one's turn, and the app says why.
+     */
+    private fun waitForEarlier() {
+        val earlier = sends.left(scope) ?: return
+        val form = generation
+        _ui.update { it?.copy(waitsForEarlier = true) }
+        scope.launch {
+            val saved = earlier.ended()
+            if (form != generation) return@launch
+            _ui.update { it?.copy(waitsForEarlier = false, earlierSaved = saved) }
+            if (!saved) waitForEarlier()
+        }
     }
 
     private fun load() {
@@ -244,6 +271,14 @@ class PersonalAuditFormController(
         unplaced.clear()
         _ui.value = null
         if (synchronously) files.forEach { it.delete() } else deleteFiles(files)
+    }
+
+    /**
+     * The page's model has gone, with its scope: the form closes in place, but for a save still running. That one goes on to its end
+     * ([save]), and the picked copies it uploads from are deleted then.
+     */
+    fun pageGone() {
+        if (saving?.isActive != true) close(synchronously = true)
     }
 
     /** Asks `offlineAvailability("site_audit.submit")` again (call when the connection changes). */
@@ -412,37 +447,61 @@ class PersonalAuditFormController(
         val first = if (ui.draft.photos.isEmpty()) PersonalAuditProgress.Saving else PersonalAuditProgress.Uploading(1, ui.draft.photos.size)
         _ui.update { it?.copy(progress = first, notice = null) }
         val draft = ui.draft
-        saving = scope.launch {
+        val saved = generation
+        val going = sends.begin(scope, what = null)
+        val sent = sends.launch {
             val outcome = try {
                 editor.save(session, draft) { step -> _ui.update { it?.copy(progress = step) } }
             } finally {
                 // A cancelled or failed save never leaves the form stuck on "Uploading…".
                 _ui.update { it?.copy(progress = null) }
+                // The page went meanwhile ([pageGone]): the form is on none any more, and its copies are needed no longer.
+                if (!scope.isActive && generation == saved) {
+                    saving = null
+                    close(synchronously = true)
+                }
             }
-            show(outcome, draft)
+            if (outcome.isSafe) going.saved = true
+            if (scope.isActive || outcome is PersonalAuditOutcome.WaitingForServer) show(outcome, draft, going) else tellLate(outcome, draft)
         }
+        going.runs(sent)
+        saving = sent
     }
 
-    private fun show(outcome: PersonalAuditOutcome, draft: PersonalAuditDraft) {
+    private val PersonalAuditOutcome.isSafe: Boolean get() = this is PersonalAuditOutcome.Saved || this == PersonalAuditOutcome.Kept
+
+    /**
+     * The form is closed, or its page has gone with the person's access (known issue #1341): a refusal is told; that it was saved, or
+     * is kept on this phone, only when the page has gone, as the page opened in its place was not there to see it (known issue #1695).
+     */
+    private suspend fun tellLate(outcome: PersonalAuditOutcome, draft: PersonalAuditDraft) {
+        val name = withContext(NonCancellable) { titleOf(draft) }
+        val saved = if (scope.isActive || !outcome.isSafe) null
+        else LateReason.Warning(R.string.site_audit_saved, name.orEmpty(), note = R.string.site_audit_kept_note.takeIf { outcome == PersonalAuditOutcome.Kept })
+        val why = outcome.lateReason(name) ?: saved ?: return
+        Feedback.saved(FeedbackOutcomes.personalAudit(outcome))
+        late(why)
+    }
+
+    private fun show(outcome: PersonalAuditOutcome, draft: PersonalAuditDraft, going: SendTurn.Going) {
         Feedback.saved(FeedbackOutcomes.personalAudit(outcome))
         if (outcome is PersonalAuditOutcome.WaitingForServer) {
             // Owner decision 17 Nov: stay on the form with the amber note, red after about 90 s. Followed apart from
             // the save job; the editor deals with the photos after a late answer itself, app-wide, even once the form is closed.
             val shown = generation
             _ui.update { it?.copy(progress = null, serverWait = ServerWaitState.WAITING) }
-            scope.launch {
+            val following = sends.launch {
                 val answer = followServerAnswer(outcome.confirmation) {
                     if (generation == shown) _ui.update { if (it?.serverWait != null) it.copy(serverWait = ServerWaitState.NOT_CONFIRMED) else it }
                 }
-                if (generation == shown && currentCoroutineContext().isActive) {
+                if (answer.isSafe) going.saved = true
+                if (generation == shown && scope.isActive && currentCoroutineContext().isActive) {
                     _ui.update { it?.copy(serverWait = null) }
-                    return@launch show(answer, draft)
+                    return@launch show(answer, draft, going)
                 }
-                // The form is closed, or its page has gone with the person's access (known issue #1341): only a refusal is told.
-                val why = answer.lateReason(withContext(NonCancellable) { titleOf(draft) }) ?: return@launch
-                Feedback.saved(FeedbackOutcomes.personalAudit(answer))
-                late(why)
+                tellLate(answer, draft)
             }
+            going.runs(following)
             return
         }
         if (outcome is PersonalAuditOutcome.Saved) deletePicks(draft.photos)

@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.pay
 
+import us.projectplanner.android.ui.session.PageSends
 import us.projectplanner.android.data.LateRefusals
 import android.app.Application
 import kotlinx.coroutines.CoroutineScope
@@ -217,6 +218,7 @@ class PayViewModelNotKeptTest {
             notSaved,
             StoredFileFetcher(engine, { error("not here") }, { _, _ -> error("not here") }, { app.cacheDir }),
             LateRefusals(),
+            PageSends(MutableStateFlow(uid), uid, Dispatchers.Unconfined),
             app,
         ).also { model ->
             models += model

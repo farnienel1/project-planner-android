@@ -34,6 +34,7 @@ import us.projectplanner.android.data.BookingRequestResult
 import us.projectplanner.android.data.BookingSaveExisting
 import us.projectplanner.android.data.BookingSaveInput
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.AskedBooking
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
@@ -448,7 +449,7 @@ open class ScheduleBookingModelTest {
             val case = "closed $closes, $outcome"
             val refusals = mutableListOf<LateReason>()
             var open = true
-            val saver = Saver(plan = { plan(it) }, report = { BookingSaveReport(outcome) }).apply { hold = CompletableDeferred() }
+            val saver = Saver(plan = { plan(it) }, report = { BookingSaveReport(outcome, notSaved = listOf(AskedBooking("Ann Ay", MONDAY))) }).apply { hold = CompletableDeferred() }
             val h = backgroundScope.harness(Source(), saver, pageOpen = { open }, refusedAfterLeaving = { refusals += it })
             choose(h, listOf(MONDAY), listOf(ann))
             h.model.ready()
@@ -458,7 +459,7 @@ open class ScheduleBookingModelTest {
             saver.hold!!.complete(Unit)
             advanceUntilIdle()
             assertEquals(case, 1, saver.saved.size)
-            assertEquals(case, if (closes && outcome == refused) listOf<LateReason>(LateReason.Words("This booking could not be saved.")) else emptyList(), refusals)
+            assertEquals(case, if (closes && outcome == refused) listOf<LateReason>(LateReason.Words("This booking could not be saved.", "Ann Ay, Mon 14 Dec")) else emptyList(), refusals)
             assertEquals("$case: the page says it itself while it is open", !closes && outcome == refused, h.model.alert.value != null)
         }
     }

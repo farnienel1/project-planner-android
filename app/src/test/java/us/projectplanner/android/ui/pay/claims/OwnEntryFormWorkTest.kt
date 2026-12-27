@@ -48,6 +48,7 @@ import us.projectplanner.android.ui.feedback.FeedbackHaptic
 import us.projectplanner.android.ui.feedback.FeedbackPlaying
 import us.projectplanner.android.ui.pay.OwnEntryForm
 import us.projectplanner.android.ui.pay.OwnEntryFormLook
+import us.projectplanner.android.ui.session.SendTurn
 
 /** The timesheet entry's form ([OwnEntryFormWork]) with canned rulebook answers: what it opens with, asks and says. */
 class OwnEntryFormWorkTest {
@@ -116,7 +117,7 @@ class OwnEntryFormWorkTest {
             OfflineGate(engine), MutableStateFlow(online), CoroutineScope(Dispatchers.Unconfined),
         )
         val work = OwnEntryFormWork(engine, saver, session, request, entry, start, data, unconfirmed = "It may be saved.", onSaved = {}, lastSaveLost = { lost })
-        return ClaimFormController(around(work), this, prepare, { "Photo $it" }, "not checked")
+        return ClaimFormController(around(work), this, prepare, { "Photo $it" }, "not checked", SendTurn(this))
     }
 
     /** Rulebook 1.190.0 (point 41): the server has it, but somebody else changed the same line, so it was not kept. Failed before: "saved" was played. */

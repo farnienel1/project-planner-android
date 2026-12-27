@@ -168,9 +168,9 @@ class AnnualLeaveAdjuster(
     private val scope: CoroutineScope,
     /**
      * The server said after the wait that it was not saved, and the form is closed: the app-wide "Change not saved" alert
-     * ([LateRefusals.refused]), as [BookingSaver] and [SubcontractorBookingSaver] report theirs.
+     * under the person's name ([LateBookingRefusals.refused]), as [BookingSaver] and [SubcontractorBookingSaver] report theirs.
      */
-    private val lateRefusal: () -> Unit = {},
+    private val lateRefusal: (LateLeave) -> Unit = {},
 ) {
     /** `offlineAvailability(ACTION)`: true when the form may save now. Null without an answer. */
     suspend fun maySaveNow(): Boolean? = mayWrite(online.value)
@@ -278,7 +278,7 @@ class AnnualLeaveAdjuster(
         if (answer.outcome == NewRecordOutcome.UNKNOWN) {
             scope.launch {
                 val late = answer.later() ?: return@launch
-                if (!onLater(result(late, personName)) && late.outcome == NewRecordOutcome.NOT_SAVED) lateRefusal()
+                if (!onLater(result(late, personName)) && late.outcome == NewRecordOutcome.NOT_SAVED) lateRefusal(LateLeave(basis.uid, org, personName))
             }
         }
         return result(answer, personName)

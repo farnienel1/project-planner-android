@@ -100,7 +100,7 @@ class AnnualLeaveAdjusterTest {
     private val online = MutableStateFlow(true)
     private val told = mutableListOf<AnnualLeaveAdjustedNotice>()
     private val notices = AnnualLeaveAdjustedNotices { told += it; NoticeReport(written = 1) }
-    private var lateRefusals = 0
+    private val lateRefusals = mutableListOf<LateLeave>()
 
     /**
      * The late notice is launched in the test's own scope, not `backgroundScope`: `advanceUntilIdle` runs only foreground
@@ -108,7 +108,7 @@ class AnnualLeaveAdjusterTest {
      */
     private fun TestScope.adjuster() = AnnualLeaveAdjuster(
         engine, NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites()), this, newId = { "ADJ-${++ids}" }, waitMillis = 1_000),
-        online, notices, this, lateRefusal = { lateRefusals++ },
+        online, notices, this, lateRefusal = { lateRefusals += it },
     )
 
     private fun TestScope.records(engine: RulebookEngine) = NewRecordSaver(engine, FirestoreWriter(engine, sink, PendingWrites()), this)
@@ -193,7 +193,7 @@ class AnnualLeaveAdjusterTest {
         sink.finish!!.invoke(null)
         advanceUntilIdle()
         assertEquals(listOf("ADJ-1"), told.map { it.adjustmentId })
-        assertEquals(0, lateRefusals)
+        assertTrue(lateRefusals.isEmpty())
     }
 
     /** Review M1: a held write the server later refuses raises the app's "Change not saved" alert and tells nobody. */
@@ -202,7 +202,7 @@ class AnnualLeaveAdjusterTest {
         assertEquals(NewRecordOutcome.UNKNOWN, (adjuster().save(basis, "Sam Lee", 1.0, "x") as LeaveAdjustResult.Answer).outcome)
         sink.finish!!.invoke(Refusal("permission-denied"))
         advanceUntilIdle()
-        assertEquals(1, lateRefusals)
+        assertEquals("whose leave; an adjustment has no days", listOf(LateLeave("lee", "o1", "Sam Lee")), lateRefusals)
         assertTrue(told.isEmpty())
     }
 
@@ -213,7 +213,7 @@ class AnnualLeaveAdjusterTest {
         adjuster().save(basis, "Sam Lee", 1.0, "x") { heard += it.outcome; true }
         sink.finish!!.invoke(Refusal("permission-denied"))
         advanceUntilIdle()
-        assertEquals(listOf(NewRecordOutcome.NOT_SAVED) to 0, heard to lateRefusals)
+        assertEquals(listOf(NewRecordOutcome.NOT_SAVED) to 0, heard to lateRefusals.size)
     }
 
     /**

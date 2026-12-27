@@ -1220,7 +1220,7 @@ class BookLabourModel(
         // Back meanwhile: what was not saved is said over the app, with the reason. A page opened since is another visit's, so it
         // is left alone (it does not close).
         if (!(page.isActive && pageOpen())) {
-            (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
+            (if (left) LateReason.Booking else report.lateReason(engine))?.let(refusedAfterLeaving)
             return
         }
         val input = saved ?: run {

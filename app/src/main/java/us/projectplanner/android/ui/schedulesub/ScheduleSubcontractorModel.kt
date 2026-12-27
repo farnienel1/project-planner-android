@@ -526,7 +526,7 @@ class ScheduleSubcontractorModel(
             Feedback.play(FeedbackDecision.bookingSave(report))
             // This visit is over, or its page has closed: a page opened since is left alone (its own days stay, and it does
             // not close), and what was not saved is said over the app, with the reason.
-            if (isActive && pageOpen()) finished(report) else report.outcome.lateReason()?.let(refusedAfterLeaving)
+            if (isActive && pageOpen()) finished(report) else report.lateReason(engine)?.let(refusedAfterLeaving)
         }
     }
 

@@ -670,6 +670,11 @@ internal fun ClaimFormDialog(
                     item { RulesUnavailableRow("pay.claims.form", form::startAgain) }
                     return@PPPage
                 }
+                // The one this page was left with is still on its way: the form comes, or closes, once it is over.
+                if (ui.waitsForEarlier) {
+                    item { ClaimNote(stringResource(if (ui.editing != null || timesheet != null) R.string.pay_claims_saving else R.string.pay_claims_adding), "pay.claims.form.waits", PPInk.Ink2) }
+                    return@PPPage
+                }
                 // Said before anything is typed, and again beside Save. The row is always there: one that comes and goes with the
                 // signal takes the keyboard from the field being typed in.
                 item { ui.offlineMessage?.let { ClaimNote(it, "pay.claims.form.offlineTop", PPInk.Ink2) } }

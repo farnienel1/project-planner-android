@@ -31,6 +31,7 @@ import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaveRequest
 import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.AskedBooking
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.QuickAddPerson
@@ -387,7 +388,7 @@ class QuickAddControllerTest {
             val refusals = mutableListOf<LateReason>()
             var open = true
             val gate = CompletableDeferred<Unit>()
-            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(kind, closes = kind == BookingSaveOutcomeText.CONFIRMED)) }, gate = gate)
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(kind, closes = kind == BookingSaveOutcomeText.CONFIRMED), notSaved = listOf(AskedBooking("Max", "2026-12-16"))) }, gate = gate)
             val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
             val h = visit.harness(saver = saver, pageOpen = { open }, refusedAfterLeaving = { refusals += it })
             h.controller.ready()
@@ -401,7 +402,7 @@ class QuickAddControllerTest {
             runCurrent()
             assertEquals(case, 1, saver.saved.size)
             val said = left != "stays" && kind == BookingSaveOutcomeText.NOT_SAVED
-            assertEquals(case, if (said) listOf<LateReason>(LateReason.Words("Message $kind")) else emptyList(), refusals)
+            assertEquals(case, if (said) listOf<LateReason>(LateReason.Words("Message $kind", "Max, Wed 16 Dec")) else emptyList(), refusals)
             if (left == "stays" && kind == BookingSaveOutcomeText.NOT_SAVED) assertEquals(QuickAddMessage.Text("Message $kind"), h.controller.ready().message)
         }
     }

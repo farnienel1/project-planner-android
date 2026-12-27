@@ -26,6 +26,7 @@ import org.junit.Test
 import us.projectplanner.android.data.BankHoliday
 import us.projectplanner.android.data.BankHolidayYears
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.data.AskedBooking
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ReadRetries
@@ -584,7 +585,7 @@ class ScheduleSubcontractorModelTest {
             val server = CompletableDeferred<Unit>()
             val slow = SubcontractorBookingSaving { _, _ ->
                 server.await()
-                SubcontractorSaveReport(refused, emptyList())
+                SubcontractorSaveReport(refused, emptyList(), notSaved = listOf(AskedBooking("Acme Roofing", TODAY)))
             }
             val h = backgroundScope.harness(saver = slow, pageOpen = { open }, refusedAfterLeaving = { refusals += it })
             h.model.ready()
@@ -595,7 +596,7 @@ class ScheduleSubcontractorModelTest {
             open = !closes
             server.complete(Unit)
             advanceUntilIdle()
-            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.")) else emptyList(), refusals)
+            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.", "Acme Roofing, Mon 14 Dec")) else emptyList(), refusals)
             assertEquals("closed $closes", !closes, h.model.alert.value != null)
         }
     }

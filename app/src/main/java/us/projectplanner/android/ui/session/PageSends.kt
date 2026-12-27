@@ -1,16 +1,23 @@
 package us.projectplanner.android.ui.session
 
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.Session
 
 /**
  * Where a file going up from a page, and the save that follows it, run: they go on to their end when another of the person's
@@ -36,4 +43,49 @@ class PageSends internal constructor(signedInUid: Flow<String?>, startedAs: Stri
             }
         }
     }
+
+    private val turns = ConcurrentHashMap<String, SendTurn>()
+
+    /** The sends of one [kind] of form, for the person and company of [session]. */
+    fun turn(session: Session, kind: String): SendTurn = turns.getOrPut("${session.uid}/${session.organizationId}/$kind") { SendTurn(this) }
+}
+
+/**
+ * The sends of one kind of form that adds or changes something, for one person in one company. When the person's access changes
+ * while one is on its way, its page opens again with a new, empty form ([ReturnToPlace]): that form waits for the send its page
+ * [left], or the same thing would be saved twice (known issue #1695).
+ */
+class SendTurn(sends: CoroutineScope) : CoroutineScope by sends {
+    private val going = CopyOnWriteArrayList<Going>()
+
+    /** One send, from its form's Save to the server's last word on it. */
+    inner class Going internal constructor(internal val page: CoroutineScope, /** The thing changed; null: one that is added. */ val what: String?) {
+        private val jobs = AtomicInteger()
+        private val over = CompletableDeferred<Unit>()
+
+        /** It is where it belongs: on the server, or kept on this phone to be sent. */
+        @Volatile var saved = false
+
+        /** It lasts as long as [job] does, too. */
+        fun runs(job: Job) {
+            jobs.incrementAndGet()
+            job.invokeOnCompletion {
+                if (jobs.decrementAndGet() > 0) return@invokeOnCompletion
+                going -= this
+                over.complete(Unit)
+            }
+        }
+
+        /** Waits until it is over: whether it was [saved]. */
+        suspend fun ended(): Boolean {
+            over.await()
+            return saved
+        }
+    }
+
+    /** A form of the model whose scope is [page] sends [what]; what it runs in is told with [Going.runs]. */
+    fun begin(page: CoroutineScope, what: String?): Going = Going(page, what).also { going += it }
+
+    /** What another model left on its way when it went, for the form of [page] to wait for; null: nothing. */
+    fun left(page: CoroutineScope): Going? = going.firstOrNull { it.page !== page && !it.page.isActive }
 }

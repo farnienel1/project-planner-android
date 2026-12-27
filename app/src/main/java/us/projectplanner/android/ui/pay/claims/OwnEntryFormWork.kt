@@ -45,6 +45,15 @@ class OwnEntryFormWork(
 ) : ClaimFormWork {
     override val lost: Boolean get() = lastSaveLost()
 
+    override var savedNote: String? = null
+        private set
+
+    /** The whole timesheet: its entries are saved one change at a time. */
+    override val sendKind: String get() = "timesheet/${request.documentId}"
+
+    /** An entry being added has no id yet that a form opened again could know. */
+    override fun sends(editing: JsonObject?): String? = if (start == null) "new ${entry.kind}" else entry.id
+
     private val priceWork = entry.kind == TimesheetEntryKinds.PRICE_WORK
 
     override suspend fun start(editing: JsonObject?): ClaimFormUi {
@@ -99,6 +108,7 @@ class OwnEntryFormWork(
         )
         return when (outcome) {
             is OwnEntryOutcome.Saved -> {
+                savedNote = outcome.message
                 onSaved(outcome.message)
                 ClaimOutcome.Saved
             }

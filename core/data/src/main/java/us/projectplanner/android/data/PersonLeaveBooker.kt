@@ -58,6 +58,7 @@ import java.util.UUID
  * @property actor the viewer's users row (else the session's), named in the person's notice by the rulebook.
  * @property removable the ids of [records] the viewer may remove: `canDecideLeave(viewer, leaveDecisionRequester(record,
  *   roster), roster)` (1.137.0, P411; iOS `canDecide(booking)` on the change panel).
+ * @property personName the person as their page names them, for a change refused once that page may have closed ([LateLeave]).
  */
 data class PersonLeaveBookBasis(
     val organizationId: String,
@@ -73,6 +74,7 @@ data class PersonLeaveBookBasis(
     val mayBook: Boolean,
     val actor: JsonObject? = null,
     val removable: Set<String> = emptySet(),
+    val personName: String? = null,
 )
 
 /** What booking or changing a Team person's leave did ([PersonLeaveBooker]). */
@@ -141,8 +143,11 @@ class PersonLeaveBooker(
     private val writer: FirestoreWriter,
     private val online: StateFlow<Boolean>,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
-    /** A write the server refused after its wait ran out: the app-wide "Change not saved" alert ([LateRefusals]). */
-    private val lateRefused: () -> Unit = {},
+    /**
+     * A write the server refused after its wait ran out: the app-wide "Change not saved" alert, with whose leave it was and its
+     * days ([LateBookingRefusals.refused]).
+     */
+    private val lateRefused: (LateLeave) -> Unit = {},
     /** Where the person's notice is written ([BookingLeaveNotices]; a fake in tests). */
     private val notices: CompanyActivityNotices = CompanyActivityNotices { _, _ -> NoticeReport() },
     /** Where a notice of a write that landed after its wait is sent; it outlives any screen. */
@@ -199,7 +204,7 @@ class PersonLeaveBooker(
                 uid = basis.uid,
                 trigger = SyncWriteTrigger.USER_ACTION,
                 wait = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
-                onSettledAfterTimeout = settled(notify),
+                onSettledAfterTimeout = settled(basis, input, notify),
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -241,7 +246,7 @@ class PersonLeaveBooker(
                 withMetadata = fields.withWriteMetadata,
                 tokens = tokens,
                 wait = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
-                onSettledAfterTimeout = settled(notify),
+                onSettledAfterTimeout = settled(basis, record, notify),
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -297,11 +302,11 @@ class PersonLeaveBooker(
     }
 
     /**
-     * The late outcome of a write Firestore held past its wait: refused → the app's "Change not saved" alert; landed →
-     * [notify] (the person's notice), sent from [scope] as the screen may have gone.
+     * The late outcome of a write Firestore held past its wait: refused → the app's "Change not saved" alert, naming the leave
+     * [record]; landed → [notify] (the person's notice), sent from [scope] as the screen may have gone.
      */
-    private fun settled(notify: suspend () -> Unit): (Throwable?) -> Unit = { error ->
-        if (error != null) lateRefused() else scope.launch { notify() }
+    private fun settled(basis: PersonLeaveBookBasis, record: JsonObject, notify: suspend () -> Unit): (Throwable?) -> Unit = { error ->
+        if (error != null) lateRefused(LateLeave(basis.uid, basis.organizationId, basis.personName, record)) else scope.launch { notify() }
     }
 
     /** `OTHER_LEAVE_REMOVE_COPY` for the remove button, its confirm and its "Success" (null without an answer). */
