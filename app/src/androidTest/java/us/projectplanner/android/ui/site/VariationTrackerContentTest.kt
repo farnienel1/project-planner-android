@@ -262,7 +262,6 @@ class VariationTrackerContentTest {
         fun top(id: String) = rule.onNodeWithTag("variationTracker.row.$id").fetchSemanticsNode().positionInRoot.y
         val low = many.map { it.id }.last { id -> rule.onNodeWithTag("variationTracker.row.$id").fetchSemanticsNode().let { it.positionInRoot.y + it.size.height <= page.bottom } }
         val before = top("n3")
-        rule.mainClock.autoAdvance = false
         fun press(nudge: Float) {
             rule.onNodeWithTag("variationTracker.row.$low").performTouchInput {
                 down(Offset(width / 4f, height / 2f))
@@ -270,17 +269,15 @@ class VariationTrackerContentTest {
                 moveBy(Offset(0f, 1f))
                 if (nudge > 0f) moveBy(Offset(0f, nudge))
             }
-            rule.mainClock.advanceTimeBy(500)
         }
         press(nudge = 0f)
         assertEquals("a finger that stays still scrolls nothing", before, top("n3"), 1f)
         rule.onNodeWithTag("variationTracker.row.$low").performTouchInput { up() }
-        rule.mainClock.advanceTimeBy(500)
-        rule.onNodeWithTag("variationTracker.changeNumber.$low").assertExists()
-        assertTrue(dropped.isEmpty())
         rule.onNodeWithTag("variationTracker.changeNumber.$low").performClick()
-        rule.mainClock.advanceTimeBy(1_000)
+        assertTrue(dropped.isEmpty())
+        rule.mainClock.autoAdvance = false
         press(nudge = 40f)
+        rule.mainClock.advanceTimeBy(500)
         assertTrue("it scrolled", top("n3") < before - 40f)
         rule.onNodeWithTag("variationTracker.row.$low").performTouchInput {
             moveBy(Offset(0f, -40f))
