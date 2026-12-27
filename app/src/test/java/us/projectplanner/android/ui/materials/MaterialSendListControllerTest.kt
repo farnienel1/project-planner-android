@@ -1041,6 +1041,33 @@ class MaterialSendListControllerTest {
         assertEquals("2026-12-14T13:45:00.000Z", c.deliveryAt(list))
     }
 
+    /** A day picked and Quote pressed at once: the email waits for that day. Without an answer nothing goes, as it would carry the day before. */
+    @Test fun aDeliveryPickedJustBeforeThePressGoesWithIt() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.setDeliveryDay("2026-12-14")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals("2026-12-14T08:00:00.000Z", email.sent.single().deliveryAt)
+
+        val unsent = FakeEmail()
+        val silent = emailController(unsent, engine = engine(setOf("materialDeliveryInstant")))
+        advanceUntilIdle()
+        silent.toggleContact("c1")
+        silent.setDeliveryDay("2026-12-14")
+        silent.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(MaterialSendResult.RulesUnavailable, silent.email.value.error)
+        assertTrue(unsent.sent.isEmpty() && !silent.email.value.sending)
+        // Said on the form by now: pressed again, the delivery it shows goes, as before.
+        silent.dismissSendError()
+        silent.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(list.deliveryAt, unsent.sent.single().deliveryAt)
+    }
+
     @Test fun noRulebookAnswerKeepsTheDeliveryAndSaysSo() = runTest {
         val silent = engine(setOf("materialDeliveryInstant"))
         val c = emailController(FakeEmail(), engine = silent)

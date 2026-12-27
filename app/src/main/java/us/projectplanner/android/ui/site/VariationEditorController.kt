@@ -1131,7 +1131,8 @@ class VariationEditorController(
             // It was refused, or its trade is there already: the form says so and stays open with what was typed.
             if (now !== ui && (now.error != null || (now.sameTradeLine != null && ui.sameTradeLine == null))) return@launch _editor.update { it?.copy(busy = false) }
             if (now !== ui) trades = typedTrades(now.labour)
-            val form = VariationFormInput(now.number.orEmpty(), now.heading, now.description, now.labour, now.materials, now.customLines, now.subcontractorLines)
+            // The number of the press: the form's is empty when the rulebook had no answer for the figures of that line.
+            val form = VariationFormInput(ui.number.orEmpty(), now.heading, now.description, now.labour, now.materials, now.customLines, now.subcontractorLines)
             // To its end even when the page is left (iOS).
             val result = withContext(NonCancellable) {
                 if (base != null) saving.edit(session, base, form)
