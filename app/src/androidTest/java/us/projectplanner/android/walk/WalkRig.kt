@@ -364,7 +364,9 @@ abstract class WalkRig {
 
     /**
      * Every word on the screen, against what is behind it in the picture ([hardToRead]), and every button's name ([badlyNamed]).
-     * A word is written down only when a second picture, taken once the page has come to rest, says the same.
+     * A word is written down only when a second picture, taken once the page has come to rest, says the same. That one is of the screen:
+     * twice the window's own came from before the page was scrolled, and on 27 December the walk called two hundred words hard to
+     * read that its pictures show plainly. The two are never behind in the same way.
      */
     private fun canBeRead() {
         val first = faint { measured++ }
@@ -373,7 +375,8 @@ abstract class WalkRig {
         wordsUnderThePhonesBar(onTop(nodes()), bar) { it.positionInWindow - it.positionInRoot }.forEach { remark("under the phone's own bar: \"$it\"") }
         if (!first.isNullOrEmpty()) {
             pass(600)
-            val second = faint {}.orEmpty()
+            Thread.sleep(1_000)
+            val second = faint(ofScreen = true) {}.orEmpty()
             first.filter { one -> second.any(one::isAlso) }.forEach { remark("hard to read: $it") }
         }
         badlyNamed(onTop(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false))).forEach { remark(it.take(240)) }
@@ -381,11 +384,11 @@ abstract class WalkRig {
 
     /**
      * Null: there is no picture of the page as it is now. The picture is of the window on top as the app drew it; before Android 14,
-     * which can't give that of every window, of the screen.
+     * which can't give that of every window, and with [ofScreen], of the screen.
      */
-    private fun faint(onLooked: () -> Unit): List<Faint>? {
+    private fun faint(ofScreen: Boolean = false, onLooked: () -> Unit): List<Faint>? {
         if (!drawnAgain()) return null
-        val own = windowOnTop()
+        val own = if (ofScreen) null else windowOnTop()
         val picture = own ?: screen() ?: return null
         val plain = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
         return hardToRead(plain, onTop(nodes()), { (if (own != null) it.positionInWindow else it.positionOnScreen) - it.positionInRoot }, phonesBar(), onLooked)
