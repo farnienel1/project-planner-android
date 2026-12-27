@@ -21,11 +21,13 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsRamsView
+import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.RamsSignatureRequest
@@ -45,6 +47,7 @@ import us.projectplanner.android.rulebook.ToolboxPickerTalk
 import us.projectplanner.android.rulebook.ToolboxTalkRowFacts
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.files.FilledFor
 import java.io.File
 
 /**
@@ -105,7 +108,7 @@ class ToolboxIssueControllerTest {
     private val ladders = ToolboxPickerTalk("TBT-GEN-001", "TBT-GEN-001", "Ladders", "")
     private val sentTalk = HsIssueView("I1", "Ladders", "T1", null, false, null, null, null, null, "awaiting", 1, recipientUserIds = listOf("U-1"))
 
-    private fun TestScope.controller(engine: Canned = Canned()): ToolboxIssueController {
+    private fun TestScope.controller(engine: Canned = Canned(), of: FilledFor = FilledFor("u1", "o1", "p1")): ToolboxIssueController {
         var next = 0
         val controller = ToolboxIssueController(
             engine, "Europe/London", backgroundScope,
@@ -113,7 +116,7 @@ class ToolboxIssueControllerTest {
             platformTalks = flowOf(ToolboxPlatformTalks.Ready(empty, failed = true)),
             people = people,
             issue = { issued += it; answer() }, addPeople = { added += it; answer() }, askToSign = { signed += it; answer() },
-            nowMs = { 1_798_104_600_000 }, newId = { "ID-${++next}" },
+            nowMs = { 1_798_104_600_000 }, newId = { "ID-${++next}" }, filledFor = of,
         )
         backgroundScope.launch { controller.page.collect { } }
         return controller
@@ -518,5 +521,67 @@ class ToolboxIssueControllerTest {
             "alreadySent":"ALREADY SENT","alreadySentAdded":"ALREADY SENT, ADDED","alreadyScheduled":"ALREADY SCHEDULED","alreadyScheduledAdded":"ALREADY SCHEDULED, ADDED",
             "nobodyNew":"NOBODY NEW","otherTalkSent":"OTHER TALK","notConfirmed":"NOT CONFIRMED"}""",
         )
+    }
+
+    // MARK: Android closed the app behind another one (known issue #1742)
+
+    @Test fun afterAndroidClosedTheAppATalkIsBackAsItWasPicked() = runTest(UnconfinedTestDispatcher()) {
+        val first = controller()
+        assertNull("no page", first.filled())
+        first.openIssue()
+        first.edit { it.copy(talk = ladders, chosen = listOf("U-2", "U-1"), scheduled = true, time = ToolboxScheduleChoice("2026-12-25", "08:00"), peopleSearch = "bo", includeIssuer = false) }
+        answer = { ToolboxIssueOutcome.Unconfirmed }
+        first.send { }
+        val kept = first.filled()!!
+        val c = controller()
+        c.reopen(kept)
+        assertEquals(first.form.value, c.form.value)
+        assertEquals("and once more", kept, c.filled())
+        assertEquals("nothing is sent by itself", 1, issued.size)
+        val server = CompletableDeferred<ToolboxIssueOutcome>()
+        answer = { server.await() }
+        c.send { }
+        assertNull("it could be sent twice", c.filled())
+        assertEquals("the same talk as the press whose answer was lost", listOf("ID-1", "ID-1"), issued.map { it.issueId })
+        assertEquals(issued.first(), issued.last())
+        server.complete(ToolboxIssueOutcome.Saved("ID-1"))
+        assertNull("sent", c.filled())
+    }
+
+    /** "Send to further operatives": the talk's title and who has it already come back, and none of its signatures. */
+    @Test fun morePeopleForATalkAreBackForTheSameTalk() = runTest(UnconfinedTestDispatcher()) {
+        val first = controller()
+        first.openAdd(sentTalk.copy(rams = true, mine = HsSignatureView("S1", "U-1", true, 1, "18 Dec", "cGljdHVyZQ==", false), signatureCount = 1))
+        first.togglePerson("U-2")
+        val kept = first.filled()!!
+        assertFalse(kept, "cGljdHVyZQ" in kept)
+        val engine = Canned()
+        val c = controller(engine)
+        c.reopen(kept)
+        assertEquals(first.form.value!!.copy(adding = null), c.form.value!!.copy(adding = null))
+        assertEquals("who has it is left out as before", JsonArray(listOf(JsonPrimitive("U-1"))), engine.asked.last { it.first == "toolboxTalkRecipientChoices" }.second["alreadySentUserIds"])
+        assertEquals("Ladders", c.form.value!!.adding!!.title)
+        c.send { }
+        assertEquals("I1" to "Ladders", added.single().let { it.issueId to it.talkTitle })
+        assertNull(c.form.value)
+    }
+
+    @Test fun aRamsToSignIsBackAndNothingGoesToAnybodyElse() = runTest(UnconfinedTestDispatcher()) {
+        val rams = HsRamsView("R1", "Roof works", "Roofing", "2", "current", null, null, "roof.pdf", null, active = true)
+        val copy = RamsSignatureCopy("Send for signatures", "Send RAMS for signatures", "Choose everyone.")
+        val first = controller()
+        first.openSign(rams, listOf(sentTalk.copy(rams = true, reference = "R1")), copy)
+        first.togglePerson("U-2")
+        val kept = first.filled()!!
+        val c = controller()
+        c.reopen(kept)
+        assertEquals(first.form.value, c.form.value)
+        c.edit { it.copy(peopleSearch = "bo") }
+        c.reopen(kept)
+        assertEquals("the phone was only turned: the open page stays", "bo", c.form.value!!.peopleSearch)
+        c.close()
+        assertNull(c.filled())
+        val others = listOf(FilledFor("u2", "o1", "p1"), FilledFor("u1", "o2", "p1"), FilledFor("u1", "o1", "p2")).map { of -> controller(of = of).also { it.reopen(kept) } }
+        assertEquals(List(3) { null }, others.map { it.form.value })
     }
 }

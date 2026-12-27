@@ -1,6 +1,10 @@
 package us.projectplanner.android.ui.orgsettings
 
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CoverDraft
@@ -12,6 +16,7 @@ import us.projectplanner.android.data.PayRunsDraft
 import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.WarningsDraft
 import us.projectplanner.android.data.WeekendCoverDraft
+import us.projectplanner.android.ui.files.filledJson
 
 /**
  * One settings page's draft beside the saved value it started from, so a value somebody else saves meanwhile reaches
@@ -23,6 +28,7 @@ import us.projectplanner.android.data.WeekendCoverDraft
  */
 internal class DraftFollower<T : Any>(
     val page: OrgSettingsSave,
+    private val shape: KSerializer<T>,
     private val draftOf: (OrgEditState) -> T?,
     private val withDraft: OrgEditState.(T?) -> OrgEditState,
     private val savedIn: (OrgSettingsEditBase) -> T?,
@@ -79,11 +85,27 @@ internal class DraftFollower<T : Any>(
         if (saved != null) from = saved
     }
 
+    /** The page's draft and what it was started from, for the page to keep while Android may close the app; null while there is none. */
+    fun kept(state: OrgEditState): KeptDraft? =
+        draftOf(state)?.let { draft -> KeptDraft(filledJson.encodeToJsonElement(shape, draft), from?.let { filledJson.encodeToJsonElement(shape, it) }) }
+
+    /** [kept] back on the page, over what is saved by now ([base]; null until it is read). A draft already there stays. */
+    fun broughtBack(state: OrgEditState, kept: KeptDraft, base: OrgSettingsEditBase?): OrgEditState {
+        if (draftOf(state) != null) return state
+        val (draft, started) = runCatching { filledJson.decodeFromJsonElement(shape, kept.draft) to kept.from?.let { filledJson.decodeFromJsonElement(shape, it) } }.getOrNull() ?: return state
+        startedFrom(started)
+        return state.withDraft(draft).let { if (base == null) it else baseChanged(it, base) }
+    }
+
     /** The draft was saved or thrown away: the next one starts from [base]. */
     fun cleared(state: OrgEditState, base: OrgSettingsEditBase?) {
         if (draftOf(state) == null) from = base?.let(savedIn)
     }
 }
+
+/** A page's draft as it is kept, with what the page showed before anything was changed on it ([DraftFollower.from]). */
+@Serializable
+internal data class KeptDraft(val draft: JsonElement, val from: JsonElement? = null)
 
 /**
  * A page's draft [before] and [after] one change, beside what it was opened with ([from]) and what is saved [now].
@@ -95,12 +117,12 @@ internal class Tapped<T>(val from: T, private val before: T, private val after: 
 }
 
 /** Company details': its page has the logo's pickers, so its draft is kept when Android closes the app behind them. */
-internal fun companyDetailsFollower() = DraftFollower(OrgSettingsSave.Company, { it.company }, { copy(company = it) }, { it.company }, { t ->
+internal fun companyDetailsFollower() = DraftFollower(OrgSettingsSave.Company, CompanyDraft.serializer(), { it.company }, { copy(company = it) }, { it.company }, { t ->
     t.from.copy(hasOfficeAddress = t { it.hasOfficeAddress }, countryCode = t { it.countryCode }, regionId = t { it.regionId })
 }, ::followCompany)
 
 /** The payment runs': a payment day moves its reminder along, which the page asks the rulebook for ([OrgSettingsEditController.paymentDate]). */
-internal fun paymentRunsFollower() = DraftFollower(OrgSettingsSave.PayRuns, { it.payRuns }, { copy(payRuns = it) }, { it.payRuns }, { t ->
+internal fun paymentRunsFollower() = DraftFollower(OrgSettingsSave.PayRuns, PayRunsDraft.serializer(), { it.payRuns }, { copy(payRuns = it) }, { it.payRuns }, { t ->
     t.from.copy(
         runMode = t { it.runMode }, payDateMode = t { it.payDateMode },
         ranges = t.from.ranges.mapIndexed { i, run -> t { it.ranges.getOrElse(i) { run }.first } to t { it.ranges.getOrElse(i) { run }.second } },
@@ -116,25 +138,25 @@ internal fun paymentRunsFollower() = DraftFollower(OrgSettingsSave.PayRuns, { it
 
 /** Every other page with a whole draft. Working hours keep their own base: a save over a newer policy is refused (`payrollTimePolicySaveConflict`). */
 internal fun draftFollowers(payRunsFollower: DraftFollower<PayRunsDraft>): List<DraftFollower<*>> = listOf(
-    DraftFollower(OrgSettingsSave.Currency, { it.currency }, { copy(currency = it) }, { it.currencyCode }, { t -> t { it } }) { draft, from, onto -> if (draft == from) onto else draft },
-    DraftFollower(OrgSettingsSave.Schedule, { it.schedule }, { copy(schedule = it) }, { it.scheduleOptions }, { t ->
+    DraftFollower(OrgSettingsSave.Currency, String.serializer(), { it.currency }, { copy(currency = it) }, { it.currencyCode }, { t -> t { it } }) { draft, from, onto -> if (draft == from) onto else draft },
+    DraftFollower(OrgSettingsSave.Schedule, ScheduleOptionsDraft.serializer(), { it.schedule }, { copy(schedule = it) }, { it.scheduleOptions }, { t ->
         t.from.copy(
             showOffice = t { it.showOffice }, showWorkingFromHome = t { it.showWorkingFromHome }, showSiteSurvey = t { it.showSiteSurvey },
             customItemEnabled = t.from.customItemEnabled.mapValues { (item, on) -> t { it.customItemEnabled[item] } ?: on },
         )
     }, ::followSchedule),
-    DraftFollower(OrgSettingsSave.CutOff, { it.cutOff }, { copy(cutOff = it) }, { it.cutOff }, { t ->
+    DraftFollower(OrgSettingsSave.CutOff, CutOffDraft.serializer(), { it.cutOff }, { copy(cutOff = it) }, { it.cutOff }, { t ->
         CutOffDraft(on = t { it.on }, saturday = t { it.saturday }, sunday = t { it.sunday }, minutes = t { it.minutes })
     }, ::followCutOff),
     payRunsFollower,
-    DraftFollower(OrgSettingsSave.Warnings, { it.warnings }, { copy(warnings = it) }, { it.warnings }, { t ->
+    DraftFollower(OrgSettingsSave.Warnings, WarningsDraft.serializer(), { it.warnings }, { copy(warnings = it) }, { it.warnings }, { t ->
         fun day(opened: CoverDraft, of: (WeekendCoverDraft) -> CoverDraft) = opened.copy(enabled = t { it.coverage?.let(of)?.enabled } ?: opened.enabled)
         t.from.copy(
             mode = t { it.mode }, days = t { it.days }, detectClashes = t { it.detectClashes }, includeWeekends = t { it.includeWeekends },
             coverage = t.from.coverage?.let { WeekendCoverDraft(day(it.saturday) { c -> c.saturday }, day(it.sunday) { c -> c.sunday }) },
         )
     }, ::followWarnings),
-    DraftFollower(OrgSettingsSave.Leave, { it.leave }, { copy(leave = it) }, { it.leave?.draft }, { t ->
+    DraftFollower(OrgSettingsSave.Leave, LeaveDefaultsDraft.serializer(), { it.leave }, { copy(leave = it) }, { it.leave?.draft }, { t ->
         t.from.copy(startMonth = t { it.startMonth }, endMonth = t { it.endMonth }, carriesOver = t { it.carriesOver }, regionId = t { it.regionId })
     }, ::followLeave),
 )

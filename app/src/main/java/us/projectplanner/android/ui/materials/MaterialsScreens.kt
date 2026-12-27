@@ -112,6 +112,7 @@ import us.projectplanner.android.ui.components.spokenAsChosen
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.rememberTypedText
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -161,6 +162,7 @@ fun JobMaterialsScreen(
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
+    KeepFilledForm(now = c::filled, reopen = c::reopen)
     val editor by c.editor.collectAsState()
     val alert by c.alert.collectAsState()
     val open = editor
@@ -680,6 +682,7 @@ fun MaterialCatalogueScreen(
     val manage by viewModel.manage.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
+    KeepFilledForm(now = c::filled, reopen = c::reopen)
     val editor by c.editor.collectAsState()
     val alert by c.alert.collectAsState()
     val open = editor
@@ -888,6 +891,7 @@ fun CatalogueItemScreen(session: Session, shared: SessionDataViewModel, viewMode
     val manage by viewModel.manage.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
+    KeepFilledForm(now = c::filled, reopen = c::reopen)
     val editor by c.editor.collectAsState()
     val alert by c.alert.collectAsState()
     val confirmRemove by c.confirmRemove.collectAsState()

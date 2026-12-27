@@ -294,7 +294,7 @@ class ClientsViewModel @Inject constructor(private val clientEditor: ClientEditi
         clientId.value = client
         if (data.value != null) return
         data.value = catalogue
-        _editor.value = ClientEditorController(clientEditor, viewModelScope, session, user = { signedInSubject(engine, listener, session) })
+        _editor.value = ClientEditorController(clientEditor, viewModelScope, session, user = { signedInSubject(engine, listener, session) }, record = client)
         _jobTypesEditing.value = JobTypesController(
             jobTypesEditor, viewModelScope, session,
             shown = { (jobTypes.value as? PageState.Ready)?.takeIf { it.unread == null }?.value }, jobs = catalogue::jobsNow,

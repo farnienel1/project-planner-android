@@ -39,6 +39,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.namedAlertTitle
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.RulesRetry
 
@@ -48,6 +49,7 @@ import us.projectplanner.android.ui.materials.RulesRetry
  */
 @Composable
 internal fun clientEditorHost(c: ClientEditorController, deleteGate: PageGate = PageGate.Locked): Boolean {
+    KeepFilledForm(now = c::filled, reopen = c::reopen)
     val editor by c.editor.collectAsState()
     val alert by c.alert.collectAsState()
     val confirmDelete by c.confirmDelete.collectAsState()

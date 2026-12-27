@@ -220,8 +220,8 @@ internal fun OrgSettingsEditContent(
     // Whether the day being asked for is for changed hours, or for the ones in use ("Schedule change" with nothing changed).
     var scheduleChanged by rememberSaveable { mutableStateOf(false) }
     var askCancel by rememberSaveable { mutableStateOf(false) }
-    // Android ended the app over a question about changed hours: they are gone, so it goes too. "Apply from today" would close it and
-    // save nothing, and Schedule would schedule the hours in use (known issue #1546).
+    // Android ended the app over a question about changed hours and they were not brought back: it goes too. "Apply from today" would
+    // close it and save nothing, and Schedule would schedule the hours in use (known issue #1546).
     val nothingToApply = !dirty && (askApply || askSchedule && scheduleChanged)
     LaunchedEffect(nothingToApply) {
         if (!nothingToApply) return@LaunchedEffect

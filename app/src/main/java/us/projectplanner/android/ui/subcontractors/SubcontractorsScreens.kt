@@ -337,7 +337,7 @@ class SubcontractorsViewModel @Inject constructor(
             sweepPickFolder()
         }
         if (data.value != null) return
-        _controller.value = SubcontractorFirmEditorController(shared.engine, firmEditing, viewModelScope, session) { company, trades ->
+        _controller.value = SubcontractorFirmEditorController(shared.engine, firmEditing, viewModelScope, session, record = firm) { company, trades ->
             TradeInventory.remember(context, company, trades)
         }.also { it.pageOpened() }
         data.value = WorkCatalogueData(shared.engine, shared.organization(session), shared.listener, session, viewModelScope)

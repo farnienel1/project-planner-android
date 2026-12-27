@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.ClientEditing
 import us.projectplanner.android.data.ClientInput
@@ -25,6 +26,9 @@ import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.FilledFor
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 
 /** New Client ([opened] null) or Edit Client while it is open. */
 data class ClientEditorUi(
@@ -63,6 +67,7 @@ sealed interface ClientAlert {
  *
  * @param user the signed-in person as `canOpenClients` takes them, asked at each save; null without a rulebook answer.
  * @param onCreated the new client's id, once saved while its form is still open (iOS `CreateClientView.onCreated`).
+ * @param record the client whose page this is, or the job whose form; null on a list and on a new job.
  */
 class ClientEditorController(
     private val editing: ClientEditing,
@@ -70,6 +75,7 @@ class ClientEditorController(
     private val session: Session,
     private val user: suspend () -> JsonObject?,
     private val onCreated: (String) -> Unit = {},
+    record: String? = null,
 ) {
     /** `OFFLINE_ONLINE_ONLY_MESSAGE` while the phone knows it is offline: New, Create Client and Edit on the pages are grey too (iOS `canSave`). */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -123,6 +129,22 @@ class ClientEditorController(
         _editor.value = ui
         watching?.cancel()
         watching = scope.launch { editing.connection.collectLatest { refreshBlocked() } }
+    }
+
+    private val filledFor = FilledFor.of(session, record)
+
+    /** The form as the page keeps it for when Android closes the app. [opened] is what a save compares with, whatever is saved meanwhile. */
+    @Serializable
+    private data class Filled(val of: FilledFor, val id: String, val opened: JsonObject?, val input: ClientInput)
+
+    /** The open form for `KeepFilledForm`; null while none is, while it is being saved, and once "Client Created" says it was. */
+    fun filled(): String? = _editor.value?.takeUnless { it.busy || it.serverWait != null || _alert.value is ClientAlert.Created }
+        ?.let { Filled(filledFor, it.id, it.opened, it.input).asFilled() }
+
+    /** [filled] back after Android closed the app; a form already open stays. */
+    fun reopen(filled: String) {
+        val before = readFilled<Filled>(filled)?.takeIf { it.of == filledFor } ?: return
+        if (_editor.value == null) open(ClientEditorUi(before.id, before.opened, before.input))
     }
 
     private suspend fun refreshBlocked() {

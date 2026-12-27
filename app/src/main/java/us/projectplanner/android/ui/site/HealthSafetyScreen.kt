@@ -144,8 +144,11 @@ import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportTarget
 import us.projectplanner.android.ui.filereport.rememberFileReports
 import us.projectplanner.android.ui.filereport.reportableClickable
+import us.projectplanner.android.ui.files.FilledFor
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
+import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import java.io.File
 import javax.inject.Inject
@@ -321,6 +324,7 @@ class HealthSafetyViewModel @Inject constructor(
             issue = { issuer.issue(session, it) },
             addPeople = { issuer.addPeople(session, it) },
             askToSign = { issuer.askToSign(session, it) },
+            filledFor = FilledFor.of(session, jobId),
         )
         val pictures = SignaturePictures(reader, session.organizationId)
         _pictures.value = pictures
@@ -545,7 +549,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
             ))
         }
         uploading?.let { HealthSafetyUploading(it, mayUpload = page?.operativeMode == false, onPicked = viewModel::uploadPicked) }
-        issuing?.let { ToolboxIssuing(it, onAlreadySent = { issueId -> trackingId = issueId }) }
+        issuing?.let { ToolboxIssuing(it, mayIssue = page?.operativeMode == false, onAlreadySent = { issueId -> trackingId = issueId }) }
         page?.issues?.firstOrNull { it.id == signingId && it.mine != null }?.let { issue ->
             SigningTalk(
                 viewModel.signing, issue,
@@ -580,9 +584,13 @@ private fun ramsSignatureWords(issuing: ToolboxIssueController?): RamsSignatureC
     return copy
 }
 
-/** The open issuing page and its last outcome ([ToolboxIssueController]); a talk that was already sent opens its own page. */
+/**
+ * The open issuing page and its last outcome ([ToolboxIssueController]); a talk that was already sent opens its own page.
+ * [mayIssue]: Health & Safety offers this person to issue one; until then a form kept from before does not come back.
+ */
 @Composable
-private fun ToolboxIssuing(issuing: ToolboxIssueController, onAlreadySent: (issueId: String) -> Unit) {
+private fun ToolboxIssuing(issuing: ToolboxIssueController, mayIssue: Boolean, onAlreadySent: (issueId: String) -> Unit) {
+    if (rememberOnceTrue(mayIssue)) KeepFilledForm(now = issuing::filled, reopen = issuing::reopen)
     val form by issuing.form.collectAsStateWithLifecycle()
     form?.let { open ->
         val page by issuing.page.collectAsStateWithLifecycle()

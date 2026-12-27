@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -33,11 +34,15 @@ import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.FilledFor
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 
 /**
  * What Add material / Edit material holds while the person types (iOS `MaterialsAddWithCatalogueSheet`'s `@State`):
  * the search text, the matched catalogue item, the item details, the quantity and unit as typed, the day and the notes.
  */
+@Serializable
 data class MaterialLineForm(
     /** The day needed; empty for a stored line that has none, which is saved without one unless a day is picked. */
     val dayKey: String,
@@ -116,6 +121,7 @@ data class MaterialLineForm(
 }
 
 /** A stored line as Edit material opens it: the line as read, and its stored editor. */
+@Serializable
 data class MaterialLineOpened(
     val id: String,
     val input: MaterialLineInput,
@@ -149,6 +155,9 @@ data class MaterialLineEditorUi(
     val noDateText: String = "",
 ) {
     val unit: UnitOption? get() = units?.firstOrNull { it.unit == form.orderUnit }
+
+    /** A save is on its way, or waiting for the server: not the units alone still being read, when [units] is empty. */
+    val saving: Boolean get() = busy && units?.isEmpty() != true || serverWait != null
     val saveEnabled: Boolean get() = form.canSave && !busy && serverWait == null && blocked == null && units != null
 }
 
@@ -320,6 +329,21 @@ class MaterialLineEditorController(
                 _editor.update { it?.copy(blocked = blocked) }
             }
         }
+    }
+
+    private val filledFor = FilledFor.of(session, jobId)
+
+    /** The sheet as the job's page keeps it for when Android closes the app: [opened] is the line as the sheet opened it. */
+    @Serializable
+    private data class Filled(val of: FilledFor, val opened: MaterialLineOpened?, val form: MaterialLineForm, val pickedUnfitted: Boolean)
+
+    /** The open sheet for `KeepFilledForm`; null while none is, and while it is being saved. */
+    fun filled(): String? = _editor.value?.takeUnless { it.saving }?.let { Filled(filledFor, it.opened, it.form, it.pickedUnfitted).asFilled() }
+
+    /** [filled] back after Android closed the app; a sheet already open stays. */
+    fun reopen(filled: String) {
+        val before = readFilled<Filled>(filled)?.takeIf { it.of == filledFor } ?: return
+        if (_editor.value == null) open(before.opened, before.form, before.pickedUnfitted)
     }
 
     /** Try again after the units did not load. */

@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -58,6 +60,9 @@ import us.projectplanner.android.rulebook.toolboxTalkNotNotifiedTexts
 import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.toolboxTalkRecipientChoices
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.files.FilledFor
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import java.util.Locale
 import java.util.UUID
 
@@ -73,14 +78,16 @@ data class ToolboxIssueEnd(
 )
 
 /** The RAMS to be signed, with the sheet's words and the RAMS requests the page shows (`id`, `ramsDocumentId`, `recipientUserIds`). */
+@Serializable
 data class RamsToSign(val rams: HsRamsView, val copy: RamsSignatureCopy, val requests: List<JsonObject>)
 
 /** What the open "Issue toolbox talk", "Send to further operatives" or "Send RAMS for signatures" page holds: only what the person typed and picked. */
+@Serializable
 data class ToolboxIssueForm(
     /** A new talk's or RAMS request's id, made once when the form opens; or the issue more people are sent. */
     val issueId: String,
-    /** The talk already sent, when more people are being added to it; null on a new one. */
-    val adding: HsIssueView? = null,
+    /** The talk already sent, when more people are being added to it; null on a new one. Kept with the page apart ([ToolboxIssueController.filled]). */
+    @Transient val adding: HsIssueView? = null,
     /** The RAMS to be signed; null for a talk. */
     val signing: RamsToSign? = null,
     val talk: ToolboxPickerTalk? = null,
@@ -161,6 +168,8 @@ class ToolboxIssueController(
     private val askToSign: suspend (RamsSignatureRequest) -> ToolboxIssueOutcome,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase(Locale.ROOT) },
+    /** Whose form it is, and on which job: one kept with the page goes back to them alone. */
+    private val filledFor: FilledFor,
 ) {
     data class JobTalks(val job: ToolboxJob, val storedTalks: JsonArray)
 
@@ -373,6 +382,29 @@ class ToolboxIssueController(
             ))
         }
         _form.value = ToolboxIssueForm(issueId = newId(), signing = RamsToSign(rams, copy, requests))
+    }
+
+    /** The open page as Health & Safety keeps it for when Android closes the app. [more]: the talk that "Send to further operatives" is for. */
+    @Serializable
+    private data class Filled(val of: FilledFor, val form: ToolboxIssueForm, val more: MorePeople?)
+
+    /** What that page uses of the talk or RAMS already sent. Its signatures stay out: they are not the page's, and their pictures are long. */
+    @Serializable
+    private data class MorePeople(val title: String, val rams: Boolean, val status: String, val recipientUserIds: List<String>) {
+        fun issue(id: String) = HsIssueView(
+            id, title, reference = null, trade = null, rams = rams, weekDayKey = null, sentAtMs = null, weekText = null, sentText = null, status = status,
+            recipients = recipientUserIds.size, recipientUserIds = recipientUserIds,
+        )
+    }
+
+    /** The open page for `KeepFilledForm`, its [ToolboxIssueForm.issueId] with it; null while none is, and while a press is being sent. */
+    fun filled(): String? = _form.value?.takeUnless { _sending.value }
+        ?.let { form -> Filled(filledFor, form, form.adding?.let { MorePeople(it.title, it.rams, it.status, it.recipientUserIds) }).asFilled() }
+
+    /** [filled] back after Android closed the app; a page already open stays. */
+    fun reopen(filled: String) {
+        val before = readFilled<Filled>(filled)?.takeIf { it.of == filledFor } ?: return
+        if (_form.value == null) _form.value = before.form.copy(adding = before.more?.issue(before.form.issueId))
     }
 
     /** Closes the page. Not while a press is being sent: its answer still has to be shown. */

@@ -2151,6 +2151,110 @@ class OrgSettingsEditControllerTest {
             assertFalse(case, logo.file.exists())
         }
     }
+
+    // MARK: Android closed the app behind another one (known issue #1742)
+
+    /** [page] opened again: it is given what [before] kept as it is drawn, before its own settings are read. */
+    private fun TestScope.again(before: OrgSettingsEditController, page: OrgSettingsSave, edit: OrgSettingsEditBase, of: Session = session): Pair<OrgSettingsEditController, FakeSaves> {
+        val saves = FakeSaves()
+        val c = OrgSettingsEditController(saves, backgroundScope, redraw, backgroundScope)
+        c.reopen(of, page, before.filled(session, page)!!)
+        assertEquals("closed once more before anything is read", before.filled(session, page).takeIf { of == session }, c.filled(of, page))
+        c.open(of)
+        c.baseChanged(edit)
+        return c to saves
+    }
+
+    /** Each page's change is back over what somebody else saved meanwhile, and its save is told what the page had shown. */
+    @Test fun afterAndroidClosedTheAppEachPagesChangesAreBack() = scope {
+        val runs = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), reminderDays = 2, timesheetSubmission = JsonArray(listOf(JsonObject(mapOf("notifyDay" to JsonPrimitive(3))))))
+        val first = base(payRuns = runs)
+        val weekend = WeekendCoverDraft(CoverDraft(true, "08:00", "12:00"), CoverDraft(false))
+        class Case(val page: OrgSettingsSave, val change: OrgSettingsEditController.() -> Unit, val elsewhere: OrgSettingsEditBase, val shown: (OrgEditState) -> Any?, val opened: Any?)
+        val warnings = first.warnings!!
+        val leave = first.leave!!
+        val cases = listOf(
+            Case(OrgSettingsSave.Currency, { currency("EUR") }, first.copy(currencyCode = "USD"), { it.currency }, null),
+            Case(OrgSettingsSave.Schedule, { schedule(currentSchedule()!!.copy(customItems = listOf("Van"), customItemEnabled = mapOf("Van" to true))) },
+                first.copy(scheduleOptions = first.scheduleOptions.copy(showOffice = false)), { it.schedule }, first.scheduleOptions.copy(showOffice = false)),
+            Case(OrgSettingsSave.CutOff, { cutOff(currentCutOff()!!.copy(minutes = 570)) }, first.copy(cutOff = CutOffDraft(saturday = true)), { it.cutOff }, CutOffDraft(saturday = true)),
+            Case(OrgSettingsSave.PayRuns, { payRuns(currentPayRuns()!!.copy(note = "By BACS")) }, first.copy(payRuns = runs.copy(reminderDays = 3)), { it.payRuns }, runs.copy(reminderDays = 3)),
+            Case(OrgSettingsSave.Warnings, { warnings(currentWarnings()!!.copy(coverage = weekend, excluded = listOf("u2"))) }, first.copy(warnings = warnings.copy(detectClashes = false)), { it.warnings }, warnings.copy(detectClashes = false)),
+            Case(OrgSettingsSave.Leave, { leave(currentLeave()!!.copy(days = "28")) }, first.copy(leave = leave.copy(draft = leave.draft.copy(regionId = "GB-SCT"))), { it.leave }, leave.draft.copy(regionId = "GB-SCT")),
+        )
+        assertEquals("every page but Company details and Working hours, which have tests of their own", OrgSettingsSave.entries - OrgSettingsSave.Company - OrgSettingsSave.Hours, cases.map { it.page })
+        for (case in cases) {
+            val page = case.page.name
+            val (open, _) = controller(edit = first)
+            assertNull("$page: nothing changed", open.filled(session, case.page))
+            open.(case.change)()
+            assertEquals(page, case.shown(open.state.value), case.shown(again(open, case.page, first).first.state.value))
+            val (back, saves) = again(open, case.page, case.elsewhere)
+            // As on the page that stayed open while somebody else saved.
+            open.baseChanged(case.elsewhere)
+            assertEquals(page, case.shown(open.state.value), case.shown(back.state.value))
+            assertTrue("$page: nothing is saved by itself", saves.calls.isEmpty())
+            back.save(case.page)
+            assertEquals(page, 1, saves.calls.size)
+            assertEquals(page, case.opened, saves.opened[case.page])
+            assertNull("$page: saved", back.filled(session, case.page))
+            for (other in listOf(session.copy(uid = "u2"), session.copy(organizationId = "o2"))) assertNull(page, case.shown(again(open, case.page, first, other).first.state.value))
+            open.discard()
+            assertNull("$page: Discard", open.filled(session, case.page))
+        }
+    }
+
+    /** A save over a newer policy is refused by `payrollTimePolicySaveConflict`: it is given the organisation as the page had shown it. */
+    @Test fun workingHoursAreBackOnThePolicyTheyWereChangedFrom() = scope {
+        val shown = base(revision = 3).run { copy(organization = JsonObject(organization + mapOf("payrollTimePolicy" to policy, "name" to JsonPrimitive("Acme")))) }
+        val (c, before) = controller(edit = shown)
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("08:00"))
+        c.openSchedule()
+        c.hoursFrom("2027-01-04")
+        val (back, saves) = again(c, OrgSettingsSave.Hours, base(revision = 4))
+        assertEquals(c.state.value.hours, back.state.value.hours)
+        assertEquals("the day picked, and where its calendar starts", "2027-01-04" to "2026-12-25", back.state.value.run { hoursFrom to firstScheduleDay })
+        back.save(OrgSettingsSave.Hours)
+        val (organization, previous, policy) = saves.hoursCalls.single()
+        assertEquals("its working hours' fields, and nothing else of the company's", shown.organization - "name", organization)
+        assertEquals(shown.policy to c.state.value.hours, previous to policy)
+        assertNull("saved", back.filled(session, OrgSettingsSave.Hours))
+        val stranger = OrgSettingsEditController(FakeSaves(), backgroundScope, redraw, backgroundScope)
+        stranger.reopen(session.copy(organizationId = "o2"), OrgSettingsSave.Hours, c.filled(session, OrgSettingsSave.Hours)!!)
+        assertNull(stranger.state.value.hours)
+        before.hold = CompletableDeferred()
+        c.save(OrgSettingsSave.Hours)
+        assertNull("they could be saved twice", c.filled(session, OrgSettingsSave.Hours))
+    }
+
+    /** The other run mode's reminder rows wait beside the draft, so a mode chosen again after the app was closed has its own back. */
+    @Test fun aRunModeChosenAgainAfterTheAppWasClosedHasItsRemindersBack() = scope {
+        val dates = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), timesheetSubmission = JsonArray(listOf(JsonObject(mapOf("notifyDay" to JsonPrimitive(3))))))
+        val (c, _) = controller(edit = base(payRuns = dates))
+        c.deadline(0, SheetDeadlineEdit(deadlineDay = 9))
+        val own = c.currentPayRuns()!!.timesheetSubmission
+        c.payRunMode("recurring_timeframe")
+        val back = again(c, OrgSettingsSave.PayRuns, base(payRuns = dates)).first
+        assertEquals("recurring_timeframe", back.currentPayRuns()!!.runMode)
+        back.payRuns(back.currentPayRuns()!!.copy(timesheetSubmission = JsonArray(emptyList())))
+        back.payRunMode("date_ranges")
+        assertEquals(own, back.currentPayRuns()!!.timesheetSubmission)
+    }
+
+    /** Schedule options' item typed in its box and not added yet. A change already on the page stays: the phone was only turned. */
+    @Test fun anItemNotAddedYetIsBackAndChangesAlreadyOnThePageStay() = scope {
+        val (c, _) = controller()
+        c.newItem("Van check")
+        val kept = c.filled(session, OrgSettingsSave.Schedule)!!
+        val back = again(c, OrgSettingsSave.Schedule, base()).first
+        assertEquals("Van check" to null, back.state.value.run { newItem to schedule })
+        back.newItem("Another")
+        back.reopen(session, OrgSettingsSave.Schedule, kept)
+        assertEquals("Another", back.state.value.newItem)
+        val other = controller().first
+        other.reopen(session, OrgSettingsSave.CutOff, kept)
+        assertEquals("another page's", "", other.state.value.newItem)
+    }
 }
 
 /** `validateInvoicingSettings`' sentence for a second run that stops before the 31st. */
