@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -121,7 +123,7 @@ class AddUserContentTest {
         override fun selectLevel(level: String) { calls += "level $level" }
         override fun setGhost(on: Boolean) { calls += "ghost $on" }
         override fun setToggle(field: String, on: Boolean) { calls += "toggle $field $on" }
-        override fun next() { calls += "next" }
+        override fun next(from: Int) { calls += "next $from" }
         override fun back() { calls += "back" }
         override fun create(nameConfirmed: Boolean) { calls += "create $nameConfirmed" }
         override fun dismissSameName() { calls += "dismiss" }
@@ -140,8 +142,9 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.ghostToggle").performClick()
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.accountType.manager"))
         rule.onNodeWithTag("addUser.accountType.manager").performClick()
-        rule.onNodeWithTag("addUser.next").performClick()
-        assertEquals(listOf("ghost true", "level manager", "next"), actions.calls)
+        // The step stays drawn until the rules have answered: a second quick tap is on from the same step, never the next.
+        repeat(2) { rule.onNodeWithTag("addUser.next").performClick() }
+        assertEquals(listOf("ghost true", "level manager", "next 1", "next 1"), actions.calls)
     }
 
     /** The phone's Back closed the whole page from any step, with everything typed; it is the wizard's own Back, as on Book labour. */
@@ -564,4 +567,25 @@ class AddUserContentTest {
 
     @Test fun theReviewStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() =
         stepStaysUsable(4, listOf("addUser.reviewStats"))
+
+    /** Android closed the app over the form: what is private is asked for again by name, and neither employment type stands chosen. */
+    @Test fun whatWasNotKeptIsNamedOnEveryPhone() {
+        val actions = Recorder()
+        val state = ui(filled.copy(operativeRate = ""), canProceed = false)
+            .copy(enterAgain = PrivateEntries(employmentType = true, payBasis = true, rate = true, vat = true, utr = true))
+        rule.showUnderEachCondition(content = { AddUserContent(PageState.Ready(state), actions, onClose = {}) }) { condition ->
+            rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.notKept"))
+            rule.onNodeWithTag("addUser.notKept").assertTextContains("was not kept: Employment Type, Day or hourly, Rate, VAT number, UTR number. Everything else is still here.", substring = true)
+            rule.textOf("addUser.notKept").assertTextNotCut()
+            if (condition.dark) rule.textOf("addUser.notKept").assertStandsOutInDark()
+            for (pill in listOf("employmentType.paye", "employmentType.self_employed", "payBasis.day", "payBasis.hourly")) {
+                rule.onNodeWithTag("addUser.$pill").performScrollTo().assertIsNotSelected()
+            }
+            rule.onNodeWithTag("addUser.next").assertIsNotEnabled()
+            actions.updates.clear()
+            // The one the form starts on is a choice too.
+            rule.onNodeWithTag("addUser.employmentType.self_employed").performScrollTo().performClick()
+            assertEquals(PrivateEntries(employmentType = true), actions.updates.single()(AddUserForm()).entered)
+        }
+    }
 }

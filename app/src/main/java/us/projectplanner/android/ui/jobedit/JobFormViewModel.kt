@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
@@ -54,6 +55,9 @@ import us.projectplanner.android.ui.clients.signedInSubject
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.feedback.job
+import us.projectplanner.android.ui.files.FilledFor
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -182,7 +186,9 @@ internal class JobFormSaving {
 @HiltViewModel
 class JobFormViewModel @Inject constructor(private val editor: JobEditor, private val clients: ClientEditing) : ViewModel(), SaysWhatFailed {
     private var engine: RulebookEngine? = null
-    private var session: Session? = null
+
+    /** Whose form it is, set by [open] (and by the tests, which open nothing). */
+    internal var session: Session? = null
     private val state = MutableStateFlow<JobFormState>(JobFormState.Loading)
     private val input = MutableStateFlow<JobFormInput?>(null)
     private var baseline: JobFormInput? = null
@@ -190,6 +196,9 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
     /** The context as the form opened: its job is what a save diffs against ([JobFormContext.refreshedFrom]). */
     private var opened: JobFormContext? = null
     private var backup: JobFormInput? = null
+
+    /** What the page gave back ([reopen]), until the form opens. */
+    private var kept: String? = null
     private val saving = JobFormSaving()
     private val refusals = MutableStateFlow(JobFormRefusals())
     private val _clientEditor = MutableStateFlow<ClientEditorController?>(null)
@@ -303,9 +312,13 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         started.collect { (next, start) ->
             if (next is JobFormState.Ready && input.value == null) {
                 if (start == null) { state.value = JobFormState.RulesUnavailable; return@collect }
-                opened = next.context
-                baseline = start
-                input.value = start
+                // Somebody else's, or another company's, is dropped.
+                val before = readFilled<Filled>(kept)?.takeIf { it.of == session?.let(FilledFor::of) }
+                kept = null
+                opened = before?.openedOver(next.context) ?: next.context
+                baseline = before?.baseline ?: start
+                backup = before?.backup
+                input.value = before?.input ?: start
             }
             // A newer copy of the job (changed on another device) refreshes only the permissions and lookups: the
             // form and its save stay on the job as opened.
@@ -313,6 +326,32 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
             // After a save the job may leave this person's list: the screen is closing, so a late "not found" is not shown.
             if (!(saving.closed.value && shown !is JobFormState.Ready)) state.value = shown
         }
+    }
+
+    /**
+     * The form as the page keeps it for when Android closes the app behind another one, an edit with the job it was opened on:
+     * what somebody else changed meanwhile is dealt with as in a form left open ([JobFormContext.refreshedFrom]).
+     */
+    @Serializable
+    private data class Filled(
+        val of: FilledFor, val input: JobFormInput, val baseline: JobFormInput?, val backup: JobFormInput?,
+        val job: JsonObject?, val assigned: List<FormManager>, val openedType: String, val openedPostcode: String,
+    ) {
+        fun openedOver(now: JobFormContext) = now.copy(job = job, assigned = assigned, openedType = openedType, openedPostcode = openedPostcode)
+    }
+
+    /** What the page keeps; null for a form nobody has changed, while it is being saved and once it is. */
+    fun filled(): String? {
+        val form = input.value ?: return kept
+        if (saving.busy.value || saving.closed.value || form == baseline) return null
+        val of = FilledFor.of(session ?: return null)
+        val first = opened ?: return null
+        return Filled(of, form, baseline, backup, first.job, first.assigned, first.openedType, first.openedPostcode).asFilled()
+    }
+
+    /** [filled] back. A form that is open stays: the phone was only turned. */
+    fun reopen(filled: String) {
+        if (input.value == null) kept = filled
     }
 
     fun edit(change: (JobFormInput) -> JobFormInput) {

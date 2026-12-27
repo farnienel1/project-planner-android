@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -58,6 +59,7 @@ const val JOB_CREATE_ACTION = "works.create"
 const val JOB_EDIT_ACTION = "works.edit"
 
 /** A manager on the job form: a stored id kept as stored (edit) or a picked candidate's id (new). */
+@Serializable
 data class FormManager(
     /** The id written to `managerIds`: the stored spelling for a manager already on the job, else the candidate's id. */
     val id: String,
@@ -131,6 +133,7 @@ sealed interface JobFormState {
 }
 
 /** What the person typed and picked. Day keys are organisation days (`YYYY-MM-DD`). */
+@Serializable
 data class JobFormInput(
     val jobNumber: String = "",
     val siteName: String = "",
