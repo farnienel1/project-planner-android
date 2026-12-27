@@ -28,6 +28,9 @@ fun Live.Rows.missingNotRead(): NotRead? = notRead(empty = true, failedSources, 
 /** As [Live.Rows.missingNotRead]. */
 internal fun PlannedRows.missingNotRead(): NotRead? = notRead(empty = true, failedSources, serverAnswered)
 
+/** Why it is not there once the page has [waited] for the server as long as it does: not another wait, it could not be read. */
+internal fun NotRead.after(waited: Boolean): NotRead = if (waited) NotRead.FAILED else this
+
 /**
  * As [notRead], for a figure worked out from a whole list (a leave balance, the hours of a week): also while one of the list's
  * reads has said nothing yet, so that what is here is only a part of it.

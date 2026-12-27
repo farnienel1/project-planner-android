@@ -71,7 +71,7 @@ class WorkCatalogueClientsRefusalTest {
         runCurrent()
         assertEquals("the server may still answer", listOf<CatalogueState<String?>>(CatalogueState.Loading), seen)
         advanceTimeBy(60_000)
-        assertEquals("nobody answered", NotRead.WAITING, (seen.last() as CatalogueState.Ready).missing)
+        assertEquals("nobody answered, and the page has waited", NotRead.FAILED, (seen.last() as CatalogueState.Ready).missing)
         list.value = CatalogueState.Ready(listOf("c1"), fromCache = false, failedSources = 0)
         runCurrent()
         assertEquals("the server did", CatalogueState.Ready(null, fromCache = false, failedSources = 0), seen.last())

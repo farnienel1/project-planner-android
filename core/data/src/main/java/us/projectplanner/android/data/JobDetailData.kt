@@ -234,6 +234,6 @@ class JobDetailData(
          */
         fun missing(jobs: Live.Rows, online: Boolean, waited: Boolean): JobDetailState =
             if (jobs.moreToCome || !waited && online && jobs.fromCache) JobDetailState.Loading
-            else jobs.missingNotRead()?.let { JobDetailState.Unread(it) } ?: JobDetailState.NotFound
+            else jobs.missingNotRead()?.let { JobDetailState.Unread(it.after(waited)) } ?: JobDetailState.NotFound
     }
 }

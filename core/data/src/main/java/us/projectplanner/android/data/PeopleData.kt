@@ -584,7 +584,7 @@ class PeopleData(
         // found" only if the server answered without them, else "not loaded". The same while somebody of another company is still to be read.
         val person = users.items.firstOrNull { it.text("id") == id } ?: return when {
             (users.fromCache || users.moreToCome) && users.failedSources == 0 && !waited -> PersonState.Loading
-            else -> users.missingNotRead()?.let { PersonState.Unread(it) } ?: PersonState.NotFound(offline = users.fromCache)
+            else -> users.missingNotRead()?.let { PersonState.Unread(it.after(waited)) } ?: PersonState.NotFound(offline = users.fromCache)
         }
         val unavailable = PersonState.RulesUnavailable
         val zone = session.timeZone

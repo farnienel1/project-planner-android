@@ -116,7 +116,7 @@ class WorkCatalogueData(
                     when {
                         found != null -> CatalogueState.Ready(found, state.fromCache, state.failedSources, state.offline)
                         state.fromCache && state.failedSources == 0 && !waited -> CatalogueState.Loading
-                        else -> CatalogueState.Ready(null, state.fromCache, state.failedSources, state.offline || state.fromCache, missing = state.missing)
+                        else -> CatalogueState.Ready(null, state.fromCache, state.failedSources, state.offline || state.fromCache, missing = state.missing?.after(waited))
                     }
                 }
             }
