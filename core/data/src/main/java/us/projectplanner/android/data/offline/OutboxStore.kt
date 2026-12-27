@@ -199,6 +199,12 @@ class OutboxStore(
     /** True when [id] left the queue because it was sent ([remove]), as far as this run of the app knows. */
     suspend fun wasSent(id: String): Boolean = lock.withLock { id in sent }
 
+    /** True when [id] is no longer in the queue and was not sent: refused, also after Firestore had held it, or discarded. */
+    suspend fun leftUnsent(id: String): Boolean = lock.withLock {
+        loadLocked()
+        id !in sent && state.value.none { it.id == id }
+    }
+
     /**
      * Removes [id] unsent. A Replace's taken changes go back in the queue (iOS `postReplaceUndone`: a replaced booking's
      * queued create or edit is queued again), so nothing the person did offline is lost. For any other entry this is
@@ -206,6 +212,8 @@ class OutboxStore(
      */
     suspend fun removeAndRestore(id: String) = lock.withLock {
         loadLocked()
+        // Taken for sent while Firestore held it, and refused since.
+        sent.remove(id)
         val entry = state.value.firstOrNull { it.id == id } ?: return@withLock
         save(restoreTaken(state.value.filterNot { it.id == id }, entry))
     }
@@ -633,7 +641,7 @@ class OutboxStore(
 
     companion object {
         /** How many sent entry ids [wasSent] remembers. */
-        private const val SENT_KEPT = 64
+        private const val SENT_KEPT = 1_000
     }
 
     private fun inFlight(ids: Set<String>, collection: String, documentId: String): Boolean {

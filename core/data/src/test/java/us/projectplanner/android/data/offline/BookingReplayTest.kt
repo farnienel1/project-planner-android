@@ -296,9 +296,12 @@ class BookingReplayTest {
         sink.answerAtOnce = null
         store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L)), id = "c-late"))
         val r = replayer(allowAll)
+        assertFalse("it waits", store.leftUnsent("c-late"))
         assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
+        assertFalse("sent, as far as is known", store.leftUnsent("c-late"))
         sink.finish!!(Refusal("permission-denied"))
         testScheduler.runCurrent()
+        assertTrue("refused after all", store.leftUnsent("c-late"))
         assertEquals("You no longer have permission", r.refused.value.single().message)
         assertEquals("c-late" to "create", results.records.value.single().let { it.id to it.kind })
     }
