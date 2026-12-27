@@ -485,6 +485,20 @@ class MaterialRequestSenderTest {
         }
     }
 
+    /** Something unexpected while a late refusal is dealt with is logged, by its kind only. Failed before: it ended the app. */
+    @Test fun aSurpriseInALateAnswerIsLogged() = runTest {
+        val logged = CompletableDeferred<String>()
+        val server = Server(answering = false) { "permission-denied" }
+        val engine = engine(more = readsRefusals)
+        val s = MaterialRequestSender(
+            engine, FirestoreWriter(engine, server, PendingWrites(), waitMillis = 1_000), FakeTransport(sentAnswer), MutableStateFlow(true),
+            newId = { "r1" }, nowMs = { now }, log = { if ("late answer" in it) logged.complete(it) }, lateRefused = { _, _ -> error("organizations/org1") },
+        )
+        s.send(session, input())
+        server.answerNow()
+        assertEquals("materials/send: a late answer was not dealt with: IllegalStateException", logged.await())
+    }
+
     /** Which stored fields are moments is the rulebook's answer (P404): one it does not name is stored as it came. */
     @Test fun onlyTheFieldsTheRulebookNamesAreStoredAsTimestamps() = runTest {
         val calls = canned["calls"]!!.jsonArray.map { it.jsonObject }.map { call ->

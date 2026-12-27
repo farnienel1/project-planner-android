@@ -2,9 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -22,6 +20,7 @@ import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.data.write.afterwardsScope
 import us.projectplanner.android.rulebook.MaterialRecipientCheck
 import us.projectplanner.android.rulebook.MaterialSendRetryStep
 import us.projectplanner.android.rulebook.OfflineAvailability
@@ -178,7 +177,7 @@ class MaterialRequestSender(
     /** The server refused what a send stores only after the wait for it: the page has said "sent" by then. */
     private val lateRefused: (Session, MaterialSendInput) -> Unit = { _, _ -> },
     /** Outlives the page, for an answer that comes after the wait. */
-    private val later: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val later: CoroutineScope = afterwardsScope { log("materials/send: a late answer was not dealt with: ${it.javaClass.simpleName}") },
 ) : MaterialEmailSending {
     override val connection: StateFlow<Boolean> get() = online
 
