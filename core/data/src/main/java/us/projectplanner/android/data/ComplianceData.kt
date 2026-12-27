@@ -196,7 +196,7 @@ class ComplianceData(
         return combine(documentRows, midnight) { rows, now -> rows to now }
             .transformLatest { (rows, now) ->
                 // Offline with no stored document cached, the listener gives only this cache snapshot and never
-                // fails: after the wait, show the empty page with the offline banner. A server snapshot cancels it.
+                // fails: after the wait the page says that it was not read ([NotRead]). A server snapshot cancels it.
                 if (rows != null && rows.documents.isEmpty() && rows.fromCache && rows.failedSources == 0) {
                     emit(SiteState.Loading)
                     delay(offlineWaitMs)
@@ -275,6 +275,8 @@ class ComplianceData(
                 documents = documents, shareLinkDays = shareLinkDays, shareCard = shareCard,
             ),
             offline = offline,
+            // Nothing read is not "no documents" (known issue #1920), as every other list (#1221).
+            unread = rows.notRead(),
         )
     }
 

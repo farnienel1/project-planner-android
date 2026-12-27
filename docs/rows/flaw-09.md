@@ -1,0 +1,5 @@
+# Rows from branch flaw-09
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 1920 | ~~**Insurance & accreditations said a company has no documents when nobody had read them**~~ (27 Dec 2026; found by reading, not seen happening; A47). **Fixed** (branch `flaw-09`): on a phone without a signal that had never opened the page, or when the read failed, it said 0 documents, 0 expiring and 0 expired, each section said it has none yet, and Upload stood beside them. It now has the card of every other list in their place: "Not loaded yet", or "Could not load this list" with Try again (`CompliancePage`'s state gives `notRead()`, as #1221, #1227 and #1410 did for the other lists). A company the server says has none reads as before | No false "none". After a read that failed the iPhone shows no section either ("Insurance & accreditations did not load."); without a signal it still says there are none, as in its other lists (#1226). Without a signal a company that truly has none reads "Not loaded yet" here too, as every list (#1228) | Nothing left |
