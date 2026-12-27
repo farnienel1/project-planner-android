@@ -65,6 +65,7 @@ import us.projectplanner.android.ui.settings.DeleteAccountForm
 import us.projectplanner.android.ui.settings.DeleteMyAccountContent
 import us.projectplanner.android.ui.settings.StickySaveBar
 import us.projectplanner.android.ui.settings.WithSaveBar
+import us.projectplanner.android.ui.site.AddVariationBar
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
 
@@ -168,6 +169,18 @@ class KeyboardRoomTest {
         rule.onNodeWithTag("clientEditor.page").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
         rule.onNodeWithTag("clientEditor.delete").assertIsDisplayed()
         assertEquals(40, (bottomOf("clientEditor.page") - bottomOf("clientEditor.delete")).value.roundToInt())
+    }
+
+    /** Failed before: "Add variation" stood under the phone's own bar, and half behind three buttons. */
+    @Test fun addVariationStandsClearOfTheThreeButtons() {
+        openPage(navigation = THREE_BUTTONS, keyboard = 0.dp) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f))
+                AddVariationBar(enabled = true, onAdd = {})
+            }
+        }
+        // iOS's 12 under the button, and then the phone's buttons.
+        assertEquals((bottomOf("phone") - THREE_BUTTONS - 12.dp).value, bottomOf("variations.add").value, 1f)
     }
 
     /** The tab bar stands on the three buttons, so the page above it makes no room for them. */
