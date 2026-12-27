@@ -81,6 +81,16 @@ suspend fun RulebookEngine.canDeleteBooking(viewer: JsonObject, booking: JsonObj
     answer("canDeleteBooking", viewer, booking, job ?: JsonNull, JsonArray(managers)).asBool()
 
 /**
+ * [canDeleteBooking] for each of [bookings], a booking and its own job (null when it has none), in order and in trips of [tripSizeCarrying] (every
+ * call carries [managers]). Null when any had no answer.
+ */
+suspend fun RulebookEngine.canDeleteBookings(viewer: JsonObject, bookings: List<Pair<JsonObject, JsonObject?>>, managers: List<JsonObject>): List<Boolean>? {
+    val all = JsonArray(managers)
+    return batchInTrips(bookings.map { (booking, job) -> RuleCall("canDeleteBooking", JsonArray(listOf(viewer, booking, job ?: JsonNull, all))) }, TripSize.carrying(viewer, all))
+        .map { it.valueOrNull().asBool() ?: return null }
+}
+
+/**
  * `bookingRemoveAction(viewer, booking, job, managers)` → one of [BookingRemoveAction]: the one remove control a booking
  * screen shows (there is no cancel, 1.33.0). iOS: `CanonicalBusinessEngine.bookingRemoveAction` (Rulebook+OfflineDelete.swift).
  */

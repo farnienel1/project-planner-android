@@ -402,7 +402,7 @@ suspend fun RulebookEngine.taskFilterOptions(
 suspend fun RulebookEngine.taskFilterMatchCounts(tasks: List<JsonObject>, filters: List<TaskFilterSet>, context: JsonObject): List<Int>? {
     if (filters.isEmpty()) return emptyList()
     val rows = JsonArray(tasks.map(::taskRuleRow))
-    val answers = batchInTrips(filters.map { RuleCall("filterTasks", args(rows, it.json(), context)) }, tripSizeCarrying(rows, context))
+    val answers = batchInTrips(filters.map { RuleCall("filterTasks", args(rows, it.json(), context)) }, TripSize.carrying(rows, context))
     if (answers.size != filters.size) return null
     return answers.map { tasksKeptByFilterAnswer(tasks, it.valueOrNull())?.size ?: return null }
 }

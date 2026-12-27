@@ -132,6 +132,43 @@ class BookingPlanContextTest {
         assertNull(offered(project = "m1", small = "other", silent = setOf("canDeleteBooking")))
     }
 
+    /** The plan's bookings of OP-1 on Monday: [each] of a kind, every one on the job J1. */
+    private suspend fun TestScope.plan(engine: CannedEngine, each: Int): Map<String, Boolean>? {
+        val org = OrganizationData(engine, None, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 0L })
+        val sources = ScheduleSources(engine, org, None, session, backgroundScope, nowMs = { 0L })
+        return bookingPlanContext(
+            engine, sources, Reader, session, listOf(MONDAY), listOf("OP-1", "op-1b"),
+            labour = live("bookings", *Array(each) { "b$it" to "projects" }), schedule = live("managerSiteBookings", *Array(each) { "m$it" to "smallWorks" }),
+            viewer = json("""{"uid":"m1"}"""), jobs = listOf(json("""{"id":"j1","collection":"projects","managerIds":["m1"]}""")),
+            twinSmallWorks = listOf(json("""{"id":"j1","collection":"smallWorks","managerIds":["other"]}""")),
+            managers = emptyList(), users = emptyList(), operatives = emptyList(), storedUsers = emptyList(), storedOperatives = emptyList(),
+        )?.existing?.associate { it.id to it.mayDelete }
+    }
+
+    /** Known issue #1720. Failed before: every booking was asked about by itself, in four trips and more. */
+    @Test fun manyBookingsTakeNoMoreTripsThanOne() = runTest {
+        val one = CannedEngine(rules)
+        assertEquals(mapOf("b0" to true, "m0" to false), plan(one, each = 1))
+        val many = CannedEngine(rules)
+        val all = plan(many, each = 60)!!
+        assertEquals("in the lists' order, the labour ones first", List(60) { "b$it" } + List(60) { "m$it" }, all.keys.toList())
+        assertEquals(List(60) { true } + List(60) { false }, all.values.toList())
+        assertEquals(one.trips.size, many.trips.size)
+        for (rule in listOf("bookingJobId", "canDeleteBooking")) assertEquals(rule, List(120) { rule }, many.trips.single { rule in it })
+    }
+
+    /** One question of many without an answer does what it did when each was asked by itself. */
+    @Test fun oneBookingWithoutAnAnswerDoesAsBefore() = runTest {
+        fun about(function: String, id: String) = { asked: String, args: JsonArray -> asked == function && args.any { (it as? JsonObject)?.get("id") == JsonPrimitive(id) } }
+        assertEquals(
+            "its job is not known, so only an admin may replace it; the others are as they were",
+            mapOf("b0" to true, "b1" to false, "b2" to true, "m0" to false, "m1" to false, "m2" to false), plan(CannedEngine(rules, about("bookingJobId", "b1")), each = 3),
+        )
+        assertNull("whether it may be replaced is not known: no plan", plan(CannedEngine(rules, about("canDeleteBooking", "b1")), each = 3))
+        assertNull("nor whose it is", plan(CannedEngine(rules) { asked, args -> asked == "normalizeDocumentId" && args[0] == JsonPrimitive("op-1b") }, each = 3))
+        assertNull("nor which job has its id", plan(CannedEngine(rules) { asked, args -> asked == "normalizeDocumentId" && args[0] == JsonPrimitive("J1") }, each = 3))
+    }
+
     private companion object {
         const val MONDAY = "2026-12-14"
     }

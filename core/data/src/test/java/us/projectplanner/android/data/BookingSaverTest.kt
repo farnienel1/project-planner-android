@@ -607,6 +607,57 @@ class BookingSaverTest {
         assertEquals("U-1", sink.sets.single().second["operativeId"])
     }
 
+    /**
+     * Known issue #1720. Failed before: each booking of the save sent the whole roster by itself. Everybody is asked about once and together; one with
+     * no answer keeps the id they were chosen by, and the others are filed under theirs.
+     */
+    @Test fun everybodyIsFiledInOneTrip() = runTest {
+        val filing = { a: JsonArray -> JsonPrimitive("U-" + a[0].jsonObject.text("candidateId")) }
+        val filed = mutableListOf<String?>()
+        // The builder refuses them all: nothing is written, and every booking has been asked for.
+        val document = { a: JsonArray -> filed += a[0].jsonObject.text("operativeId"); Json.parseToJsonElement("""{"ok":false,"errors":["canned"]}""") }
+        val two = input("TWO_PEOPLE").copy(personContext = saverInput("PERSON_CONTEXT"))
+        val people = two.requests.map { it.personId }
+        val all = CannedEngine(engine("bookingPersonIdForWrite" to filing, "bookingCreateDocument" to document).answers)
+        saver(all).first.save(session, two)
+        assertEquals(people.map { "U-$it" }, filed)
+        assertEquals(listOf(people.distinct().map { "bookingPersonIdForWrite" }), all.trips.filter { "bookingPersonIdForWrite" in it })
+        filed.clear()
+        val one = CannedEngine(all.answers) { function, args -> function == "bookingPersonIdForWrite" && args[0].jsonObject.text("candidateId") == people.first() }
+        saver(one).first.save(session, two)
+        assertEquals(listOf(people.first(), "U-${people.last()}"), filed)
+    }
+
+    /** Known issue #1720. Failed before: each stored booking was read, and its day asked for, by itself. Each keeps its place, and one left out is left out there. */
+    @Test fun theStoredBookingsAreReadTogether() = runTest {
+        fun ok(row: String) = Json.parseToJsonElement("""{"ok":true,"booking":$row}""")
+        val reader = { a: JsonArray ->
+            val id = a[0].jsonPrimitive.content
+            when (id) {
+                "rejected" -> Json.parseToJsonElement("""{"ok":false}""")
+                "nobody" -> ok("""{"id":"$id","dateMs":1797206400000}""")
+                "undated" -> ok("""{"id":"$id","operativeId":"p","userId":"p"}""")
+                else -> ok("""{"id":"$id","operativeId":"p-$id","userId":"u-$id","projectId":"job","locationId":"place","dateMs":1797206400000,"timeSlot":"AM"}""")
+            }
+        }
+        val rules = mapOf("parseBookingDocument" to reader, "parseManagerSiteBookingDocument" to reader, "dayKeyInOrganizationZone" to { a: JsonArray -> JsonPrimitive(a[0].jsonPrimitive.content.take(10)) })
+        val asked = listOf(
+            "bookings" to "b1", "managerSiteBookings" to "m1", "bookings" to "rejected", "elsewhere" to "x", "bookings" to "undated", "bookings" to "nobody", "bookings" to "b2",
+        ).map { (collection, id) -> ExistingCandidate(collection, id, JsonObject(mapOf("fp" to JsonPrimitive(id))), mayDelete = id == "b2") }
+        val engine = CannedEngine(rules)
+        val read = saver(engine).first.existingEach(asked, "Europe/London")!!.map { it.value }
+        assertEquals(listOf("p-b1", "u-m1", null, null, null, null, "p-b2"), read.map { it?.personId })
+        assertEquals(listOf("job", "place", "job"), read.mapNotNull { it?.locationId })
+        assertEquals(listOf("2026-12-14"), read.mapNotNull { it?.dayKey }.distinct())
+        assertEquals(listOf(false, false, true), read.mapNotNull { it?.mayDelete })
+        assertEquals("the labour ones, the manager's and the days", listOf(5, 1, 4), engine.trips.map { it.size })
+        assertEquals("as one by itself", asked.map { saver(CannedEngine(rules)).first.existing(it.collection, it.id, it.stored, it.mayDelete, "Europe/London")!!.value }, read)
+        for (function in rules.keys) {
+            var nth = 0
+            assertNull(function, saver(CannedEngine(rules) { f, _ -> f == function && ++nth == 1 }).first.existingEach(asked, "Europe/London"))
+        }
+    }
+
     @Test fun noFilingAnswerKeepsTheChosenIdAsIos() = runTest {
         // iOS `BookingPersonFiling.forCreate`: no answer (or an empty one) leaves the booking as chosen.
         val (saver, _) = saver(engine("bookingPersonIdForWrite" to { _ -> JsonPrimitive("") }, "bookingCreateDocument" to { a ->

@@ -53,7 +53,7 @@ import us.projectplanner.android.rulebook.bookingDeleteFingerprint
 import us.projectplanner.android.rulebook.ReplaceSignedQuestion
 import us.projectplanner.android.rulebook.bookingReplaceSignedTimesheetQuestion
 import us.projectplanner.android.rulebook.bookingJobId
-import us.projectplanner.android.rulebook.bookingPersonIdForWrite
+import us.projectplanner.android.rulebook.bookingPersonIdsForWrite
 import us.projectplanner.android.rulebook.bookingRefusalWords
 import us.projectplanner.android.rulebook.bookingReplaceWrites
 import us.projectplanner.android.rulebook.bookingSaveOutcome
@@ -62,7 +62,7 @@ import us.projectplanner.android.rulebook.bookingTombstonePath
 import us.projectplanner.android.rulebook.bookingWriteTimings
 import us.projectplanner.android.rulebook.bookingWriteWaitSeconds
 import us.projectplanner.android.rulebook.canWriteBooking
-import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.dayKeysInOrganizationZone
 import us.projectplanner.android.rulebook.isSameBookingRequest
 import us.projectplanner.android.rulebook.isStaffAccount
 import us.projectplanner.android.rulebook.managerSiteBookingCreateDocument
@@ -72,8 +72,7 @@ import us.projectplanner.android.rulebook.offlineReplaceRefusalDecision
 import us.projectplanner.android.rulebook.onlineReplaceDecision
 import us.projectplanner.android.rulebook.onlineReplaceFailureMessage
 import us.projectplanner.android.rulebook.organizationDayStartMs
-import us.projectplanner.android.rulebook.parseBookings
-import us.projectplanner.android.rulebook.parseManagerSiteBookings
+import us.projectplanner.android.rulebook.parseBookingsInPlace
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.rulebook.writeTimedOutMessage
@@ -387,6 +386,10 @@ interface BookingSaving {
     /** A stored booking as the plan reads it. Null: no answer; a null value: the reader rejects it. */
     suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>?
 
+    /** [existing] for each of [bookings], in order. Null when any had no answer: never a list with a gap. */
+    suspend fun existingEach(bookings: List<ExistingCandidate>, timeZone: String): List<Answered<BookingSaveExisting>>? =
+        bookings.map { existing(it.collection, it.id, it.stored, it.mayDelete, timeZone) ?: return null }
+
     /**
      * Ends when the saves already on their way have written every booking of theirs. A page asks it before it reads the
      * stored bookings it saves on: what an earlier save has still to write is not among them yet, and would be booked twice.
@@ -576,22 +579,30 @@ class BookingSaver(
      * (the screen then says "Couldn't load the rules — try again"); a null value when the reader rejects the document
      * (it is not a booking the plan can read, so it is left out, as every list leaves it out).
      */
-    override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? {
-        val docs = listOf(StoredDocument(id, stored))
-        val rejected = Answered<BookingSaveExisting>(null)
-        val row = when (collection) {
-            BookingCollection.LABOUR -> engine.parseBookings(docs, timeZone)
-            BookingCollection.MANAGER_SCHEDULE -> engine.parseManagerSiteBookings(docs, timeZone)
-            else -> return rejected
-        }?.let { it.firstOrNull() ?: return rejected } ?: return null
-        val dateMs = row.number("dateMs")?.toLong() ?: return rejected
-        val dayKey = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(dateMs), timeZone) ?: return null
-        val labour = collection == BookingCollection.LABOUR
-        val personId = row.text(if (labour) "operativeId" else "userId") ?: return rejected
-        return Answered(BookingSaveExisting(
-            id = id,
-            collection = collection,
-            personId = personId,
+    override suspend fun existing(collection: String, id: String, stored: JsonObject, mayDelete: Boolean, timeZone: String): Answered<BookingSaveExisting>? =
+        existingEach(listOf(ExistingCandidate(collection, id, stored, mayDelete)), timeZone)?.single()
+
+    /** Every booking read and given its organisation day in one trip each, not one booking at a time (known issue #1720). */
+    override suspend fun existingEach(bookings: List<ExistingCandidate>, timeZone: String): List<Answered<BookingSaveExisting>>? {
+        val rows = HashMap<Int, JsonObject>()
+        for (collection in listOf(BookingCollection.LABOUR, BookingCollection.MANAGER_SCHEDULE)) {
+            val asked = bookings.indices.filter { bookings[it].collection == collection }
+            val read = engine.parseBookingsInPlace(asked.map { StoredDocument(bookings[it].id, bookings[it].stored) }, manager = collection == BookingCollection.MANAGER_SCHEDULE, timeZone) ?: return null
+            asked.forEachIndexed { n, at -> read[n]?.let { rows[at] = it } }
+        }
+        val dated = rows.keys.sorted().mapNotNull { at -> rows.getValue(at).number("dateMs")?.let { at to it.toLong() } }
+        val days = engine.dayKeysInOrganizationZone(dated.map { (_, ms) -> DailyOverviewInput.iso(ms) }, timeZone) ?: return null
+        val dayOf = dated.map { it.first }.zip(days).toMap()
+        return bookings.mapIndexed { at, booking -> Answered(dayOf[at]?.let { existingOf(booking, rows.getValue(at), it) }) }
+    }
+
+    /** [booking] as the plan takes it, from the reader's [row] and its [dayKey]. Null (left out): it is nobody's. */
+    private fun existingOf(booking: ExistingCandidate, row: JsonObject, dayKey: String): BookingSaveExisting? {
+        val labour = booking.collection == BookingCollection.LABOUR
+        return BookingSaveExisting(
+            id = booking.id,
+            collection = booking.collection,
+            personId = row.text(if (labour) "operativeId" else "userId") ?: return null,
             dayKey = dayKey,
             timeSlot = row.text("timeSlot"),
             workStartTime = row.text("workStartTime"),
@@ -601,10 +612,10 @@ class BookingSaver(
             locationType = row.text("locationType"),
             locationId = row.text(if (labour) "projectId" else "locationId"),
             customLocationName = row.text("customLocationName"),
-            mayDelete = mayDelete,
-            stored = stored,
+            mayDelete = booking.mayDelete,
+            stored = booking.stored,
             otMultiplierOverride = row.number("otMultiplierOverride"),
-        ))
+        )
     }
 
     /** Saves what [read] answers for [session] (see the class comment), once the saves before it have ended. */
@@ -669,9 +680,10 @@ class BookingSaver(
         val createdAtMs = now()
         val documents = LinkedHashMap<String, Built>()
         val ordered = plan.createRequestIds + plan.replace.sortedBy { byId[it.requestId]?.dayKey.orEmpty() }.map { it.requestId }
+        val filed = filedPersonIds(ordered.mapNotNull { byId[it] }, input.personContext)
         for (requestId in ordered) {
             val request = byId[requestId] ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
-            documents[requestId] = when (val built = build(session, request, plan, createdAtMs, input.personContext, words)) {
+            documents[requestId] = when (val built = build(session, request, plan, createdAtMs, filed.getValue(requestId), words)) {
                 is Build.Ready -> built.built
                 Build.NoAnswer -> return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
                 is Build.Refused -> Built(request, null, built.message)
@@ -758,13 +770,16 @@ class BookingSaver(
     private class SaveRun(val wait: WaitBudget, val ackSeconds: Double, val words: BookingRefusalWords, val tellLate: (Built) -> Unit)
 
     /**
-     * The id a labour booking is filed under (RULEBOOK 1.101.0 §11, iOS `BookingPersonFiling.forCreate`):
-     * `bookingPersonIdForWrite` with the screen's [context]; the request's own id when there is no context or no
-     * answer, as iOS. A manager schedule booking keeps its user id.
+     * The id each of [requests] is filed under, by its request id (RULEBOOK 1.101.0 §11, iOS `BookingPersonFiling.forCreate`): a labour booking's is
+     * `bookingPersonIdForWrite` with the screen's [context], every person asked about once and all together; the request's own id when there is no
+     * context or no answer, as iOS. A manager schedule booking keeps its user id.
      */
-    private suspend fun filedPersonId(request: BookingSaveRequest, context: JsonObject?): String {
-        if (request.collection != BookingCollection.LABOUR || context == null || request.personId.isBlank()) return request.personId
-        return engine.bookingPersonIdForWrite(context, request.personId)?.trim()?.takeIf { it.isNotEmpty() } ?: request.personId
+    private suspend fun filedPersonIds(requests: List<BookingSaveRequest>, context: JsonObject?): Map<String, String> {
+        val asked = if (context == null) emptyList() else requests.filter { it.collection == BookingCollection.LABOUR && it.personId.isNotBlank() }.map { it.personId }.distinct()
+        val filed = if (context == null) emptyMap() else asked.zip(engine.bookingPersonIdsForWrite(context, asked)).toMap()
+        return requests.associate { request ->
+            request.requestId to (filed[request.personId].takeIf { request.collection == BookingCollection.LABOUR }?.trim()?.takeIf { it.isNotEmpty() } ?: request.personId)
+        }
     }
 
     private suspend fun build(
@@ -772,12 +787,11 @@ class BookingSaver(
         request: BookingSaveRequest,
         plan: BookingSavePlan,
         createdAtMs: Long,
-        personContext: JsonObject?,
+        personId: String,
         words: BookingRefusalWords,
     ): Build {
         // `BOOKING_PERSON_UNRESOLVED_MESSAGE` (iOS `BookingPersonResolution.refusal`): no person to file it under,
         // nothing written or queued.
-        val personId = filedPersonId(request, personContext)
         if (personId.isBlank()) return Build.Refused(words.personUnresolved)
         val dateMs = engine.organizationDayStartMs(request.dayKey, session.timeZone) ?: return Build.NoAnswer
         val id = newId()

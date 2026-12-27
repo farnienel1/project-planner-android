@@ -8,10 +8,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.isClashApproved
-import us.projectplanner.android.rulebook.isClashGroupApproved
-import us.projectplanner.android.rulebook.isWarningActive
-import us.projectplanner.android.rulebook.isWarningRowInScope
+import us.projectplanner.android.rulebook.clashesApproved
+import us.projectplanner.android.rulebook.clashGroupsApproved
+import us.projectplanner.android.rulebook.isWarningActiveEach
+import us.projectplanner.android.rulebook.isWarningRowInScopeEach
 import us.projectplanner.android.rulebook.managerClashCards
 import us.projectplanner.android.rulebook.operativeClashCards
 import us.projectplanner.android.rulebook.rosterPeople
@@ -75,38 +75,42 @@ internal class ClashWarningRows(private val engine: RulebookEngine, private val 
         val labourById = labour.associateBy { it.text("id") }
         val managerById = managerBookings.associateBy { it.text("id") }
 
-        suspend fun inScope(jobIds: List<JsonElement>, personIds: List<String>): Boolean? =
-            engine.isWarningRowInScope(scope, JsonObject(mapOf("jobIds" to JsonArray(jobIds), "personIds" to JsonArray(personIds.map(::JsonPrimitive)))))
+        fun scopeRow(jobIds: List<JsonElement>, personIds: List<String>) =
+            JsonObject(mapOf("jobIds" to JsonArray(jobIds), "personIds" to JsonArray(personIds.map(::JsonPrimitive))))
+
+        // Each question is asked for a whole family at once: the scope and the approvals are long lists every one of them carries (known issue #1761).
+        suspend fun inScope(found: List<Found>): List<Found>? =
+            engine.isWarningRowInScopeEach(scope, found.map { it.scopeRow })?.let { mine -> found.filterIndexed { at, _ -> mine[at] } }
 
         suspend fun operativeFamily(): Family? {
             val rows = engine.operativeClashCards(input) ?: return null
             // What hides a clash without approving it: every key resolved, approved or dismissed.
             val hiding = JsonObject(mapOf("resolvedKeys" to (decisions["resolvedKeys"] ?: JsonArray(emptyList())), "acceptedClashes" to (decisions["acceptedClashes"] ?: JsonArray(emptyList()))))
-            val active = ArrayList<ClashCard>()
-            val approved = ArrayList<ClashCard>()
+            val found = ArrayList<Found>()
             for (row in rows) {
                 val group = row["group"] as? JsonObject ?: return null
                 val dayKey = group.text("dayKey") ?: return null
                 if (dayKey !in scanDays) continue
                 val bookings = group.items().mapNotNull { labourById[it.text("bookingId")] }
                 val jobIds = bookings.map { b -> (jobIdOf(b, "bookings") ?: return null).value?.let(::JsonPrimitive) ?: JsonNull }
-                if (!(inScope(jobIds, listOfNotNull(group.text("personKey")) + bookings.mapNotNull { it.text("operativeId") }) ?: return null)) continue
+                found += Found(row, group, dayKey, scopeRow(jobIds, listOfNotNull(group.text("personKey")) + bookings.mapNotNull { it.text("operativeId") }))
+            }
+            val mine = inScope(found) ?: return null
+            val cards = mine.map { (row, group, dayKey) ->
                 val pairs = (group["pairs"] as? JsonArray)?.map { pair ->
                     pair as? JsonObject ?: return null
                     ClashPair(pair.text("bookingAId") ?: return null, pair.text("bookingBId") ?: return null, pair.text("clashResolutionKey")?.takeIf { it.isNotEmpty() })
                 } ?: return null
-                val card = card("operative", row, group, dayKey, pairs, ownKey = null) ?: return null
-                val isApproved = engine.isClashGroupApproved(group, decisions) ?: return null
-                val hidden = engine.isClashGroupApproved(group, hiding) ?: return null
-                if (isApproved) approved += card else if (!hidden) active += card
+                card("operative", row, group, dayKey, pairs, ownKey = null) ?: return null
             }
-            return Family(active, approved)
+            val approved = engine.clashGroupsApproved(mine.map { it.group }, decisions) ?: return null
+            val hidden = engine.clashGroupsApproved(mine.map { it.group }, hiding) ?: return null
+            return Family(cards.filterIndexed { at, _ -> !approved[at] && !hidden[at] }, cards.filterIndexed { at, _ -> approved[at] })
         }
 
         suspend fun managerFamily(): Family? {
             val rows = engine.managerClashCards(JsonObject(input + ("managerBookings" to JsonArray(managerBookings)))) ?: return null
-            val active = ArrayList<ClashCard>()
-            val approved = ArrayList<ClashCard>()
+            val found = ArrayList<Found>()
             for (row in rows) {
                 val group = row["group"] as? JsonObject ?: return null
                 val dayKey = group.text("dayKey") ?: return null
@@ -116,18 +120,23 @@ internal class ClashWarningRows(private val engine: RulebookEngine, private val 
                     val booking = (if (manager) managerById else labourById)[item.text("bookingId")] ?: return@mapNotNull null
                     (jobIdOf(booking, if (manager) "managerSiteBookings" else "bookings") ?: return null).value?.let(::JsonPrimitive)
                 }
-                if (!(inScope(jobIds, listOf(group.text("userId").orEmpty())) ?: return null)) continue
-                val pair = ClashPair(group.text("bookingAId") ?: return null, group.text("bookingBId") ?: return null, null)
-                val card = card("manager", row, group, dayKey, listOf(pair), ownKey = group.text("resolutionKey")) ?: return null
-                val isApproved = engine.isClashApproved(group, decisions) ?: return null
-                val isActive = engine.isWarningActive(group, decisions) ?: return null
-                if (isApproved) approved += card else if (isActive) active += card
+                found += Found(row, group, dayKey, scopeRow(jobIds, listOf(group.text("userId").orEmpty())))
             }
-            return Family(active, approved)
+            val mine = inScope(found) ?: return null
+            val cards = mine.map { (row, group, dayKey) ->
+                val pair = ClashPair(group.text("bookingAId") ?: return null, group.text("bookingBId") ?: return null, null)
+                card("manager", row, group, dayKey, listOf(pair), ownKey = group.text("resolutionKey")) ?: return null
+            }
+            val approved = engine.clashesApproved(mine.map { it.group }, decisions) ?: return null
+            val active = engine.isWarningActiveEach(mine.map { it.group }, decisions) ?: return null
+            return Family(cards.filterIndexed { at, _ -> !approved[at] && active[at] }, cards.filterIndexed { at, _ -> approved[at] })
         }
 
         return Families(operativeFamily(), managerFamily())
     }
+
+    /** A row of a scanned day, and what `isWarningRowInScope` is asked about it. */
+    private data class Found(val row: JsonObject, val group: JsonObject, val dayKey: String, val scopeRow: JsonObject)
 
     /** The rulebook's row as the page's card. Null when a word, its key or its Dismiss is missing. */
     private fun card(kind: String, row: JsonObject, group: JsonObject, dayKey: String, pairs: List<ClashPair>, ownKey: String?): ClashCard? {

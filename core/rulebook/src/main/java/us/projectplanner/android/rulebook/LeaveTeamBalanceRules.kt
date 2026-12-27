@@ -21,7 +21,7 @@ private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { 
 suspend fun RulebookEngine.canViewAnnualLeaveAdjustmentsEach(viewer: JsonObject, subjects: List<JsonObject>, roster: List<JsonObject>): List<Boolean>? {
     if (subjects.isEmpty()) return emptyList()
     val rosterJson = JsonArray(roster)
-    return batchInTrips(subjects.map { RuleCall("canViewAnnualLeaveAdjustments", args(viewer, it, rosterJson)) }, tripSizeCarrying(viewer, rosterJson))
+    return batchInTrips(subjects.map { RuleCall("canViewAnnualLeaveAdjustments", args(viewer, it, rosterJson)) }, TripSize.carrying(viewer, rosterJson))
         .map { (it.valueOrNull() as? JsonPrimitive)?.takeUnless { v -> v.isString }?.booleanOrNull ?: return null }
 }
 
@@ -37,7 +37,7 @@ suspend fun RulebookEngine.personPayProfileIdsEach(people: List<JsonObject>): Li
 suspend fun RulebookEngine.leaveOperativeRowIdsForAccounts(accounts: List<JsonObject>, operatives: List<JsonObject>): List<String?>? {
     if (accounts.isEmpty()) return emptyList()
     val rows = JsonArray(operatives)
-    return batchInTrips(accounts.map { RuleCall("leaveOperativeRowIdForAccount", args(JsonObject(mapOf("account" to it, "operatives" to rows)))) }, tripSizeCarrying(rows))
+    return batchInTrips(accounts.map { RuleCall("leaveOperativeRowIdForAccount", args(JsonObject(mapOf("account" to it, "operatives" to rows)))) }, TripSize.carrying(rows))
         .map { answer ->
             when (val value = answer.valueOrNull()) {
                 null -> return null

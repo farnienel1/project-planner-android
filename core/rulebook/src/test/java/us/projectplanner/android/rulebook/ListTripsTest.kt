@@ -1,8 +1,10 @@
 package us.projectplanner.android.rulebook
 
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -13,6 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.Executors
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Known issue #125: the list wrappers that sent a whole list in one engine trip now go through [batchInTrips], in trips
@@ -99,6 +103,151 @@ class ListTripsTest {
         }
         assertEquals("five are exactly the most a trip carries", listOf(5, 5, 1), split(own = 1_000))
         assertEquals("one character more, and a trip holds four", listOf(4, 4, 3), split(own = 1_001))
+    }
+
+    /** An engine with a thread of its own to measure on, as the real one has. */
+    private class Measuring(override val measuresOn: CoroutineContext, private val engine: TripEngine) : RulebookEngine by engine
+
+    /** A list that remembers which threads went through it. */
+    private class Threads(private val rows: List<JsonElement>) : List<JsonElement> by rows {
+        val names = mutableListOf<String>()
+        override fun iterator(): Iterator<JsonElement> {
+            names += Thread.currentThread().name.substringBefore(" @")
+            return rows.iterator()
+        }
+    }
+
+    /**
+     * Known issue #1761 (3). Failed before: a page that asks from the main thread had the whole roster written out there to size the trips, and gone
+     * through once more to fill them.
+     */
+    @Test fun aLongListIsMeasuredOffThePagesThread() {
+        val roster = (0 until 300).map { obj("id" to "u$it", "email" to "person$it@example.test") }
+        val here = TripEngine { c -> JsonArray(listOf(text(firstId(c)))) }
+        val sets = runBlocking { here.personIdSets(roster, roster) }
+        Executors.newSingleThreadExecutor { Thread(it, "measuring") }.asCoroutineDispatcher().use { measuring ->
+            val there = TripEngine { c -> JsonArray(listOf(text(firstId(c)))) }
+            assertEquals("the same answers", sets, runBlocking { Measuring(measuring, there).personIdSets(roster, roster) })
+            assertEquals("in the same trips", here.trips.map { it.size }, there.trips.map { it.size })
+            val rows = Threads(roster)
+            val all = JsonArray(rows)
+            runBlocking { Measuring(measuring, there).batchInTrips(roster.map { RuleCall("f", JsonArray(listOf(it, all))) }, TripSize.carrying(all)) }
+            // Once to write it out for the trip's size and once for the most a trip may carry.
+            assertEquals(listOf("measuring", "measuring"), rows.names)
+        }
+    }
+
+    /** A rule that takes one object has the shared list as a field of it. Failed before: it was gone through once for each question. */
+    @Test fun aSharedFieldIsMeasuredOnceToo() = runBlocking<Unit> {
+        val staff = Walked(people(100))
+        val all = JsonArray(staff)
+        val engine = TripEngine { JsonNull }
+        val calls = (0 until 60).map { RuleCall("f", JsonArray(listOf(JsonObject(mapOf("record" to obj("id" to "h$it"), "staff" to all))))) }
+        engine.batchInTrips(calls, perTrip = 9)
+        assertEquals("once for all sixty", 1, staff.walks)
+        assertEquals(listOf(9, 9, 9, 9, 9, 9, 6), engine.trips.map { it.size })
+        // It still counts in every question: five of them are the most a trip carries, as when each was measured by itself.
+        suspend fun split(own: Int): List<Int> {
+            val shared = JsonArray(listOf(text("x".repeat(398_993))))
+            val counted = TripEngine { JsonNull }
+            // Each question: the object's 2, "s" and "o" with 5 each, the shared 398,998, its own text and 3, and the arguments' 2.
+            counted.batchInTrips((0 until 11).map { RuleCall("f", JsonArray(listOf(JsonObject(mapOf("s" to shared, "o" to text("y".repeat(own))))))) })
+            return counted.trips.map { it.size }
+        }
+        val most = 400_000 - 2 - 5 - 398_998 - 5 - 3 - 2
+        assertEquals(listOf(5, 5, 1), split(most))
+        assertEquals(listOf(4, 4, 3), split(most + 1))
+    }
+
+    /** The timesheet list's trips are sized by its longest input, and the operatives every input carries are gone through once for that. */
+    @Test fun theLongestInputSizesTheTripsWithTheListsMeasuredOnce() = runBlocking<Unit> {
+        val staff = Walked(people(2_000))
+        val all = JsonArray(staff)
+        val inputs = (0 until 60).map { JsonObject(mapOf("person" to obj("id" to "u$it", "name" to "n".repeat(it)), "operatives" to all)) }
+        val sizes = tripSizeCarrying(inputs.maxOf { it.toString().length })
+        assertTrue("several trips", sizes < 60)
+        staff.walks = 0
+        val engine = TripEngine { JsonObject(emptyMap()) }
+        engine.timesheetPayrollLinesEach(inputs)
+        assertEquals("once for the size and once to fill the trips", 2, staff.walks)
+        assertEquals("as when each was written out", inputs.chunked(sizes).map { it.size }, engine.trips.map { it.size })
+    }
+
+    @Test fun aLengthIsThatOfTheTextWithoutWritingIt() {
+        val odd = """{"a \"key\"":"line\nbreak \t \\ é 漢 \u0001","none":null,"n":[1,-2.50,1e9,true,"",[],{}],"o":{"x":{"y":[{}]}},"":"€"}"""
+        for (json in listOf(odd, "[]", "{}", "null", "\"\"", "[[1],2]", "0.10")) {
+            val element = Json.parseToJsonElement(json)
+            assertEquals(json, element.toString().length, element.jsonLength())
+        }
+    }
+
+    // MARK: - One trip for what was asked one at a time (known issues #1720 and #1761)
+
+    /** Each asks what the one-by-one wrapper asks, in trips, and gives the answers in the list's order. */
+    @Test fun manyQuestionsInTripsAreTheSingleOnes() = runBlocking<Unit> {
+        val many = people(251)
+        val shared = obj("shared" to "yes")
+        fun echo(c: RuleCall): JsonElement = text(c.toString())
+        fun yes(c: RuleCall): JsonElement = JsonPrimitive(c.toString().hashCode() % 2 == 0)
+        suspend fun <T> same(answer: (RuleCall) -> JsonElement, one: suspend RulebookEngine.(JsonObject) -> T, each: suspend RulebookEngine.(List<JsonObject>) -> List<T>?) {
+            val single = TripEngine(answer = answer)
+            val expected = many.map { single.one(it) }
+            val engine = TripEngine(answer = answer)
+            assertEquals(expected, engine.each(many))
+            assertEquals("the same questions", single.trips.flatten(), engine.trips.flatten())
+            assertEquals(listOf(250, 1), engine.trips.map { it.size })
+            val none = TripEngine(answer = answer)
+            assertEquals("nothing to ask", emptyList<T>(), none.each(emptyList()))
+            assertEquals(0, none.trips.size)
+        }
+        same(::echo, { bookingJobId(it) }) { bookingJobIdEach(it) }
+        same(::echo, { projectLocalityText(it) }) { projectLocalityTexts(it) }
+        same(::echo, { bookingPersonIdForWrite(shared, it.toString()) }) { list -> bookingPersonIdsForWrite(shared, list.map { it.toString() }) }
+        same({ c -> JsonArray(listOf(echo(c))) }, { overtimePersonIds(it, listOf(shared), many.take(1)) }) { overtimePersonIdsEach(it, listOf(shared), many.take(1)) }
+        same(::yes, { isClashGroupApproved(it, shared) }) { clashGroupsApproved(it, shared) }
+        same(::yes, { isClashApproved(it, shared) }) { clashesApproved(it, shared) }
+        same(::yes, { canDeleteBooking(shared, it, it.takeIf { row -> row.text("id") != "u3" }, listOf(shared)) }) { list ->
+            canDeleteBookings(shared, list.map { it to it.takeIf { row -> row.text("id") != "u3" } }, listOf(shared))
+        }
+    }
+
+    /** One question of many without an answer: no list where a wrong figure or a wrong button would follow, a gap where the page goes on without that one. */
+    @Test fun oneMissingAnswerOfMany() = runBlocking<Unit> {
+        val many = people(251)
+        val shared = obj("shared" to "yes")
+        for (at in listOf(0, 250)) {
+            val yes = { TripEngine(failAt = at) { JsonPrimitive(true) } }
+            val words = { TripEngine(failAt = at) { text("w") } }
+            assertNull(yes().clashGroupsApproved(many, shared))
+            assertNull(yes().clashesApproved(many, shared))
+            assertNull(yes().canDeleteBookings(shared, many.map { it to null }, emptyList()))
+            assertNull(TripEngine(failAt = at) { JsonArray(listOf(text("a"))) }.overtimePersonIdsEach(many, many, emptyList()))
+            assertNull(words().bookingJobIds(many))
+            assertEquals(List(251) { if (it == at) null else Maybe("w") }, words().bookingJobIdEach(many))
+            assertEquals(List(251) { if (it == at) null else "w" }, words().projectLocalityTexts(many))
+            assertEquals(List(251) { if (it == at) null else "w" }, words().bookingPersonIdsForWrite(shared, many.map { "x" }))
+        }
+        assertNull("not a yes or no", TripEngine { text("true") }.clashGroupsApproved(many, shared))
+        assertEquals("a booking on no job is an answer", listOf(Maybe(null)), TripEngine { JsonNull }.bookingJobIdEach(many.take(1)))
+    }
+
+    /** Every booking has its place: one the reader leaves out is null there, and one without an answer is no list, as [parseBookings]. */
+    @Test fun bookingsAreReadInTheirPlaces() = runBlocking<Unit> {
+        val documents = (0 until 251).map { StoredDocument("b$it", obj("n" to "$it")) }
+        val read = { c: RuleCall ->
+            val id = (c.args[0] as JsonPrimitive).content
+            if (id == "b7") JsonNull else JsonObject(mapOf("ok" to JsonPrimitive(id != "b3"), "booking" to obj("id" to id)))
+        }
+        for (manager in listOf(false, true)) {
+            val single = TripEngine(answer = read)
+            val listed = (if (manager) single.parseManagerSiteBookings(documents, "Europe/London") else single.parseBookings(documents, "Europe/London"))!!
+            val engine = TripEngine(answer = read)
+            val placed = engine.parseBookingsInPlace(documents, manager, "Europe/London")!!
+            assertEquals(List(251) { if (it == 3 || it == 7) null else obj("id" to "b$it") }, placed)
+            assertEquals(listed, placed.filterNotNull())
+            assertEquals("the same questions", single.trips, engine.trips)
+            assertNull(TripEngine(failAt = 250, answer = read).parseBookingsInPlace(documents, manager, "Europe/London"))
+        }
     }
 
     /** A trip with fewer answers than calls is no answer for each of its calls, never answers read against the wrong calls. */

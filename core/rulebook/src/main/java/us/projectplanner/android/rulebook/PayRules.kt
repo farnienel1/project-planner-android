@@ -36,7 +36,7 @@ private fun options(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(
  * One answer per row, in order, in trips of [perTrip] ([batchInTrips]; [READ_EACH_PER_TRIP] unless every row carries a
  * large shared argument, [tripSizeCarrying]). Null when any row had no answer, or the answers do not match the rows.
  */
-private suspend fun RulebookEngine.each(function: String, rows: List<JsonArray>, perTrip: Int = READ_EACH_PER_TRIP): List<JsonElement>? {
+private suspend fun RulebookEngine.each(function: String, rows: List<JsonArray>, perTrip: TripSize = TripSize.MOST): List<JsonElement>? {
     if (rows.isEmpty()) return emptyList()
     val answers = batchInTrips(rows.map { RuleCall(function, it) }, perTrip)
     if (answers.size != rows.size) return null
@@ -59,7 +59,7 @@ suspend fun RulebookEngine.timesheetSelfSignedAll(users: List<JsonObject>): List
  */
 suspend fun RulebookEngine.personIdSets(people: List<JsonObject>, roster: List<JsonObject>): List<List<String>>? {
     val all = JsonArray(roster)
-    return each("personIdSet", people.map { args(it, all) }, tripSizeCarrying(all))?.map { it.textList() ?: return null }
+    return each("personIdSet", people.map { args(it, all) }, TripSize.carrying(all))?.map { it.textList() ?: return null }
 }
 
 /**
@@ -68,7 +68,7 @@ suspend fun RulebookEngine.personIdSets(people: List<JsonObject>, roster: List<J
  */
 suspend fun RulebookEngine.lineManagerLabels(people: List<JsonObject>, roster: List<JsonObject>): List<String>? {
     val all = JsonArray(roster)
-    return each("lineManagerSummary", people.map { args(it, all) }, tripSizeCarrying(all))?.map { ((it as? JsonObject)?.get("label")).textValue() ?: return null }
+    return each("lineManagerSummary", people.map { args(it, all) }, TripSize.carrying(all))?.map { ((it as? JsonObject)?.get("label")).textValue() ?: return null }
 }
 
 /** `seesEveryUserTimesheet(role)`: admins see every person's timesheet, managers their reports. */
@@ -299,6 +299,16 @@ suspend fun RulebookEngine.overtimePersonIds(person: JsonObject, roster: List<Js
     call("overtimePersonIds", args(options("person" to person, "roster" to JsonArray(roster), "operatives" to JsonArray(operatives))))
         .valueOrNull().textList()
 
+/**
+ * [overtimePersonIds] for each of [people], in order. Every call carries the whole [roster] and [operatives], so as many go per trip as
+ * [tripSizeCarrying] allows. Null when any had no answer.
+ */
+suspend fun RulebookEngine.overtimePersonIdsEach(people: List<JsonObject>, roster: List<JsonObject>, operatives: List<JsonObject>): List<List<String>>? {
+    val lists = arrayOf("roster" to JsonArray(roster), "operatives" to JsonArray(operatives))
+    return each("overtimePersonIds", people.map { args(options("person" to it, *lists)) }, TripSize.carrying(*lists.map { it.second }.toTypedArray()))
+        ?.map { it.textList() ?: return null }
+}
+
 /** `payeOvertimeLines({ personIds, bookings, organization, timeZone, range, reviews, requests, names, jobs })`. */
 suspend fun RulebookEngine.payeOvertimeLines(input: JsonObject): List<JsonObject>? =
     call("payeOvertimeLines", args(input)).valueOrNull().objects()
@@ -368,7 +378,7 @@ suspend fun RulebookEngine.payeClaimListRows(items: List<JsonObject>, currency: 
 /** `payeClaimReviewState(item, reviews).label` for every item ("Needs review", "Approved", "Rejected"). */
 suspend fun RulebookEngine.payeClaimReviewLabels(items: List<JsonObject>, reviews: List<JsonObject>): List<JsonObject>? {
     val all = JsonArray(reviews)
-    return each("payeClaimReviewState", items.map { args(it, all) }, tripSizeCarrying(all))?.map { it as? JsonObject ?: return null }
+    return each("payeClaimReviewState", items.map { args(it, all) }, TripSize.carrying(all))?.map { it as? JsonObject ?: return null }
 }
 
 /** `payeClaimsTotal(items)`: the sum, to the penny. */

@@ -262,8 +262,15 @@ suspend fun RulebookEngine.bookingWriteTimings(): BookingWriteTimings? {
  * (Rulebook+BookingPersonId.swift), used by `BookingPersonFiling.forCreate`.
  */
 suspend fun RulebookEngine.bookingPersonIdForWrite(context: JsonObject, candidateId: String): String? =
-    (call("bookingPersonIdForWrite", args(JsonObject(context + ("candidateId" to JsonPrimitive(candidateId))))).valueOrNull() as? JsonPrimitive)
-        ?.takeIf { it.isString }?.content
+    call("bookingPersonIdForWrite", args(JsonObject(context + ("candidateId" to JsonPrimitive(candidateId))))).valueOrNull().asText()
+
+/**
+ * [bookingPersonIdForWrite] of each of [candidateIds], in order: null for one that had no answer, the others keep theirs. Every call carries
+ * [context] (the whole roster), so as many go per trip as [tripSizeCarrying] allows.
+ */
+suspend fun RulebookEngine.bookingPersonIdsForWrite(context: JsonObject, candidateIds: List<String>): List<String?> =
+    batchInTrips(candidateIds.map { RuleCall("bookingPersonIdForWrite", args(JsonObject(context + ("candidateId" to JsonPrimitive(it))))) }, TripSize.carrying(context))
+        .map { it.valueOrNull().asText() }
 
 /**
  * `bookingWriteWaitSeconds({ full, elapsedSeconds, timedOut })` (1.124.0, web P37): how long the next wait of one

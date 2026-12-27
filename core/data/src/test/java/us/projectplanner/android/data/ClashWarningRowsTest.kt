@@ -53,8 +53,9 @@ class ClashWarningRowsTest {
         scope: String = "all",
         scanDays: Set<String> = setOf("2026-12-08", "2026-12-09", "2026-12-10"),
         answers: Map<String, (JsonArray) -> JsonElement> = this.answers,
+        engine: CannedEngine = CannedEngine(answers),
         jobIdOf: suspend (JsonObject, String) -> Maybe<String>? = { booking, collection -> Maybe(booking.text("projectId").takeIf { collection == "bookings" }) },
-    ) = ClashWarningRows(CannedEngine(answers), "Europe/London").rows(
+    ) = ClashWarningRows(engine, "Europe/London").rows(
         scanDays, JsonNull, rows("users"), rows("operatives"), rows("jobs"), rows("labour"), rows("managerBookings"),
         canned.getValue("scopes").jsonObject.getValue(scope).jsonObject, canned.getValue("decisions").jsonObject.getValue(decisions).jsonObject, jobIdOf,
     )
@@ -195,6 +196,37 @@ class ClashWarningRowsTest {
             assertNull(missing, none.manager)
         }
         assertNull(families(jobIdOf = { _, _ -> null }).operative)
+    }
+
+    /**
+     * Known issue #1761. Failed before: the scope and the approvals, two long lists, were sent once for each clash. A family asks each question
+     * once for all its clashes, and one clash without an answer is no family, as when each was asked about by itself.
+     */
+    @Test fun aFamilysClashesAreAskedAboutTogether() = runTest {
+        val engine = CannedEngine(answers)
+        families(engine = engine)
+        assertEquals(listOf(2, 2), engine.trips.filter { "isClashGroupApproved" in it }.map { it.size })
+        assertEquals("the two operatives' and the manager's", listOf(2, 1), engine.trips.filter { "isWarningRowInScope" in it }.map { it.size })
+        assertEquals(listOf(listOf("isClashApproved")), engine.trips.filter { "isClashApproved" in it })
+        assertEquals(listOf(listOf("isWarningActive")), engine.trips.filter { "isWarningActive" in it })
+        for (rule in listOf("isClashGroupApproved", "isWarningRowInScope")) {
+            var asked = 0
+            val second = families(engine = CannedEngine(answers) { function, _ -> function == rule && ++asked == 2 })
+            assertNull(rule, second.operative)
+            assertEquals("the other family stays", 1, second.manager!!.active.size)
+        }
+    }
+
+    /** The qualification, unverified and material rows: those resolved are asked about in one trip, and one without an answer is no list. */
+    @Test fun theOtherRowsAreAskedAboutTogether() = runTest {
+        val rows = List(4) { NoticeRow("k$it", NoticeRow.QUALIFICATION, "2026-12-0${it + 1}", "t$it", "m$it") }
+        val rule = mapOf("isWarningActive" to { a: JsonArray -> JsonPrimitive(a[0].jsonObject["resolutionKey"] !in a[1].jsonObject.getValue("resolvedKeys").jsonArray) })
+        val decisions = Json.parseToJsonElement("""{"resolvedKeys":["k1"]}""").jsonObject
+        val engine = CannedEngine(rule)
+        assertEquals(listOf("k0", "k2", "k3"), engine.notResolved(rows, decisions)!!.map { it.key })
+        assertEquals(listOf(4), engine.trips.map { it.size })
+        assertNull(CannedEngine(rule) { _, args -> args[0].jsonObject["resolutionKey"] == JsonPrimitive("k2") }.notResolved(rows, decisions))
+        assertEquals("nothing to ask", emptyList<NoticeRow>(), CannedEngine(emptyMap()).notResolved(emptyList(), decisions))
     }
 
     /** A card without its words, or without what its Dismiss writes, is no answer: never one with made-up words. */
