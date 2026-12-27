@@ -563,15 +563,17 @@ class PayeClaimEditorTest {
 
     @Test
     fun cancellingASaveMidUploadDeletesWhatItUploadedAndWritesNothing() = runTest {
-        val r = rig()
+        // All of it on the test's own clock. Waited for in real time, that clock could run on past the minute a file may stand still
+        // (`UPLOAD_STALL_MS`) before Cancel: the save had then ended by itself, and its deletes were left to the app's scope.
+        val r = rig(io = Dispatchers.Unconfined)
         r.store.hold = CompletableDeferred()
         val save = async { r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo(), photo()), obj(), emptyList(), "GBP") }
-        // The checks read the files on Dispatchers.IO: wait (in real time) for the second upload to be under way.
-        withContext(Dispatchers.Default) { withTimeout(5_000) { r.store.holding.await() } }
+        withTimeout(5_000) { r.store.holding.await() }
         // The first photo is in Storage; the second is still uploading when the person presses Cancel.
         assertEquals(1, r.store.puts.size)
         save.cancel()
         save.join()
+        assertTrue("Cancel ended it, not the wait for a file that stands still", save.isCancelled)
         // The first upload and the cancelled second one (its path was recorded before it started) are both deleted.
         assertEquals(r.store.puts + "organizations/org1/payeClaims/u1/u1_2.jpg", r.store.deletes)
         assertTrue(r.sink.written.isEmpty())
