@@ -383,9 +383,9 @@ class MaterialRequestSenderTest {
 
     /**
      * A server that answers each write by itself: [refuses] gives the code it refuses a write of these documents with, null when
-     * it takes it. Not [answering], it keeps every answer until [answerNow].
+     * it takes it. Not [answering], it keeps every answer until [answerNow]; the ones to a write of [slow] in any case.
      */
-    private class Server(private var answering: Boolean = true, private val refuses: (List<String>) -> String? = { null }) : WriteSink by FakeSink() {
+    private class Server(private var answering: Boolean = true, private val slow: String? = null, private val refuses: (List<String>) -> String? = { null }) : WriteSink by FakeSink() {
         /** The documents of each write handed over, in order, and of those the server took. */
         val handed = mutableListOf<List<String>>()
         val taken = mutableListOf<String>()
@@ -398,7 +398,7 @@ class MaterialRequestSenderTest {
                 if (code == null) taken += paths
                 onComplete(code?.let { Refusal(it) })
             }
-            if (answering) answer() else waiting += answer
+            if (answering && slow !in paths) answer() else waiting += answer
         }
 
         override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = write(listOf(path), onComplete)
@@ -504,6 +504,27 @@ class MaterialRequestSenderTest {
             testScheduler.runCurrent()
             assertEquals("$refused $code", listOf(record, line("m1"), line("m2")).filterNot { refused in it }, server.taken)
             assertEquals("$refused $code", List(told) { input() }, late)
+        }
+    }
+
+    /**
+     * One part of a send refused in time and another only after the wait: the page has said it beside "sent" by then. Failed before:
+     * the same was said over the app as well.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun whatThePageHasSaidIsNotSaidOverTheAppToo() = runTest {
+        for (slow in listOf(line("m2"), record)) {
+            var late = 0
+            val server = Server(slow = slow) { "permission-denied" }
+            val engine = engine(more = readsRefusals)
+            val s = MaterialRequestSender(
+                engine, FirestoreWriter(engine, server, PendingWrites(), waitMillis = 1_000), FakeTransport(sentAnswer), MutableStateFlow(true),
+                newId = { "r1" }, nowMs = { now }, lateRefused = { _, _ -> late++ }, later = CoroutineScope(coroutineContext),
+            )
+            assertEquals(slow, MaterialSendResult.Sent(2, 2, recorded = false), s.send(session, input()))
+            server.answerNow()
+            testScheduler.runCurrent()
+            assertEquals(slow, 0, late)
         }
     }
 

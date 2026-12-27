@@ -963,10 +963,11 @@ class OrgSettingsEditController(
                 if (st.logoChecking) return
                 val draft = st.company?.takeIf { it != b.company }
                 val logo = st.logo
+                val opened = opened<CompanyDraft>(page)
                 val generation = discards
                 launchSave(page) {
                     // iOS `CompanyDetailsEditView.save`: the details first, then the logo.
-                    val details = if (draft != null) detailsStep(s, b.companyDetails, draft, generation) else SettingsSave.NothingToSave
+                    val details = if (draft != null) detailsStep(s, b.companyDetails, draft, opened, generation) else SettingsSave.NothingToSave
                     if (logo == null) details else thenLogo(details) { fallback ->
                         if (draft != null) detailsSaved(generation)
                         logoStep(s, logo, generation, fallback)
@@ -993,10 +994,12 @@ class OrgSettingsEditController(
         }
     }
 
-    /** The details' save, which Discard can stop while the address is looked up: discarded then, it writes nothing. */
-    private suspend fun detailsStep(session: Session, saved: JsonObject, draft: CompanyDraft, generation: Int): SettingsSave {
+    /**
+     * The details' save, which Discard can stop while the address is looked up: discarded then, it writes nothing. [opened] is of the
+     * press, as [draft] is: read once the save has its turn, what a colleague saved meanwhile would count as changed here, and go back.
+     */
+    private suspend fun detailsStep(session: Session, saved: JsonObject, draft: CompanyDraft, opened: CompanyDraft?, generation: Int): SettingsSave {
         if (generation != discards) return SettingsSave.NothingToSave
-        val opened = opened<CompanyDraft>(OrgSettingsSave.Company)
         return coroutineScope {
             val job = async(start = CoroutineStart.LAZY) { saves.saveCompany(session, saved, draft, opened) { detailsJob = null } }
             detailsJob = job
