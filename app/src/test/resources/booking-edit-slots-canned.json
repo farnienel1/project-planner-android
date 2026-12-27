@@ -43,6 +43,8 @@
     "CUSTOM_HOURS|16:00|24:00|2026-12-09": {"chips":[{"value":"FULL DAY","label":"Full day"},{"value":"CUSTOM","label":"Custom hours"}],"selected":"CUSTOM","storedSlotKnown":true,"openedTimes":{"start":"16:00","end":"24:00"}}
   },
   "save": {
+    "bookings|FULL DAY|07:10|18:00|false|FULL DAY|07:15|18:00|false|false|07:10|18:00": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":true},
+    "bookings|FULL DAY|07:10|18:00|false|CUSTOM|07:15|18:00|false|false|07:10|18:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:15","workEndTime":"18:00","isBreakRemoved":false,"hoursChanged":true},
     "bookings|FULL DAY|-|-|false|FULL DAY|07:30|13:00|false|-|07:30|13:00": {"timeSlot": "FULL DAY", "workStartTime": null, "workEndTime": null, "isBreakRemoved": false, "hoursChanged": false},
     "bookings|CUSTOM_HOURS|09:10|17:20|false|FULL DAY|09:10|17:20|false|false|09:10|17:20": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":true},
     "bookings|CUSTOM_HOURS|09:10|17:20|false|FULL DAY|09:10|17:20|true|true|09:10|17:20": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":true,"hoursChanged":true},
@@ -193,6 +195,7 @@
     "16:00|23:45": {"hours":7.75,"text":"7.75h on site"}
   },
   "customFields": {
+    "07:15-18:00-false": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"07:15","workEndTime":"18:00","isBreakRemoved":false}},
     "18:00-22:00-false": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"18:00","workEndTime":"22:00","isBreakRemoved":false}},
     "18:00-22:00-true": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"18:00","workEndTime":"22:00","isBreakRemoved":true}},
     "18:00-23:00-false": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"18:00","workEndTime":"23:00","isBreakRemoved":false}},
@@ -214,6 +217,7 @@
     "15:00-24:00-false": {"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"15:00","workEndTime":"24:00","isBreakRemoved":false}}
   },
   "warn": {
+    "07:15-18:00-false": "You are booking custom hours that cover the unpaid lunch break. Turn off Unpaid break to make sure they are paid for this time.",
     "18:00-22:00-false": null,
     "18:00-22:00-true": null,
     "18:00-23:00-false": null,
@@ -240,6 +244,7 @@
     "FULL DAY|-|-|true|07:30|16:00|07:30|17:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":true,"hoursChanged":true}
   },
   "breakWarningHours": {
+    "CUSTOM|true|CUSTOM_HOURS|07:15|18:00|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:15","workEndTime":"18:00","isBreakRemoved":false},
     "CUSTOM|false|CUSTOM_HOURS|09:10|17:20|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"09:10","workEndTime":"17:20","isBreakRemoved":false},
     "CUSTOM|true|CUSTOM_HOURS|09:10|17:20|true": {"timeSlot":"CUSTOM_HOURS","workStartTime":"09:10","workEndTime":"17:20","isBreakRemoved":true},
     "CUSTOM|true|CUSTOM_HOURS|07:30|17:20|false": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:20","isBreakRemoved":false},

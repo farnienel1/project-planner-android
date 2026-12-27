@@ -10,10 +10,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -32,7 +35,11 @@ import us.projectplanner.android.ui.LargeFontWindows
 import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.dates.OrganizationDayPickerCard
+import us.projectplanner.android.ui.settings.ThemeChoice
 import us.projectplanner.android.ui.textOf
+import us.projectplanner.android.ui.theme.PPAppearance
+import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 import androidx.compose.material3.AlertDialog as MaterialAlertDialog
 
@@ -124,5 +131,49 @@ class AlertDialogContentTest {
         rule.runOnIdle { own = true }
         rule.waitForIdle()
         assertEquals(materials, looks())
+    }
+
+    private fun wordsColour(tag: String): Color {
+        val drawn = mutableListOf<TextLayoutResult>()
+        rule.textOf(tag).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(drawn)
+        return drawn.single().layoutInput.style.color
+    }
+
+    /**
+     * Dark mode's plain blue was 4.36:1 on a dialog's grey: the buttons of a question and of a date picker, and a button among the
+     * question's words, take the blue for small words. A switch in the box and a button on the page keep theirs; so does light mode.
+     */
+    @Test fun aDialogsTextButtonsAreReadableInDarkMode() {
+        PPAppearance.systemDark = false
+        PPAppearance.choice = ThemeChoice.Light
+        try {
+            var picker by mutableStateOf(false)
+            rule.setContent {
+                ProjectPlannerTheme {
+                    Answer("page", "Edit")
+                    if (picker) OrganizationDayPickerCard(
+                        markedKey = null, onMark = {}, okText = "OK", cancelText = "Cancel", onOk = {}, onCancel = {}, okTag = "ok", cancelTag = "cancel",
+                    )
+                    else AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text("Which day?") },
+                        text = { Column { Answer("again", "Try again"); PPSwitch(checked = true, onCheckedChange = null, modifier = Modifier.testTag("switch")) } },
+                        confirmButton = { Answer("yes", "OK") },
+                        dismissButton = { Answer("no", "Cancel") },
+                    )
+                }
+            }
+            for ((mode, inADialog) in listOf(ThemeChoice.Light to PPColor.BrandLight, ThemeChoice.Dark to Color(0xFF6B9FEF))) {
+                rule.runOnIdle { PPAppearance.choice = mode; picker = false }
+                for (tag in listOf("yes", "no", "again")) assertEquals("$mode $tag", inADialog, wordsColour(tag))
+                val track = rule.onNodeWithTag("switch").captureToImage().toPixelMap()
+                assertEquals("$mode switch", PPColor.Brand, track[track.width / 3, track.height / 2])
+                rule.runOnIdle { picker = true }
+                for (tag in listOf("ok", "cancel")) assertEquals("$mode $tag", inADialog, wordsColour(tag))
+                assertEquals("$mode page", PPColor.Brand, wordsColour("page"))
+            }
+        } finally {
+            PPAppearance.choice = ThemeChoice.DEFAULT
+        }
     }
 }
