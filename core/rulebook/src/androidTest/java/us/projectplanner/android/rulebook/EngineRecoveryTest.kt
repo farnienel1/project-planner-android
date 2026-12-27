@@ -48,6 +48,39 @@ class EngineRecoveryTest {
         assertTrue(engine.state.value is EngineState.Ready)
     }
 
+    /** The phone's WebView is being replaced: two connections fail. Before, the first one closed the whole open app. */
+    @Test fun aConnectionThatFailsTwiceIsTriedAThirdTimeAndTheCallStillAnswers() = runTest(timeout = 120.seconds) {
+        val before = engine.recoveries
+        engine.connectionsToFailForTest = 2
+        engine.killSandboxForTest()
+        assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
+        assertEquals("both failed", 0, engine.connectionsToFailForTest)
+        assertEquals("recovered once", before + 1, engine.recoveries)
+        assertEquals(RecoveryPath.NEW_SANDBOX, engine.lastRecoveryPath)
+        assertTrue(engine.state.value is EngineState.Ready)
+    }
+
+    /** It never comes back: three tries, then the engine says so, nobody tries again by themselves, and "Try again" loads it. */
+    @Test fun aConnectionThatAlwaysFailsEndsAndTryAgainLoadsTheRules() = runTest(timeout = 120.seconds) {
+        engine.connectionsToFailForTest = 100
+        engine.killSandboxForTest()
+        try {
+            assertTrue(engine.call("dayKeyInOrganizationZone", aucklandArgs) is RuleAnswer.NoAnswer)
+            assertTrue("${engine.state.value}", engine.state.value is EngineState.Failed)
+            assertTrue(engine.call("dayKeyInOrganizationZone", aucklandArgs) is RuleAnswer.NoAnswer)
+            assertEquals("three tries, and none for the second call", 97, engine.connectionsToFailForTest)
+            // A start has one try, and says so at once.
+            engine.start()
+            assertTrue("${engine.state.value}", engine.state.value is EngineState.Failed)
+            assertEquals(96, engine.connectionsToFailForTest)
+        } finally {
+            engine.connectionsToFailForTest = 0
+            engine.start()
+        }
+        assertTrue("${engine.state.value}", engine.state.value is EngineState.Ready)
+        assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
+    }
+
     @Test fun aCallThatHangsHasNoAnswerAndTheEngineIsRebuilt() = runTest(timeout = 120.seconds) {
         // A test-only function that never returns. The rebuild reloads the real script, which removes it again.
         engine.evaluateForTest("ProjectPlannerCanonical.hangForTest=function(){while(true){}};'ok'")
