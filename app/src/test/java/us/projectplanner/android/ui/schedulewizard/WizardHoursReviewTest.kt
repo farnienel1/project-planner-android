@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.schedulewizard
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -62,10 +64,13 @@ class WizardHoursReviewTest {
     private inner class Recorded : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        private fun answer(key: String): RuleAnswer = answers.also { if (key.startsWith("payrollHoursResult ")) figuresAsked += key }[key]?.let { RuleAnswer.Value(Json.parseToJsonElement(it)) } ?: RuleAnswer.NoAnswer(key)
+        private fun answer(key: String): RuleAnswer = if (key.substringBefore(' ') == silent) RuleAnswer.NoAnswer(key) else answers.also { if (key.startsWith("payrollHoursResult ")) figuresAsked += key }[key]?.let { RuleAnswer.Value(Json.parseToJsonElement(it)) } ?: RuleAnswer.NoAnswer(key)
         override suspend fun call(function: String, args: JsonArray, memo: Boolean) = answer("$function $args")
         override suspend fun batch(calls: List<RuleCall>) = calls.map { answer((if (it.constant) "#" else "") + "${it.function} ${it.args}") }
     }
+
+    /** The function the rulebook has no answer for now. */
+    private var silent: String? = null
 
     /** The questions about the hours' figures. */
     private val figuresAsked = mutableListOf<String>()
@@ -78,7 +83,7 @@ class WizardHoursReviewTest {
         Json.parseToJsonElement("""{"timeSlot":"CUSTOM_HOURS","workStartTime":"${typed.start}","workEndTime":"${typed.end}","isBreakRemoved":${typed.breakRemoved}}""").jsonObject
 
     private fun CoroutineScope.sheet(
-        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), times: Pair<String, String> = "07:30" to "16:00", hours: (ScheduleHoursChoice) -> JsonObject = ::custom, save: suspend (ScheduleHoursChoice) -> String? = { null },
+        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), times: Pair<String, String> = "07:30" to "16:00", hours: (ScheduleHoursChoice) -> JsonObject = ::custom, save: suspend (ScheduleHoursChoice) -> String? = { null }, asked: Flow<Unit>? = null,
     ) = WizardHoursSheet(
         Recorded(), "Europe/London", this,
         WizardHoursSheetInput(
@@ -86,6 +91,7 @@ class WizardHoursReviewTest {
             initial = ScheduleHoursChoice("CUSTOM_HOURS", times.first, times.second, breakRemoved = breakRemoved, rate = null), personName = null,
             review = HoursReview("Mon 14 Dec · J-1", "Saving changes the booking itself.", overtimeLine, revised = { priced += it; amount?.let { a -> Answered(a.value?.let { text -> RevisedBooking(text, hours(it)) }) } }, save = { saved += it; save(it) }),
         ),
+        asked,
     ) { closed += it }
 
     private suspend fun WizardHoursSheet.shown() = ui.first { !it.loading }
@@ -134,6 +140,20 @@ class WizardHoursReviewTest {
     @Test fun hoursThatCannotBeSavedShowNoAmount() = runTest(UnconfinedTestDispatcher()) {
         assertNull(backgroundScope.sheet(amount = Answered(null)).shown().review!!.amount)
         assertTrue("no rulebook answer", backgroundScope.sheet(amount = null).shown().rulesUnavailable)
+    }
+
+    /** Try again under "Couldn't load the rules": asked for once more, whether it is what the sheet opens with or one of its figures. */
+    @Test fun tryAgainAsksOnceMoreForWhatHadNoAnswer() = runTest(UnconfinedTestDispatcher()) {
+        for (function in listOf("unpaidBreakAppliesOnDay", "payrollHoursResult")) {
+            val asks = MutableSharedFlow<Unit>()
+            silent = function
+            val sheet = backgroundScope.sheet(asked = asks)
+            assertTrue(function, sheet.shown().rulesUnavailable)
+            silent = null
+            asks.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(function, listOf(false, "07:30", "16:00"), sheet.ui.value.run { listOf(rulesUnavailable, startText, endText) })
+        }
     }
 
     @Test fun aRefusedSaveKeepsTheSheetOpenAndSaysWhy() = runTest(UnconfinedTestDispatcher()) {

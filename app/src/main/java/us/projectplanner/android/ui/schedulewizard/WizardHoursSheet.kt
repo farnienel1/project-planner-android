@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.schedulewizard
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.RevisedBooking
 import us.projectplanner.android.data.ScheduleHoursChoice
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -134,6 +136,8 @@ class WizardHoursSheet(
     private val timeZone: String,
     private val scope: CoroutineScope,
     val input: WizardHoursSheetInput,
+    /** Try again, tapped under "Couldn't load the rules": what had no answer is asked for once more. Null: this page cannot ask. */
+    private val asked: Flow<Unit>? = null,
     /** Save (the hours chosen) or Cancel (null). Called once. */
     private val onDone: (ScheduleHoursChoice?) -> Unit,
 ) {
@@ -204,40 +208,47 @@ class WizardHoursSheet(
                 )
             }
         }
+        .startedAgain(asked) { it.rulesUnavailable }
         .stateIn(scope, SharingStarted.Eagerly, base)
 
     init {
         scope.launch {
-            val fixed = loadFixed()
-            if (fixed == null) {
-                load.value = Load.Failed
-                return@launch
-            }
-            val initial = input.initial
-            val start = initial?.start?.trim()?.ifEmpty { null }
-            val end = initial?.end?.trim()?.ifEmpty { null }
-            // iOS `openingHoursAndMinutes`: the hours' own times, else `customHoursPrefillForDays`' as given. The wheels
-            // open where `bookingWheelTimes` says (1.127.0, P212): the nearest quarter hour, 08:00 / 16:30 with no time.
-            val times = if (start != null && end != null) start to end else input.opening
-            val wheels = engine.bookingWheelTimes(times.first, times.second)
-            val startMinutes = minutesOf(wheels?.start)
-            val endMinutes = wheels?.let(BookingEditorController::finishMinutes)
-            if (wheels == null || startMinutes == null || endMinutes == null) {
-                load.value = Load.Failed
-                return@launch
-            }
-            inputs.value = Inputs(
-                start = startMinutes,
-                end = endMinutes,
-                startExact = times.first.trim().takeIf { wheels.startMoved },
-                endExact = times.second.trim().takeIf { wheels.endMoved },
-                midnight = wheels.midnightFinish,
-                // iOS `initialBreakIncluded`: on for new hours, else the hours' own switch.
-                breakOn = !(initial?.breakRemoved ?: false),
-                rate = initial?.rate,
-            )
-            load.value = Load.Ready(fixed)
+            open()
+            asked?.collect { if (load.value == Load.Failed && !done) open() }
         }
+    }
+
+    /** What the sheet opens with. No answer: it says so, until [asked]. */
+    private suspend fun open() {
+        val fixed = loadFixed()
+        if (fixed == null) {
+            load.value = Load.Failed
+            return
+        }
+        val initial = input.initial
+        val start = initial?.start?.trim()?.ifEmpty { null }
+        val end = initial?.end?.trim()?.ifEmpty { null }
+        // iOS `openingHoursAndMinutes`: the hours' own times, else `customHoursPrefillForDays`' as given. The wheels
+        // open where `bookingWheelTimes` says (1.127.0, P212): the nearest quarter hour, 08:00 / 16:30 with no time.
+        val times = if (start != null && end != null) start to end else input.opening
+        val wheels = engine.bookingWheelTimes(times.first, times.second)
+        val startMinutes = minutesOf(wheels?.start)
+        val endMinutes = wheels?.let(BookingEditorController::finishMinutes)
+        if (wheels == null || startMinutes == null || endMinutes == null) {
+            load.value = Load.Failed
+            return
+        }
+        inputs.value = Inputs(
+            start = startMinutes,
+            end = endMinutes,
+            startExact = times.first.trim().takeIf { wheels.startMoved },
+            endExact = times.second.trim().takeIf { wheels.endMoved },
+            midnight = wheels.midnightFinish,
+            // iOS `initialBreakIncluded`: on for new hours, else the hours' own switch.
+            breakOn = !(initial?.breakRemoved ?: false),
+            rate = initial?.rate,
+        )
+        load.value = Load.Ready(fixed)
     }
 
     private suspend fun loadFixed(): Fixed? {
