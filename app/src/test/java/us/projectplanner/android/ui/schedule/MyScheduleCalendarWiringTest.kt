@@ -320,7 +320,7 @@ class MyScheduleCalendarWiringTest {
     @Test fun theOperativesWeekLeftOpenShowsTheNewWeek() = runTest {
         assertEquals("2026-12-28", overnight(operative = true).page.weekStartKey)
         assertEquals("2026-12-28", overnight(operative = true) { select("2026-12-23") }.page.weekStartKey)
-        assertEquals("2026-12-14", overnight(operative = true) { shift(-7); shift(-7) }.page.weekStartKey)
+        assertEquals("2026-12-14", overnight(operative = true) { shift(-7) }.page.weekStartKey)
     }
 
     @Test fun whileTheWeeksBookingsAreLoadingThePageSaysSoAndNothingIsShared() = runTest {

@@ -132,8 +132,8 @@ class MoveBookingViewModelTest {
             // Who may, and what is stored.
             "parseBookingDocument" -> json("""{"ok":true}""").let { JsonObject(it + ("booking" to row(a[0].jsonPrimitive.content, a[1].jsonObject))) }
             "canWriteBooking", "bookingRemoveAction" -> {
-                val may = !refuses && (officeIsMine && a[1].jsonObject["projectId"] == null && a[2] == JsonNull) || (a[2] as? JsonObject)?.get("managerIds")?.jsonArray.orEmpty().any { it == a[0].jsonObject["uid"] } &&
-                    (a[2] as JsonObject)["id"] == a[1].jsonObject["projectId"]
+                val may = !refuses && (officeIsMine && a[1].jsonObject["projectId"] == null && a[2] == JsonNull || (a[2] as? JsonObject)?.get("managerIds")?.jsonArray.orEmpty().any { it == a[0].jsonObject["uid"] } &&
+                    (a[2] as JsonObject)["id"] == a[1].jsonObject["projectId"])
                 if (function == "canWriteBooking") JsonPrimitive(may) else JsonPrimitive(if (may) "delete" else "none")
             }
             "bookingJobId" -> a[0].jsonObject["projectId"] ?: JsonNull
