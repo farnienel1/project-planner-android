@@ -68,11 +68,11 @@ import us.projectplanner.android.rulebook.textConstant
  * `OfflineSyncCoordinator` (`execute`, `replayDelete`, `replayReplace`, `recordEditRefused`) with
  * `FirebaseBackend+OfflineDelete.swift` and `+OfflineReplace.swift`. Every decision is the rulebook's:
  *
- * - an edit is a partial update; a refusal is final only when `bookingReplayRefusedIsFinal` says so, and then the
- *   person reads `BOOKING_REPLAY_REFUSED_MESSAGE` and a "Not synced" row (`edit`, reason from
- *   `offlineDeleteRefusalDecision`: not-found → `missing`, permission-denied → `permission`);
+ * - an edit is a partial update; a refusal is final only when `bookingReplayRefusedIsFinal` says so, and is then a "Not
+ *   synced" row (`edit`). `offlineDeleteRefusalDecision` reads the code: not-found → `missing`, and the person reads
+ *   `BOOKING_REPLAY_REFUSED_MESSAGE`; permission-denied → its real reason, as a new booking's below;
  * - a create the server refuses for good is a row there too (`create`, 1.198.0 P953), with the reason of
- *   `offlineBookingRefusedReason`, and the person reads that reason ([refusedCreate]);
+ *   `offlineBookingRefusedReason`, and the person reads that reason ([refusedForAReason]);
  * - a create (and a leave request) goes through [FirestoreWriter.createDocument] with the create builder's answer as
  *   it was queued (its `timestampFields` as Timestamps, RULEBOOK §1 "Create documents"). A manager schedule booking's
  *   create is written the same way since 1.124.0 (web P52, `managerSiteBookingCreateDocument`). An edit whose
@@ -257,24 +257,26 @@ internal class BookingReplay(
     }
 
     private suspend fun refusedSave(entry: OutboxEntry, payload: BookingSavePayload, code: String?): ReplayOutcome {
-        if (payload.isCreate) return refusedCreate(entry, payload)
+        if (payload.isCreate) return refusedForAReason(entry, payload, OfflineSyncResultKind.CREATE)
+        // iOS `recordEditRefused`: the rulebook's reading of the code.
+        val decision = engine.offlineDeleteRefusalDecision(code) ?: return ReplayOutcome.NoRules
+        // The server refuses an edit of a deleted booking and one they may no longer make alike: which it was is looked up.
+        if (decision == OfflineRefusalDecision.REFUSE_PERMISSION) return refusedForAReason(entry, payload, OfflineSyncResultKind.EDIT)
         val message = engine.textConstant("BOOKING_REPLAY_REFUSED_MESSAGE") ?: return ReplayOutcome.NoRules
-        // iOS `recordEditRefused`: the reason is the rulebook's reading of the code.
-        when (engine.offlineDeleteRefusalDecision(code)) {
-            OfflineRefusalDecision.ALREADY_GONE -> OfflineSyncResultReason.MISSING
-            OfflineRefusalDecision.REFUSE_PERMISSION -> OfflineSyncResultReason.PERMISSION
-            else -> null
-        }?.let { reason -> record(entry, OfflineSyncResultKind.EDIT, reason, attempted = payload.summary, timeZone = payload.timeZone) }
+        if (decision == OfflineRefusalDecision.ALREADY_GONE) {
+            record(entry, OfflineSyncResultKind.EDIT, OfflineSyncResultReason.MISSING, attempted = payload.summary, timeZone = payload.timeZone)
+        }
         return ReplayOutcome.Refused(message)
     }
 
     /**
-     * A new booking the server refused for good (1.198.0, P953; RULEBOOK §2): a "Not synced" row with the reason of
-     * `offlineBookingRefusedReason`, from the company's own document (`offlineReplaceOrganizationReadDecision`: refused or gone,
-     * they are no longer in it) and the booking's tombstone, both read from the server and in the booking's own company,
-     * whichever is open. The alert says that row's own reason, never that the booking was deleted when it was not.
+     * A new booking, or an edit ([kind]), the server refused for good (1.198.0, P953; RULEBOOK §2): a "Not synced" row with the
+     * reason of `offlineBookingRefusedReason`, from the company's own document (`offlineReplaceOrganizationReadDecision`: refused
+     * or gone, they are no longer in it) and the booking's tombstone, both read from the server and in the booking's own company,
+     * whichever is open. The alert says that row's own reason, never that the booking was deleted when it was not; an edit of
+     * a deleted one says `BOOKING_REPLAY_REFUSED_MESSAGE`.
      */
-    private suspend fun refusedCreate(entry: OutboxEntry, payload: BookingSavePayload): ReplayOutcome {
+    private suspend fun refusedForAReason(entry: OutboxEntry, payload: BookingSavePayload, kind: String): ReplayOutcome {
         val tombstoneAt = engine.bookingTombstonePath(entry.organizationId, payload.documentId) ?: return ReplayOutcome.NoRules
         val company = onServer("organizations/${entry.organizationId}")
         val code = PERMISSION_DENIED.takeIf { company == ServerCopyState.REFUSED }
@@ -282,10 +284,12 @@ internal class BookingReplay(
         val member = if (read == OfflineOrganizationReadDecision.REFUSE_PERMISSION) false else company.there()
         val tombstoned = tombstoneAt.value?.let { onServer(it).there() }
         val reason = engine.offlineBookingRefusedReason(member, tombstoned) ?: return ReplayOutcome.NoRules
-        val refused = result(entry, OfflineSyncResultKind.CREATE, reason, attempted = payload.summary, timeZone = payload.timeZone)
-        val row = engine.offlineSyncResultRows(listOf(refused.ruleInput()), payload.timeZone, entry.organizationId)?.firstOrNull() ?: return ReplayOutcome.NoRules
+        val refused = result(entry, kind, reason, attempted = payload.summary, timeZone = payload.timeZone)
+        val alert = if (kind == OfflineSyncResultKind.EDIT && reason == OfflineSyncResultReason.MISSING) engine.textConstant("BOOKING_REPLAY_REFUSED_MESSAGE")
+        else engine.offlineSyncResultRows(listOf(refused.ruleInput()), payload.timeZone, entry.organizationId)?.firstOrNull()?.detail
+        if (alert == null) return ReplayOutcome.NoRules
         keep(refused)
-        return ReplayOutcome.Refused(row.detail)
+        return ReplayOutcome.Refused(alert)
     }
 
     private suspend fun onServer(path: String): ServerCopyState =

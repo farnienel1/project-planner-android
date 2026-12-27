@@ -32,6 +32,7 @@ import us.projectplanner.android.data.DeferredLeaveNotice
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LeaveAdjustBasis
 import us.projectplanner.android.data.LeaveDayColours
+import us.projectplanner.android.data.LeaveRecordRow
 import us.projectplanner.android.data.LeaveRequestBasis
 import us.projectplanner.android.data.LeaveRequestNotices
 import us.projectplanner.android.data.LeaveRequester
@@ -204,6 +205,25 @@ class LeaveTryAgainTest {
         assertTrue("${model.ready().balance}", model.ready().balance is BalanceUi.Shown)
         retries.askAndWait()
         assertEquals("it has its answer", before + 1, reads.states)
+    }
+
+    /** 1.198.0 (P956): a request approved while its half day editor is open may not be changed any more; Save answers as a tap on that day does. */
+    @Test fun aHalfDayApprovedWhileItsEditorIsOpenSaysAlreadyBookedAndIsNotSent() = runTest(UnconfinedTestDispatcher()) {
+        val record = JsonObject(mapOf("id" to JsonPrimitive("H1"), "timeSlot" to JsonPrimitive("AM")))
+        val waiting = leave(figures).copy(mine = listOf(LeaveRecordRow(record, 0.5)))
+        val shown = MutableStateFlow<AnnualLeaveState>(waiting)
+        val model = annualLeave(object : AnnualLeaveReads by Reads(figures) {
+            override fun state(monthOffset: Int, teamMonthOffset: Int): Flow<AnnualLeaveState> = shown
+        })
+        model.tapDay(LeaveDayCell("2026-12-29", 29, "pendingHalf", isToday = false, isWeekend = false, recordId = "H1", colours = LeaveDayColours("", "")))
+        model.changes.pickSlot("PM")
+        assertEquals(SlotEditorUi("H1", "PM"), model.changes.ui.value.editor)
+        shown.value = waiting.copy(fixedSlotRecordIds = setOf("H1"))
+        engine.asked.clear()
+        model.changes.saveSlot()
+        assertEquals(DayTooltip.AlreadyBooked, model.tooltip.value)
+        assertEquals(LeaveChangesUi(), model.changes.ui.value)
+        assertEquals("nothing is asked or sent", emptyList<String>(), engine.asked)
     }
 
     /** Known issue 1341: a request that was not sent waited on Annual leave's tab until it was opened next. */
