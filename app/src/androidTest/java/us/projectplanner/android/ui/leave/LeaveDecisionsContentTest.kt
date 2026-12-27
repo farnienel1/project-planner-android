@@ -189,7 +189,7 @@ class LeaveDecisionsContentTest {
             override suspend fun basis(session: Session, org: OrganizationData): LeaveDecisionBasis? = null
             override suspend fun offers(basis: LeaveDecisionBasis, record: JsonObject): Answered<LeaveDecisionKind>? = null
             override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision, seen: JsonObject?): LeaveDecisionResult {
-                reasons += (decision as LeaveDecision.Decline).reason.orEmpty()
+                reasons += (decision as LeaveDecision.Decline).note
                 return answer
             }
         }
