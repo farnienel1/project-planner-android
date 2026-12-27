@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.offline.NEEDS_INTERNET
 import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
+import us.projectplanner.android.ui.stillAfter
 import us.projectplanner.android.ui.theme.PPFamily
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
@@ -499,9 +501,13 @@ class ClaimFormDialogTest {
     /** iOS's grey words in the empty fields ("Optional", "0.00"). */
     @Test fun anEmptyFieldSaysWhatItTakes() {
         show(FakeForm(money.copy(fields = money.fields.copy(details = "", jobNumber = "", amount = ""))))
-        for ((tag, hint) in listOf("details" to "Optional", "jobNumber" to "Required", "amount" to "0.00")) {
+        // The first field brings the keyboard, which moves the page: a tap aimed before that has settled is lost.
+        scrollTo("pay.claims.form.details")
+        rule.stillAfter("pay.claims.form.page") { rule.onNodeWithTag("pay.claims.form.details").performClick() }
+        rule.onNodeWithText("Optional", useUnmergedTree = true).assertExists()
+        for ((tag, hint) in listOf("jobNumber" to "Required", "amount" to "0.00")) {
             scrollTo("pay.claims.form.$tag")
-            rule.onNodeWithTag("pay.claims.form.$tag").performClick()
+            rule.onNodeWithTag("pay.claims.form.$tag").performClick().assertIsFocused()
             rule.onNodeWithText(hint, useUnmergedTree = true).assertExists()
         }
     }
