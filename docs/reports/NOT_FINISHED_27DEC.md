@@ -57,6 +57,7 @@ The worst come first: things that can't be undone.
 |---|---|---|---|
 | My Schedule and My leave | An operative who is on file twice with one email doesn't see what is kept under the second; the same on the iPhone (729) | An admin moves it to the login they use | Website, P721 |
 | Edit booking, on Daily Overview | A few bookings can't be moved to another job; the iPhone can't move any (1496) | Delete it and book it again on the other job | Nobody yet |
+| Book labour, Schedule booking, Quick Add | A ✓ or Replace you gave also covers a colleague's booking for that person and day that comes in after it, before you save (1781) | Rare. Look at the day after booking over somebody | Website, P964 |
 | Schedule booking, sub contractors | Can't be booked without a signal (147) | Wait for a signal | Nobody: the rule |
 | Daily Overview | A booking changed without a signal stays where it was until it is sent, with a line that says what will change. A new one is only in the list of changes to send (53) | Wait until it is sent | Nobody: the rule |
 | My Schedule | Your own booking made or changed without a signal shows at once, but the hours count it only once it is sent (53) | Wait until it is sent | Nobody: the rule |
