@@ -172,4 +172,32 @@ class QueuedLeaveTakeBackTest {
         assertTrue(sink.written.isEmpty())
         assertTrue(told.isEmpty())
     }
+
+    // MARK: - A phone with no space left
+
+    /** Told as removed, the request would come back after a restart and be sent: it stays, and the page says it could not be removed. */
+    @Test fun onAFullPhoneARequestIsNotSaidToBeTakenBack() = runTest {
+        store.enqueue(leaveEntry())
+        file.full = true
+        val r = replayer()
+        assertEquals(QueuedLeaveAnswer.CANNOT_TELL, r.takeBack())
+        assertEquals(listOf("l1"), store.entries.value.map { it.id })
+        assertTrue(told.isEmpty())
+        file.full = false
+        assertEquals(QueuedLeaveAnswer.TAKEN_BACK, r.takeBack())
+    }
+
+    /** A request that cannot be marked as handed over waits; what is queued after it is still sent. */
+    @Test fun onAFullPhoneARequestWaitsAndTheRestIsSent() = runTest {
+        store.enqueue(leaveEntry())
+        store.enqueue(partialEntry(id = "p1"))
+        file.full = true
+        val r = replayer()
+        assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
+        assertEquals(listOf("users/u1"), sink.written.map { it.first })
+        assertEquals(listOf("l1" to false), store.entries.value.map { it.id to it.handedOver })
+        file.full = false
+        assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
+        assertEquals(listOf("H-1" to true), told)
+    }
 }

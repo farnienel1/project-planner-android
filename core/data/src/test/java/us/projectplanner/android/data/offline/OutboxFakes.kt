@@ -20,8 +20,17 @@ import us.projectplanner.android.data.write.cannedWriteRules
 internal class MemoryOutboxFile(var text: String? = null) : OutboxFile {
     var keptAside: String? = null
     var writes = 0
+    /** The phone has no space left: every write is refused, and the file holds what it held. */
+    var full = false
+    /** Runs while the file is being written. */
+    var onWrite: () -> Unit = {}
     override fun read(): String? = text
-    override fun write(text: String) { this.text = text; writes++ }
+    override fun write(text: String) {
+        if (full) throw java.io.IOException("No space left on device")
+        onWrite()
+        this.text = text
+        writes++
+    }
     override fun keepAside(text: String) { keptAside = text }
 }
 

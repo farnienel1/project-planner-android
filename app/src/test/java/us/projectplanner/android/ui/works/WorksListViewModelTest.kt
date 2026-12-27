@@ -107,10 +107,10 @@ class WorksListViewModelTest {
         override fun errorCode(error: Throwable): String? = null
     }
 
-    private class MemoryFile : OutboxFile {
+    private class MemoryFile(private val full: Boolean = false) : OutboxFile {
         private var text: String? = null
         override fun read(): String? = text
-        override fun write(text: String) { this.text = text }
+        override fun write(text: String) { if (full) throw java.io.IOException("No space left on device") else this.text = text }
         override fun keepAside(text: String) = Unit
     }
 
@@ -133,11 +133,11 @@ class WorksListViewModelTest {
 
     private class Harness(val engine: Engine, val sink: Sink, val online: MutableStateFlow<Boolean>, val model: WorksListViewModel)
 
-    private fun TestScope.harness(online: Boolean = true, list: Flow<WorksListState> = MutableStateFlow(this@WorksListViewModelTest.list), retries: ReadRetries? = null): Harness {
+    private fun TestScope.harness(online: Boolean = true, list: Flow<WorksListState> = MutableStateFlow(this@WorksListViewModelTest.list), retries: ReadRetries? = null, fullPhone: Boolean = false): Harness {
         val engine = Engine()
         val sink = Sink()
         val isOnline = MutableStateFlow(online)
-        val store = OutboxStore(engine, MemoryFile(), Dispatchers.Unconfined)
+        val store = OutboxStore(engine, MemoryFile(fullPhone), Dispatchers.Unconfined)
         val writer = FirestoreWriter(engine, sink, PendingWrites())
         val model = WorksListViewModel(
             OwnAccountWriter(engine, writer, store, isOnline),
@@ -217,6 +217,20 @@ class WorksListViewModelTest {
         assertNull(h.model.sheet.value)
         assertTrue(h.sink.sets.isEmpty())
         assertEquals(PickerNote.PendingSync("Pending sync"), h.ready.pickerNote)
+    }
+
+    /** Known issue #1727: a phone with no space left keeps the sheet open with its ticks, and says it was not saved. */
+    @Test fun aListAFullPhoneCannotKeepStaysOnTheSheet() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness(online = false, fullPhone = true)
+        h.model.openPicker()
+        h.model.togglePick("j2", picked = true)
+        val events = played { h.model.savePicker() }
+        val open = h.model.sheet.value!!
+        assertTrue(open.error is OwnSave.Failed)
+        assertEquals(listOf("j1", "j2"), open.ids)
+        assertFalse(open.saving)
+        assertNull("nothing is said to wait", h.ready.pickerNote)
+        assertEquals(listOf(FeedbackEvent.ACTION_REFUSED), events)
     }
 
     /** iOS builds the screen anew each time the tab is chosen: the rulebook's default tab, no search. */

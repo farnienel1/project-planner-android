@@ -1,9 +1,13 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -22,7 +26,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.DocumentCreatePayload
 import us.projectplanner.android.data.offline.MemoryOutboxFile
-import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.data.offline.OutboxOperation
 import us.projectplanner.android.data.offline.OutboxStore
 import us.projectplanner.android.data.write.CannedEngine
@@ -93,6 +96,7 @@ class LeaveRequesterTest {
         },
         "offlineAvailability" to { a -> JsonPrimitive(if (a[0].jsonPrimitive.content == "annual_leave.request") leaveOffline else "onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
+        "LATE_REFUSAL_MESSAGE" to { _ -> JsonPrimitive(NOT_SAVED) },
         "replayRefusedIsFinal" to { _ -> JsonPrimitive(true) },
         // The two-day range used here, else its first day.
         "leaveRecordDayKeys" to { a ->
@@ -136,13 +140,7 @@ class LeaveRequesterTest {
     )
     private val engine = CannedEngine(rules)
     private val sink = FakeSink()
-    private var queueFileBroken = false
-    private val queueFile = object : OutboxFile {
-        val memory = MemoryOutboxFile()
-        override fun read(): String? = memory.read()
-        override fun write(text: String) { if (queueFileBroken) throw java.io.IOException("No space left on device") else memory.write(text) }
-        override fun keepAside(text: String) = memory.keepAside(text)
-    }
+    private val queueFile = MemoryOutboxFile()
     private val store = OutboxStore(engine, queueFile, Dispatchers.Unconfined)
     private val online = MutableStateFlow(true)
 
@@ -289,11 +287,56 @@ class LeaveRequesterTest {
 
     @Test fun aQueueFileThatCannotBeWrittenIsAFailedSaveAndReleasesTheNotice() = runTest {
         online.value = false
-        queueFileBroken = true
+        queueFile.full = true
         val result = requester().submit(basis(), listOf(LeavePick("2026-12-17", "AM")))
-        assertEquals(LeaveRequestResult.Failed("No space left on device"), result)
+        assertEquals("the rulebook's words, never the phone's own", LeaveRequestResult.Failed(NOT_SAVED), result)
         assertTrue(store.entries.value.isEmpty())
         assertEquals(listOf("requested:ID-1:2026-12-17-2026-12-17:true", "settled:ID-1:o1:false"), told)
+    }
+
+    /**
+     * The same with the real queue of held notices, on the same full phone: its own file is refused too, first when the notice is
+     * held, then when it is dropped. Nothing reaches the app, and with space again the same request is kept with its notice.
+     */
+    @Test fun aFullPhoneNeverClosesTheAppWithTheRealNotices() = runTest {
+        online.value = false
+        val noticeFile = MemoryOutboxFile()
+        val held = DeferredLeaveNoticeQueue(noticeFile, Dispatchers.Unconfined)
+        val crashes = mutableListOf<Throwable>()
+        val appScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler) + CoroutineExceptionHandler { _, e -> crashes += e })
+        val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
+        val noReads = object : DocumentReader {
+            override suspend fun serverThenCache(path: String): DocumentRead = error("nothing is sent here")
+            override suspend fun serverOnly(path: String): DocumentRead = error("nothing is sent here")
+        }
+        val real = BookingLeaveNotices(engine, writer, noReads, { error("nothing is sent here") }, held, appScope) { "uid-ann" }
+        val requester = LeaveRequester(engine, writer, store, online, real, appScope, now = { 42L }, newId = { "ID-${++ids}" })
+        // One held already, from a request that waits.
+        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = true), requester.submit(basis(), listOf(LeavePick("2026-12-18", "AM"))))
+        val before = noticeFile.text
+        queueFile.full = true
+        noticeFile.full = true
+        assertEquals(LeaveRequestResult.Failed(NOT_SAVED), requester.submit(basis(), listOf(LeavePick("2026-12-17", "AM"))))
+        testScheduler.runCurrent()
+        assertTrue(crashes.toString(), crashes.isEmpty())
+        assertEquals(1, store.entries.value.size)
+        assertEquals("the notices are what the file holds", DeferredLeaveNoticeQueue(MemoryOutboxFile(before)).all(), held.all())
+        assertEquals(1, held.all().size)
+        queueFile.full = false
+        noticeFile.full = false
+        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = true), requester.submit(basis(), listOf(LeavePick("2026-12-17", "AM"))))
+        assertEquals(2, held.all().size)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** The first part is kept and the phone is full for the second: what was kept is named, the rest is not told as kept. */
+    @Test fun aPhoneThatFillsUpHalfwayNamesWhatWasKept() = runTest {
+        online.value = false
+        queueFile.onWrite = { queueFile.full = true }
+        val result = requester().submit(basis(), picks) as LeaveRequestResult.PartlySent
+        assertEquals(LeaveRequestResult.Failed(NOT_SAVED), result.problem)
+        assertEquals(setOf("2026-12-14", "2026-12-15"), result.savedDayKeys)
+        assertEquals(1, store.entries.value.size)
     }
 
     @Test fun aSlowServerLeavesItPendingAndTheNoticeIsHeldBeforeTheLateAnswerIsPassedOn() = runTest {
@@ -390,5 +433,10 @@ class LeaveRequesterTest {
         requesterNameAnswer = false
         assertNull(basisOf())
         assertTrue(sink.written.isEmpty())
+    }
+
+    private companion object {
+        /** `LATE_REFUSAL_MESSAGE`, as the pack answers it (core/rulebook ScheduleWizardRulesTest). */
+        const val NOT_SAVED = "This change couldn't be saved. Please check the booking and try again."
     }
 }
