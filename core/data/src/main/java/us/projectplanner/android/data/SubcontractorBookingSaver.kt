@@ -107,8 +107,9 @@ fun interface SubcontractorBookingSaving {
  *   each wait `bookingWriteWaitSeconds` of `WRITE_TIMINGS.bookingFirstWaitSeconds` (iOS `BookingWriteSession`). Days not
  *   answered by then are waited for together, `WRITE_TIMINGS.ackSeconds` in all, before anything is called not known (web).
  * - **The outcome**: the rulebook's `bookingSaveOutcome` (RULEBOOK §37, 1.125.0 P187/P188; [bookingSaveOutcomeOf]) over
- *   the days' results, as Schedule booking: with several days each under the firm and its day ([bookingSaveLabels], 1.200.0). A save stopped before writing (no viewer, not allowed, the builder refused)
- *   is one refusal with no words of its own, so the rulebook's "could not be saved" message (iOS `Feedback.play(results:)`).
+ *   the days' results, as Schedule booking: with several days each under the firm and its day ([bookingSaveLabels], 1.200.0).
+ *   A save stopped before writing (no viewer, not allowed, the builder refused) is one refusal with no words of its own, so
+ *   the rulebook's "could not be saved" message (iOS `Feedback.play(results:)`).
  *
  * Dates go to the rulebook in the session's organisation zone ([Session.timeZone]), never the phone's.
  */

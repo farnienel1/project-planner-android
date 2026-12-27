@@ -126,7 +126,8 @@ internal fun readBookingSaveOutcome(answer: JsonElement?): Answered<BookingSaveO
 /**
  * `bookingSaveOutcome({ results, everyClashingDayDropped, edit })` (1.125.0, P187): what the screen says once a save
  * has finished, from each booking's own result; with their labels it names who was refused and who is saved
- * (`partialSaveMessage`, 1.200.0). [everyClashingDayDropped] is the plan's field; [edit] changing one booking. A null value: the only results were `alreadySaving` (the running save reports itself). Outer null: no answer.
+ * (`partialSaveMessage`, 1.200.0). [everyClashingDayDropped] is the plan's field; [edit] changing one booking. A null
+ * value: the only results were `alreadySaving` (the running save reports itself). Outer null: no answer.
  */
 suspend fun RulebookEngine.bookingSaveOutcome(
     results: List<BookingSaveResultInput>,

@@ -613,6 +613,12 @@ private val SUB_RULE_CALLS: List<Triple<String, String, String>> = listOf(
         """[[],null,null]""",
         """{"bookedContactIds":[],"bookedOperativeNames":[]}""",
     ),
+    // Firm-wide, with the firm loaded: the answer of web lib/canonical 1.200.0, 27 Dec 2026.
+    Triple(
+        "subcontractorBookingPeopleWriteFields",
+        """[[],{"id":"F1","name":"Acme Roofing","contacts":[{"id":"C1","name":"Sam Steele"},{"id":"c2","name":"Ann Steele"}]},null]""",
+        """{"bookedContactIds":[],"bookedOperativeNames":[]}""",
+    ),
     Triple(
         "subcontractorBookingPeopleWriteFields",
         """[["c2","C1"],{"id":"F1","name":"Acme Roofing","contacts":[{"id":"C1","name":"Sam Steele"},{"id":"c2","name":"Ann Steele"}]},null]""",

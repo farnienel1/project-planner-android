@@ -174,8 +174,8 @@ private const val MOST_NAMED = 10
 
 /**
  * What the app says of a booking save whose page has been left, in the words the page would have shown (`bookingSaveOutcome`),
- * under the bookings that were not saved, as far as the words do not name them. Null: everything asked for was saved. Asked once the page's own work may have been
- * stopped, so it is not stopped with it.
+ * under the bookings that were not saved, as far as the words do not name them. Null: everything asked for was saved.
+ * Asked once the page's own work may have been stopped, so it is not stopped with it.
  */
 suspend fun BookingSaveReport.lateReason(engine: RulebookEngine): LateReason? = lateReason(engine, outcome, notSaved)
 
