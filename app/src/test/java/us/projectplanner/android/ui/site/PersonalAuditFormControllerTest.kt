@@ -107,6 +107,7 @@ class PersonalAuditFormControllerTest {
     private fun answers(extra: Map<String, (JsonArray) -> JsonElement> = emptyMap()): Map<String, (JsonArray) -> JsonElement> = mapOf<String, (JsonArray) -> JsonElement>(
         "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
         "writeMetadataFields" to { a -> obj("updatedBy" to a[0], "updatedFrom" to a[1]) },
+        "editOfMissingDocumentIsRefused" to { _ -> JsonPrimitive(false) },
         "offlineAvailability" to { _ -> s("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> s("Connect to the internet to change this") },
         "PERSONAL_SITE_AUDIT_CREATE_LABEL" to { _ -> s("Create Personal Site Audit") },

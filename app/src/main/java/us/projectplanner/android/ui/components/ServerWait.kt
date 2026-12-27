@@ -9,6 +9,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -38,7 +39,9 @@ suspend fun <T> followServerAnswer(confirmation: ServerConfirmation<T>, onRed: (
         try {
             confirmation.outcome()
         } finally {
-            red.cancel()
+            // Joined too: a block that ends while a child of it still runs comes back through the caller's own scope, where the
+            // answer would be thrown away once that is cancelled.
+            red.cancelAndJoin()
         }
     }
 }
