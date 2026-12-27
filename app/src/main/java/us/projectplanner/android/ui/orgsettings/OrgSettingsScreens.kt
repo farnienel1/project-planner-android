@@ -144,11 +144,11 @@ enum class OrgSection(val id: String) {
  * either has no rulebook answer, Try again ([asked], `PlannedListener.retryAsks`) asks once more.
  */
 internal fun exclusionList(
-    users: Flow<Live>, asked: Flow<Unit>?, people: suspend (List<JsonObject>) -> List<ExcludablePerson>?,
+    users: Flow<Live>, asked: Flow<Unit>?, people: suspend (List<JsonObject>, Set<String>) -> List<ExcludablePerson>?,
 ): Flow<AccountLoad<List<ExcludablePerson>>> = users.map<Live, AccountLoad<List<ExcludablePerson>>> { live ->
     when (live) {
         Live.RulesUnavailable -> AccountLoad.RulesUnavailable
-        is Live.Rows -> people(live.items)?.let { AccountLoad.Ready(it, unread = live.notRead()) } ?: AccountLoad.RulesUnavailable
+        is Live.Rows -> people(live.items, live.hiddenIds)?.let { AccountLoad.Ready(it, unread = live.notRead()) } ?: AccountLoad.RulesUnavailable
     }
 }.startedAgain(asked) { it == AccountLoad.RulesUnavailable }
 

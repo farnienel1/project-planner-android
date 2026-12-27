@@ -111,6 +111,7 @@
     <string name="org_warn_low_detail">Materials not ordered by the daily cut-off, qualification expiry (including already expired), and unverified accounts.</string>
     <string name="org_warn_picker_search">Search users</string>
     <string name="org_warn_picker_removed">Removed user</string>
+    <string name="org_warn_picker_hidden">Works here, but you cannot see their account</string>
     <string name="org_warn_picker_removed_footer">No longer a current user of this organisation. Untick to take them off the list.</string>
     <string name="org_warn_picker_empty">No active manager or admin users to exclude.</string>
     <string name="org_warn_excluded_state">Excluded</string>

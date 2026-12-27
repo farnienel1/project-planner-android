@@ -493,7 +493,11 @@ data class WarningsPreview(
  * list (left, invited, inactive), never offered, only so that a stored id of theirs is shown by name (iOS
  * `removedUserDetail`, `excludedUsersPreview`); [name] is then "" when nothing names them.
  */
-data class ExcludablePerson(val id: String, val name: String, val email: String, val ids: Set<String>, val current: Boolean = true)
+data class ExcludablePerson(
+    val id: String, val name: String, val email: String, val ids: Set<String>, val current: Boolean = true,
+    /** Of this company, but the server does not show their account to the person looking: [name] says nobody knows it. */
+    val hidden: Boolean = false,
+)
 
 /** One choice of a picker: its stored id and the rulebook's words for it. */
 data class OrgChoice(val id: String, val title: String)
@@ -720,7 +724,7 @@ interface OrgSettingsSaves {
     suspend fun warningsPreview(draft: WarningsDraft, organization: JsonObject, policy: JsonObject, timeZone: String): WarningsPreview?
 
     /** The people the warnings may skip, then everybody else for their names, from the organisation's users (parsed rows). Null without an answer. */
-    suspend fun excludablePeople(users: List<JsonObject>): List<ExcludablePerson>?
+    suspend fun excludablePeople(users: List<JsonObject>, hiddenIds: Set<String> = emptySet()): List<ExcludablePerson>?
 
     suspend fun saveWarnings(session: Session, draft: WarningsDraft, opened: WarningsDraft?): SettingsSave
 }
@@ -1623,9 +1627,10 @@ class OrganisationSettingsEditor(
      * iOS `WarningExcludedUsersPickerView.currentPeople`: `listedCurrentLabourPeople` (never an anonymised deleted
      * profile), then only `rosterSegment` "active" (never a pending invite or an inactive person), sorted by name; each
      * with `personIdSet` over the whole roster. Unlike iOS, no answer is no list (iOS falls back to the active accounts).
-     * After them everybody else in [users], not [ExcludablePerson.current], to name the ids already stored.
+     * After them everybody else in [users], not [ExcludablePerson.current], to name the ids already stored, and [hiddenIds]
+     * ([Live.Rows.hiddenIds]) as `UNKNOWN_PERSON_LABEL`: they still work here (web `excludedUsersPickerRows`).
      */
-    override suspend fun excludablePeople(users: List<JsonObject>): List<ExcludablePerson>? {
+    override suspend fun excludablePeople(users: List<JsonObject>, hiddenIds: Set<String>): List<ExcludablePerson>? {
         val listed = engine.listedCurrentLabourPeople(users) ?: return null
         val segments = engine.rosterSegments(listed) ?: return null
         val current = listed.filterIndexed { i, _ -> segments[i] == ACTIVE }
@@ -1643,7 +1648,9 @@ class OrganisationSettingsEditor(
         }
         val offered = current.mapIndexed { i, person -> row(person, ids[i].toList(), current = true) }.sortedBy { it.name.lowercase() }
         val offeredIds = offered.map { it.id }.toSet()
-        return offered + users.filter { it.text("id") !in offeredIds }.map { row(it, emptyList(), current = false) }
+        val unknown = if (hiddenIds.isEmpty()) "" else engine.textConstant("UNKNOWN_PERSON_LABEL") ?: return null
+        return offered + users.filter { it.text("id") !in offeredIds }.map { row(it, emptyList(), current = false) } +
+            hiddenIds.map { ExcludablePerson(it, unknown, "", setOf(it.trim().lowercase()), current = false, hidden = true) }
     }
 
     /**

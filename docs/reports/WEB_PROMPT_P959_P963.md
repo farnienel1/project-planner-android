@@ -1,7 +1,7 @@
 # Web prompt: P959 to P963, five small rules Android waits for
 
 Paste this into a web session (`project-planner-web`). Read in the code on 27 Dec 2026 at rulebook 1.199.0. Android builds nothing of its own for them.
-P959, P960 and P963 are wanted first; P961 and P962 can wait until after the launch.
+**27 Dec 2026: P959 is settled (rulebook 1.198.0, the open company decides). P963 is wanted first; P960, P961 and P962 can wait until after the launch.**
 
 | Number | What is missing | What is asked | Known issue |
 |---|---|---|---|

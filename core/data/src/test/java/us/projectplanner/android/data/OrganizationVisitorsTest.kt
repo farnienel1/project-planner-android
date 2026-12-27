@@ -293,6 +293,28 @@ class OrganizationVisitorsTest {
         assertEquals(listOf("ann admin null", "sam manager none"), seen.last())
     }
 
+    /** Whoever the server refuses still works here, so the page can say so: not one whose account is gone, or was read before. */
+    @Test fun theListNamesWhoTheServerDoesNotShow() = runTest {
+        val people = mutableListOf<Live>()
+        val org = organization()
+        backgroundScope.launch { org.users.collect { people += it } }
+        fun hidden() = (people.last() as Live.Rows).hiddenIds
+        listener.users.value = rows(ann)
+        listener.organization.value = company("sam" to "manager", "refused" to "operative", "failed" to "operative", "gone" to "operative")
+        listener.person("sam").value = rows(sam)
+        listener.person("refused").value = rows(failed = 1).copy(refused = true)
+        listener.person("failed").value = rows(failed = 1)
+        listener.person("gone").value = rows()
+        runCurrent()
+        assertEquals(setOf("refused"), hidden())
+        listener.person("sam").value = rows(sam, failed = 1).copy(fromCache = true, refused = true)
+        runCurrent()
+        assertEquals(setOf("refused"), hidden())
+        listener.person("refused").value = rows()
+        runCurrent()
+        assertEquals(emptySet<String>(), hidden())
+    }
+
     /** Their own company's subscription lapsed, say: the server hides their account, and they still work here. */
     @Test fun someoneReadBeforeAndRefusedNowStaysOnTheList() = runTest {
         val seen = seen()
