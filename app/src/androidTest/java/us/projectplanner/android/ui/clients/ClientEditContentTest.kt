@@ -98,6 +98,37 @@ class ClientEditContentTest {
         assertEquals(listOf(row), opened)
     }
 
+    /** iOS `canSave`: without a signal New, Create Client and Edit are grey, and the page says why; with one they work again. */
+    @Test fun offlineTheButtonsOnThePagesAreGreyAndSayWhy() {
+        val deleting = Deleting()
+        var answer: ClientSave? = ClientSave.OnlineOnly(offline)
+        val signal = MutableStateFlow(false)
+        val c = controller(object : ClientEditing by deleting {
+            override val connection = signal
+            override suspend fun blocked() = answer
+        })
+        var page by mutableStateOf(0)
+        rule.setContent {
+            when (page) {
+                0 -> ClientsPage(PageState.Ready(listOf(acme)), c, onBack = {}, onClient = {})
+                1 -> ClientsPage(PageState.Ready(emptyList()), c, onBack = {}, onClient = {})
+                else -> ClientDetailPage(PageState.Ready(ClientDetailUi(acme, emptyList())), c, PageGate.Open, onBack = {}, onJob = {})
+            }
+        }
+        val grey = listOf(listOf("clients.new"), listOf("clients.new", "clients.createFirst"), listOf("clientDetails.edit"))
+        grey.forEachIndexed { index, buttons ->
+            rule.runOnIdle { page = index }
+            rule.onNodeWithText(offline).assertIsDisplayed()
+            buttons.forEach { rule.onNodeWithTag(it).assertIsNotEnabled() }
+        }
+        rule.runOnIdle { answer = null; signal.value = true }
+        grey.forEachIndexed { index, buttons ->
+            rule.runOnIdle { page = index }
+            rule.onNodeWithText(offline).assertDoesNotExist()
+            buttons.forEach { rule.onNodeWithTag(it).assertIsEnabled() }
+        }
+    }
+
     @Test fun aNewClientIsTypedAndCreated() {
         var ui by mutableStateOf(ClientEditorUi("NEW", null, ClientInput()))
         var saves = 0

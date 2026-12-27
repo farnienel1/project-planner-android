@@ -164,16 +164,17 @@ sealed interface VariationEditorError {
     /** iOS "Could not remove this file.", and why. */
     data class FileNotRemoved(val why: VariationEditorError) : VariationEditorError
 
-    /** The variation is saved, but the [trade] typed on it is not on the organisation's list, and why. */
-    data class TradeNotSaved(val trade: String, val why: VariationEditorError) : VariationEditorError
+    /** The variation is saved, but a trade typed on it is not on the company's list (iOS `VariationTrades.notAddedMessage`). */
+    data object TradeNotAdded : VariationEditorError
 }
 
 /**
  * The alert over the page: [error] of a status, of a variation that did not open to edit, or of a save whose form was closed.
- * [About.SAVED]: it did go through, and [error] is what to know of it ([VariationSave.Saved.copyNote]).
+ * [About.SAVED]: it did go through, and [error] is what to know of it ([VariationSave.Saved.copyNote]); [About.TRADE]: so did it,
+ * and only the trade typed on it did not.
  */
 data class VariationAlert(val about: About, val error: VariationEditorError) {
-    enum class About { STATUS, EDIT, SAVE, SAVED }
+    enum class About { STATUS, EDIT, SAVE, SAVED, TRADE }
 }
 
 /** iOS `VariationUndoNotice`: five seconds at the foot of the form. */
@@ -713,14 +714,11 @@ class VariationEditorController(
         return extraTrades.filter { it in used && it !in savedTrades }
     }
 
-    /** [trades] added to the organisation's list, once the variation is saved. The first that is not is said; the variation stays. */
+    /** [trades] added to the organisation's list, once the variation is saved. One that is not is said, once for all; the variation stays. */
     private suspend fun saveTypedTrades(trades: List<String>) {
-        var failure: VariationEditorError? = null
-        for (trade in trades) {
-            val why = error(saving.saveTrade(session, trade))
-            if (why == null) savedTrades = savedTrades + trade else if (failure == null) failure = VariationEditorError.TradeNotSaved(trade, why)
-        }
-        failure?.let { show(VariationAlert.About.SAVE, it) }
+        var added = true
+        for (trade in trades) if (error(saving.saveTrade(session, trade)) == null) savedTrades = savedTrades + trade else added = false
+        if (!added) show(VariationAlert.About.TRADE, VariationEditorError.TradeNotAdded)
     }
 
     /**

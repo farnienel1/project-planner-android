@@ -154,6 +154,9 @@ data class DeadlineFormUi(
     /** The file the deadline will have, by name; null: none. */
     val fileName: String? get() = picked?.name ?: opened?.item?.text("fileName")?.takeIf { it.isNotBlank() }
 
+    /** Stored without a due date: a day put in can be taken out again (iOS "Clear due date"). A new one always has a day. */
+    val mayClearDue: Boolean get() = opened != null && opened.item.text("dueDayKey").isNullOrBlank()
+
     /** The people on this job (`deadlinePeopleForJob`), and whether every one of them is ticked. */
     private val live: List<String> get() = people.filter { it.isLive }.map { it.id }
     val allLive: Boolean get() = fields.people.containsAll(live)
@@ -499,10 +502,20 @@ class DeadlineEditController(
     fun toggleStart(on: Boolean) {
         val fields = _form.value?.fields ?: return
         if (!on || fields.startDayKey != null) return change(fields.copy(hasStart = on))
-        scope.launch {
-            val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable { toggleStart(true) }
-            _form.value?.fields?.let { change(it.copy(hasStart = true, startDayKey = it.startDayKey ?: today)) }
-        }
+        withToday({ toggleStart(true) }) { today -> _form.value?.fields?.let { change(it.copy(hasStart = true, startDayKey = it.startDayKey ?: today)) } }
+    }
+
+    /** "No due date" tapped: the company's today, to change from there (iOS `duePicked`). */
+    fun addDue() = withToday(::addDue) { today -> _form.value?.fields?.takeIf { it.dueDayKey == null }?.let { change(it.copy(dueDayKey = today)) } }
+
+    /** "Clear due date", on one stored without ([DeadlineFormUi.mayClearDue]): what a save without a day means is the rulebook's. */
+    fun clearDue() {
+        val ui = _form.value ?: return
+        if (ui.mayClearDue) change(ui.fields.copy(dueDayKey = null))
+    }
+
+    private fun withToday(again: () -> Unit, put: (String) -> Unit) {
+        scope.launch { put(engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone) ?: return@launch rulesUnavailable(again)) }
     }
 
     // MARK: - When Android closes the app (known issue #810)

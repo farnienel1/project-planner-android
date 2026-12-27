@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.NotRead
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -792,10 +794,18 @@ class VariationEditorControllerTest {
         c.save()
         assertNull("saved, so the form closes", c.editor.value)
         assertEquals("Glazier", saving.added.single().form.labour.single().text("trade"))
-        assertEquals(
-            VariationAlert(VariationAlert.About.SAVE, VariationEditorError.TradeNotSaved("Glazier", VariationEditorError.Words("Connect to the internet to change this"))),
-            c.alert.value,
-        )
+        assertEquals(VariationAlert(VariationAlert.About.TRADE, VariationEditorError.TradeNotAdded), c.alert.value)
+    }
+
+    /** Once the page has closed: a trade that was not added is no "Change not saved", as the variation is saved (iOS "Trade not added"). */
+    @Test fun afterThePageTheTradeIsSaidUnderItsOwnTitle() {
+        fun late(about: VariationAlert.About, error: VariationEditorError) = VariationAlert(about, error).lateReason(said = { "words" }, named = { "title $it" })
+        val refused = VariationEditorError.Words("No permission.")
+        assertEquals(LateReason.Warning(R.string.variation_editor_trade_not_added_title, "words"), late(VariationAlert.About.TRADE, VariationEditorError.TradeNotAdded))
+        assertEquals(LateReason.Warning(R.string.variation_saved_title, "words"), late(VariationAlert.About.SAVED, refused))
+        assertEquals(LateReason.Words("words", "title ${R.string.variation_editor_save_variation}"), late(VariationAlert.About.SAVE, refused))
+        assertEquals(LateReason.NoRules("title ${R.string.variation_status_failed}"), late(VariationAlert.About.STATUS, VariationEditorError.Rules))
+        assertNull(late(VariationAlert.About.EDIT, refused))
     }
 
     @Test fun withoutTheRulesTheTradesSaySoUntilTryAgain() = test {

@@ -201,6 +201,7 @@ class MaterialsContentTest {
         val none = ready(lines = emptyList()).copy(unread = NotRead.WAITING)
         rule.setContent { WithSignal(online = false) { JobMaterialsContent(none, onBack = {}, onWeek = {}, onDay = {}, onHistory = {}) } }
         rule.onNodeWithTag("materials.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("materials.notRead.title").assertTextEquals("Couldn’t load materials")
         rule.onNodeWithTag("materials.empty").assertDoesNotExist()
         rule.onNodeWithTag("materials.week.count").assertDoesNotExist()
         rule.onNodeWithText("0 items", substring = true).assertDoesNotExist()
@@ -209,6 +210,7 @@ class MaterialsContentTest {
     @Test fun wholesalersThatWereNotReadAreNotNone() {
         rule.setContent { WithSignal(online = false) { WholesalersContent(PageState.Ready(emptyList(), unread = NotRead.WAITING), onBack = {}, onWholesaler = {}) } }
         rule.onNodeWithTag("wholesalers.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("wholesalers.notRead.title").assertTextEquals("Couldn’t load wholesalers")
         rule.onNodeWithTag("wholesalers.empty").assertDoesNotExist()
         rule.onNodeWithTag("wholesalers.count").assertDoesNotExist()
     }

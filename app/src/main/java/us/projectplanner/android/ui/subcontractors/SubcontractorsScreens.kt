@@ -97,7 +97,6 @@ import us.projectplanner.android.rulebook.subcontractorFirmsPage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.tidyUkPostcodesInText
 import us.projectplanner.android.ui.components.BesideOrUnder
-import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.NavyEyebrow
@@ -111,6 +110,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.figure
+import us.projectplanner.android.ui.components.noMatchTitle
 import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
@@ -514,15 +514,16 @@ internal fun SubcontractorsContent(
             }
         },
     ) {
-        stateItems(ui, tag) { value ->
+        stateItems(ui, tag, list = R.string.list_subcontractors) { value ->
             item { GroupTitle(stringResource(R.string.subcontractors_group)) }
-            if (value.shown.isEmpty() && value.firms.isNotEmpty()) item { EmptyCard(stringResource(R.string.subcontractors_search_none), "$tag.noMatch") }
-            else if (value.shown.isEmpty()) item {
-                PPCard(tag = "$tag.empty") {
+            // iOS `emptyState` (`ListNotRead`): the same card, whether there are none or the search or trade hides them.
+            val hidden = value.firms.isNotEmpty()
+            if (value.shown.isEmpty()) item {
+                PPCard(tag = if (hidden) "$tag.noMatch" else "$tag.empty") {
                     Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         IconTile(Icons.Rounded.Engineering, PPFamily.Trade, size = 58.dp, lifted = true)
-                        Text(stringResource(R.string.subcontractors_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
-                        Text(stringResource(if (onAdd == null) R.string.subcontractors_empty_body else R.string.subcontractors_empty_add), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+                        Text(if (hidden) noMatchTitle(R.string.list_subcontractors) else stringResource(R.string.subcontractors_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
+                        Text(stringResource(if (hidden) R.string.list_search_none_message else if (onAdd == null) R.string.subcontractors_empty_body else R.string.subcontractors_empty_add), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                     }
                 }
             } else items(value.shown, key = { it.id }) { firm -> FirmCard(firm, tag) { onFirm(firm.id) } }

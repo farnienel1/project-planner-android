@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.components
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -852,10 +853,12 @@ internal fun LazyListScope.standingItem(content: @Composable ColumnScope.() -> U
  * That line's row is always there ([standingItem]), so [ready]'s rows are the same ones with a signal and without.
  * [loadingText] replaces "Loading…" where the iOS twin words its wait itself ("Opening weekly report…"). [readOnlyOffline]: as
  * [LastUpdatedLabel]'s. A list that was not read ([PageState.Ready.unread]) has a [NotReadCard] in place of [ready], so no page
- * says "No … yet" of it; [saysUnread]: a page with more than its list, which puts that card in the list's place itself.
+ * says "No … yet" of it; [saysUnread]: a page with more than its list, which puts that card in the list's place itself. [list]: as
+ * [NotReadCard]'s.
  */
 fun <T> LazyListScope.stateItems(
-    state: PageState<T>, tag: String, loadingText: String? = null, readOnlyOffline: Boolean = false, saysUnread: Boolean = false, ready: LazyListScope.(T) -> Unit,
+    state: PageState<T>, tag: String, loadingText: String? = null, readOnlyOffline: Boolean = false, saysUnread: Boolean = false, @StringRes list: Int? = null,
+    ready: LazyListScope.(T) -> Unit,
 ) {
     when (state) {
         PageState.Loading -> item { LoadingRow(tag, loadingText) }
@@ -869,7 +872,7 @@ fun <T> LazyListScope.stateItems(
                     LastUpdatedLabel(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).testTag("$tag.lastUpdated"), stale = state.offline, readOnlyOffline = readOnlyOffline)
                 }
             }
-            if (unread != null && !saysUnread) item { NotReadCard(unread, tag) } else ready(state.value)
+            if (unread != null && !saysUnread) item { NotReadCard(unread, tag, list = list) } else ready(state.value)
         }
     }
 }
@@ -883,34 +886,40 @@ const val NOT_READ_WAIT_MS = 10_000L
  * on being read meanwhile: it stands here as soon as it comes.
  *
  * [record]: in place of one record's "not found". No list is spoken of then: "Not loaded yet", to check the connection, and
- * Try again.
+ * Try again. [list]: the name of a list the iPhone names itself (`ListNotRead`): "Couldn’t load clients", with or without a
+ * signal, and the connection to check.
  */
 @Composable
-fun NotReadCard(why: NotRead, tag: String, record: Boolean = false) {
+fun NotReadCard(why: NotRead, tag: String, record: Boolean = false, @StringRes list: Int? = null) {
     val now = notReadNow(why)
     if (now == null) {
         LoadingRow(tag)
         return
     }
     val failed = now == NotRead.FAILED
+    val tryAgain = failed || record || list != null
     PPCard(radius = 20.dp, tag = "$tag.notRead") {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             IconTile(if (failed) Icons.Rounded.Warning else Icons.Rounded.WifiOff, PPInk.Slate, PPInk.SlateTint, size = 54.dp)
             Text(
-                notReadTitle(failed && !record), style = MaterialTheme.typography.titleMedium,
+                list?.let { stringResource(R.string.list_not_read_named, stringResource(it)) } ?: notReadTitle(failed && !record), style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp).testTag("$tag.notRead.title"),
             )
             Text(
-                stringResource(if (failed || record) R.string.list_not_read_failed_message else R.string.list_not_read_message), style = MaterialTheme.typography.bodyMedium,
+                stringResource(if (tryAgain) R.string.list_not_read_failed_message else R.string.list_not_read_message), style = MaterialTheme.typography.bodyMedium,
                 color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.notRead.message"),
             )
-            if (failed || record) LocalAskAgain.current?.let {
+            if (tryAgain) LocalAskAgain.current?.let {
                 val asking by LocalAskingAgain.current.collectAsStateWithLifecycle()
                 TextButton(onClick = it, enabled = !asking, modifier = Modifier.testTag("$tag.notRead.retry")) { Text(stringResource(R.string.try_again)) }
             }
         }
     }
 }
+
+/** "No wholesalers match your search." (iOS `ListNotRead.title`, hidden), the title over "Try another word.". */
+@Composable
+internal fun noMatchTitle(@StringRes list: Int): String = stringResource(R.string.list_search_none, stringResource(list))
 
 /** [why] as a page says it now. Null: with a signal it is still loading, for [NOT_READ_WAIT_MS] at most; then it could not be read. */
 @Composable

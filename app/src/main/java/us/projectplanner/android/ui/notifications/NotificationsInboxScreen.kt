@@ -319,7 +319,7 @@ internal fun NotificationsInboxContent(
             }
         },
     ) {
-        stateItems(inbox.asPageState(), "notifications") { rows ->
+        stateItems(inbox.asPageState(), "notifications", list = R.string.list_notifications) { rows ->
             if (rows.isEmpty()) {
                 item {
                     Column(

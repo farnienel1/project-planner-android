@@ -160,6 +160,8 @@ class WalkManagerTest : WalkRig() {
             if (left.tags.any { it.startsWith("leave.waiting.LEAVE-") }) fault("A request still waits: ${left.tags.filter { it.startsWith("leave.waiting.") }}")
             // The iPhone says nothing here either: "Request approved." is on a person's own calendar (OperativeAnnualLeaveViews.swift).
             openAll("home.tasks")
+            // Tasks shows what it had when it was left until its lists have answered again: that is no fault, one that stays is.
+            await(30) { page -> page.tags.none { it.startsWith("tasks.leave.LEAVE-") } }
             if (whole(null).tags.any { it.startsWith("tasks.leave.LEAVE-") }) fault("A request still waits on Tasks")
             awaitStored("the approval", read = { WalkStore.read("holidayBookings/LEAVE-1").said("status") }) { it == "approved" }
             awaitStored("the refusal and its reason", read = { WalkStore.read("holidayBookings/LEAVE-2").let { "${it.said("status")}: ${it.said("decisionNote")}" } }) { it == "rejected: Too many off that week" }

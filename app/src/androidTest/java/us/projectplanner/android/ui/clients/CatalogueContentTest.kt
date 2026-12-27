@@ -74,6 +74,8 @@ class CatalogueContentTest {
     @Test fun clientsThatWereNotReadAreNotNone() {
         rule.setContent { WithSignal(online = false) { ClientsContent(PageState.Ready(emptyList(), unread = NotRead.WAITING), {}, {}) } }
         rule.onNodeWithTag("clients.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("clients.notRead.title").assertTextEquals("Couldn’t load clients")
+        rule.onNodeWithTag("clients.notRead.message").assertTextEquals("Check your connection and try again.")
         rule.onNodeWithTag("clients.empty").assertDoesNotExist()
         rule.onNodeWithTag("clients.count").assertTextEquals("–")
     }
@@ -82,6 +84,7 @@ class CatalogueContentTest {
         val none = PageState.Ready(SubcontractorsUi(emptyList(), canManage = true), unread = NotRead.FAILED)
         rule.setContent { SubcontractorsContent(none, {}, {}) }
         rule.onNodeWithTag("subcontractors.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("subcontractors.notRead.title").assertTextEquals("Couldn’t load sub contractors")
         rule.onNodeWithTag("subcontractors.empty").assertDoesNotExist()
         rule.onNodeWithTag("subcontractors.stat.firms.value", useUnmergedTree = true).assertTextEquals("–")
     }
@@ -203,10 +206,12 @@ class CatalogueContentTest {
         rule.assertLiftedTile("subcontractors.empty", PPFamily.Trade, on = PPInk.Card)
     }
 
-    /** Known issue #1678: a search or a trade without a match said "No sub contractors yet". The website's words. */
+    /** Known issue #1678: a search or a trade without a match said "No sub contractors yet". The iPhone's words (`ListNotRead`). */
     @Test fun aSearchWithoutAFirmIsNotAnEmptyList() {
         rule.setContent { SubcontractorsContent(PageState.Ready(SubcontractorsUi(listOf(firm), canManage = true, shown = emptyList())), {}, {}, query = "zz") }
-        rule.onNodeWithTag("subcontractors.noMatch").assertTextEquals("No sub contractors match.")
+        rule.onNodeWithTag("subcontractors.noMatch").assertIsDisplayed()
+        rule.onNodeWithText("No sub contractors match your search.").assertIsDisplayed()
+        rule.onNodeWithText("Try another word.").assertIsDisplayed()
         rule.onNodeWithTag("subcontractors.empty").assertDoesNotExist()
     }
 

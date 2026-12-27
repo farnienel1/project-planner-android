@@ -354,7 +354,8 @@ fun ClientsScreen(session: Session, shared: SessionDataViewModel, viewModel: Cli
 /** The clients and New Client over them (iOS `.sheet`): after it the list is where it was scrolled to. */
 @Composable
 internal fun ClientsPage(ui: PageState<List<ClientUi>>, c: ClientEditorController, onBack: () -> Unit, onClient: (String) -> Unit) {
-    PageUnderSheet(covered = clientEditorHost(c)) { ClientsContent(ui, onBack, onClient, onNew = c::openNew) }
+    val offline by c.offline.collectAsStateWithLifecycle(null)
+    PageUnderSheet(covered = clientEditorHost(c)) { ClientsContent(ui, onBack, onClient, onNew = c::openNew, offline = offline) }
 }
 
 /** A word in the navy bar (iOS toolbar button: semibold, white). */
@@ -364,6 +365,10 @@ private fun BarAction(text: String, tag: String, enabled: Boolean = true, onClic
         Text(text, color = if (enabled) Color.White else PPColor.OnNavySecondary, fontWeight = FontWeight.SemiBold)
     }
 }
+
+/** Over a page's rows, why its buttons are grey without a signal. */
+@Composable
+private fun OfflineLine(why: String, tag: String) = Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(why, "$tag.offline") }
 
 /** A page the rulebook refused closes, as Weekly report's (`WeeklyReportUi.Locked`): no "not allowed" page is drawn. */
 @Composable
@@ -387,7 +392,11 @@ internal fun EmptyState(icon: ImageVector, title: String, body: String, tag: Str
 
 /** The clients list for one state, with no live data (tests). */
 @Composable
-internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, onClient: (String) -> Unit, onNew: () -> Unit = {}) {
+internal fun ClientsContent(
+    ui: PageState<List<ClientUi>>, onBack: () -> Unit, onClient: (String) -> Unit, onNew: () -> Unit = {},
+    /** Why nothing can be added now ([ClientEditorController.offline]). */
+    offline: String? = null,
+) {
     val tag = "clients"
     val list = (ui as? PageState.Ready)?.value
     PPPage(
@@ -395,7 +404,7 @@ internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, o
         tag = tag,
         inlineTitle = true,
         onBack = onBack,
-        actions = { if (list != null) BarAction(stringResource(R.string.client_new_title), "$tag.new", onClick = onNew) },
+        actions = { if (list != null) BarAction(stringResource(R.string.client_new_title), "$tag.new", enabled = offline == null, onClick = onNew) },
         header = {
             if (list != null) OverviewTitle(
                 stringResource(R.string.clients_eyebrow), figure("${list.size}", (ui as? PageState.Ready)?.unread), pluralStringResource(R.plurals.clients_count_label, list.size), tag,
@@ -403,11 +412,12 @@ internal fun ClientsContent(ui: PageState<List<ClientUi>>, onBack: () -> Unit, o
             )
         },
     ) {
-        stateItems(ui, tag) { clients ->
+        stateItems(ui, tag, list = R.string.list_clients) { clients ->
+            offline?.let { item { OfflineLine(it, tag) } }
             if (clients.isEmpty()) {
                 item { Spacer(Modifier.height(20.dp)) }
                 item { EmptyState(Icons.Rounded.Groups, stringResource(R.string.clients_empty_title), stringResource(R.string.clients_empty_body), "$tag.empty") {
-                    WideButton(stringResource(R.string.client_create), "$tag.createFirst", enabled = true, onClick = onNew)
+                    WideButton(stringResource(R.string.client_create), "$tag.createFirst", enabled = offline == null, onClick = onNew)
                 } }
             } else {
                 item { GroupTitle(stringResource(R.string.clients_group)) }
@@ -466,17 +476,18 @@ fun ClientDetailScreen(session: Session, shared: SessionDataViewModel, viewModel
 internal fun ClientDetailPage(ui: PageState<ClientDetailUi>, c: ClientEditorController, deleteGate: PageGate, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit) {
     val deleted by c.deleted.collectAsState()
     LaunchedEffect(deleted) { if (deleted) onBack() }
-    PageUnderSheet(covered = clientEditorHost(c, deleteGate)) { ClientDetailContent(ui, onBack, onJob, onEdit = c::openEdit) }
+    val offline by c.offline.collectAsStateWithLifecycle(null)
+    PageUnderSheet(covered = clientEditorHost(c, deleteGate)) { ClientDetailContent(ui, onBack, onJob, onEdit = c::openEdit, offline = offline) }
 }
 
 /** A client's details for one state, with no live data (tests). */
 @Composable
-internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit, onEdit: (JsonObject) -> Unit = {}) {
+internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Unit, onJob: (ClientJobUi) -> Unit, onEdit: (JsonObject) -> Unit = {}, offline: String? = null) {
     val tag = "clientDetails"
     val row = (ui as? PageState.Ready)?.value?.client?.row
     PPPage(
         plainBar = true, title = stringResource(R.string.client_details_title), tag = tag, onBack = onBack,
-        actions = { row?.let { BarAction(stringResource(R.string.client_details_edit), "$tag.edit") { onEdit(it) } } },
+        actions = { row?.let { BarAction(stringResource(R.string.client_details_edit), "$tag.edit", enabled = offline == null) { onEdit(it) } } },
     ) {
         stateItems(ui.record { it.client != null }, tag) { detail ->
             val client = detail.client
@@ -484,6 +495,7 @@ internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Un
                 item { Text(stringResource(R.string.client_not_found), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
                 return@stateItems
             }
+            offline?.let { item { OfflineLine(it, tag) } }
             item {
                 PPCard(tag = "$tag.card") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -582,7 +594,7 @@ internal fun JobTypesContent(
         },
     ) {
         stateItems(ui, tag) { names ->
-            editing.blocked?.let { item { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "$tag.offline") } } }
+            editing.blocked?.let { item { OfflineLine(it, tag) } }
             if (editing.rulesUnavailable) item { RulesRetry(tag, onRetry) }
             if (names.isEmpty()) {
                 item { Spacer(Modifier.height(20.dp)) }

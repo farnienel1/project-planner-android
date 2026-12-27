@@ -279,7 +279,7 @@ internal fun JobMaterialsContent(
                 }
             }
             if (unread != null) {
-                item { NotReadCard(unread, "materials") }
+                item { NotReadCard(unread, "materials", list = R.string.list_materials) }
             } else if (m.lines.isEmpty()) {
                 item {
                     if (m.operativeMode) {

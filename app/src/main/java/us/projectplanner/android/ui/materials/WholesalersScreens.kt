@@ -82,6 +82,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.noMatchTitle
 import us.projectplanner.android.ui.components.openOrSay
 import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.stateItems
@@ -229,18 +230,18 @@ internal fun WholesalersContent(
             if (onRetryManage != null) item { RulesRetry("wholesalers.actions", onRetryManage) }
             item { SearchField(query, stringResource(R.string.wholesalers_search), "wholesalers.search", asTyped = true, onChange = onSearch) }
             if (unread != null) {
-                item { NotReadCard(unread, "wholesalers") }
-            } else if (rows.isEmpty() && (totals?.wholesalers ?: 0) > 0) {
-                item { EmptyCard(stringResource(R.string.wholesalers_search_none), "wholesalers.noMatch") }
+                item { NotReadCard(unread, "wholesalers", list = R.string.list_wholesalers) }
             } else if (rows.isEmpty()) {
+                // iOS `emptyState` (`ListNotRead`): the same card, whether there are none or the search hides them.
+                val hidden = (totals?.wholesalers ?: 0) > 0
                 item {
-                    PPCard(tag = "wholesalers.empty") {
+                    PPCard(tag = if (hidden) "wholesalers.noMatch" else "wholesalers.empty") {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             IconTile(Icons.Rounded.Apartment, PPFamily.People, size = 58.dp, lifted = true)
                             Spacer(Modifier.height(14.dp))
-                            Text(stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink)
+                            Text(if (hidden) noMatchTitle(R.string.list_wholesalers) else stringResource(R.string.wholesalers_empty_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, fontFamily = PPFont.Rounded, color = PPInk.Ink, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(6.dp))
-                            Text(stringResource(R.string.wholesalers_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
+                            Text(stringResource(if (hidden) R.string.list_search_none_message else R.string.wholesalers_empty_detail), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, textAlign = TextAlign.Center)
                             // iOS: the brand capsule "+ Add Wholesaler".
                             if (onAdd != null) {
                                 Spacer(Modifier.height(14.dp))
