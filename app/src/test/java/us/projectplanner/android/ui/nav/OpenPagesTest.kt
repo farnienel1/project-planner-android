@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.nav
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -9,6 +12,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -192,6 +196,52 @@ class OpenPagesTest {
         val line = MutableStateFlow<LateReason?>(null)
         override val failed = combine(photo, line) { alert, stays -> alert ?: stays }
         override fun failedTold() { if (photo.value != null) photo.value = null else line.value = null }
+    }
+
+    /** #1341: the person's access changed while the page was saving. Its model has gone; the save goes on, and its refusal is said over the app. */
+    @Test fun whatFailsOnceItsModelHasGoneIsSaidOverTheApp() = runTest {
+        val pages = OpenPages(afterwards = backgroundScope)
+        val page = Page(Routes.DEADLINES, mapOf("id" to "j1")).also { pages.now(listOf(it)) }
+        val refused = LateReason.Words("You don't have permission")
+        val model = Profile()
+        val session = CoroutineScope(coroutineContext + Job())
+        val said = mutableListOf<LateReason>()
+        pages.sayWhatFailed(model, session, page) { said += it }
+        runCurrent()
+        model.line.value = mobile
+        runCurrent()
+        session.cancel()
+        runCurrent()
+        assertTrue("the line was on the page", said.isEmpty())
+        model.photo.value = refused
+        runCurrent()
+        assertEquals(listOf<LateReason>(refused), said)
+        advanceTimeBy(6 * 60_000L)
+        model.photo.value = photo
+        runCurrent()
+        assertEquals("not listened to for ever", 1, said.size)
+    }
+
+    /** The same with an alert still up: nobody has read it, and the page's new model does not have it. */
+    @Test fun anAlertStillUpWhenItsModelGoesIsSaidOverTheApp() = runTest {
+        val pages = OpenPages(afterwards = backgroundScope)
+        val page = Page(Routes.WARNINGS).also { pages.now(listOf(it)) }
+        val alerts = MutableStateFlow<LateReason?>(null)
+        val model = object : SaysWhatFailed {
+            override val failed = alerts
+            override val unread = alerts
+            override fun failedTold() { alerts.value = null }
+        }
+        val session = CoroutineScope(coroutineContext + Job())
+        val said = mutableListOf<LateReason>()
+        pages.sayWhatFailed(model, session, page) { said += it }
+        runCurrent()
+        alerts.value = photo
+        runCurrent()
+        session.cancel()
+        runCurrent()
+        assertEquals(listOf<LateReason>(photo), said)
+        assertNull(alerts.value)
     }
 
     /** An alert that stays until its OK: a notification opened over it closes its page, and it was read by nobody. */
