@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -216,7 +217,8 @@ class OrgSettingsEditController(
     private var hoursBase: Pair<JsonObject, JsonObject>? = null
 
     private val companyFollower = companyDetailsFollower()
-    private val followers = listOf(companyFollower) + draftFollowers()
+    private val payRunsFollower = paymentRunsFollower()
+    private val followers = listOf(companyFollower) + draftFollowers(payRunsFollower)
 
     /** Bumped by [discard]: a save that ends after it brings back no draft and no note. */
     private var discards = 0
@@ -735,21 +737,48 @@ class OrgSettingsEditController(
     fun paymentDate(index: Int, text: String) {
         val now = currentPayRuns() ?: return
         val typed = now.copy(paymentDates = now.paymentDates.toMutableList().also { while (it.size <= index) it += ""; it[index] = text })
-        payRuns(typed)
-        scope.launch { payRunsMoved(typed, saves.withPaymentDate(now, index, text)) }
+        payDayChanged(now, typed, index, { it.paymentDates.getOrNull(index) }) { saves.withPaymentDate(it, index, text) }
     }
 
     fun recurringPayDay(weekday: String) {
         val now = currentPayRuns() ?: return
-        val typed = now.copy(recurringPayDay = weekday)
-        payRuns(typed)
-        scope.launch { payRunsMoved(typed, saves.withRecurringPayDay(now, weekday)) }
+        payDayChanged(now, now.copy(recurringPayDay = weekday), 0, { it.recurringPayDay }) { saves.withRecurringPayDay(it, weekday) }
     }
 
-    /** The rulebook's [moved] for the runs as [typed]: dropped once they are others; what else changed meanwhile stays. */
-    private fun payRunsMoved(typed: PayRunsDraft, moved: PayRunsDraft) {
-        val current = mutable.value.payRuns ?: return
-        if (current.runs == typed.runs) payRuns(followPayRuns(moved, typed, current))
+    /** The runs as [typed], then as the rulebook moves reminder [row] along ([move]): dropped once they are others; what else changed meanwhile stays. */
+    private fun payDayChanged(now: PayRunsDraft, typed: PayRunsDraft, row: Int, day: (PayRunsDraft) -> String?, move: suspend (PayRunsDraft) -> PayRunsDraft) {
+        payRuns(typed)
+        scope.launch {
+            val moved = move(now)
+            val current = mutable.value.payRuns ?: return@launch
+            if (current.runs != typed.runs) return@launch
+            payRuns(followPayRuns(moved, typed, current))
+            reminderAlongFromSaved(row, day(typed), day, move)
+        }
+    }
+
+    /**
+     * A payment day put back while a colleague saved another is a change of what is saved now ([Tapped]), so reminder [row] goes
+     * along with it from what is saved now, unless it was chosen here. Left as opened it would read as no change, and Save would
+     * leave the colleague's reminder beside the day put back.
+     */
+    private suspend fun reminderAlongFromSaved(row: Int, chosen: String?, day: (PayRunsDraft) -> String?, move: suspend (PayRunsDraft) -> PayRunsDraft) {
+        while (true) {
+            val saved = base?.payRuns ?: return
+            val opened = payRunsFollower.from ?: return
+            val draft = mutable.value.payRuns ?: return
+            val theirs = saved.timesheetSubmission.getOrNull(row) ?: return
+            val untouched = opened.timesheetSubmission.getOrNull(row)
+            if (day(draft) != chosen || day(draft) == day(opened) || draft.timesheetSubmission.getOrNull(row) != untouched || theirs == untouched) return
+            val along = move(saved).timesheetSubmission.getOrNull(row) ?: return
+            // Something changed meanwhile: asked again for what is there now.
+            val now = mutable.value.payRuns ?: return
+            if (now.runs != draft.runs || payRunsFollower.from != opened || base?.payRuns != saved) continue
+            fun PayRunsDraft.withRow(reminder: JsonElement) = copy(timesheetSubmission = JsonArray(timesheetSubmission.mapIndexed { i, r -> if (i == row) reminder else r }))
+            payRunsFollower.startedFrom(opened.withRow(theirs))
+            payRuns(now.withRow(along))
+            return
+        }
     }
 
     /** Timesheet reminder [index]: a day or time was chosen, so the row is the admin's own from now on (iOS `customiseTimesheet`). */

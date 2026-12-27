@@ -99,8 +99,23 @@ internal fun companyDetailsFollower() = DraftFollower(OrgSettingsSave.Company, {
     t.from.copy(hasOfficeAddress = t { it.hasOfficeAddress }, countryCode = t { it.countryCode }, regionId = t { it.regionId })
 }, ::followCompany)
 
+/** The payment runs': a payment day moves its reminder along, which the page asks the rulebook for ([OrgSettingsEditController.paymentDate]). */
+internal fun paymentRunsFollower() = DraftFollower(OrgSettingsSave.PayRuns, { it.payRuns }, { copy(payRuns = it) }, { it.payRuns }, { t ->
+    t.from.copy(
+        runMode = t { it.runMode }, payDateMode = t { it.payDateMode },
+        ranges = t.from.ranges.mapIndexed { i, run -> t { it.ranges.getOrElse(i) { run }.first } to t { it.ranges.getOrElse(i) { run }.second } },
+        paymentDates = t.from.paymentDates.mapIndexed { i, day -> t { it.paymentDates.getOrElse(i) { day } } },
+        recurringStart = t { it.recurringStart }, recurringEnd = t { it.recurringEnd }, recurringPayDay = t { it.recurringPayDay },
+        reminderDays = t { it.reminderDays }, payePayday = t { it.payePayday },
+        // Each day and time chosen in a timesheet reminder is a choice of its own; one that the rulebook moved is none.
+        timesheetSubmission = if (!t.reminder) t.from.timesheetSubmission else JsonArray(t.from.timesheetSubmission.mapIndexed { i, row ->
+            if (row !is JsonObject) row else JsonObject(row.mapValues { (part, opened) -> t { (it.timesheetSubmission.getOrNull(i) as? JsonObject)?.get(part) } ?: opened })
+        }),
+    )
+}, ::followPayRuns)
+
 /** Every other page with a whole draft. Working hours keep their own base: a save over a newer policy is refused (`payrollTimePolicySaveConflict`). */
-internal fun draftFollowers(): List<DraftFollower<*>> = listOf(
+internal fun draftFollowers(payRunsFollower: DraftFollower<PayRunsDraft>): List<DraftFollower<*>> = listOf(
     DraftFollower(OrgSettingsSave.Currency, { it.currency }, { copy(currency = it) }, { it.currencyCode }, { t -> t { it } }) { draft, from, onto -> if (draft == from) onto else draft },
     DraftFollower(OrgSettingsSave.Schedule, { it.schedule }, { copy(schedule = it) }, { it.scheduleOptions }, { t ->
         t.from.copy(
@@ -111,19 +126,7 @@ internal fun draftFollowers(): List<DraftFollower<*>> = listOf(
     DraftFollower(OrgSettingsSave.CutOff, { it.cutOff }, { copy(cutOff = it) }, { it.cutOff }, { t ->
         CutOffDraft(on = t { it.on }, saturday = t { it.saturday }, sunday = t { it.sunday }, minutes = t { it.minutes })
     }, ::followCutOff),
-    DraftFollower(OrgSettingsSave.PayRuns, { it.payRuns }, { copy(payRuns = it) }, { it.payRuns }, { t ->
-        t.from.copy(
-            runMode = t { it.runMode }, payDateMode = t { it.payDateMode },
-            ranges = t.from.ranges.mapIndexed { i, run -> t { it.ranges.getOrElse(i) { run }.first } to t { it.ranges.getOrElse(i) { run }.second } },
-            paymentDates = t.from.paymentDates.mapIndexed { i, day -> t { it.paymentDates.getOrElse(i) { day } } },
-            recurringStart = t { it.recurringStart }, recurringEnd = t { it.recurringEnd }, recurringPayDay = t { it.recurringPayDay },
-            reminderDays = t { it.reminderDays }, payePayday = t { it.payePayday },
-            // Each day and time chosen in a timesheet reminder is a choice of its own; one that the rulebook moved is none.
-            timesheetSubmission = if (!t.reminder) t.from.timesheetSubmission else JsonArray(t.from.timesheetSubmission.mapIndexed { i, row ->
-                if (row !is JsonObject) row else JsonObject(row.mapValues { (part, opened) -> t { (it.timesheetSubmission.getOrNull(i) as? JsonObject)?.get(part) } ?: opened })
-            }),
-        )
-    }, ::followPayRuns),
+    payRunsFollower,
     DraftFollower(OrgSettingsSave.Warnings, { it.warnings }, { copy(warnings = it) }, { it.warnings }, { t ->
         fun day(opened: CoverDraft, of: (WeekendCoverDraft) -> CoverDraft) = opened.copy(enabled = t { it.coverage?.let(of)?.enabled } ?: opened.enabled)
         t.from.copy(
