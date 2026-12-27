@@ -388,6 +388,32 @@ class UserEditorPayTest {
         assertEquals("1799020800000", input["effectiveAt"].toString())
     }
 
+    /**
+     * 1.201.0 (§4.4): a change planned from 4 January and taken back before it counts stores no change. The rule is told of the
+     * stored one, and both its fields come off the person's record and their pay profile (merged, so what is not taken off stays);
+     * where this company keeps their pay on the profile alone, off that.
+     */
+    @Test fun aPlannedChangeTakenBackComesOffThePersonAndTheirPayProfile() = runTest {
+        val planned = JsonObject(stored + mapOf(
+            "employmentTypeTransitionFrom" to JsonPrimitive("paye"), "employmentTypeEffectiveAt" to json("""{"seconds":1799020800,"nanoseconds":0}"""),
+        ))
+        val rules = RecordingEngine(answers + ("applyEmploymentTypeChange" to { _: JsonArray ->
+            json("""{"employmentType":"paye","employmentTypeTransitionFrom":null,"employmentTypeEffectiveAt":null}""")
+        }))
+        val back = mapOf("employmentType" to "paye", "employmentTypeTransitionFrom" to "DELETE", "employmentTypeEffectiveAt" to "DELETE")
+        for (privatePay in listOf(false, true)) {
+            sink.batches.clear()
+            val pay = pay(privatePay = privatePay).copy(terms = EmploymentTerms("self_employed", "paye", 1799020800000L), record = planned)
+            assertEquals(UserEditSave.Saved(), save(UserEdit(loaded(pay, stored = planned), pay = EditPayChange(employmentType = "paye"), checksRate = true), rules))
+            assertEquals(if (privatePay) listOf(profilePath) else listOf("users/U1", profilePath), sink.batches.single().map { it.path })
+            if (!privatePay) assertEquals(back, updated("users/U1"))
+            assertEquals(back + ("userId" to "U1"), set(profilePath))
+            assertTrue((op(profilePath) as SinkOp.SetDoc).merge)
+            val asked = rules.calls.last { it.function == "applyEmploymentTypeChange" }.args[0].jsonObject
+            assertEquals(listOf("\"paye\"", "1799020800000", "\"immediate\""), listOf("previousTransitionFrom", "previousEffectiveAt", "effectiveAt").map { asked[it].toString() })
+        }
+    }
+
     @Test fun aSelfEmployedPersonWithNoRateIsRefusedWhateverElseChanged() = runTest {
         val noRate = loaded(pay(amount = null))
         assertEquals(UserEditSave.Refused(required, rateField = true), save(UserEdit(noRate, annualLeaveEnabled = false, checksRate = true)))

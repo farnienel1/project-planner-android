@@ -465,6 +465,30 @@ class VariationEditorContentTest {
         assertEquals(listOf("undo()"), calls)
     }
 
+    private val notAdded = "The labour line (Heating and ventilation engineer, 7.25 hrs) is not added yet. Add it or clear it first."
+
+    /** Rulebook 1.201.0: Save stops for a line that is typed but not added, and Add takes the sentence away. */
+    @Test fun aLineNotAddedIsNamedOnSaveUntilItIsAdded() {
+        var ui by mutableStateOf(empty.copy(labourComposer = LabourComposer(open = true, trade = "Heating and ventilation engineer", hours = "7.25")))
+        val form = object : VariationEditorActions by actions {
+            override fun save() { calls += "save"; ui = ui.copy(error = VariationEditorError.OpenLine(notAdded)) }
+            override fun commitLabour() { calls += "add"; ui = ui.copy(error = null, labourComposer = LabourComposer(open = true)) }
+        }
+        rule.setContent { VariationEditorContent(ui, form) }
+        rule.onNodeWithTag("variationEditor.error").assertDoesNotExist()
+        rule.onNodeWithTag("variationEditor.save").performClick()
+        rule.onNodeWithTag("variationEditor.error").assertIsDisplayed().assertTextEquals(notAdded)
+        reach("variationEditor.labour.commit").performClick()
+        rule.onNodeWithTag("variationEditor.error").assertDoesNotExist()
+        assertEquals(listOf("save", "add"), calls)
+    }
+
+    @Test fun aLineNotAddedIsSaidWholeUnderEachCondition() {
+        rule.showUnderEachCondition(content = { VariationEditorContent(empty.copy(error = VariationEditorError.OpenLine(notAdded)), actions) }) {
+            rule.onNodeWithTag("variationEditor.error").assertIsDisplayed().assertTextNotCut()
+        }
+    }
+
     @Test fun allTradesAreSearchedAndAnotherIsTyped() {
         val picked = mutableListOf<String>()
         rule.setContent { VariationTradesContent(listOf("Electrician", "Plumber"), onChoose = { picked += it }, onAdd = { picked += "+$it" }, onClose = {}) }

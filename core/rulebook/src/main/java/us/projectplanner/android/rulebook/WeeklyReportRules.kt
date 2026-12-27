@@ -152,14 +152,19 @@ suspend fun RulebookEngine.weeklyReportFeedWeeks(weeks: List<JsonObject>, users:
 data class DayKeyRange(val startDayKey: String, val endDayKey: String)
 
 /**
- * `payRunsOverlapping({ range, invoicing, timeZone })`: the pay runs that touch the range, oldest first. The first may
- * start before the range: the bookings from its first day on are what a signed sheet is checked against.
+ * `payRunsOverlapping({ range, invoicing, timeZone, storedRuns })`: the pay runs that touch the range, oldest first. The first
+ * may start before the range: the bookings from its first day on are what a signed sheet is checked against. [storedRuns]
+ * (1.201.0): the runs of one person's stored sheets, for that person's runs; without them the organisation's.
  */
-suspend fun RulebookEngine.payRunsOverlapping(range: DayKeyRange, invoicing: JsonObject, timeZone: String): List<DayKeyRange>? {
+suspend fun RulebookEngine.payRunsOverlapping(
+    range: DayKeyRange, invoicing: JsonObject, timeZone: String, storedRuns: List<DayKeyRange> = emptyList(),
+): List<DayKeyRange>? {
+    fun days(run: DayKeyRange) = JsonObject(mapOf("startDayKey" to JsonPrimitive(run.startDayKey), "endDayKey" to JsonPrimitive(run.endDayKey)))
     val input = JsonObject(mapOf(
-        "range" to JsonObject(mapOf("startDayKey" to JsonPrimitive(range.startDayKey), "endDayKey" to JsonPrimitive(range.endDayKey))),
+        "range" to days(range),
         "invoicing" to invoicing,
         "timeZone" to JsonPrimitive(timeZone),
+        "storedRuns" to JsonArray(storedRuns.map(::days)),
     ))
     return (call("payRunsOverlapping", args(input)).valueOrNull() as? JsonArray)?.map { value ->
         val run = value as? JsonObject ?: return null

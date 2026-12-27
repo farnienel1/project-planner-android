@@ -49,6 +49,7 @@ import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.rulebook.ToolboxTakeBackCopy
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -284,22 +285,24 @@ private fun SignerRow(signer: HsSignerView, tag: String, onTakeOff: (() -> Unit)
             Text(initials(signer.name), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink2)
         }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(signer.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2)
-            val detail = if (signer.signed) signer.signedText?.let { stringResource(R.string.hs_signed_on, it) } else null
-            (detail ?: signer.trade).takeIf { it.isNotEmpty() }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.detail"))
+        // The tick, cross or badge ends the row as on the iPhone; it goes under the words where one of them would be split.
+        BesideOrUnder(6.dp, Modifier.weight(1f), atEdge = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(signer.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 2, modifier = Modifier.testTag("$tag.name"))
+                val detail = if (signer.signed) signer.signedText?.let { stringResource(R.string.hs_signed_on, it) } else null
+                (detail ?: signer.trade).takeIf { it.isNotEmpty() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.detail"))
+                }
             }
-        }
-        Spacer(Modifier.width(6.dp))
-        if (signer.signed) {
-            Icon(Icons.Rounded.CheckCircle, contentDescription = stringResource(R.string.hs_status_signed), tint = HS.Green, modifier = Modifier.size(22.dp))
-        } else if (onTakeOff != null) {
-            IconButton(onClick = onTakeOff, enabled = !taking, modifier = Modifier.testTag("$tag.takeOff")) {
-                Icon(Icons.Rounded.Cancel, contentDescription = stringResource(R.string.hsu_take_off, signer.name), tint = if (taking) PPInk.Ink3 else PPInk.Red)
+            if (signer.signed) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = stringResource(R.string.hs_status_signed), tint = HS.Green, modifier = Modifier.size(22.dp))
+            } else if (onTakeOff != null) {
+                IconButton(onClick = onTakeOff, enabled = !taking, modifier = Modifier.testTag("$tag.takeOff")) {
+                    Icon(Icons.Rounded.Cancel, contentDescription = stringResource(R.string.hsu_take_off, signer.name), tint = if (taking) PPInk.Ink3 else PPInk.Red)
+                }
+            } else {
+                SitePill(stringResource(R.string.hs_pending), HS.Amber, HS.AmberBg, tag = "$tag.pending")
             }
-        } else {
-            SitePill(stringResource(R.string.hs_pending), HS.Amber, HS.AmberBg, tag = "$tag.pending")
         }
     }
 }

@@ -77,6 +77,7 @@ import us.projectplanner.android.rulebook.ToolboxTalkRowFacts
 import us.projectplanner.android.rulebook.ToolboxTalkPicker
 import us.projectplanner.android.rulebook.ToolboxScheduleChoice
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPCard
@@ -374,8 +375,10 @@ private fun LazyListScope.recipients(form: ToolboxIssueForm, page: ToolboxIssueP
 private fun PeopleGroupCard(group: ToolboxPeopleGroup, chosen: Set<String>, selectAll: String, clear: String, liveChip: String, actions: ToolboxIssueActions) {
     val all = group.people.all { it.userId in chosen }
     Column {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(group.trade, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+        // "Select all" and "Live" end their rows (the iPhone has "Select all in…" on a line of its own, and no "Live"); they go under
+        // the words where one of them would be split.
+        BesideOrUnder(0.dp, Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), atEdge = true) {
+            Text(group.trade, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("toolboxIssue.group.${group.trade}.title"))
             LinkButton(if (all) clear else selectAll, "toolboxIssue.group.${group.trade}") { actions.setPeople(group.people.map { it.userId }, on = !all) }
         }
         PPCard(radius = HS.CardRadius, tag = "toolboxIssue.people.${group.trade}") {
@@ -387,9 +390,11 @@ private fun PeopleGroupCard(group: ToolboxPeopleGroup, chosen: Set<String>, sele
                         .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp).testTag("toolboxIssue.person.${person.userId}"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                    if (person.live) {
-                        Spacer(Modifier.width(8.dp))
+                    val name = @Composable { modifier: Modifier ->
+                        Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = modifier.testTag("toolboxIssue.person.${person.userId}.name"))
+                    }
+                    if (!person.live) name(Modifier.weight(1f)) else BesideOrUnder(8.dp, Modifier.weight(1f), atEdge = true) {
+                        name(Modifier)
                         SitePill(liveChip, HS.Green, HS.GreenBg, tag = "toolboxIssue.person.${person.userId}.live")
                     }
                     Spacer(Modifier.width(10.dp))

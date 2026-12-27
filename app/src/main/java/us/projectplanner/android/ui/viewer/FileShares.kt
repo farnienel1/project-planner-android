@@ -41,12 +41,14 @@ sealed interface FileShare {
  *
  * Each file gets a folder of its own in the viewers' temporary folder ([folder], `cache/viewer/share-{random}/`, shared
  * read-only through `ViewerFileProvider` and swept after an hour) and its record's name, made safe by the rulebook's
- * `fileNameSafeText` ([safeName]); without that answer nothing is shared.
+ * `fileNameSafeText` ([safeName]) and a very long one shortened by its `fileNameWithin` ([within]); without those answers
+ * nothing is shared.
  */
 class FileShares(
     private val scope: CoroutineScope,
     private val fetch: suspend (ref: String, mode: FetchMode) -> FetchOutcome,
     private val safeName: suspend (String) -> String?,
+    private val within: suspend (name: String, max: Int) -> String?,
     private val folder: () -> File,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -78,7 +80,7 @@ class FileShares(
                         outcome.file.delete()
                         failed(request, ViewerProblem.Empty)
                     } else {
-                        val name = safeName(fileName(request.name, outcome.name, nowMs()))
+                        val name = fileName(request.name, outcome.name, nowMs(), within)?.let { safeName(it) }
                         if (name == null) {
                             outcome.file.delete()
                             FileShare.Waiting(request, ViewerPhase.RulesUnavailable)
@@ -123,16 +125,16 @@ class FileShares(
     companion object {
         private const val PREFIX = "share-"
 
-        /** A file name holds 255 bytes; a longer one loses its end, never its extension. */
+        /** The most characters of a record's name in the file's: a file name holds 255 bytes on the phone. */
         private const val LONGEST_NAME = 60
 
         /**
          * iOS `HSRemoteFileCache.download`: `{name}-{seconds}.{extension}`, the extension the link's ([link] is the last
-         * part of its path), else the name's own, else "pdf".
+         * part of its path), else the name's own, else "pdf". Null: [within] had no answer.
          */
-        internal fun fileName(name: String, link: String, nowMs: Long): String {
+        internal suspend fun fileName(name: String, link: String, nowMs: Long, within: suspend (String, Int) -> String?): String? {
             val own = extension(name)
-            val base = (if (own == null) name else name.dropLast(own.length + 1)).take(LONGEST_NAME).trimEnd(Char::isHighSurrogate)
+            val base = within(if (own == null) name else name.dropLast(own.length + 1), LONGEST_NAME) ?: return null
             return "${base.ifBlank { "document" }}-${nowMs / 1000}.${extension(link) ?: own ?: "pdf"}"
         }
 

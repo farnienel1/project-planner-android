@@ -176,6 +176,16 @@ suspend fun RulebookEngine.timesheetDaysForPerson(person: JsonObject, startDayKe
     ).valueOrNull() as? JsonArray)?.map { it.textAnswer() ?: return null }
 
 /**
+ * `timesheetEntryStartDayKey({ todayKey, dayKeys })` (1.201.0, RULEBOOK §8): the day a new expense or price work line starts
+ * on. [dayKeys]: [timesheetDaysForPerson]'s answer for the sheet it is added to.
+ */
+suspend fun RulebookEngine.timesheetEntryStartDayKey(todayKey: String, dayKeys: List<String>): String? =
+    call(
+        "timesheetEntryStartDayKey",
+        args(JsonObject(mapOf("todayKey" to JsonPrimitive(todayKey), "dayKeys" to JsonArray(dayKeys.map(::JsonPrimitive))))),
+    ).valueOrNull().textAnswer()
+
+/**
  * `timesheetEntryFingerprintMap(entries)`: each price work / expense entry's reader fingerprint by id, for
  * `timesheetTotals`' `entryFingerprints`. iOS: `TimesheetDraftStore.entryFingerprints`.
  */

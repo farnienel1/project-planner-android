@@ -96,6 +96,7 @@ import us.projectplanner.android.rulebook.subcontractorDocumentExpiryDateText
 import us.projectplanner.android.rulebook.subcontractorFirmsPage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.tidyUkPostcodesInText
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
@@ -547,10 +548,10 @@ private fun FirmCard(firm: FirmUi, tag: String, onClick: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(firm.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Beside the trade as on the iPhone; under it where "Operatives" would be split (the largest text on a small phone).
+                    BesideOrUnder(6.dp, endWraps = true) {
                         Text(firm.trade, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colours.foreground, modifier = Modifier.clip(CircleShape).background(colours.background).padding(horizontal = 8.dp, vertical = 3.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                        Text(pluralStringResource(R.plurals.subcontractors_operatives_count, firm.people.size, firm.people.size), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.row.${firm.id}.count"))
                     }
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = PPInk.Ink3)

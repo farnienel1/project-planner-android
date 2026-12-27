@@ -326,8 +326,10 @@ class OperativeSheetReadsEmulatorTest {
             val mine = shown("an admin's list", p.pay.myTimesheets) { !it.offline && it.value.past.any { row -> row.bucket == "exported" } }
             val sheets = mine.past.filter { it.bucket != "unsigned" }
             assertEquals("no other run has a sheet", setOf(old), sheets.map { it.documentId }.toSet())
-            // Under its own week, and under the company's run (16 to 30) that starts on the same day, as on the iPhone (known issue #838).
-            assertEquals(listOf("2026-11-16" to "2026-11-30", "2026-11-16" to "2026-11-22"), sheets.map { it.startDayKey to it.endDayKey })
+            // Under its own week only (rulebook 1.201.0, known issue #838): the company's run of 16 to 30 is what is left of it, with no sheet yet.
+            assertEquals(listOf("2026-11-16" to "2026-11-22"), sheets.map { it.startDayKey to it.endDayKey })
+            val half = mine.past.filter { it.startDayKey in "2026-11-16".."2026-11-30" }
+            assertEquals(listOf("2026-11-23" to "2026-11-30", "2026-11-16" to "2026-11-22"), half.map { it.startDayKey to it.endDayKey })
         }
     }
 

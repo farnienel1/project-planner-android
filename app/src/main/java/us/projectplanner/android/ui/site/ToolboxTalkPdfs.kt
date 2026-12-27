@@ -55,6 +55,8 @@ import us.projectplanner.android.data.SignaturePictureRead
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.rulebook.DrawingLayout
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.fileNameSafeText
+import us.projectplanner.android.rulebook.fileNameWithin
 import us.projectplanner.android.rulebook.siteAuditReportColors
 import us.projectplanner.android.rulebook.siteAuditReportTextWidths
 import us.projectplanner.android.rulebook.text
@@ -89,7 +91,7 @@ data class TalkPdfFile(val file: File, val pages: Int)
 
 /**
  * One talk PDF at a time (parity A54), kept by the page's view model so it outlives the phone turning. [safeName] is
- * `fileNameSafeText` of the talk's title; without its answer no file is made. [write] draws and saves the PDF; null when
+ * the talk's title as a file name holds it ([ToolboxTalkPdfFiles.safeTitle]); without that answer no file is made. [write] draws and saves the PDF; null when
  * the rulebook had no page for it.
  */
 class ToolboxTalkPdfs(
@@ -210,12 +212,15 @@ class ToolboxTalkPdfFiles(
     companion object {
         private const val PREFIX = "toolbox-talk-"
 
-        /** A file name holds 255 bytes; a longer title loses its end here, never inside the PDF. */
+        /** The most characters of a title in the file's name, which holds 255 bytes on the phone; the PDF has all of it. */
         private const val LONGEST_TITLE = 60
+
+        /** [title] in a file name: the rulebook's `fileNameSafeText`, a very long one shortened by its `fileNameWithin`. Null without an answer. */
+        suspend fun safeTitle(engine: RulebookEngine, title: String): String? = engine.fileNameSafeText(title)?.let { engine.fileNameWithin(it, LONGEST_TITLE) }
 
         /** iOS `ToolboxTalk-{title}-{seconds}.pdf` / `CustomTBT-Signatures-{title}-{seconds}.pdf`, spaces as "_". */
         internal fun fileName(custom: Boolean, safeTitle: String, nowMs: Long): String {
-            val title = safeTitle.replace(' ', '_').take(LONGEST_TITLE).trimEnd(Char::isHighSurrogate)
+            val title = safeTitle.replace(' ', '_')
             return (if (custom) "CustomTBT-Signatures-" else "ToolboxTalk-") + "$title-${nowMs / 1000}.pdf"
         }
 

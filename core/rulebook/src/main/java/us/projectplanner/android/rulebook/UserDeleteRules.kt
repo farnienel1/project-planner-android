@@ -254,14 +254,16 @@ fun formerPersonRowSource(id: String, data: JsonObject): JsonObject = JsonObject
 data class DeleteUserQuestion(val title: String, val message: String, val cancel: String, val confirm: String)
 
 /**
- * `deleteUserQuestion(person, { actorManagesOperatives })` (1.178.0, P483; the bookings since 1.181.0): "Delete user?" with the
- * person's name and what happens to their bookings, the same on Edit user, Manage users and Operatives. [person] is a parsed
- * users document, asked with its `firstName`, `surname` and `email` only. [actorManagesOperatives] is what `userDeleteWrites`
- * is given: that delete leaves today's bookings. Null without an answer. iOS: none, it asks in its own words (`ManageUsersView`).
+ * `deleteUserQuestion(person, { actorManagesOperatives, ownCompanyIsAnother })` (1.178.0, P483; the bookings since 1.181.0):
+ * "Delete user?" with the person's name, what happens to their bookings and, since 1.201.0, that they lose their access in any
+ * other company too; the same on Edit user, Manage users and Operatives. [person] is a parsed users document, asked with its
+ * `firstName`, `surname` and `email` only. [actorManagesOperatives] is what `userDeleteWrites` is given: that delete leaves
+ * today's bookings. [ownCompanyIsAnother] is that rule's answer for the person: they only leave this company, so the sentence
+ * about other companies is not said. Null without an answer. iOS: none, it asks in its own words (`ManageUsersView`).
  */
-suspend fun RulebookEngine.deleteUserQuestion(person: JsonObject, actorManagesOperatives: Boolean): DeleteUserQuestion? {
+suspend fun RulebookEngine.deleteUserQuestion(person: JsonObject, actorManagesOperatives: Boolean, ownCompanyIsAnother: Boolean): DeleteUserQuestion? {
     val name = JsonObject(person.filterKeys { it == "firstName" || it == "surname" || it == "email" })
-    val options = JsonObject(mapOf("actorManagesOperatives" to JsonPrimitive(actorManagesOperatives)))
+    val options = JsonObject(mapOf("actorManagesOperatives" to JsonPrimitive(actorManagesOperatives), "ownCompanyIsAnother" to JsonPrimitive(ownCompanyIsAnother)))
     val question = call("deleteUserQuestion", JsonArray(listOf(name, options))).valueOrNull() as? JsonObject ?: return null
     return DeleteUserQuestion(
         title = question["title"].udText() ?: return null,

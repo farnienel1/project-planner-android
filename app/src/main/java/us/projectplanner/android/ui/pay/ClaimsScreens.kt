@@ -293,6 +293,8 @@ internal fun PayeClaimsContent(
                         ready?.let { item { EmptyCard(it.emptyMessage, "pay.claims.empty") } }
                     }
                     claims.total?.takeIf { claims.rows.isNotEmpty() && unread == null }?.let { item { ClaimNote(stringResource(R.string.pay_claims_total, it), "pay.claims.total", PPInk.Ink) } }
+                    // Not while some were not read: there may be more of them.
+                    claims.laterText?.takeIf { unread == null }?.let { item { ClaimNote(it, "pay.claims.later", PPInk.Ink2) } }
                     if (!claims.writable) {
                         item {
                             ClaimNote(

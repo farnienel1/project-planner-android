@@ -49,6 +49,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.booking.PendingSyncMark
 import us.projectplanner.android.ui.booking.RevampColors
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.NotReadCard
@@ -342,18 +343,21 @@ private fun PersonLine(
     ) {
         Initials(row.initials, circle, initialsSize, brush)
         Spacer(Modifier.width(9.dp))
-        Column(Modifier.weight(1f)) {
-            Text(row.name, fontSize = nameSize, fontWeight = FontWeight.Medium, color = PPInk.Ink)
-            if (row.subtitle.isNotBlank()) Text(row.subtitle, fontSize = lineSize, color = if (amber) RevampColors.UpcomingAmber else line)
-            pendingLabel(view, row)?.let { PendingSyncMark(it, view.pendingChanges[row.id], tag = "$tag.pendingSync") }
-        }
-        Spacer(Modifier.width(6.dp))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (row.pill.isNotBlank()) Text(
-                row.pill, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (amber) RevampColors.UpcomingAmber else normal,
-                modifier = Modifier.clip(pillShape).background(if (amber) RevampColors.UpcomingAmber.copy(alpha = 0.14f) else pillFill).padding(horizontal = 8.dp, vertical = 2.dp),
-            )
-            view.typeLabel(row)?.let { TypeChip(row.tone, it, "$tag.type") }
+        // The hours and the Type chip end the row as on the iPhone; they go under the words where a word of the name would be
+        // split (the largest text on a small phone).
+        BesideOrUnder(6.dp, Modifier.weight(1f), atEdge = true) {
+            Column {
+                Text(row.name, fontSize = nameSize, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.testTag("$tag.name"))
+                if (row.subtitle.isNotBlank()) Text(row.subtitle, fontSize = lineSize, color = if (amber) RevampColors.UpcomingAmber else line)
+                pendingLabel(view, row)?.let { PendingSyncMark(it, view.pendingChanges[row.id], tag = "$tag.pendingSync") }
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (row.pill.isNotBlank()) Text(
+                    row.pill, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (amber) RevampColors.UpcomingAmber else normal,
+                    modifier = Modifier.clip(pillShape).background(if (amber) RevampColors.UpcomingAmber.copy(alpha = 0.14f) else pillFill).padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+                view.typeLabel(row)?.let { TypeChip(row.tone, it, "$tag.type") }
+            }
         }
         if (onClick != null) {
             Spacer(Modifier.width(6.dp))

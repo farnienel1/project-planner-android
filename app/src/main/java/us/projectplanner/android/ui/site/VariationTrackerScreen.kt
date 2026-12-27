@@ -674,7 +674,7 @@ internal fun VariationNumberSheet(
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = sheet) {
         VariationNumberBody(ui, labels, onType, onCancel, onSave, canSave)
     }
-    ui.question?.let { VariationReuseDialog(it, labels, onUse = { onSave(true) }, onKeep = onKeep) }
+    ui.question?.let { VariationReuseDialog(it, labels, onUse = { onSave(true) }, onKeep = onKeep, canUse = canSave) }
 }
 
 /**
@@ -706,7 +706,7 @@ internal fun VariationNumberBody(
             placeholder = { Text(ui.row.number) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onSave(false) }),
+            keyboardActions = KeyboardActions(onDone = { if (canSave) onSave(false) }),
             modifier = Modifier.fillMaxWidth().testTag("variationNumberChange.field").spokenField(title, ui.typed),
         )
         ui.error?.let {
@@ -717,12 +717,12 @@ internal fun VariationNumberBody(
 
 /** iOS alert on `needsConfirm`: the rulebook's question, `VARIATION_NUMBER_REUSE_CONFIRM_BUTTON_LABEL` and Cancel. */
 @Composable
-internal fun VariationReuseDialog(question: String, labels: VariationTrackerLabels, onUse: () -> Unit, onKeep: () -> Unit) {
+internal fun VariationReuseDialog(question: String, labels: VariationTrackerLabels, onUse: () -> Unit, onKeep: () -> Unit, canUse: Boolean = true) {
     AlertDialog(
         onDismissRequest = onKeep,
         title = { Text(labels.changeNumber) },
         text = { Text(question, modifier = Modifier.testTag("variationNumberChange.question")) },
-        confirmButton = { TextButton(onClick = onUse, modifier = Modifier.testTag("variationNumberChange.useAgain")) { Text(labels.useAgain) } },
+        confirmButton = { TextButton(onClick = onUse, enabled = canUse, modifier = Modifier.testTag("variationNumberChange.useAgain")) { Text(labels.useAgain) } },
         dismissButton = { TextButton(onClick = onKeep, modifier = Modifier.testTag("variationNumberChange.keep")) { Text(stringResource(R.string.variation_editor_cancel)) } },
     )
 }

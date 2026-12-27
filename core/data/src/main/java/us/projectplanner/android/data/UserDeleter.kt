@@ -48,6 +48,7 @@ import us.projectplanner.android.rulebook.invitationReadErrorIsSkippable
 import us.projectplanner.android.rulebook.lineManagerChangeBlock
 import us.projectplanner.android.rulebook.PersonRosterRowsReadPlan
 import us.projectplanner.android.rulebook.organizationIdFromValue
+import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.personAccessChange
 import us.projectplanner.android.rulebook.personRosterRowBelongs
 import us.projectplanner.android.rulebook.personRosterRowLink
@@ -810,12 +811,16 @@ class UserDeleter(
         }
 
         /**
-         * The question before [person] is deleted (`deleteUserQuestion`, P483), told the same of the signed-in person as
-         * `userDeleteWrites` is, since that decides whether today's bookings go. Null without an answer.
+         * The question before the person of [loaded] is deleted (`deleteUserQuestion`, P483), told the same of the signed-in
+         * person as `userDeleteWrites` is, since that decides whether today's bookings go, and of the person whether their own
+         * company is another one (`ownCompanyIsAnother`), by the company [refusalMessage] goes by. Null without an answer.
          */
-        suspend fun question(engine: RulebookEngine, session: Session, person: JsonObject): DeleteUserQuestion? {
+        suspend fun question(engine: RulebookEngine, session: Session, loaded: EditUserState.Ready): DeleteUserQuestion? {
             val actorRole = engine.staffAccountRoleOf(session.userDocument) ?: return null
-            return engine.deleteUserQuestion(person, actorManagesOperatives(engine, session, actorRole) ?: return null)
+            return engine.deleteUserQuestion(
+                loaded.person, actorManagesOperatives(engine, session, actorRole) ?: return null,
+                engine.ownCompanyIsAnother(session.organizationId, homeOrganizationOf(loaded.stored)) ?: return null,
+            )
         }
 
         /**

@@ -887,6 +887,7 @@ private fun EvidenceChoices(picker: AttachmentPicker, onClose: () -> Unit) {
 @Composable
 internal fun variationErrorText(error: VariationEditorError): String = when (error) {
     is VariationEditorError.Words -> error.text
+    is VariationEditorError.OpenLine -> error.text
     VariationEditorError.Hours -> stringResource(R.string.variation_editor_hours_unavailable)
     VariationEditorError.Rules -> stringResource(R.string.engine_failed)
     VariationEditorError.NoName -> stringResource(R.string.variation_editor_no_name)
@@ -907,6 +908,7 @@ internal fun variationErrorText(error: VariationEditorError): String = when (err
 /** [variationErrorText] where no page is drawn: what the app says once the page has closed. */
 internal fun Resources.variationErrorText(error: VariationEditorError): String = when (error) {
     is VariationEditorError.Words -> error.text
+    is VariationEditorError.OpenLine -> error.text
     VariationEditorError.Hours -> getString(R.string.variation_editor_hours_unavailable)
     VariationEditorError.Rules -> getString(R.string.engine_failed)
     VariationEditorError.NoName -> getString(R.string.variation_editor_no_name)

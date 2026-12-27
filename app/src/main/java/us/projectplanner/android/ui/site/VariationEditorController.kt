@@ -4,12 +4,17 @@ import java.util.UUID
 import kotlin.math.max
 import kotlin.math.round
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,9 +35,11 @@ import us.projectplanner.android.data.VariationSaving
 import us.projectplanner.android.data.VariationsPage
 import us.projectplanner.android.data.variationActorName
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.VariationCostInput
 import us.projectplanner.android.rulebook.VariationHourShortcut
+import us.projectplanner.android.rulebook.VariationOpenLine
 import us.projectplanner.android.rulebook.VariationTwinWarning
 import us.projectplanner.android.rulebook.currencySymbol
 import us.projectplanner.android.rulebook.formatMoneyEach
@@ -57,6 +64,7 @@ import us.projectplanner.android.rulebook.variationMaterialQuantityError
 import us.projectplanner.android.rulebook.variationMaterialQuantityTyped
 import us.projectplanner.android.rulebook.variationMaterialSuggestions
 import us.projectplanner.android.rulebook.variationMaterialUnits
+import us.projectplanner.android.rulebook.variationOpenLineMessage
 import us.projectplanner.android.rulebook.variationTotalsEach
 import us.projectplanner.android.rulebook.variationTradeOptions
 import us.projectplanner.android.ui.components.swiftDecimals
@@ -131,6 +139,9 @@ data class VariationFigures(
 sealed interface VariationEditorError {
     /** The rulebook's or the server's own words. */
     data class Words(val text: String) : VariationEditorError
+
+    /** `variationOpenLineMessage`: Save was stopped, for a line typed but not added. It goes once that line is added or cleared. */
+    data class OpenLine(val text: String) : VariationEditorError
 
     /** iOS `VariationCrewHours.unavailableMessage`. */
     data object Hours : VariationEditorError
@@ -328,6 +339,7 @@ class VariationEditorController(
     private var searching: Job? = null
     private var toasting: Job? = null
     private var lineWork: Job? = null
+    private var naming: Job? = null
 
     /** The page as it stands: a variation that loads while the form is open moves the next number on (iOS `shownVoNumber`). */
     fun setPage(value: VariationsPage) {
@@ -803,10 +815,14 @@ class VariationEditorController(
     }
 
     override fun editLabour(id: String) = pick { ui ->
-        val line = ui.labour.firstOrNull { it.id == id } ?: return@pick ui
+        ui.labour.firstOrNull { it.id == id }?.let { ui.copy(labourComposer = labourBox(it), focus = VariationEditorField.HOURS) } ?: ui
+    }
+
+    /** The box as [line] opens in it. */
+    private fun labourBox(line: JsonObject): LabourComposer {
         // The crew from the reader; an old line is one person for its hours (iOS `LabourDraft`).
         val crew = line.number("operatives")?.toInt()?.coerceAtLeast(1) ?: 1
-        ui.copy(labourComposer = LabourComposer(open = true, trade = line.text("trade").orEmpty(), operatives = crew.toString(), hours = numberInput(line.number("hoursEach") ?: line.number("hours") ?: 0.0), editId = id), focus = VariationEditorField.HOURS)
+        return LabourComposer(open = true, trade = line.text("trade").orEmpty(), operatives = crew.toString(), hours = numberInput(line.number("hoursEach") ?: line.number("hours") ?: 0.0), editId = line.id)
     }
 
     override fun removeLabour(id: String) = remove(id, { it.labour }, { ui, lines -> ui.copy(labour = lines) }, "trade") { ui ->
@@ -885,24 +901,29 @@ class VariationEditorController(
     override fun editMaterial(id: String) {
         val line = _editor.value?.materials?.firstOrNull { it.id == id } ?: return
         onSheet {
-            val read = engine.variationMaterialQuantity(line) ?: return@onSheet fail(VariationEditorError.Rules)
+            val box = materialBox(line) ?: return@onSheet fail(VariationEditorError.Rules)
             searching?.cancel()
-            val amount = read.number("quantityValue")
-            // A stored text that is not a number is kept as it is (iOS `MaterialDraft`).
-            val stored = if (amount == null) read.text("quantity").orEmpty() else null
             _editor.update { ui ->
-                ui?.copy(
-                    materialComposer = MaterialComposer(
-                        name = line.text("name").orEmpty(),
-                        quantity = amount?.let(::numberInput) ?: stored.orEmpty(),
-                        storedText = stored,
-                        unit = read.text("unit").orEmpty().ifEmpty { ui.units.firstOrNull().orEmpty() },
-                        editId = id,
-                    ),
-                    suggestions = emptyList(), suggestionsUnavailable = false, focus = VariationEditorField.MATERIAL_NAME,
-                )
+                // Removed while the rulebook answered: nothing to change.
+                if (ui == null || ui.materials.none { it.id == id }) ui
+                else ui.copy(materialComposer = box, suggestions = emptyList(), suggestionsUnavailable = false, focus = VariationEditorField.MATERIAL_NAME)
             }
         }
+    }
+
+    /** The box as [line] opens in it; null without an answer. */
+    private suspend fun materialBox(line: JsonObject): MaterialComposer? {
+        val read = engine.variationMaterialQuantity(line) ?: return null
+        val amount = read.number("quantityValue")
+        // A stored text that is not a number is kept as it is (iOS `MaterialDraft`).
+        val stored = if (amount == null) read.text("quantity").orEmpty() else null
+        return MaterialComposer(
+            name = line.text("name").orEmpty(),
+            quantity = amount?.let(::numberInput) ?: stored.orEmpty(),
+            storedText = stored,
+            unit = read.text("unit").orEmpty().ifEmpty { _editor.value?.units?.firstOrNull().orEmpty() },
+            editId = line.id,
+        )
     }
 
     override fun removeMaterial(id: String) = remove(id, { it.materials }, { ui, lines -> ui.copy(materials = lines) }, "name") { ui ->
@@ -1004,7 +1025,8 @@ class VariationEditorController(
                 else -> {
                     val file = QueuedEvidence(newId(), result.file)
                     queued = queued + file
-                    _editor.update { it?.copy(error = null, evidence = it.evidence + VariationEvidenceRow(file.id, result.file.name, queued = true)) }
+                    // A line that is not added is still named: a photo does not add it.
+                    _editor.update { it?.copy(error = it.error as? VariationEditorError.OpenLine, evidence = it.evidence + VariationEvidenceRow(file.id, result.file.name, queued = true)) }
                 }
             }
         }
@@ -1108,12 +1130,62 @@ class VariationEditorController(
         if (_editor.value?.busy != true) sender.forget(scope, queued)
         queued = emptyList()
         sheet++
-        listOf(watching, working, searching, toasting, lineWork).forEach { it?.cancel() }
+        listOf(watching, working, searching, toasting, lineWork, naming).forEach { it?.cancel() }
         undo = null
         opened = null
         _opening.value = null
         _editor.value = null
         coming.formClosed()
+    }
+
+    /**
+     * What Save says of a line typed in a box but not added (`variationOpenLineMessage`), as web `NewVariationSheet`: every box
+     * with one in it, in the page's order. A line opened to change and left as it was is not one. Null: no answer.
+     */
+    private suspend fun openLine(ui: VariationEditorUi): Answered<String>? {
+        val open = mutableListOf<VariationOpenLine>()
+        val labour = ui.labourComposer
+        val changedLabour = ui.labour.firstOrNull { it.id == labour.editId }
+        if (labour.open && changedLabour?.let(::labourBox)?.let { it.trade == labour.trade && it.crew == labour.crew && it.hoursEach == labour.hoursEach } != true) {
+            val line = labour.crew?.let { engine.variationLabourLineFields("", labour.trade, it, labour.hoursEach) ?: return null }
+            open += VariationOpenLine(VariationOpenLine.Kind.LABOUR, labour.trade, hours = line?.number("hours"), editing = changedLabour != null)
+        }
+        val material = ui.materialComposer
+        val changedMaterial = ui.materials.firstOrNull { it.id == material.editId }
+        if (changedMaterial == null || material != (materialBox(changedMaterial) ?: return null)) {
+            open += VariationOpenLine(VariationOpenLine.Kind.MATERIAL, material.name, typed = material.quantity.isNotBlank(), editing = changedMaterial != null)
+        }
+        fun cost(kind: VariationOpenLine.Kind, box: VariationCostInput, lines: List<JsonObject>) {
+            val changed = lines.firstOrNull { it.id == box.id }
+            if (changed != null && box == costInput(changed)) return
+            // A new box opens with a quantity of 1: nobody typed that.
+            val typed = listOf(box.description, box.quoteNumber, box.cost, box.quantity.takeIf { it != VariationCostInput().quantity }.orEmpty()).any(String::isNotBlank)
+            open += VariationOpenLine(kind, box.name, typed = typed, editing = changed != null)
+        }
+        if (ui.canSeeCosts) {
+            cost(VariationOpenLine.Kind.CUSTOM, ui.customComposer, ui.customLines)
+            cost(VariationOpenLine.Kind.SUBCONTRACTOR, ui.subcontractorComposer, ui.subcontractorLines)
+        }
+        return engine.variationOpenLineMessage(open)
+    }
+
+    /** Save pressed on form [form] saves nothing, and says why; a line that is not added is named until none is left (web `saveStopped`). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun stopSave(form: Int, error: VariationEditorError) {
+        if (sheet != form) return show(VariationAlert.About.SAVE, error)
+        _editor.update { it?.copy(busy = false, error = error) }
+        if (error !is VariationEditorError.OpenLine) return
+        naming = scope.launch {
+            _editor.filterNotNull()
+                .distinctUntilChangedBy { listOf(it.labourComposer, it.materialComposer, it.customComposer, it.subcontractorComposer, it.labour, it.materials, it.customLines, it.subcontractorLines, it.canSeeCosts) }
+                .mapLatest { ui ->
+                    openLine(ui)?.value.also { words ->
+                        // Why "Add" was refused stays until the line is right.
+                        _editor.update { if (it == null || it.error != null && it.error !is VariationEditorError.OpenLine) it else it.copy(error = words?.let(VariationEditorError::OpenLine)) }
+                    }
+                }
+                .firstOrNull { it == null }
+        }
     }
 
     override fun save() {
@@ -1122,6 +1194,7 @@ class VariationEditorController(
         if (!ui.canSave) return
         val base = opened
         if (ui.editingId != null && base == null || ui.editingId == null && page.trackerUnread != null) return
+        naming?.cancel()
         _editor.value = ui.copy(busy = true, error = null)
         val mine = sheet
         val id = addingId
@@ -1129,13 +1202,21 @@ class VariationEditorController(
         // "Add" pressed just before Save: the rulebook may still be making that line, and it belongs to this save.
         val adding = lineWork?.takeIf { it.isActive }
         var trades = typedTrades(ui.labour)
+        fun stop(error: VariationEditorError) {
+            // The form was closed meanwhile and left the files to this save, which sends none.
+            if (sheet != mine) sender.forget(scope, files)
+            stopSave(mine, error)
+        }
         scope.launch {
             val now = if (adding == null) ui else withContext(NonCancellable) {
                 adding.join()
                 _editor.value?.takeIf { sheet == mine } ?: ui
             }
-            // It was refused, or its trade is there already: the form says so and stays open with what was typed.
-            if (now !== ui && (now.error != null || (now.sameTradeLine != null && ui.sameTradeLine == null))) return@launch _editor.update { it?.copy(busy = false) }
+            // It was refused: the form says so and stays open with what was typed.
+            if (now !== ui && now.error != null) return@launch _editor.update { it?.copy(busy = false) }
+            // Before anything is checked or saved: Save left out a line that was typed but not added.
+            val open = withContext(NonCancellable) { openLine(now) } ?: return@launch stop(VariationEditorError.Rules)
+            open.value?.let { return@launch stop(VariationEditorError.OpenLine(it)) }
             if (now !== ui) trades = typedTrades(now.labour)
             // The number of the press: the form's is empty when the rulebook had no answer for the figures of that line.
             val form = VariationFormInput(ui.number.orEmpty(), now.heading, now.description, now.labour, now.materials, now.customLines, now.subcontractorLines)

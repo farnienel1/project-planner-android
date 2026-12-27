@@ -129,6 +129,7 @@ class OwnPayTypeTest {
         "canWritePayeClaim" to { a -> JsonPrimitive(a[0] == a[1].jsonObject["userId"]) },
         "canReviewPayeClaims" to { JsonPrimitive(false) },
         "payeClaimsInRange" to { a -> a[0] },
+        "payeClaimsLaterText" to { JsonNull },
         "payeClaimListRows" to { empty },
         "payeClaimsTotal" to { JsonPrimitive(0) },
         "formatMoney" to { JsonPrimitive("£0.00") },

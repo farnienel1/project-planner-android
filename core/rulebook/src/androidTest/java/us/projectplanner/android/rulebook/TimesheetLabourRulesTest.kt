@@ -165,6 +165,15 @@ class TimesheetLabourRulesTest {
                 "2026-11-01", "2026-11-05", zone,
             ),
         )
+        // 1.201.0: a new entry starts on a day that counts: today, else the last one before it, else the first.
+        val counts = listOf("2026-11-01", "2026-11-02", "2026-11-03")
+        assertEquals(
+            listOf("2026-11-02", "2026-11-03", "2026-11-01", "2026-11-20"),
+            listOf(
+                engine.timesheetEntryStartDayKey("2026-11-02", counts), engine.timesheetEntryStartDayKey("2026-11-20", counts),
+                engine.timesheetEntryStartDayKey("2026-10-30", counts), engine.timesheetEntryStartDayKey("2026-11-20", emptyList()),
+            ),
+        )
         val state = engine.parsePayrollTimePolicyState(JsonObject(emptyMap()), zone)
         assertEquals(JsonPrimitive("07:30"), state?.get("current")?.jsonObject?.get("standardDayStart"))
         assertNull(state?.get("prior")?.takeUnless { it == JsonNull })

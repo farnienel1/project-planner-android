@@ -647,6 +647,20 @@ class VariationEditorTest {
         assertTrue(told.isEmpty())
     }
 
+    /** Rulebook 1.201.0: removed between the read of a save and its commit, so Firestore runs it again: that run reads it as gone too. */
+    @Test fun aVariationRemovedWhileAnEditIsBeingSavedIsNotSaved() = runTest {
+        val gone = canned["calls"]!!.jsonArray.map { it.jsonObject }.first { it["function"] == JsonPrimitive("EDIT_OF_MISSING_DOCUMENT_MESSAGE") }["answer"]!!.jsonPrimitive.content
+        val sink = storedSink().apply {
+            clashes = 1
+            beforeTransaction = { run -> if (run == 2) docs["$base/variations/v1"] = JsonObject(docs.getValue("$base/variations/v1") + ("isDeleted" to JsonPrimitive(true))) }
+        }
+        val editor = editor(Canned(), sink)
+        val opened = editor.opened()
+        assertEquals(VariationSave.Refused(gone), editor.edit(session, opened, opened.form().copy(heading = "Extra double socket")))
+        assertEquals("the first run would have saved it", 2, sink.transactionRuns)
+        assertEquals(emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
+    }
+
     @Test fun anUntouchedEditWritesNothing() = runTest {
         val sink = storedSink()
         val editor = editor(Canned(), sink)

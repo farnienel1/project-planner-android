@@ -39,8 +39,6 @@ sealed interface OwnDocumentOffer {
         val request: OwnDocumentRequest,
         /** `SENSITIVE_EXPORT_OPTION_LABEL`; null: they may not see the numbers (`canViewSensitiveProfile`), so no switch. */
         val taxIdsLabel: String?,
-        /** A line manager signed it off: the page says where it is edited from. */
-        val counterSigned: Boolean,
     ) : OwnDocumentOffer
 }
 
@@ -100,7 +98,6 @@ internal class OwnDocumentOffers(private val engine: RulebookEngine, private val
         return OwnDocumentOffer.Ready(
             OwnDocumentRequest(input, sheet.personName, decided = labour.decidedInTotals),
             taxIdsLabel = if (mayAddTaxIds) engine.textConstant("SENSITIVE_EXPORT_OPTION_LABEL") ?: return null else null,
-            counterSigned = counterSigned,
         )
     }
 }

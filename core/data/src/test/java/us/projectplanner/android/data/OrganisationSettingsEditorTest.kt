@@ -143,8 +143,11 @@ class OrganisationSettingsEditorTest {
         "parseInvoicing" to { a -> JsonObject(a[0].jsonObject + mapOf("paymentRunHistory" to JsonArray(emptyList()), "lineManagerReminderDaysBeforePayday" to JsonPrimitive(2))) },
         "paymentRunHistoryAfterChange" to { a -> a[0].jsonObject["existingHistory"]!! },
         "validateInvoicingSettings" to { a ->
+            val weekly = a[0].jsonObject["paymentRunMode"] == JsonPrimitive("recurring_timeframe")
+            // Monday to Sunday is the only whole week these tests set (1.201.0, `recurringRunIsWholeWeek`).
+            if (weekly && a[0].jsonObject["recurringRunEndDay"] != JsonPrimitive("sunday")) return@to JsonPrimitive(WHOLE_WEEK)
             val ranges = a[0].jsonObject["paymentRunDateRanges"] as JsonArray
-            if ((ranges[1].jsonObject["endDay"] as JsonPrimitive).content != "31") JsonPrimitive("Payment run 2 must end on day 31 so all days of the month are covered.") else JsonNull
+            if (!weekly && (ranges[1].jsonObject["endDay"] as JsonPrimitive).content != "31") JsonPrimitive("Payment run 2 must end on day 31 so all days of the month are covered.") else JsonNull
         },
         "invoicingToFirestore" to { a ->
             val s = a[0].jsonObject
@@ -939,6 +942,20 @@ class OrganisationSettingsEditorTest {
         assertTrue("nothing is written", sink.committedUpdates.isEmpty())
     }
 
+    /** 1.201.0: a weekly payment run shorter than a week is refused in the rulebook's words, under the choices and at Save. */
+    @Test fun aWeeklyRunShorterThanAWeekIsRefusedInTheRulebooksWords() = runTest {
+        sink.docs["organizations/o1"] = JsonObject(mapOf("invoicing" to invoicing))
+        val whole = editor().withRunMode(payRuns, "recurring_timeframe")!!
+        val short = whole.copy(recurringStart = "monday", recurringEnd = "friday")
+        assertEquals(Answered<String>(null), editor().payRunCheck(whole))
+        assertEquals(Answered(WHOLE_WEEK), editor().payRunCheck(short))
+        val given = asked.getValue("validateInvoicingSettings").last()[0].jsonObject
+        assertEquals("monday" to "friday", given["recurringRunStartDay"]!!.jsonPrimitive.content to given["recurringRunEndDay"]!!.jsonPrimitive.content)
+        assertEquals(SettingsSave.Invalid(WHOLE_WEEK), editor().savePayRuns(session(), short, null, reminderChanged = false, payeChanged = false))
+        assertTrue("nothing is written", sink.committedUpdates.isEmpty())
+        assertEquals(SettingsSave.Saved, editor().savePayRuns(session(), whole, null, reminderChanged = false, payeChanged = false))
+    }
+
     @Test fun anUnswitchedSaveStillWritesTheRulebooksSavedSettings() = runTest {
         // Review of #372 (L1): web's Save always writes the reminders rebuilt for the mode, a switch or not; before,
         // an unswitched Save skipped the rulebook and wrote the page's reminders as they were.
@@ -1070,6 +1087,8 @@ class OrganisationSettingsEditorTest {
     }
 
     private companion object {
+        /** `RECURRING_RUN_WHOLE_WEEK_MESSAGE` (1.201.0; `OrganisationSettingsWriteWrappersTest` has it from the script itself). */
+        const val WHOLE_WEEK = "The payment run must cover all seven days, for example Monday to Sunday."
         val REMINDER_RANGE = Json.parseToJsonElement("""{"timesheetDeadlineDay":0,"timesheetDeadlineWeekday":"","timesheetDeadlineHour":17,"timesheetDeadlineMinute":0,"notifyDay":0,"notifyWeekday":"","notifyHour":8,"notifyMinute":0,"notifyCustomised":false}""").jsonObject
         val REMINDER_RECURRING = Json.parseToJsonElement("""{"timesheetDeadlineDay":0,"timesheetDeadlineWeekday":"thursday","timesheetDeadlineHour":17,"timesheetDeadlineMinute":0,"notifyDay":0,"notifyWeekday":"tuesday","notifyHour":8,"notifyMinute":0,"notifyCustomised":false}""").jsonObject
     }

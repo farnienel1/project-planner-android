@@ -302,6 +302,24 @@ class VariationSaveRulesTest {
         assertEquals(2.5 to "m", read.getValue("quantityValue").jsonPrimitive.doubleOrNull to read.text("unit"))
     }
 
+    /** 1.201.0 §22: Save names the first line that was typed but not added. */
+    @Test fun aLineNotAddedYetIsNamed() = runTest {
+        suspend fun said(vararg lines: VariationOpenLine) = engine.variationOpenLineMessage(lines.toList())!!.value
+        val labour = VariationOpenLine(VariationOpenLine.Kind.LABOUR, "Electrician", hours = 8.0)
+        assertEquals("The labour line (Electrician, 8 hrs) is not added yet. Add it or clear it first.", said(labour))
+        assertEquals("The labour line (Electrician) is not added yet. Add it or clear it first.", said(labour.copy(hours = null)))
+        assertEquals("The change to the labour line (Electrician) is not saved yet. Update it or cancel it first.", said(labour.copy(editing = true)))
+        val empty = VariationOpenLine(VariationOpenLine.Kind.MATERIAL, "")
+        assertEquals("The material (Cable tray) is not added yet. Add it or clear it first.", said(labour.copy(name = ""), empty.copy(name = " Cable tray ")))
+        assertEquals(
+            "The custom item is not added yet. Add it or clear it first.",
+            said(empty, VariationOpenLine(VariationOpenLine.Kind.CUSTOM, "", typed = true), VariationOpenLine(VariationOpenLine.Kind.SUBCONTRACTOR, "Ace Ltd")),
+        )
+        assertEquals("The sub contractor (Ace Ltd) is not added yet. Add it or clear it first.", said(VariationOpenLine(VariationOpenLine.Kind.SUBCONTRACTOR, "Ace Ltd")))
+        assertNull(said(labour.copy(name = ""), empty))
+        assertNull(said())
+    }
+
     @Test fun aCostLineIsRefusedOrStored() = runTest {
         for (subcontractor in listOf(false, true)) {
             assertTrue(engine.variationCostLineError(VariationCostInput(quantity = "1", cost = "5"), subcontractor)!!.value!!.isNotBlank())

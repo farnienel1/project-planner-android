@@ -93,13 +93,14 @@ class PayrunSnapshotContentTest {
         rule.onNodeWithTag("payrunSnapshot.period.custom").assertIsNotSelected()
     }
 
-    /** Before, a long name took the whole line and "not active" had none of it. */
-    @Test fun aLongNameLeavesRoomForNotActiveUnderEachCondition() {
+    /** Before, a long name took the whole line and "not active" had none of it; then the name's words were split beside it. */
+    @Test fun aLongNameAndNotActiveAreBothWholeUnderEachCondition() {
         val left = ollie.copy(row = ollie.row.copy(name = "Christopher Montgomery Featherstone", active = false))
         rule.showUnderEachCondition(content = {
             PayrunSnapshotContent(PayrunSnapshotUiState.Ready(ui(rows = listOf(left)), offline = false), onClose = {}, onRetry = {}, onPick = {}, onCustom = { _, _ -> }, onOpen = {})
         }) {
             rule.onNodeWithTag("payrunSnapshot.page").performScrollToNode(hasTestTag("payrunSnapshot.row.ollie"))
+            rule.onNodeWithTag("payrunSnapshot.row.ollie.name", useUnmergedTree = true).assertUsable().assertTextNotCut()
             rule.onNodeWithText("not active", useUnmergedTree = true).assertUsable().assertTextNotCut()
         }
     }

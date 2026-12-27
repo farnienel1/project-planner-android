@@ -46,6 +46,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.PayrunSnapshotRow
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.PayrunCell
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.LoadingRow
@@ -222,11 +223,13 @@ private fun PersonCard(item: PayrunSnapshotRow, columns: List<String>, onOpen: (
                 IconTile(Icons.Rounded.Person, PPFamily.Plan, size = 38.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f, fill = false).testTag("payrunSnapshot.row.${row.personId}.name"))
-                        if (!row.active) {
-                            Text(stringResource(R.string.payrun_not_active), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2, modifier = Modifier.padding(start = 6.dp))
-                        }
+                    val name = @Composable {
+                        Text(row.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("payrunSnapshot.row.${row.personId}.name"))
+                    }
+                    // Beside the name as on the iPhone; under it where a word of the name would be split (the largest text on a small phone).
+                    if (row.active) name() else BesideOrUnder(6.dp) {
+                        name()
+                        Text(stringResource(R.string.payrun_not_active), style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)
                     }
                     Text("${row.levelLabel} · ${row.employmentLabel}", style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                     if (row.employmentNote.isNotEmpty()) Text(row.employmentNote, style = MaterialTheme.typography.labelSmall, color = PPInk.Ink2)

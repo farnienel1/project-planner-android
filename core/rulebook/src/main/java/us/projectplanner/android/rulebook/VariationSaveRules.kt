@@ -410,6 +410,32 @@ suspend fun RulebookEngine.variationCostLineError(line: VariationCostInput, subc
 suspend fun RulebookEngine.variationCostLineFields(line: VariationCostInput, subcontractor: Boolean): JsonObject? =
     call(if (subcontractor) "variationSubcontractorLineFields" else "variationCustomLineFields", args(line.json(variationCostValue(line) ?: return null))).valueOrNull() as? JsonObject
 
+/** One box of the variation form with a line in it that is not added yet, for [variationOpenLineMessage]. */
+data class VariationOpenLine(
+    val kind: Kind,
+    /** The trade, or the name typed. */
+    val name: String,
+    /** Something but the name was typed: a cost, a quantity, a description. */
+    val typed: Boolean = false,
+    /** Labour: the hours of the whole line. */
+    val hours: Double? = null,
+    /** A line that is on the variation already is being changed. */
+    val editing: Boolean = false,
+) {
+    enum class Kind(internal val stored: String) { LABOUR("labour"), MATERIAL("material"), CUSTOM("custom"), SUBCONTRACTOR("subcontractor") }
+}
+
+/**
+ * `variationOpenLineMessage(lines)` (1.201.0 §22): what Save says, and it saves nothing, while a line was typed but not added.
+ * [lines] in the page's order; [Answered.value] null when none is open. iOS: `VariationEditorSheet.save` (hand-off 1.201.0, point 6).
+ */
+suspend fun RulebookEngine.variationOpenLineMessage(lines: List<VariationOpenLine>): Answered<String>? {
+    val rows = lines.map {
+        obj("kind" to JsonPrimitive(it.kind.stored), "name" to JsonPrimitive(it.name), "typed" to JsonPrimitive(it.typed), "hours" to JsonPrimitive(it.hours), "editing" to JsonPrimitive(it.editing))
+    }
+    return refusal(call("variationOpenLineMessage", args(JsonArray(rows))).valueOrNull())
+}
+
 private fun refusal(answer: JsonElement?): Answered<String>? = when (answer) {
     null -> null
     JsonNull -> Answered(null)

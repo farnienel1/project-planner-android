@@ -625,8 +625,12 @@ class PeopleContentTest {
         assertEquals(List(PhoneCondition.entries.size) { "https://files.test/cscs.pdf" }, certificates)
     }
 
-    /** As `deleteUserQuestion` answers for Ollie (the contract's own sentence). */
-    private val question = DeleteUserQuestion("Delete user?", "Are you sure you want to delete Ollie Op? This action cannot be undone.", "Cancel", "Delete")
+    /** As `deleteUserQuestion` answers for Ollie since 1.201.0 (the contract's own sentences). */
+    private val question = DeleteUserQuestion(
+        "Delete user?",
+        "Delete Ollie Op? Their bookings from today on are removed; past ones stay. If they also work for another company on Project Planner, they lose their access there too. This cannot be undone.",
+        "Cancel", "Delete",
+    )
 
     /** A row Delete driven by the test, as [ManageUsersDeleteController] drives it. */
     private class DeleteDriver(val question: DeleteUserQuestion?) {
@@ -661,7 +665,7 @@ class PeopleContentTest {
         assertEquals(listOf("ollie"), driver.pressed)
         rule.onNodeWithTag("manageUsers.row.ollie.delete").assertIsDisplayed().performClick()
         rule.onNodeWithTag("manageUsers.deleteTitle").assertTextEquals("Delete user?")
-        rule.onNodeWithTag("manageUsers.deleteMessage").assertTextEquals("Are you sure you want to delete Ollie Op? This action cannot be undone.")
+        rule.onNodeWithTag("manageUsers.deleteMessage").assertTextEquals(question.message)
         assertEquals(0, driver.confirmed)
         rule.onNodeWithTag("manageUsers.deleteConfirm").performClick()
         assertEquals(1, driver.confirmed)
@@ -998,7 +1002,7 @@ class PeopleContentTest {
         rule.onNodeWithTag("operatives.row.ollie.delete").performClick()
         // The rulebook's question, as on Manage users.
         rule.onNodeWithTag("operatives.deleteTitle").assertTextEquals("Delete user?")
-        rule.onNodeWithTag("operatives.deleteMessage").assertTextEquals("Are you sure you want to delete Ollie Op? This action cannot be undone.")
+        rule.onNodeWithTag("operatives.deleteMessage").assertTextEquals(question.message)
         assertEquals("nothing is sent before the answer", 0, driver.confirmed)
         rule.onNodeWithTag("operatives.deleteConfirm").performClick()
         assertEquals(1, driver.confirmed)
