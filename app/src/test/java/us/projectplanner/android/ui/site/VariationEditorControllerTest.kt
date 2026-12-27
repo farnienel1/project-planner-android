@@ -1635,6 +1635,34 @@ class VariationEditorControllerTest {
         assertEquals(VariationAlert(VariationAlert.About.SAVE, VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("No permission.")), VariationNamed("VO-002", "The rulebook's name")), c.alert.value)
     }
 
+    /**
+     * The photo is refused, and the form closed (or the page gone with a changed access) while the saved variation is read again
+     * for it: it is said over the page, with the variation and its job. Before, nothing was said and the photo was gone.
+     */
+    @Test fun closingTheFormWhileTheVariationIsReadAgainStillSaysWhichFilesFailed() = test {
+        files.goesUp = { AttachmentOutcome.Refused("No permission.") }
+        for (pageGoes in listOf(false, true)) {
+            val pageScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+            val c = controller(scope = pageScope)
+            c.openNew()
+            c.setHeading("Extra lighting")
+            c.pickEvidence(photo("wall.jpg"))
+            val hold = CompletableDeferred<Unit>()
+            saving.openHold = hold
+            c.save()
+            assertTrue("being read again", c.ui.busy)
+            if (pageGoes) pageScope.cancel() else c.cancel()
+            assertNull(c.alert.value)
+            hold.complete(Unit)
+            assertEquals(
+                "the page goes: $pageGoes",
+                VariationAlert(VariationAlert.About.SAVE, VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("No permission.")), VariationNamed("VO-002", "The rulebook's name")),
+                c.alert.value,
+            )
+            pageScope.cancel()
+        }
+    }
+
     // MARK: - When Android closes the app (known issue #810)
 
     /** The form of a new app opened as [before] left it, or null. */
