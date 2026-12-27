@@ -2047,17 +2047,22 @@ class OrgSettingsEditControllerTest {
     }
 
     /** The settings pages of [uid] whose saves outlive them, with what the app was given to say and the way they go. */
-    private inner class Leaving(test: TestScope) {
+    private inner class Leaving(private val test: TestScope) {
         val saves = FakeSaves()
         val uid = MutableStateFlow<String?>("u1")
         private val model = CoroutineScope(test.coroutineContext + Job())
         val told = mutableListOf<Pair<OrgSettingsSave, OrgNote>>()
-        val c = OrgSettingsEditController(saves, model, redraw, PageSends(uid, "u1", UnconfinedTestDispatcher(test.testScheduler))) { _, page, note -> told += page to note }
+        private val sends = PageSends(uid, "u1", UnconfinedTestDispatcher(test.testScheduler))
+        val c = pages(model, session)
 
-        init {
-            c.open(session)
-            c.baseChanged(base())
-        }
+        private fun pages(model: CoroutineScope, of: Session) =
+            OrgSettingsEditController(saves, model, redraw, sends, { asker, page -> sends.turn(asker, "$page") }) { _, page, note -> told += page to note }.also {
+                it.open(of)
+                it.baseChanged(base())
+            }
+
+        /** The same pages opened again, in [company]. */
+        fun again(company: String = session.organizationId) = pages(test.backgroundScope, session.copy(organizationId = company))
 
         fun pagesGo() {
             model.cancel()
@@ -2150,6 +2155,85 @@ class OrgSettingsEditControllerTest {
             assertTrue(case, l.told.isEmpty())
             assertFalse(case, logo.file.exists())
         }
+    }
+
+    /**
+     * Known issue #1709: the person's access changes while a logo goes up, the page opens again and another logo is saved. Failed
+     * before: both went up at once, so the first one could be written last.
+     */
+    @Test fun aSecondSaveOfAPageWaitsForTheFirst() = scope {
+        val l = Leaving(this)
+        l.saves.logoHold = CompletableDeferred()
+        l.c.pick(pdf())
+        val first = l.c.state.value.logo!!
+        l.c.save(OrgSettingsSave.Company)
+        l.pagesGo()
+        val c = l.again()
+        c.currency("EUR")
+        c.save(OrgSettingsSave.Currency)
+        val elsewhere = l.again("o2")
+        elsewhere.removeLogo()
+        elsewhere.save(OrgSettingsSave.Company)
+        assertEquals("another page and another company wait for nothing", listOf("logo", "currency:EUR", "logo"), l.saves.calls)
+
+        val picked = pdf()
+        c.pick(picked)
+        val second = c.state.value.logo!!
+        c.save(OrgSettingsSave.Company)
+        assertEquals("not sent yet", 3, l.saves.calls.size)
+        assertEquals("Saving…, as always", OrgSettingsSave.Company, c.state.value.saving)
+        assertNull(c.state.value.notes[OrgSettingsSave.Company])
+        l.saves.logoHold!!.complete(Unit)
+        assertEquals(listOf(first, CompanyLogoChange.Remove, second), l.saves.logoWritten)
+        assertNull(c.state.value.saving)
+        assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Company])
+        assertFalse(picked.file.exists())
+    }
+
+    /** Firestore sends what it holds in the order it was given, so "Saving…" does not wait for a server that does not answer. Details whose logo is still to come are waited for. */
+    @Test fun aSaveThatFirestoreHoldsIsNotWaitedFor() = scope {
+        for (logoToCome in listOf(false, true)) {
+            val l = Leaving(this)
+            val answer = CompletableDeferred<SettingsSave>()
+            l.saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { answer.await() })
+            l.c.company(base().company.copy(name = "Acme Ltd"))
+            if (logoToCome) l.c.pick(pdf())
+            l.c.save(OrgSettingsSave.Company)
+            l.pagesGo()
+            val c = l.again()
+            c.pick(pdf())
+            val second = c.state.value.logo!!
+            c.save(OrgSettingsSave.Company)
+            assertEquals("logo to come: $logoToCome", if (logoToCome) emptyList<CompanyLogoChange>() else listOf(second), l.saves.logoWritten)
+            answer.complete(SettingsSave.Saved)
+            assertEquals("logo to come: $logoToCome", second, l.saves.logoWritten.last())
+            assertEquals(if (logoToCome) 2 else 1, l.saves.logoWritten.size)
+        }
+    }
+
+    /** The same on one page: saved, discarded and changed again. The new save shows until it is over, and one discarded before its turn writes nothing. */
+    @Test fun aSaveDiscardedBeforeItsTurnWritesNothing() = scope {
+        val l = Leaving(this)
+        val first = CompletableDeferred<Unit>()
+        l.saves.hold = first
+        for (minutes in listOf(600, 660)) {
+            l.c.cutOff(CutOffDraft(minutes = minutes))
+            l.c.save(OrgSettingsSave.CutOff)
+            l.c.discard()
+        }
+        val last = CutOffDraft(minutes = 720)
+        l.c.cutOff(last)
+        l.c.save(OrgSettingsSave.CutOff)
+        assertEquals("only the first is sent", CutOffDraft(minutes = 600), l.saves.written[OrgSettingsSave.CutOff])
+        val held = CompletableDeferred<Unit>()
+        l.saves.hold = held
+        first.complete(Unit)
+        assertEquals("the discarded one is not", listOf("cutOff", "cutOff"), l.saves.calls)
+        assertEquals(last, l.saves.written[OrgSettingsSave.CutOff])
+        assertEquals(OrgSettingsSave.CutOff, l.c.state.value.saving)
+        held.complete(Unit)
+        assertNull(l.c.state.value.saving)
+        assertEquals(OrgNote.Saved, l.c.state.value.notes[OrgSettingsSave.CutOff])
     }
 }
 
