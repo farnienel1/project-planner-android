@@ -17,6 +17,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.parseUserDocument
