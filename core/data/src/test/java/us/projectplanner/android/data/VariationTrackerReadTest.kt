@@ -55,7 +55,7 @@ class VariationTrackerReadTest {
             "bookingQueryPlan", "leaveQueryPlan" -> json("""{"queries":[],"readsEveryLeave":true}""")
             "jobQueryPlan" -> json("""{"queries":[{"collection":"projects","kind":"all"}]}""")
             cannedWorkDocuments.first -> cannedWorkDocuments.second(a)
-            "parseUserDocument" -> JsonObject(a[1].jsonObject + ("id" to a[0]))
+            "parseUserDocument", "parseJobDocument" -> JsonObject(a[1].jsonObject + ("id" to a[0]))
             "canSeeVariations" -> JsonPrimitive(true)
             "variationParentIdForms" -> json("""["job-1"]""")
             "variationParentName" -> JsonPrimitive("P1 · High Street")
