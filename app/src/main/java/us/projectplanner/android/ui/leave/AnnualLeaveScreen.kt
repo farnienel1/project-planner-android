@@ -88,6 +88,7 @@ import us.projectplanner.android.ui.components.PPRefreshBox
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.BelowStatusBarNavy
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.spokenAsChosen
 import us.projectplanner.android.ui.components.spokenAsHeading
@@ -1146,24 +1147,27 @@ private fun BookTimeOffSubmit(book: BookTimeOffUi, actions: BookActions) {
             }
             when (val preview = book.preview) {
                 is BookPreviewUi.Shown -> {
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(LeavePalette.Soft).padding(12.dp).testTag("leave.book.total"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    val card = Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(LeavePalette.Soft).padding(12.dp).testTag("leave.book.total")
+                    val total = @Composable {
                         Text(
                             stringResource(if (preview.oneDay) R.string.leave_book_total_one else R.string.leave_book_total_many, preview.total),
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = LeavePalette.Ink,
-                            modifier = Modifier.weight(1f).testTag("leave.book.totalDays"),
+                            modifier = Modifier.testTag("leave.book.totalDays"),
                         )
-                        preview.remainingAfter?.let { remaining ->
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(stringResource(R.string.leave_book_remaining_after), style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink2)
-                                Text(
-                                    remaining, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                    color = if (preview.over) PPInk.textFor(LeavePalette.Red) else LeavePalette.Ink,
-                                    modifier = Modifier.testTag("leave.book.remainingAfter"),
-                                )
-                            }
+                    }
+                    val remaining = preview.remainingAfter
+                    if (remaining == null) Box(card) { total() }
+                    // Picks of another leave year name each year ("0.5 in Jan 2026 – Dec 2026, 23 in Jan 2027 – Dec 2027", 1.201.0):
+                    // that wraps beside the days picked, or goes under them where a word would be split.
+                    else BesideOrUnder(8.dp, card, atEdge = true, endWraps = true) {
+                        total()
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(stringResource(R.string.leave_book_remaining_after), style = MaterialTheme.typography.labelMedium, color = LeavePalette.Ink2, textAlign = TextAlign.End)
+                            Text(
+                                remaining, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,
+                                color = if (preview.over) PPInk.textFor(LeavePalette.Red) else LeavePalette.Ink,
+                                modifier = Modifier.testTag("leave.book.remainingAfter"),
+                            )
                         }
                     }
                     // The allowance warning only (P56); a day already taken is said by the alert after Submit, as iOS.

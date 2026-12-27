@@ -80,7 +80,7 @@ class LeaveOwnChangeRulesTest {
     @Test fun theApproversCancellationNotice() = runTest {
         val notice = engine.holidayRequestNotice("uid-boss", "H1", "Ann Lee", "2026-12-21", "2026-12-21", cancellation = true)?.value
         assertEquals("Annual Leave Cancellation", notice?.title)
-        assertEquals("Ann Lee requested annual leave cancellation 21 Dec 2026 – 21 Dec 2026. Tap to review.", notice?.message)
+        assertEquals("Ann Lee requested annual leave cancellation for 21 Dec 2026. Tap to review.", notice?.message)
         assertEquals("H1", notice?.relatedId)
     }
 }

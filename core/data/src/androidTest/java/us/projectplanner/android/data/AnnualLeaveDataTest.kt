@@ -467,6 +467,21 @@ class AnnualLeaveDataTest {
         assertEquals(HolidayStatus.Missing, state("mia", docs, nager = FakeNagerDate(failingYears = setOf(2027))).bankHolidayStatus)
     }
 
+    /**
+     * Hand-off 1.201.0, point 8: "Remaining after" is of the leave year the request's first day is in. Ollie, PAYE with 25
+     * days: this year 3 are taken and half a day waits (21.5 left); of next year only the request itself is off, Monday 4
+     * January, as Friday 1 January is a bank holiday (24 left). His own balance on the list stays today's.
+     */
+    @Test fun whatIsLeftAfterARequestIsOfItsOwnLeaveYear() = runTest(timeout = 120.seconds) {
+        val base = christmas()
+        val docs = base + ("holidayBookings" to stored().getValue("holidayBookings") + leave("h-ny", "ollie", "2027-01-01", "2027-01-04", "Pending"))
+        val data = data("mia", docs, nager = withNewYear)
+        val basis = (data.state(0).first(::settled) as AnnualLeaveState.Ready).team
+        val shown = data.teamFigures(flowOf(basis)).first { it is TeamFigures.Ready && it.remainingAfter.size == 2 } as TeamFigures.Ready
+        assertEquals(mapOf("h-pending" to "Remaining after: 21.5 of 25", "h-ny" to "Remaining after: 24 of 25"), shown.remainingAfter)
+        assertEquals("21.5", shown.balances.getValue("ollie").figureText)
+    }
+
     /** The two weeks `teamLeaveSoon` looks ahead can reach next year: on 18 December, leave from Friday 1 January (a bank holiday) starts on the 4th. */
     @Test fun awaySoonKnowsNextYearsBankHoliday() = runTest(timeout = 120.seconds) {
         val base = stored()

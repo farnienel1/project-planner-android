@@ -65,11 +65,9 @@ import us.projectplanner.android.rulebook.leaveAlsoOff
 import us.projectplanner.android.rulebook.leaveDaysTexts
 import us.projectplanner.android.rulebook.leaveYearLabel
 import us.projectplanner.android.rulebook.AnnualLeaveTeamSort
-import us.projectplanner.android.rulebook.LeaveRowStatus
 import us.projectplanner.android.rulebook.TeamLeaveHero
 import us.projectplanner.android.rulebook.annualLeaveTeamFilter
 import us.projectplanner.android.rulebook.annualLeaveTeamTrades
-import us.projectplanner.android.rulebook.leaveRemainingAfterText
 import us.projectplanner.android.rulebook.teamLeaveHero
 import us.projectplanner.android.rulebook.teamLeaveSoon
 import us.projectplanner.android.rulebook.teamLeaveSoonDays
@@ -350,7 +348,10 @@ sealed interface TeamFigures {
         val balances: Map<String, TeamPersonBalance>,
         /** Some balance could not be had: a line under the list says so. */
         val missing: Boolean,
-        /** "Remaining after: 12 of 25" (`leaveRemainingAfterText`) by request id; a request with none is not in it. */
+        /**
+         * "Remaining after: 12 of 25" (`leaveRemainingAfterText`) by request id, of the leave year the request's first day is
+         * in; a request with none is not in it.
+         */
         val remainingAfter: Map<String, String>,
     ) : TeamFigures
 }
@@ -771,17 +772,29 @@ class AnnualLeaveData(
         val rows = read.people.map { accounts[it.personId] ?: return TeamFigures.Loading }
         val bases = TeamLeave.bases(engine, rows, read.pay, basis.defaults, basis.todayKey, session.timeZone, rows.map { leaveCompanies(session, it) }) ?: return unavailable
         val years = TeamLeave.years(engine, bases) ?: return unavailable
-        holidayYears.update { it + years.filterNotNull().flatten() }
-        val status = years.map { own -> own?.let { holidays.status(it) } }
-        val balances = TeamLeave.balances(engine, read.people, read.adjustments, bases, status, basis.records, holidays.dayKeys, basis.leaveRead, detailsFailed = rows.map { it.detailsHere == MemberDetailsRead.Failed }) ?: return unavailable
+        // A request's "Remaining after" is of the leave year its first day is in, with that year's bank holidays; the people's
+        // own balances and "Days booked" stay today's (hand-off 1.201.0, point 8).
+        val requests = teamRequests(basis, read.people) ?: return unavailable
+        val requestBases = TeamLeave.requestBases(requests, bases)
+        val requestYears = TeamLeave.years(engine, requestBases) ?: return unavailable
+        holidayYears.update { it + (years + requestYears).filterNotNull().flatten() }
+        fun statusOf(each: List<List<Int>?>) = each.map { own -> own?.let { holidays.status(it) } }
+        val detailsFailed = rows.map { it.detailsHere == MemberDetailsRead.Failed }
+        val balances = TeamLeave.balances(engine, read.people, read.adjustments, bases, statusOf(years), basis.records, holidays.dayKeys, basis.leaveRead, detailsFailed) ?: return unavailable
         val hero = engine.teamLeaveHero(basis.heroCounts, basis.people.map { balances.byPerson[it.id]?.taken }) ?: return unavailable
-        val after = basis.waiting.mapNotNull { (recordId, words) ->
-            val balance = basis.personOf(recordId)?.let { balances.byPerson[it.id] } ?: return@mapNotNull null
-            val text = engine.leaveRemainingAfterText(balance.hasAllowance, balance.remaining, balance.allowance, words.days, words.status.status == LeaveRowStatus.CANCELLING)
-                ?: return unavailable
-            if (text.isEmpty()) null else recordId to text
-        }.toMap()
+        val after = TeamLeave.remainingAfter(engine, requests, read.adjustments, requestBases, statusOf(requestYears), holidays.dayKeys, detailsFailed) ?: return unavailable
         return TeamFigures.Ready(hero, daysBookedKnown = balances.settled && !balances.missing, balances.byPerson, balances.missing, after)
+    }
+
+    /** The waiting requests of [subjects], with what their "Remaining after" needs; none while the leave is not read. Null when one has no first day. */
+    private fun teamRequests(basis: TeamLeaveBasis, subjects: List<TeamBalanceSubject>): List<TeamRequest>? {
+        if (!basis.leaveRead) return emptyList()
+        return basis.waiting.mapNotNull { (recordId, words) ->
+            val person = basis.personOf(recordId) ?: return@mapNotNull null
+            val subject = subjects.indexOfFirst { it.personId == person.id }.takeIf { it >= 0 } ?: return@mapNotNull null
+            val records = basis.records[person.id].orEmpty()
+            TeamRequest(recordId, subject, records.first { it.text("id") == recordId }.text("startDayKey") ?: return null, words, records)
+        }
     }
 
     /** `teamLeaveSoon` for the Team list, and "Also off: …" for each waiting request by record id (`leaveAlsoOff`). */

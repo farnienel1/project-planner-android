@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import us.projectplanner.android.rulebook.LeaveRowStatus
 import us.projectplanner.android.rulebook.LeaveTeamRow
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveBalances
@@ -16,6 +17,7 @@ import us.projectplanner.android.rulebook.annualLeaveTeamPersonRows
 import us.projectplanner.android.rulebook.canViewAnnualLeaveAdjustmentsEach
 import us.projectplanner.android.rulebook.leaveAllowanceDaysTexts
 import us.projectplanner.android.rulebook.leaveOperativeRowIdsForAccounts
+import us.projectplanner.android.rulebook.leaveRemainingAfterText
 import us.projectplanner.android.rulebook.personPayProfileIdsEach
 import us.projectplanner.android.rulebook.text
 
@@ -58,6 +60,18 @@ internal data class TeamBalanceSubject(
     val adjustmentsId: String?,
     /** Their own company is another one: their pay record here is read with `privatePay` off too (1.195.0). */
     val elsewhere: Boolean = false,
+)
+
+/** A request waiting on the Team page, as its "Remaining after" needs it. */
+internal class TeamRequest(
+    val recordId: String,
+    /** Its person's place among the [TeamBalanceSubject]s. */
+    val subject: Int,
+    /** The request's first day: the leave year its balance is of. */
+    val firstDayKey: String,
+    val words: LeaveRecordWords,
+    /** All of its person's leave records. */
+    val personRecords: List<JsonObject>,
 )
 
 /** The Team list's rows and balances. Every answer is the rulebook's; Kotlin passes the inputs and matches them up by id. */
@@ -155,10 +169,27 @@ internal object TeamLeave {
         detailsFailed: List<Boolean> = subjects.map { false },
     ): TeamBalances? {
         if (!leaveRead) return TeamBalances(emptyMap(), settled = true, missing = subjects.isNotEmpty())
+        val each = each(engine, adjustments, bases, holidays, subjects.map { records[it.personId].orEmpty() }, nonWorking, detailsFailed) ?: return null
+        val byPerson = subjects.zip(each.balances).mapNotNull { (subject, balance) -> balance?.let { subject.personId to it } }.toMap()
+        return TeamBalances(byPerson, settled = !each.loading, missing = each.missing)
+    }
+
+    /** [balances] in order, null where there is no figure: still [loading], or [missing]. */
+    private class Each(val balances: List<TeamPersonBalance?>, val loading: Boolean, val missing: Boolean)
+
+    private suspend fun each(
+        engine: RulebookEngine,
+        adjustments: List<LeaveAdjustments>,
+        bases: List<Map<String, JsonElement>?>,
+        holidays: List<HolidayStatus?>,
+        records: List<List<JsonObject>>,
+        nonWorking: List<String>,
+        detailsFailed: List<Boolean>,
+    ): Each? {
         if (adjustments.any { it is LeaveAdjustments.RulesUnavailable }) return null
         var loading = false
         var missing = false
-        val ready = subjects.indices.filter { i ->
+        val ready = bases.indices.filter { i ->
             val rows = adjustments[i] as? LeaveAdjustments.Rows
             when {
                 holidays[i] == HolidayStatus.Missing || rows?.failed == true || detailsFailed[i] -> { missing = true; false }
@@ -167,16 +198,51 @@ internal object TeamLeave {
             }
         }
         val answers = engine.annualLeaveBalances(ready.map { i ->
-            leaveBalanceInput(bases[i]!!, records[subjects[i].personId].orEmpty(), nonWorking, (adjustments[i] as LeaveAdjustments.Rows).rows)
+            leaveBalanceInput(bases[i]!!, records[i], nonWorking, (adjustments[i] as LeaveAdjustments.Rows).rows)
         }) ?: return null
         val figures = answers.map { figuresOf(it) ?: return null }
         val shown = engine.leaveAllowanceDaysTexts(figures.map { it.remaining ?: it.used }) ?: return null
         val allowances = engine.leaveAllowanceDaysTexts(figures.mapNotNull { it.allowance })?.iterator() ?: return null
-        val byPerson = ready.withIndex().associate { (n, i) ->
+        val balances = arrayOfNulls<TeamPersonBalance>(bases.size)
+        ready.forEachIndexed { n, i ->
             val f = figures[n]
-            subjects[i].personId to TeamPersonBalance(f.hasAllowance, f.remaining, f.taken, f.allowance, shown[n], f.allowance?.let { allowances.next() })
+            balances[i] = TeamPersonBalance(f.hasAllowance, f.remaining, f.taken, f.allowance, shown[n], f.allowance?.let { allowances.next() })
         }
-        return TeamBalances(byPerson, settled = !loading, missing = missing)
+        return Each(balances.asList(), loading, missing)
+    }
+
+    /**
+     * What the balance behind each of [requests]' "Remaining after" is worked out from: its person's of [bases], asked for
+     * the leave year the request's first day is in, not today's (hand-off 1.201.0, point 8).
+     */
+    fun requestBases(requests: List<TeamRequest>, bases: List<Map<String, JsonElement>?>): List<Map<String, JsonElement>?> =
+        requests.map { request -> bases[request.subject]?.plus("onDayKey" to JsonPrimitive(request.firstDayKey)) }
+
+    /**
+     * "Remaining after: 12 of 25" (`leaveRemainingAfterText`) by request id, from the balance [bases] ([requestBases]) gives.
+     * One is there only once everything its balance needs is ([balances]), [holidays] being where the bank holidays of its
+     * own leave years stand; [adjustments] and [detailsFailed] are each subject's. Null when the engine had no answer.
+     */
+    suspend fun remainingAfter(
+        engine: RulebookEngine,
+        requests: List<TeamRequest>,
+        adjustments: List<LeaveAdjustments>,
+        bases: List<Map<String, JsonElement>?>,
+        holidays: List<HolidayStatus?>,
+        nonWorking: List<String>,
+        detailsFailed: List<Boolean>,
+    ): Map<String, String>? {
+        if (requests.isEmpty()) return emptyMap()
+        val each = each(
+            engine, requests.map { adjustments[it.subject] }, bases, holidays, requests.map { it.personRecords }, nonWorking, requests.map { detailsFailed[it.subject] },
+        ) ?: return null
+        return requests.zip(each.balances).mapNotNull { (request, balance) ->
+            if (balance == null) return@mapNotNull null
+            val text = engine.leaveRemainingAfterText(
+                balance.hasAllowance, balance.remaining, balance.allowance, request.words.days, request.words.status.status == LeaveRowStatus.CANCELLING,
+            ) ?: return null
+            if (text.isEmpty()) null else request.recordId to text
+        }.toMap()
     }
 
     private class Figures(val hasAllowance: Boolean, val remaining: Double?, val taken: Double, val used: Double, val allowance: Double?)
