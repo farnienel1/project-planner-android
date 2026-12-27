@@ -136,6 +136,26 @@ class VariationTrackerContentTest {
         rule.onNodeWithTag("variationTracker.off").assertIsDisplayed()
     }
 
+    /** Row 1783: while the settings have not come the rows stand, and the page says why none can be moved. */
+    @Test fun aTrackerStillWaitedForSaysSoAndMovesNothing() {
+        rule.setContent(content(page(tracker.copy(base = null)).let { it.copy(value = it.value.copy(trackerUnread = NotRead.WAITING), offline = true) }))
+        rule.onNodeWithTag("variationTracker.info").assertDoesNotExist()
+        rule.onNodeWithTag("variationTracker.rows").assertExists()
+        rule.onNodeWithText(dragWords).assertDoesNotExist()
+    }
+
+    /** Row 1783: Change number was open while the settings are read again: Save waits, it does not do nothing. */
+    @Test fun saveOfANewNumberWaitsForTheTrackersSettings() {
+        var canSave by mutableStateOf(false)
+        var saved = 0
+        rule.setContent { VariationNumberBody(NumberChangeUi(tracker.rows[1], "VO-9"), tracker.labels, {}, {}, { saved++ }, canSave) }
+        rule.onNodeWithTag("variationNumberChange.save").assertIsNotEnabled()
+        canSave = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("variationNumberChange.save").assertIsEnabled().performClick()
+        assertEquals(1, saved)
+    }
+
     @Test fun theTrackerShowsTheRulebooksOrderNumbersAndLock() {
         rule.setContent(content())
         rule.onNodeWithText("P1 · High Street", substring = true, ignoreCase = true).assertExists()
