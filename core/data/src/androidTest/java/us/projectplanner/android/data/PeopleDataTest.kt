@@ -494,7 +494,7 @@ class PeopleDataTest {
         for (id in listOf("ada", "mia", "val", "mark")) assertEquals(id, false to false, page(edit, id).run { opensForEdit to editsName })
         val silent = object : RulebookEngine by engine {
             override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
-                engine.call(if (function == "visitingOperativesManagerAccess") "noSuchRule" else function, args, memo)
+                if (function == "visitingOperativesManagerAccess") RuleAnswer.NoAnswer("no answer") else engine.call(function, args, memo)
         }
         assertEquals(EditUserState.RulesUnavailable, pages("val", docs, config = JsonObject(emptyMap()), otherCompany = here, rules = silent).second.state("ollie").first { it !is EditUserState.Loading })
         assertNull("no password email of anybody's", withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { people.passwordResettable.first { it.isNotEmpty() } } })
