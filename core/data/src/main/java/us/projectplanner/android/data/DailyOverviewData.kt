@@ -163,11 +163,13 @@ class DailyOverviewData(
         val lists = values.subList(1, 10).map { it as Live? }
         val now = values[10] as Long
         val holidays = values[11] as BankHolidayYears
-        // The managers list only decides who may edit a booking (Edit booking). Like every source here, `combine` waits
-        // for its listener's first answer before the day is built; an answer that is not rows (no rules, failed) is read
-        // as no managers, which only makes fewer rows editable (`canWriteBooking` decides, never a guess).
+        // The managers list only decides who may edit a booking (`canWriteBooking`). Like every source here, `combine` waits
+        // for its listener's first answer before the day is built. Without the rules' answer for it a manager's own rows would
+        // stay shut without a word, and with no "Try again": so it counts as the other lists, as on a job's Scheduling tab.
         val managers = (values[12] as? Live.Rows)?.items.orEmpty()
-        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || holidays.rulesUnavailable) return DailyOverviewState.RulesUnavailable
+        if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable } || values[12] is Live.RulesUnavailable || holidays.rulesUnavailable) {
+            return DailyOverviewState.RulesUnavailable
+        }
         if (viewer !is ViewerState.Ready || lists.any { it == null }) return DailyOverviewState.Loading
         val rows = lists.map { it as Live.Rows }
         val (orgDoc, users, operatives, subcontractors, jobs) = rows

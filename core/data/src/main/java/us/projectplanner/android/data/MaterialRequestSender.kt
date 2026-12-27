@@ -32,11 +32,13 @@ import us.projectplanner.android.rulebook.offlineAvailability
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.personSignatureName
+import us.projectplanner.android.rulebook.syncWriteAllowed
 import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import java.util.UUID
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.writeMetadataFields
 
 /** One person a quote or order goes to (iOS `WholesalerContact` / `MaterialSendRecipientSnapshot`); a one-off has no [wholesalerName]. */
 data class MaterialSendRecipient(val name: String, val email: String, val wholesalerName: String?)
@@ -140,8 +142,10 @@ interface MaterialEmailSending {
  *   request id (iOS `MaterialRequestSendRetry`); no answer from it stops.
  * - **After a send**: each line's `materialSendStatusUpdate(status, requestType, now)` (this phone's time, as iOS) as a
  *   partial update with `writeMetadataFields(uid, 'android')`, then the send record from
- *   `materialSendRecordCreateDocument` written whole on its new id with the write metadata. As iOS, a failed status or
- *   record write does not undo or hide the send (it is logged).
+ *   `materialSendRecordCreateDocument` written whole on its new id with the write metadata. Both are asked before the
+ *   email goes as well: without an answer nothing is sent, and one that fails only afterwards leaves that first one to be
+ *   stored, so a sent order is never in no history. As iOS, a failed status or record write does not undo or hide the
+ *   send (it is logged).
  * - **An address the email service refused** (web `MaterialsSendListSheet.tsx`, owner decision 3 Nov; iOS only logs it):
  *   the sender is told which, and how many it went to, as the function answered, and the record leaves that address out
  *   (owner, 26 Dec 2026, for all three apps). When every address is refused the function answers an error: nothing is
@@ -229,6 +233,7 @@ class MaterialRequestSender(
         val sentBy = engine.personSignatureName(session.user) ?: return unavailable
         // Each address's own name, as the call names the address; the first of two recipients with one address, as on web.
         val keys = engine.materialRecipientEmailKeys(input.recipients.map { it.email }) ?: return unavailable
+        val materialsDate = engine.organizationDayStartMs(input.dayKey, session.timeZone) ?: return unavailable
         val names = keys.zip(input.recipients) { key, recipient -> key to recipient.name }.asReversed().toMap()
 
         val freshId = newId()
@@ -266,38 +271,66 @@ class MaterialRequestSender(
         // (the screen's scope is cancelled): otherwise a sent email could have no status, record or message. Because
         // nothing can cancel it, the transport has its own limit ([SEND_LIMIT_MS]): past it the press is "not
         // confirmed" (the request id is kept, so Send again never emails it twice), never a spinner for ever.
-        return withContext(NonCancellable) { when (val answer = sendWithRetries(request).also { ended(kept, it) }) {
-            is MaterialEmailAnswer.Sent -> {
-                if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
-                if (answer.failed.isNotEmpty()) log("materials/send: addresses refused: ${answer.failed.size}")
-                try {
-                    recordStatuses(session, input)
-                    recordSend(session, input, lines, sentBy, requestId, delivery, refused = answer.failed)
-                } finally {
-                    // Only now is the same email a new one, unless it was pressed again meanwhile: that press may end as
-                    // not confirmed, and its Send again is still this email.
-                    synchronized(retryIds) {
-                        kept.sending--
-                        if (retryIds[signature] === kept && kept.presses.lastOrNull() === press) retryIds.remove(signature)
-                    }
+        return withContext(NonCancellable) {
+            val record = SendRecord(input, lines, sentBy, requestId, materialsDate, delivery)
+            val before = whatIsStored(session, record)
+            if (before == null) {
+                synchronized(retryIds) {
+                    kept.sending--
+                    kept.presses -= press
                 }
-                MaterialSendResult.Sent(
-                    recipientCount = if (answer.failed.isEmpty()) input.recipients.size else answer.sentCount,
-                    itemCount = input.lines.size,
-                    refused = answer.failed,
-                )
+                return@withContext unavailable
             }
-            MaterialEmailAnswer.StillSending -> {
-                // The press that is sending it says how it ended, not this one. After a press that was not confirmed there may be
-                // none: the function answers this for some minutes more, so it is still not confirmed.
-                if (synchronized(retryIds) { kept.unconfirmed.also { kept.presses -= press } }) unconfirmed() else MaterialSendResult.StillSending
+            when (val answer = sendWithRetries(request).also { ended(kept, it) }) {
+                is MaterialEmailAnswer.Sent -> {
+                    if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
+                    if (answer.failed.isNotEmpty()) log("materials/send: addresses refused: ${answer.failed.size}")
+                    try {
+                        recordStatuses(session, input, before)
+                        recordSend(session, record, before, keys, refused = answer.failed)
+                    } finally {
+                        // Only now is the same email a new one, unless it was pressed again meanwhile: that press may end as
+                        // not confirmed, and its Send again is still this email.
+                        synchronized(retryIds) {
+                            kept.sending--
+                            if (retryIds[signature] === kept && kept.presses.lastOrNull() === press) retryIds.remove(signature)
+                        }
+                    }
+                    MaterialSendResult.Sent(
+                        recipientCount = if (answer.failed.isEmpty()) input.recipients.size else answer.sentCount,
+                        itemCount = input.lines.size,
+                        refused = answer.failed,
+                    )
+                }
+                MaterialEmailAnswer.StillSending -> {
+                    // The press that is sending it says how it ended, not this one. After a press that was not confirmed there may be
+                    // none: the function answers this for some minutes more, so it is still not confirmed.
+                    if (synchronized(retryIds) { kept.unconfirmed.also { kept.presses -= press } }) unconfirmed() else MaterialSendResult.StillSending
+                }
+                MaterialEmailAnswer.Unconfirmed -> unconfirmed()
+                MaterialEmailAnswer.NoConnection -> engine.offlineOnlineOnlyMessage()?.let { MaterialSendResult.OnlineOnly(it) } ?: unavailable
+                MaterialEmailAnswer.NotSignedIn -> MaterialSendResult.NotSignedIn
+                MaterialEmailAnswer.NotConfigured -> MaterialSendResult.NotConfigured
+                is MaterialEmailAnswer.Refused -> MaterialSendResult.EmailRefused(answer.reason)
             }
-            MaterialEmailAnswer.Unconfirmed -> unconfirmed()
-            MaterialEmailAnswer.NoConnection -> engine.offlineOnlineOnlyMessage()?.let { MaterialSendResult.OnlineOnly(it) } ?: unavailable
-            MaterialEmailAnswer.NotSignedIn -> MaterialSendResult.NotSignedIn
-            MaterialEmailAnswer.NotConfigured -> MaterialSendResult.NotConfigured
-            is MaterialEmailAnswer.Refused -> MaterialSendResult.EmailRefused(answer.reason)
-        } }
+        }
+    }
+
+    /** What a send's record is made of ([document]). */
+    private class SendRecord(
+        val input: MaterialSendInput, val lines: List<JsonObject>, val sentBy: String, val id: String, val materialsDate: Long, val delivery: String?,
+    )
+
+    /** What a send stores, as the rulebook gave it before the email went: each line's new status by the one it has, and the record of everybody. */
+    private class Stored(val statuses: Map<String?, MaterialSendWrite>, val record: MaterialSendWrite)
+
+    /** [Stored] for [record], and what every write needs, which the engine then holds; null without an answer: nothing is sent. */
+    private suspend fun whatIsStored(session: Session, record: SendRecord): Stored? {
+        if (engine.syncWriteAllowed(SyncWriteTrigger.USER_ACTION) == null || engine.writeMetadataFields(session.uid) == null) return null
+        val at = nowMs()
+        val statuses = record.input.lines.map { it.text("status") }.distinct()
+            .associateWith { engine.materialSendStatusUpdate(it, record.input.requestType, at) ?: return null }
+        return Stored(statuses, document(record, record.input.recipients, at) ?: return null)
     }
 
     /** One that was sent counts as being sent until its records are written: pressed again before that, it is still this email. */
@@ -332,19 +365,15 @@ class MaterialRequestSender(
 
     /**
      * Each sent line's next status (iOS `updateMaterialWorkflowStatuses`): the rulebook's fields for a send at this
-     * phone's time, and the write metadata. The current status is the line reader's (iOS reads the
-     * server copy first; the list is a live listener).
+     * phone's time ([before]'s without an answer now), and the write metadata. The current status is the line reader's (iOS
+     * reads the server copy first; the list is a live listener).
      */
-    private suspend fun recordStatuses(session: Session, input: MaterialSendInput) {
+    private suspend fun recordStatuses(session: Session, input: MaterialSendInput, before: Stored) {
         val sentAt = nowMs()
+        val updates = before.statuses.mapValues { (status, asked) -> engine.materialSendStatusUpdate(status, input.requestType, sentAt) ?: asked }
         for (line in input.lines) {
             val id = line.text("id") ?: continue
-            val update = engine.materialSendStatusUpdate(line.text("status"), input.requestType, sentAt)
-            if (update == null) {
-                log("materials/send: email sent; no rulebook answer for a line's status")
-                continue
-            }
-            val (fields, tokens) = stored(update)
+            val (fields, tokens) = stored(updates.getValue(line.text("status")))
             val result = writer.update(
                 path = "organizations/${session.organizationId}/materials/$id", write = RulebookWrite(fields), uid = session.uid,
                 trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
@@ -356,10 +385,11 @@ class MaterialRequestSender(
     /**
      * The send record (iOS `saveMaterialSendRecord` / `materialSendRecordPayload`), from `materialSendRecordCreateDocument`.
      * It names those the email reached: the addresses the email function answered as [refused] are left out (owner, 26 Dec
-     * 2026; web `MaterialsSendListSheet.proceedSend`), so no history and no wholesaler's last order holds them.
+     * 2026; web `MaterialsSendListSheet.proceedSend`), so no history and no wholesaler's last order holds them. Without an
+     * answer now it is [before]'s, unless that one names somebody refused. [keys]: `materialRecipientEmailKey` of each recipient.
      */
-    private suspend fun recordSend(session: Session, input: MaterialSendInput, lines: List<JsonObject>, sentBy: String, recordId: String, delivery: String?, refused: List<String>) {
-        val reached = reached(input.recipients, refused)
+    private suspend fun recordSend(session: Session, record: SendRecord, before: Stored, keys: List<String>, refused: List<String>) {
+        val reached = reached(record.input.recipients, keys, refused)
         if (reached == null) {
             log("materials/send: email sent; no rulebook answer for the refused addresses")
             return
@@ -368,39 +398,42 @@ class MaterialRequestSender(
             log("materials/send: every address refused; no send record")
             return
         }
-        val materialsDate = engine.organizationDayStartMs(input.dayKey, session.timeZone)
-        val deliveryMs = delivery?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-        val record = linkedMapOf<String, JsonElement>(
-            "id" to JsonPrimitive(recordId),
-            "projectId" to JsonPrimitive(input.jobId),
-            "requestType" to JsonPrimitive(input.requestType),
-            "sentAt" to JsonPrimitive(nowMs()),
-            "sentBy" to JsonPrimitive(sentBy),
-            "recipients" to JsonArray(reached.map { r ->
-                JsonObject(mapOf("name" to JsonPrimitive(r.name), "email" to JsonPrimitive(r.email), "wholesalerName" to (r.wholesalerName?.let(::JsonPrimitive) ?: JsonNull)))
-            }),
-            "lines" to JsonArray(lines.map(::recordLine)),
-        )
-        materialsDate?.let { record["materialsDate"] = JsonPrimitive(it) }
-        deliveryMs?.let { record["deliveryRequiredAt"] = JsonPrimitive(it) }
-        val document = engine.materialSendRecordCreateDocument(JsonObject(record))
+        val document = document(record, reached, nowMs()) ?: before.record.takeIf { reached.size == record.input.recipients.size }
         if (document == null) {
             log("materials/send: email sent; no rulebook answer for the send record")
             return
         }
         val (fields, tokens) = stored(document)
         val result = writer.create(
-            path = "organizations/${session.organizationId}/materialSendRecords/$recordId", fields = JsonObject(fields.filterValues { it !is JsonNull }), uid = session.uid,
+            path = "organizations/${session.organizationId}/materialSendRecords/${record.id}", fields = JsonObject(fields.filterValues { it !is JsonNull }), uid = session.uid,
             trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
         )
         if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; the send record was not written: ${result.forLog()}")
     }
 
-    /** [recipients] without the [refused] addresses, compared by `materialRecipientEmailKey`; null without its answer. */
-    private suspend fun reached(recipients: List<MaterialSendRecipient>, refused: List<String>): List<MaterialSendRecipient>? {
+    /** `materialSendRecordCreateDocument` of [record] sent [at] to [recipients]; null without an answer. */
+    private suspend fun document(record: SendRecord, recipients: List<MaterialSendRecipient>, at: Long): MaterialSendWrite? {
+        val input = record.input
+        val fields = linkedMapOf<String, JsonElement>(
+            "id" to JsonPrimitive(record.id),
+            "projectId" to JsonPrimitive(input.jobId),
+            "requestType" to JsonPrimitive(input.requestType),
+            "sentAt" to JsonPrimitive(at),
+            "sentBy" to JsonPrimitive(record.sentBy),
+            "recipients" to JsonArray(recipients.map { r ->
+                JsonObject(mapOf("name" to JsonPrimitive(r.name), "email" to JsonPrimitive(r.email), "wholesalerName" to (r.wholesalerName?.let(::JsonPrimitive) ?: JsonNull)))
+            }),
+            "lines" to JsonArray(record.lines.map(::recordLine)),
+            "materialsDate" to JsonPrimitive(record.materialsDate),
+        )
+        record.delivery?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }?.let { fields["deliveryRequiredAt"] = JsonPrimitive(it) }
+        return engine.materialSendRecordCreateDocument(JsonObject(fields))
+    }
+
+    /** [recipients] without the [refused] addresses, compared by `materialRecipientEmailKey` ([keys]: the recipients' own); null without its answer. */
+    private suspend fun reached(recipients: List<MaterialSendRecipient>, keys: List<String>, refused: List<String>): List<MaterialSendRecipient>? {
         if (refused.isEmpty()) return recipients
         val out = (engine.materialRecipientEmailKeys(refused) ?: return null).toSet()
-        val keys = engine.materialRecipientEmailKeys(recipients.map { it.email }) ?: return null
         return recipients.zip(keys).filterNot { (_, key) -> key in out }.map { (recipient, _) -> recipient }
     }
 

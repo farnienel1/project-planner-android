@@ -33,7 +33,6 @@ import us.projectplanner.android.data.ComplianceEditor
 import us.projectplanner.android.data.ComplianceShareLinkRow
 import us.projectplanner.android.data.ComplianceSharer
 import us.projectplanner.android.data.ComplianceZipper
-import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.spokenByItsRow
@@ -201,24 +200,14 @@ class InsuranceAccreditationsViewModel @Inject constructor(
 
     /**
      * A picked document (OpenDocument): the picker's size first (a file over the cap is refused before it is copied),
-     * then the copy into [pickFolder], then the controller's check and redraw. Runs in [viewModelScope], so a
-     * rotation does not drop it.
+     * then the copy into [pickFolder], then the controller's check and redraw ([ComplianceController.bring]). Runs in
+     * [viewModelScope], so a rotation does not drop it.
      */
     fun pickFrom(uri: Uri, unreadable: String) {
         val c = _controller.value ?: return
         val form = c.pickStarted() ?: return
         viewModelScope.launch {
-            val picked = pickedFacts(context, uri)
-            if (picked == null) {
-                c.pickFailed(ComplianceProblem.Words(unreadable), form)
-                return@launch
-            }
-            picked.size?.let { size -> c.refusalBeforeCopy(picked.name, picked.type, size) }?.let { return@launch c.pickFailed(it, form) }
-            val photo = picked.type?.startsWith("image/") == true
-            // A file the picker gives no name keeps an empty name: `orgComplianceFileName` then names it from its stored path.
-            val copied = copyPicked(context, uri, ::pickFolder, "compliance", picked.name)
-            if (copied == null) c.pickFailed(ComplianceProblem.Words(unreadable), form)
-            else c.pick(PickedComplianceFile(UploadSource(copied, picked.name, picked.type, photo), picked.name), form)
+            c.bring(form, unreadable, facts = { pickedFacts(context, uri) }) { name -> copyPicked(context, uri, ::pickFolder, "compliance", name) }
         }
     }
 

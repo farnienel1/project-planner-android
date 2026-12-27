@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.files
 
 import android.content.Context
 import android.net.Uri
+import android.os.CancellationSignal
 import android.provider.OpenableColumns
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -50,10 +51,11 @@ private const val COPIED_AT_ONCE = 64 * 1024
  * more had come and not from its start, so a big file on a slow line is never cut off. Counted in short steps: Android freezes the
  * app in the background and the clock goes on, and that time is one step however long it was. It runs apart from the caller, who goes on
  * at once when it is given up or cancelled: a read that hangs in a cloud drive cannot be stopped, and `withContext` would wait
- * for its end. Its `isActive` is false from then on.
+ * for its end. Its `isActive` is false from then on, and [letGo] is told: a drive that listens stops, and gives its thread back.
  */
 internal suspend fun <T : Any> unlessItHangs(
-    firstMs: Long = FIRST_BYTES_MS, quietMs: Long = NEXT_BYTES_MS, io: CoroutineDispatcher = Dispatchers.IO, work: suspend CoroutineScope.(moreCame: () -> Unit) -> T?,
+    firstMs: Long = FIRST_BYTES_MS, quietMs: Long = NEXT_BYTES_MS, io: CoroutineDispatcher = Dispatchers.IO, letGo: () -> Unit = {},
+    work: suspend CoroutineScope.(moreCame: () -> Unit) -> T?,
 ): T? {
     val signs = Channel<Unit>(Channel.CONFLATED)
     // Counted as well: a sign that comes just as a step ends is taken from [signs] and lost with the step.
@@ -92,7 +94,9 @@ internal suspend fun <T : Any> unlessItHangs(
         }
         return apart.await()
     } finally {
+        val stillAsking = apart.isActive
         apart.cancel()
+        if (stillAsking) letGo()
     }
 }
 
@@ -105,20 +109,23 @@ internal suspend fun clearDayOld(folder: () -> File) {
 }
 
 /** Reads the display name and size (`OpenableColumns`) and the type of [uri], off the main thread. Null when it can't be read, or does not answer. */
-internal suspend fun pickedFacts(context: Context, uri: Uri): PickedFacts? = unlessItHangs(firstMs = NEXT_BYTES_MS) {
-    try {
-        val resolver = context.contentResolver
-        var name: String? = null
-        var size: Long? = null
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getString)
-                size = cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
+internal suspend fun pickedFacts(context: Context, uri: Uri): PickedFacts? {
+    val asking = CancellationSignal()
+    return unlessItHangs(firstMs = NEXT_BYTES_MS, letGo = asking::cancel) {
+        try {
+            val resolver = context.contentResolver
+            var name: String? = null
+            var size: Long? = null
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null, asking)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getString)
+                    size = cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
+                }
             }
+            PickedFacts(name?.trim().orEmpty(), size?.takeIf { it >= 0 }, resolver.getType(uri))
+        } catch (e: Exception) {
+            null
         }
-        PickedFacts(name?.trim().orEmpty(), size?.takeIf { it >= 0 }, resolver.getType(uri))
-    } catch (e: Exception) {
-        null
     }
 }
 
@@ -130,19 +137,22 @@ internal suspend fun pickedFacts(context: Context, uri: Uri): PickedFacts? = unl
  * ([unlessItHangs]). Cancelled while it copies (the pick discarded or replaced), the copy is deleted too: it is the file as
  * picked, a photo's location and all.
  */
-internal suspend fun copyPicked(context: Context, uri: Uri, folder: () -> File, prefix: String, name: String): File? =
-    copyWhole({ context.contentResolver.openInputStream(uri) }) {
+internal suspend fun copyPicked(context: Context, uri: Uri, folder: () -> File, prefix: String, name: String): File? {
+    val opening = CancellationSignal()
+    // `openInputStream` does the same without a signal: a drive that hangs in opening the file could then not be told to stop.
+    return copyWhole({ context.contentResolver.openAssetFileDescriptor(uri, "r", opening)?.createInputStream() }, letGo = opening::cancel) {
         val safe = name.replace('/', '-').replace('\\', '-').takeLast(60)
         File(folder(), if (safe.isEmpty()) "$prefix-${UUID.randomUUID()}" else "$prefix-${UUID.randomUUID()}-$safe")
     }
+}
 
-/** All that [open] gives, in the file that [place] names; both are asked off the main thread. Null as [copyPicked]. */
-internal suspend fun copyWhole(open: () -> InputStream?, place: () -> File): File? {
+/** All that [open] gives, in the file that [place] names; both are asked off the main thread. Null as [copyPicked]. [letGo] as in [unlessItHangs]. */
+internal suspend fun copyWhole(open: () -> InputStream?, letGo: () -> Unit = {}, place: () -> File): File? {
     val made = AtomicReference<File>()
     val reading = AtomicReference<InputStream>()
     var whole: File? = null
     try {
-        whole = unlessItHangs { moreCame ->
+        whole = unlessItHangs(letGo = letGo) { moreCame ->
             val file = place()
             made.set(file)
             val copied = try {

@@ -54,6 +54,8 @@ class DailyOverviewMayPublishTest {
         val missed = mutableSetOf<String>()
         /** `rosterPeople`'s answer to the people given; null: each is somebody. */
         var roster: ((JsonElement) -> JsonElement)? = null
+        /** Functions with no answer. */
+        var silent = emptySet<String>()
         val daysAsked = mutableListOf<JsonObject>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
@@ -63,6 +65,7 @@ class DailyOverviewMayPublishTest {
                 askedOn += currentCoroutineContext()[ContinuationInterceptor]
                 return mayPublish?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("off")
             }
+            if (function in silent) return RuleAnswer.NoAnswer("off")
             if (function == "dailyOverviewDay") daysAsked += args.single().jsonObject
             return answer(function, args)?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: $function").also { missed += function }
         }
@@ -155,6 +158,21 @@ class DailyOverviewMayPublishTest {
 
     @Test fun withoutTheRulesAnswerNothingIsGuessed() = runTest {
         assertEquals(DailyOverviewState.RulesUnavailable, show(Engine().apply { mayPublish = null }, Listener(server(booking))).state)
+    }
+
+    /**
+     * No answer for the managers list alone. Failed before: the day showed as ever, and a manager's own rows did not open,
+     * without a word and without "Try again".
+     */
+    @Test fun withoutTheRulesAnswerForTheManagersThePageSaysSo() = runTest {
+        val listener = object : PlannedListener by Listener(server(booking)) {
+            private val rest = Listener(server(booking))
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+                if (queries.first().collection == "managers") flowOf(server(StoredDocument("m1", obj("email" to "ann@example.test")))) else rest.listen(organizationId, queries, dateFromMs)
+        }
+        val read = show(Engine(), listener).state
+        assertEquals(listOf("m1"), (read as DailyOverviewState.Ready).managers.map { it.text("id") })
+        assertEquals(DailyOverviewState.RulesUnavailable, show(Engine().apply { silent = setOf("parseManagerDocument") }, listener).state)
     }
 
     /**
