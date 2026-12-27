@@ -217,12 +217,12 @@ class BookTimeOffContentTest {
     }
 
     @Test fun aSaveShowsTheIPhonesToast() {
-        show(ready(), message = BookMessage.Done(selfBooked = false, days = 2))
-        rule.onNodeWithText("Annual leave request submitted for 2 days.").assertIsDisplayed()
+        show(ready(), message = BookMessage.Done(selfBooked = false, days = "0.5 days"))
+        rule.onNodeWithText("Annual leave request submitted for 0.5 days.").assertIsDisplayed()
     }
 
     @Test fun aSelfBookingShowsItsToast() {
-        show(ready(), message = BookMessage.Done(selfBooked = true, days = 1))
+        show(ready(), message = BookMessage.Done(selfBooked = true, days = "1 day"))
         rule.onNodeWithText("Annual leave booked for 1 day.").assertIsDisplayed()
     }
 

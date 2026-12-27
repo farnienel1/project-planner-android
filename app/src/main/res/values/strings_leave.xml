@@ -65,14 +65,11 @@
     <string name="leave_team_day_pending_name">%1$s (pending)</string>
     <string name="leave_team_day_weekend">%1$s, weekend</string>
     <string name="leave_team_day_bank_holiday">%1$s, %2$s, bank holiday</string>
-    <plurals name="leave_book_done_request">
-        <item quantity="one">Annual leave request submitted for %1$d day.</item>
-        <item quantity="other">Annual leave request submitted for %1$d days.</item>
-    </plurals>
-    <plurals name="leave_book_done_self">
-        <item quantity="one">Annual leave booked for %1$d day.</item>
-        <item quantity="other">Annual leave booked for %1$d days.</item>
-    </plurals>
+    <!-- %1$s: the rulebook's days, "0.5 days". The plain ones: saved, but the rulebook gave no days. -->
+    <string name="leave_book_done_request">Annual leave request submitted for %1$s.</string>
+    <string name="leave_book_done_self">Annual leave booked for %1$s.</string>
+    <string name="leave_book_done_request_plain">Annual leave request submitted.</string>
+    <string name="leave_book_done_self_plain">Annual leave booked.</string>
     <string name="leave_book_error_title">Error</string>
     <!-- Android's own (known issue #1227): the person's leave was not read, so no day can be checked against it. -->
     <string name="leave_book_not_read">Your annual leave hasn\'t loaded yet, so these days can\'t be checked. Try again when it has.</string>

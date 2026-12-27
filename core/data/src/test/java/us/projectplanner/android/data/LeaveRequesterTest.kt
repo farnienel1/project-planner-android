@@ -120,9 +120,14 @@ class LeaveRequesterTest {
                 slots == listOf("FULL DAY") && i["remaining"] is JsonNull -> Json.parseToJsonElement(
                     """{"total":1,"totalText":"1","unit":"day","remainingAfter":null,"remainingAfterText":null,"over":false}""",
                 )
+                slots == listOf("AM") && i["remaining"] is JsonNull -> Json.parseToJsonElement(
+                    """{"total":0.5,"totalText":"0.5","unit":"days","remainingAfter":null,"remainingAfterText":null,"over":false}""",
+                )
                 else -> error("no recorded answer for $i")
             }
         },
+        // The pack's words for those days.
+        "leaveDaysText" to { a -> mapOf(0.5 to "0.5 days", 1.0 to "1 day")[a[0].jsonPrimitive.content.toDouble()]?.let(::JsonPrimitive) ?: error("no recorded answer for ${a[0]}") },
         // 20 days a year, every pending or approved booking counted.
         "annualLeaveBalance" to { a ->
             val used = a[0].jsonObject["bookings"]!!.jsonArray.sumOf { if (text(it.jsonObject["timeSlot"]) == "FULL DAY") 1.0 else 0.5 }
@@ -342,6 +347,12 @@ class LeaveRequesterTest {
         assertEquals("-0.5", preview.remainingAfter)
         assertTrue(preview.over)
         assertEquals("Over", preview.warning)
+    }
+
+    /** What the message after a request says: one morning is half a day, not "1 day". */
+    @Test fun aMorningIsHalfADayInTheMessage() = runTest {
+        assertEquals("0.5 days", requester().daysText(listOf(LeavePick("2026-12-14", "AM"))))
+        assertEquals("1 day", requester().daysText(listOf(LeavePick("2026-12-14", "FULL DAY"))))
     }
 
     @Test fun thePreviewShowsNoRemainingWhileTheBalanceLoads() = runTest {

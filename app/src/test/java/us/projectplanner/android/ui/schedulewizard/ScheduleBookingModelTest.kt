@@ -1306,17 +1306,39 @@ open class ScheduleBookingModelTest {
     }
 
     @Test
-    fun aTimeOffTheQuarterHourOpensOnTheNearestQuarterHour() = runTest(UnconfinedTestDispatcher()) {
+    fun aTimeOffTheQuarterHourIsShownAsItIs() = runTest(UnconfinedTestDispatcher()) {
         val source = Source().apply { weekdayStart = "07:20" }
         val h = backgroundScope.harness(source, noClash())
         choose(h, listOf(MONDAY), listOf(ann))
         h.model.selectSlot(WizardSlot.CUSTOM)
         advanceUntilIdle()
         val ui = h.model.sheet.value!!.ui.first { !it.loading }
-        // `bookingWheelTimes` (1.127.0, P212): 07:20 opens on 07:15 (iOS before 1.127.0: its own 08:00). The figures for
-        // 07:15 are not canned here, so the sheet says it has no answer for them, but on the rulebook's wheels.
-        assertEquals("07:15", ui.startText)
+        // `bookingWheelTimes` (1.127.0, P212) only draws the wheel, on 07:15: the company's 07:20 shows and is booked. The
+        // figures for 07:20 are not canned here, so the sheet says it has no answer for them.
+        assertEquals("07:20" to 7 * 60 + 15, ui.startText to ui.startMinutes)
         assertEquals("16:00", ui.endText)
+    }
+
+    /** Only the finish is moved: the start stays the company's 07:20, not the wheel's 07:15. */
+    @Test
+    fun anUntouchedStartOffTheQuarterHourIsBookedAsItIs() = runTest(UnconfinedTestDispatcher()) {
+        // The packed script's answer.
+        val fields = """customHoursBookingFields [{"startTime":"07:20","endTime":"16:30","isBreakRemoved":false,"chosenMultiplier":null,"organizationMultiplier":1.5}]""" to
+            """{"ok":true,"fields":{"timeSlot":"CUSTOM_HOURS","workStartTime":"07:20","workEndTime":"16:30","isBreakRemoved":false}}"""
+        val engine = Canned(SCHEDULE_WIZARD_ANSWERS + SCHEDULE_WIZARD_HOURS_ANSWERS + fields)
+        val h = backgroundScope.harness(Source().apply { weekdayStart = "07:20" }, noClash(), engine = engine)
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        val chosen = mutableListOf<ScheduleHoursChoice?>()
+        val sheet = WizardHoursSheet(engine, ZONE, backgroundScope, h.model.sheet.value!!.input) { chosen += it }
+        sheet.ui.first { !it.loading }
+        sheet.setEnd(16 * 60 + 30)
+        advanceUntilIdle()
+        assertEquals("07:20" to "16:30", sheet.ui.value.startText to sheet.ui.value.endText)
+        sheet.keepBreak()
+        advanceUntilIdle()
+        assertEquals("07:20" to "16:30", chosen.single()?.let { it.start to it.end })
     }
 
     /** Hours that finish at 24:00 open the End wheel on it, not on 23:45 (`midnightFinish`, 1.166.0). */

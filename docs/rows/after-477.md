@@ -1,0 +1,7 @@
+# Rows from branch after-477
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 1687 | ~~**A booking whose times are off the quarter hour (07:40 to 18:10) was shown with the wheel's times**~~ (27 Dec 2026; the website chat's list). **Fixed** (branch `after-477`): Edit booking and the custom hours sheet (Schedule booking, a timesheet's Edit Hours) printed the nearest quarter hour, 07:45 to 18:15, and worked their hours, lunch question and revised amount out from it, while the save kept 07:40 to 18:10. Now what is shown and counted is what is saved; only the wheel stands on the quarter hour (`bookingWheelTimes`). A change of only the break or the rate of such a booking asks nothing about leave that day any more, because its times stay | None: `bookingWheelTimes` is for drawing the wheel | No |
+| 1688 | ~~**The message after a leave request counted half a day as a whole one**~~ (27 Dec 2026; the website chat's list). **Fixed** (branch `after-477`): "Annual leave request submitted for 0.5 days.", the days as the rulebook adds them up and writes them (`leavePicksSummary`, `leaveDaysText`). The iPhone's cure is in its next version | None | No |
+| 1689 | ~~**A sub contractor's Edit booking said "This user is PAYE and is not paid hourly."**~~ (27 Dec 2026; the website chat's list). **Fixed** (branch `after-477`): the line is a person's (`bookingPersonIsPayeOnDay`, RULEBOOK §25), never a firm's. Replaces Q21 of 14 Dec, which followed the iPhone; the iPhone takes the line away too in its next version | None | No |

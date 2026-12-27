@@ -346,14 +346,14 @@ class BookingEditorSlotsTest {
     }
 
     /**
-     * Review of #395: a stored Full day 07:10–18:00 opens its wheels on 07:15 (`bookingWheelTimes`). A tap on the 07 or the
-     * 15 already there moves nothing, so the booking keeps its times (before: the times went, 11.5 paid hours became 8).
+     * Review of #395: a stored Full day 07:10–18:00 shows as it is, its wheels on 07:15 (`bookingWheelTimes`). A tap on the 07 or
+     * the 15 already there moves nothing, so the booking keeps its times (before: the times went, 11.5 paid hours became 8).
      */
     @Test fun aTapOnTheTimeANamedSlotAlreadyShowsWritesNothing() = runTest {
         for (chips in listOf(true, false)) {
             requests.clear()
             val c = editor("fullDayOdd", options = BookingEditOptions(showsSlotChips = chips, showsRate = false))
-            assertEquals("FULL DAY" to ("07:15" to "18:00"), c.ui.value.selectedSlot to c.ui.value.times)
+            assertEquals("FULL DAY" to ("07:10" to "18:00"), c.ui.value.selectedSlot to c.ui.value.times)
             c.setStart(7 * 60 + 15)
             c.setEnd(18 * 60)
             advanceUntilIdle()
@@ -510,12 +510,12 @@ class BookingEditorSlotsTest {
         }
     }
 
-    /** Custom hours stored off the quarter hour: the wheels show other times than the stored ones, so a break moved asks (iOS the same). */
-    @Test fun customHoursOffTheQuarterHourAskAboutLeaveWhenTheBreakMoves() = runTest {
+    /** Custom hours stored off the quarter hour show as they are stored, so a break moved changes no time and asks nothing about leave. */
+    @Test fun customHoursOffTheQuarterHourAskNothingAboutLeaveWhenTheBreakMoves() = runTest {
         val c = editor("custom")
         c.setBreak(false)
         assertEquals(hours("CUSTOM_HOURS", "09:10", "17:20", breakRemoved = true), saved(c))
-        assertEquals(true, (requests.single() as BookingEditRequest.Save).asksLeave)
+        assertEquals(false, (requests.single() as BookingEditRequest.Save).asksLeave)
     }
 
     // MARK: - An overnight booking

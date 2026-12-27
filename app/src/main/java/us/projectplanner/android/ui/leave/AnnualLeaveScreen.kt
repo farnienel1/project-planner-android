@@ -37,7 +37,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -332,7 +331,8 @@ internal fun LeaveNotRead(onRetry: () -> Unit, tag: String = "leave") {
 /** iOS's toast at the bottom (ink fill, white words), gone after 2.2 s. */
 @Composable
 private fun DoneToast(done: BookMessage.Done, onShown: () -> Unit, modifier: Modifier) {
-    val text = pluralStringResource(if (done.selfBooked) R.plurals.leave_book_done_self else R.plurals.leave_book_done_request, done.days, done.days)
+    val text = done.days?.let { stringResource(if (done.selfBooked) R.string.leave_book_done_self else R.string.leave_book_done_request, it) }
+        ?: stringResource(if (done.selfBooked) R.string.leave_book_done_self_plain else R.string.leave_book_done_request_plain)
     LaunchedEffect(done) {
         delay(TOAST_MILLIS)
         onShown()
