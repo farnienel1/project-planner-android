@@ -4,7 +4,7 @@ Written 25 Dec 2026 for the app at batch 24. For you: send it only after your ye
 
 - **Before you send it:** add each tester's Google account email to the list (O6 step 1). Fill in the three places in [square brackets].
 - **Send each person's login on its own**, never in a group message. Use the test company's logins only.
-- The list of what isn't there yet comes from [NOT_FINISHED_25DEC.md](../reports/NOT_FINISHED_25DEC.md). If you send this after another update, ask me to check it again.
+- The list of what isn't there yet comes from [NOT_FINISHED_27DEC.md](../reports/NOT_FINISHED_27DEC.md). If you send this after another update, ask me to check it again.
 
 ```text
 Hello! Thank you for trying Project Planner on Android. This is an early test version, so some things will go wrong. Everything in it belongs to our test company, so you can't break any real work.
