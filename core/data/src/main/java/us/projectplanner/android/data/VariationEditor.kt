@@ -126,8 +126,11 @@ sealed interface VariationSave {
     /** Offline: `OFFLINE_ONLINE_ONLY_MESSAGE`. Nothing written. */
     data class Offline(val message: String) : VariationSave
 
-    /** The rulebook refused it (the number is taken, or the variation is gone); its own words. Nothing written. */
-    data class Refused(val message: String) : VariationSave
+    /**
+     * The rulebook refused it (the number is taken, or the variation is gone); its own words. Nothing written. [removed]: an
+     * earlier press of Add saved it and somebody removed it since, so the next press adds what was typed under a new id.
+     */
+    data class Refused(val message: String, val removed: Boolean = false) : VariationSave
 
     /** The person has no name and no email to store as who did it ([variationActorName]). Nothing written. */
     data object NoName : VariationSave
@@ -406,7 +409,7 @@ class VariationEditor(
             // of a missing settings document. The copy is created with the variation, so it is there only after a save.
             val before = if (read(paths.item) != null) read(paths.variation) else null
             earlier = before
-            if (before != null) return@saving if (before.flag("isDeleted") == true) VariationSave.Refused(engine.textConstant(GONE) ?: noAnswer()) else saved(id, id in notInLog)
+            if (before != null) return@saving if (before.flag("isDeleted") == true) VariationSave.Refused(engine.textConstant(GONE) ?: noAnswer(), removed = true) else saved(id, id in notInLog)
             val log = read(paths.log)
             // Asked again with what the job has now: a number someone else was given since the page loaded is refused,
             // never issued twice, and the place comes after theirs. Every save writes the log, so the transaction runs

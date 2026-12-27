@@ -642,7 +642,7 @@ class VariationEditorTest {
         assertEquals("a file", gone, editor.removeEvidence(session, "v1", "E1", "j1"))
         // A new one that went in, its reply lost: Save again is not told that it is there.
         for (path in listOf("variations/NEW-1", "settings/variationItem_NEW-1")) sink.docs["$base/$path"] = deleted("savedNew")
-        assertEquals(gone, editor.addTo(others = shownToo))
+        assertEquals(gone.copy(removed = true), editor.addTo(others = shownToo))
         assertEquals(emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
         assertTrue(told.isEmpty())
     }

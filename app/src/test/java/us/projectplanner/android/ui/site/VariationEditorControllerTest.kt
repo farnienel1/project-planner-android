@@ -943,6 +943,22 @@ class VariationEditorControllerTest {
         assertEquals("the next form is another variation", "NEW-2", saving.added.last().id)
     }
 
+    /** The first save went in, its answer was lost, and somebody removed it. Failed before: every press was refused. */
+    @Test fun whatWasSavedAndRemovedMeanwhileIsAddedAsANewOne() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        for (answer in listOf(VariationSave.Failed("The network connection was lost."), VariationSave.Refused("It is gone.", removed = true))) {
+            saving.answer = answer
+            c.save()
+        }
+        assertEquals("said once, with what was typed", VariationEditorError.Words("It is gone.") to "Extra lighting", c.ui.error to c.ui.heading)
+        saving.answer = VariationSave.Saved("NEW-2")
+        c.save()
+        assertEquals("a new id only after that answer", listOf("NEW-1", "NEW-1", "NEW-2"), saving.added.map { it.id })
+        assertNull(c.editor.value)
+    }
+
     @Test fun cancelWhileSavingClosesTheFormAndAFailureIsStillSaid() = test {
         val hold = CompletableDeferred<Unit>()
         saving.hold = hold
