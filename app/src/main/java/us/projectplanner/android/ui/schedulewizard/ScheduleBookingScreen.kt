@@ -463,7 +463,7 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
                                 }
                                 Box(
                                     Modifier.fillMaxSize().padding(2.dp).clip(CircleShape)
-                                        .background(if (selected) PPInk.Blue else Color.Transparent)
+                                        .background(if (selected) PPInk.BlueFill else Color.Transparent)
                                         .then(if (today && !selected) Modifier.border(1.5.dp, PPInk.Blue, CircleShape) else Modifier)
                                         .clickable(role = Role.Button) { actions.onDay(day.key) }
                                         .semantics(mergeDescendants = true) { contentDescription = spoken; this.selected = selected }

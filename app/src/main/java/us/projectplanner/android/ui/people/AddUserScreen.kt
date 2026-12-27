@@ -840,7 +840,7 @@ private fun Success(ui: AddUserUi, created: AddUserResult.Created, actions: AddU
         when {
             ui.ghostMode -> Text(stringResource(R.string.add_user_success_ghost, name), fontSize = 14.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
             emailProblem != null -> Text(
-                stringResource(R.string.add_user_success_email_problem, f.email.trim().lowercase(), emailProblem), fontSize = 14.sp, color = PPInk.Red,
+                stringResource(R.string.add_user_success_email_problem, f.email.trim().lowercase(), emailProblem), fontSize = 14.sp, color = PPInk.RedText,
                 textAlign = TextAlign.Center, modifier = Modifier.testTag("$TAG.success.emailNotSent"),
             )
             else -> Text(stringResource(R.string.add_user_success_invite, f.email.trim().lowercase()), fontSize = 14.sp, color = PPInk.Ink2, textAlign = TextAlign.Center)
@@ -852,13 +852,13 @@ private fun Success(ui: AddUserUi, created: AddUserResult.Created, actions: AddU
         }
         created.notSaved?.let {
             Text(
-                stringResource(R.string.add_user_success_not_saved, name, it), fontSize = 14.sp, color = PPInk.Red,
+                stringResource(R.string.add_user_success_not_saved, name, it), fontSize = 14.sp, color = PPInk.RedText,
                 textAlign = TextAlign.Center, modifier = Modifier.testTag("$TAG.success.notSaved"),
             )
         }
         created.notLinked?.let {
             Text(
-                it.why, fontSize = 14.sp, color = PPInk.Red,
+                it.why, fontSize = 14.sp, color = PPInk.RedText,
                 textAlign = TextAlign.Center, modifier = Modifier.testTag("$TAG.success.notLinked"),
             )
             TextButton(onClick = actions::linkAgain, enabled = !f.linking && ui.online, modifier = Modifier.heightIn(min = 48.dp).testTag("$TAG.success.linkAgain")) {

@@ -533,7 +533,7 @@ private fun PersonRow(person: BookLabourPersonUi, multiSelect: Boolean, actions:
 /** iOS `bookLabourAvatar`: blue for people booked onto jobs as operatives, purple otherwise. */
 @Composable
 private fun PersonAvatar(name: String, labour: Boolean) {
-    Avatar(name, size = 38.dp, background = if (labour) PPInk.Blue else PPInk.Violet, initials = nameInitials(name))
+    Avatar(name, size = 38.dp, background = if (labour) PPInk.BlueFill else PPInk.VioletFill, initials = nameInitials(name))
 }
 
 @Composable

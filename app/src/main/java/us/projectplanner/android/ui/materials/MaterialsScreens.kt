@@ -249,7 +249,7 @@ internal fun JobMaterialsContent(
                         // iOS "Quote/Order History" (AdminManagerMaterialsView.swift:124–131, MaterialsProjectListUI.swift:
                         // 254–261): `.footnote.weight(.semibold)` (13 pt), `.buttonStyle(.bordered)` in a capsule tinted
                         // `MaterialsOrderingTheme.muted`: the muted grey at 15 % behind the words. The words are Ink2 in
-                        // light mode, as muted #6B7280 is 3.7:1 on that capsule (under 4.5:1, known issue #23); in dark mode
+                        // light mode, as muted (#666D7A) is about 4:1 on that capsule (under 4.5:1, known issue #23); in dark mode
                         // muted itself (6.1:1).
                         Text(
                             stringResource(R.string.materials_history_button),
