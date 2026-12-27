@@ -141,7 +141,7 @@ class WalkAdminPhoneTest : WalkHands() {
         }
         step("54", "Appearance, Dark mode: the same four pages, once on its side; then System, with the phone dark") {
             home()
-            drawn(dark = false, "Home, before")
+            drawn(dark = startsDark, "Home, before")
             // The phone itself stays light: it is the app's own choice that makes these dark.
             appearance(1)
             if (phoneIsDark()) fault("The phone was dark already")
