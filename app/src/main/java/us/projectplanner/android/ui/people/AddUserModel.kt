@@ -43,6 +43,17 @@ class AddUserViewModel @Inject constructor(
 
     val actions: AddUserActions get() = controller.value ?: NoAddUserActions
 
+    /** What the page kept when Android closed the app, given back before the form is there ([open]). */
+    private var kept: String? = null
+
+    /** [AddUserController.filled], for `KeepFilledForm`. */
+    fun filled(): String? = controller.value.let { if (it == null) kept else it.filled() }
+
+    /** A form that is open stays: the phone was only turned. */
+    fun reopen(filled: String) {
+        if (controller.value == null) kept = filled
+    }
+
     /** [pageOpen]: false once the page has closed; from then nothing is read or asked for it, but adding goes on to its end. */
     fun open(session: Session, shared: SessionDataViewModel, operativeOnly: Boolean, startAsGhost: Boolean, pageOpen: Flow<Boolean> = flowOf(true)) {
         if (controller.value != null) return
@@ -53,7 +64,7 @@ class AddUserViewModel @Inject constructor(
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
         controller.value = AddUserController(
             viewModelScope, session, shared.engine, adder, data.context(), operativeOnly, startAsGhost, sharing = whileOpen(pageOpen),
-            pageOpen = { stillOpen.value }, late = { why -> shared.lateRefusals.refusedFor(session, why) },
+            pageOpen = { stillOpen.value }, late = { why -> shared.lateRefusals.refusedFor(session, why) }, kept = kept,
             lateEmail = { person, why, unsent -> lateInvitations.failed(session, person, ResourceAccountActionWords(context.resources).emailNotSent(why), unsent) },
         )
     }

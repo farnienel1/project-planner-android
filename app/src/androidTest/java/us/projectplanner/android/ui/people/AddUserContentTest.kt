@@ -121,7 +121,7 @@ class AddUserContentTest {
         override fun selectLevel(level: String) { calls += "level $level" }
         override fun setGhost(on: Boolean) { calls += "ghost $on" }
         override fun setToggle(field: String, on: Boolean) { calls += "toggle $field $on" }
-        override fun next() { calls += "next" }
+        override fun next(from: Int) { calls += "next $from" }
         override fun back() { calls += "back" }
         override fun create(nameConfirmed: Boolean) { calls += "create $nameConfirmed" }
         override fun dismissSameName() { calls += "dismiss" }
@@ -140,8 +140,9 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.ghostToggle").performClick()
         rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.accountType.manager"))
         rule.onNodeWithTag("addUser.accountType.manager").performClick()
-        rule.onNodeWithTag("addUser.next").performClick()
-        assertEquals(listOf("ghost true", "level manager", "next"), actions.calls)
+        // The step stays drawn until the rules have answered: a second quick tap is on from the same step, never the next.
+        repeat(2) { rule.onNodeWithTag("addUser.next").performClick() }
+        assertEquals(listOf("ghost true", "level manager", "next 1", "next 1"), actions.calls)
     }
 
     /** The phone's Back closed the whole page from any step, with everything typed; it is the wizard's own Back, as on Book labour. */

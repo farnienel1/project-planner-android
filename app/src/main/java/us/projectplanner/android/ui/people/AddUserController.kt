@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -80,6 +81,9 @@ import us.projectplanner.android.ui.components.swiftDecimals
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.feedback.addUser
+import us.projectplanner.android.ui.files.FilledFor
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import java.util.UUID
 
 /**
@@ -230,7 +234,8 @@ interface AddUserActions {
     fun setLineManagers(ids: List<String>, none: Boolean)
     fun setLeaveStart(month: Int)
     fun setLeaveEnd(month: Int)
-    fun next()
+    /** On from step [from], the one on the screen: a second quick tap on its Next goes no further. */
+    fun next(from: Int)
     fun back()
     fun create(nameConfirmed: Boolean = false)
     fun dismissSameName()
@@ -252,7 +257,7 @@ object NoAddUserActions : AddUserActions {
     override fun setLineManagers(ids: List<String>, none: Boolean) = Unit
     override fun setLeaveStart(month: Int) = Unit
     override fun setLeaveEnd(month: Int) = Unit
-    override fun next() = Unit
+    override fun next(from: Int) = Unit
     override fun back() = Unit
     override fun create(nameConfirmed: Boolean) = Unit
     override fun dismissSameName() = Unit
@@ -269,6 +274,7 @@ object NoAddUserActions : AddUserActions {
  *
  * @param operativeOnly opened from Operatives (iOS `AddUserMode.managerAddingOperative`); also whenever the viewer is not an admin.
  * @param startAsGhost opened with the Ghost account toggle on (iOS Home "new operative").
+ * @param kept what this form held when Android closed the app ([filled]).
  * @param invitesOn adding by email ([UserAdder.INVITES_ON], on since 1.128.0). While off the page is the ghost form only.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -288,6 +294,7 @@ class AddUserController(
     private val late: (LateReason) -> Unit = {},
     /** The same for the set-up email of somebody who was added: who they are, why it did not go, and their invitation ([LateInvitations]). */
     private val lateEmail: (person: String, why: String, unsent: UnsentInvite) -> Unit = { _, _, _ -> },
+    kept: String? = null,
 ) : AddUserActions {
     private val startGhost = startAsGhost || !invitesOn
     private val form = MutableStateFlow(
@@ -295,8 +302,14 @@ class AddUserController(
     )
     private var context: AddUserContext? = null
 
-    /** The one ghost this form can make: the same at every press ([NewGhost.id]). */
-    private val ghostId = UUID.randomUUID().toString()
+    /** What the form held when Android closed the app, until this one opens ([seed]); somebody else's, or another company's, is dropped. */
+    private var before: Filled? = readFilled<Filled>(kept)?.takeIf { it.of == FilledFor.of(session) }
+
+    /** The form as it opened: nothing is kept of one nobody has touched. Null for one brought back. */
+    private var untouched: AddUserForm? = null
+
+    /** The one ghost this form can make: the same at every press ([NewGhost.id]), also after Android closed the app between two. */
+    private val ghostId = before?.ghostId ?: UUID.randomUUID().toString()
 
     private data class Inputs(val context: AddUserContextState, val form: AddUserForm, val online: Boolean)
 
@@ -326,12 +339,14 @@ class AddUserController(
      * starts with themself).
      */
     private suspend fun seed(c: AddUserContext): Boolean {
-        val f = form.value
+        // Not of a type of account this person no longer adds: that form starts anew.
+        val back = before?.takeIf { it.level == AddUserData.OPERATIVE || !operativeOnly(c) }
+        val f = form.value.let { if (back == null) it else it.copy(level = back.level, ghost = back.ghost) }
         val level = if (operativeOnly(c)) AddUserData.OPERATIVE else f.level
         val toggles = engine.addUserPermissionDefaults(level) ?: return false
         val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
         val lineManagers = if (f.lineManagerIds.isEmpty()) engine.addUserDefaultLineManagers(viewer, level, f.ghost) ?: return false else f.lineManagerIds
-        form.value = f.copy(
+        val opened = f.copy(
             level = level,
             toggles = toggles,
             seededLevel = level,
@@ -343,7 +358,46 @@ class AddUserController(
             leaveCarries = c.leaveDefaults.carriesOver,
             seeded = true,
         )
+        before = null
+        untouched = opened.takeIf { back == null }
+        form.value = back?.over(opened) ?: opened
         return true
+    }
+
+    /**
+     * The form as the page keeps it for when Android closes the app behind another one. Never what is said about pay (the rates,
+     * by the day or the hour, PAYE or self-employed) nor the VAT and UTR numbers, which would be written to the phone, as on
+     * Edit user: only that some of it was entered.
+     */
+    @Serializable
+    private data class Filled(
+        val of: FilledFor, val ghostId: String, val step: Int, val level: String, val ghost: Boolean,
+        val firstName: String, val surname: String, val email: String, val mobile: String, val tradePreset: String, val tradeCustom: String,
+        val toggles: Map<String, Boolean>, val lineManagerIds: List<String>, val hasNoLineManager: Boolean,
+        val leaveEnabled: Boolean, val leaveDays: String, val leaveStart: Int, val leaveEnd: Int, val leaveCarries: Boolean,
+        val privateEntered: Boolean,
+    ) {
+        /** Back on the step it was on, and no further than Details while what was entered there and not kept is empty. */
+        fun over(opened: AddUserForm) = opened.copy(
+            step = step.coerceIn(1, if (privateEntered) DETAILS_STEP else AddUserForm.STEPS),
+            firstName = firstName, surname = surname, email = email, mobile = mobile, tradePreset = tradePreset, tradeCustom = tradeCustom,
+            toggles = opened.toggles + toggles, lineManagerIds = lineManagerIds, hasNoLineManager = hasNoLineManager,
+            leaveEnabled = leaveEnabled, leaveDays = leaveDays, leaveStart = leaveStart, leaveEnd = leaveEnd, leaveCarries = leaveCarries,
+        )
+    }
+
+    /** What the page keeps; null for a form nobody has touched, while it is being saved and once the person is added. */
+    fun filled(): String? {
+        val f = form.value
+        if (!f.seeded) return before?.asFilled()
+        if (f.saving || f.created != null || f == untouched) return null
+        val asOpened = AddUserForm()
+        return Filled(
+            FilledFor.of(session), ghostId, f.step, f.level, f.ghost, f.firstName, f.surname, f.email, f.mobile, f.tradePreset, f.tradeCustom,
+            f.toggles, f.lineManagerIds, f.hasNoLineManager, f.leaveEnabled, f.leaveDays, f.leaveStart, f.leaveEnd, f.leaveCarries,
+            privateEntered = f.employmentType != asOpened.employmentType || f.payBasis != asOpened.payBasis ||
+                listOf(f.operativeRate, f.managerRate, f.hourlyRate, f.vat, f.utr).any { it.isNotBlank() },
+        ).asFilled()
     }
 
     private suspend fun derive(c: AddUserContext, f: AddUserForm, online: Boolean): AddUserUi? {
@@ -515,19 +569,25 @@ class AddUserController(
     private suspend fun changeLevel(c: AddUserContext, level: String) {
         val f = form.value
         val toggles = if (f.seededLevel == level) f.toggles else engine.addUserPermissionDefaults(level) ?: return
-        val next = f.copy(level = level, toggles = toggles, seededLevel = level)
-        val subject = subject(next) ?: return
+        val subject = subject(f.copy(level = level, toggles = toggles, seededLevel = level)) ?: return
         val picks = engine.lineManagerSelectionAfterLevelChange(f.lineManagerIds, f.hasNoLineManager, level, c.roster, subject) ?: return
-        form.value = next.copy(
-            lineManagerIds = picks.first,
-            hasNoLineManager = picks.second,
-            leaveEnabled = true,
-            leaveDays = daysField(c.leaveDefaults.daysPerYear),
-            leaveStart = c.leaveDefaults.startMonth,
-            leaveEnd = c.leaveDefaults.endMonth,
-            leaveCarries = c.leaveDefaults.carriesOver,
-            errorMessage = null,
-        )
+        // The form as it is by now: a Next pressed or a name typed while the rulebook was asked stays.
+        form.update { now ->
+            val same = now.lineManagerIds == f.lineManagerIds && now.hasNoLineManager == f.hasNoLineManager
+            now.copy(
+                level = level,
+                toggles = toggles,
+                seededLevel = level,
+                lineManagerIds = if (same) picks.first else now.lineManagerIds,
+                hasNoLineManager = if (same) picks.second else now.hasNoLineManager,
+                leaveEnabled = true,
+                leaveDays = daysField(c.leaveDefaults.daysPerYear),
+                leaveStart = c.leaveDefaults.startMonth,
+                leaveEnd = c.leaveDefaults.endMonth,
+                leaveCarries = c.leaveDefaults.carriesOver,
+                errorMessage = null,
+            )
+        }
     }
 
     override fun setGhost(on: Boolean) {
@@ -565,9 +625,8 @@ class AddUserController(
         }
     }
 
-    override fun next() {
-        val f = form.value
-        if (f.step < AddUserForm.STEPS) form.value = f.copy(step = f.step + 1, errorMessage = null)
+    override fun next(from: Int) {
+        form.update { if (it.step == from && from < AddUserForm.STEPS) it.copy(step = from + 1, errorMessage = null) else it }
     }
 
     override fun back() {
@@ -770,6 +829,9 @@ class AddUserController(
         const val ADD = "add"
         const val SUMMARY = "summary"
         const val DAY = "day"
+
+        /** The names, employment, pay and line managers. */
+        private const val DETAILS_STEP = 2
 
         /** Permissions and leave: where the days a year are typed. */
         private const val ACCESS_STEP = 3

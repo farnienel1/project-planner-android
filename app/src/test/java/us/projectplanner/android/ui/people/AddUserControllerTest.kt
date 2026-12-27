@@ -67,10 +67,12 @@ class AddUserControllerTest {
 
     private class Canned(private val calls: List<JsonObject>) : RulebookEngine {
         val missed = mutableListOf<String>()
+        /** Every answer waits for this, when there is one: a slow rulebook. */
+        var slow: CompletableDeferred<Unit>? = null
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args, false)
-        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args, it.constant) }
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer { slow?.await(); return answer(function, args, false) }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> { slow?.await(); return calls.map { answer(it.function, it.args, it.constant) } }
         private fun answer(function: String, args: JsonArray, constant: Boolean): RuleAnswer {
             val hit = calls.firstOrNull {
                 it["function"]!!.jsonPrimitive.content == function && (constant || it["args"] == args)
@@ -164,6 +166,7 @@ class AddUserControllerTest {
         pageOpen: () -> Boolean = { true },
         late: (LateReason) -> Unit = {},
         lateEmail: (String, String, UnsentInvite) -> Unit = { _, _, _ -> },
+        kept: String? = null,
     ): Setup {
         // `staffTradeLabel` (the header's chip and the Review step's Trade row), as the rulebook words a listed trade and none.
         val trade = listOf(
@@ -176,7 +179,7 @@ class AddUserControllerTest {
         val adding = Adding()
         val controller = AddUserController(
             scope, session, engine, adding, contexts, operativeOnly, startAsGhost,
-            invitesOn = invitesOn, sharing = sharing, pageOpen = pageOpen, late = late, lateEmail = lateEmail,
+            invitesOn = invitesOn, sharing = sharing, pageOpen = pageOpen, late = late, lateEmail = lateEmail, kept = kept,
         )
         runCurrent()
         return Setup(engine, adding, controller)
@@ -230,7 +233,7 @@ class AddUserControllerTest {
         val s = setup()
         s.controller.selectLevel("operative")
         runCurrent()
-        s.controller.next()
+        s.controller.next(1)
         runCurrent()
         assertEquals("fields are still blank", AddUserController.FILL_IN, s.ui().disabledTitle)
         s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test") }
@@ -283,7 +286,7 @@ class AddUserControllerTest {
         assertEquals("operative", ui.form.level)
         assertFalse("email" in ui.visible)
         assertFalse("accountType" in ui.visible)
-        s.controller.next()
+        s.controller.next(1)
         s.controller.update { it.copy(firstName = "Gus", surname = "Ghost") }
         runCurrent()
         assertFalse(s.ui().canProceed)
@@ -292,8 +295,8 @@ class AddUserControllerTest {
         s.controller.setLineManagers(listOf("m1"), none = false)
         runCurrent()
         assertTrue(s.ui().canProceed)
-        s.controller.next()
-        s.controller.next()
+        s.controller.next(2)
+        s.controller.next(3)
         runCurrent()
         s.controller.create()
         runCurrent()
@@ -306,12 +309,12 @@ class AddUserControllerTest {
         setup(context = context(ghosts = true), scope = scope, pageOpen = pageOpen, late = late).also { s ->
         s.controller.setGhost(true)
         runCurrent()
-        s.controller.next()
+        s.controller.next(1)
         s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180") }
         s.controller.setLineManagers(listOf("m1"), none = false)
         runCurrent()
-        s.controller.next()
-        s.controller.next()
+        s.controller.next(2)
+        s.controller.next(3)
         runCurrent()
     }
 
@@ -355,7 +358,7 @@ class AddUserControllerTest {
         s.controller.selectLevel("operative")
         runCurrent()
         s.controller.update { it.copy(firstName = "Mia", surname = "Manager", email = "mia2@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         assertEquals("Review's days are the rulebook's words", "25", s.ui().leaveDaysReview)
         s.adding.result = AddUserResult.SameName(listOf(SameNamePerson("m1", "Mia Manager", "m1@x.test", ghost = false, segment = "active")))
@@ -400,7 +403,7 @@ class AddUserControllerTest {
         s.controller.selectLevel("operative")
         runCurrent()
         s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         s.controller.answerFormer(link = true)
         runCurrent()
@@ -514,7 +517,7 @@ class AddUserControllerTest {
             s.controller.selectLevel("operative")
             runCurrent()
             s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
-            repeat(3) { s.controller.next() }
+            repeat(3) { s.controller.next(it + 1) }
             runCurrent()
             s.adding.result = when (case) {
                 "failed" -> AddUserResult.Failed("NOT TAKEN")
@@ -564,7 +567,7 @@ class AddUserControllerTest {
             s.controller.selectLevel("operative")
             runCurrent()
             s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
-            repeat(3) { s.controller.next() }
+            repeat(3) { s.controller.next(it + 1) }
             runCurrent()
             s.adding.result = AddUserResult.Created(null, notLinked = unlinked)
             val answer = CompletableDeferred<Unit>()
@@ -607,7 +610,7 @@ class AddUserControllerTest {
         s.controller.selectLevel("operative")
         runCurrent()
         s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", operativeRate = "150", lineManagerIds = listOf("m1")) }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         s.adding.result = AddUserResult.FormerPerson(FormerPersonOffer(emptyList(), "T", "M", "L", "S"))
         s.controller.create()
@@ -624,7 +627,7 @@ class AddUserControllerTest {
         val gone = json("""{"id":"m2","email":"m2@x.test","firstName":"Mia","surname":"Manager","organizationId":"org1","role":"manager","manager":true,"isActive":false,"passwordSet":true}""")
         val s = setup(context = context(people = roster + gone))
         s.controller.update { it.copy(firstName = "Mia", surname = "Manager", email = "mia2@x.test", managerRate = "150") }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         s.adding.result = AddUserResult.SameName(listOf(SameNamePerson("m2", "Mia Manager", "m2@x.test", ghost = false, segment = "inactive")))
         s.controller.create()
@@ -652,7 +655,7 @@ class AddUserControllerTest {
         val pages = SessionModels { setup(context = context(ghosts = true), invitesOn = false) }
         val first = pages.open(Routes.ADD_USER)
         first.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1")) }
-        repeat(3) { first.controller.next() }
+        repeat(3) { first.controller.next(it + 1) }
         runCurrent()
         first.controller.create()
         runCurrent()
@@ -682,7 +685,7 @@ class AddUserControllerTest {
     fun aGhostWithNoLeaveFigureGetsTheOrganisationsDefault() = runTest {
         val s = setup(context = context(ghosts = true), invitesOn = false)
         s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1"), leaveDays = "") }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         s.controller.create()
         runCurrent()
@@ -705,7 +708,7 @@ class AddUserControllerTest {
     fun aPersonMayHaveNoDaysOfLeave() = runTest {
         val s = setup(context = context(ghosts = true), invitesOn = false, extra = typedDays)
         s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1"), leaveDays = "0") }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         assertEquals("0", s.ui().leaveDaysReview)
         s.controller.create()
@@ -718,10 +721,10 @@ class AddUserControllerTest {
     fun moreDaysThanAYearHasAreRefusedAndNothingIsSaved() = runTest {
         val s = setup(context = context(ghosts = true), invitesOn = false, extra = typedDays)
         s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1"), leaveDays = "400") }
-        repeat(2) { s.controller.next() }
+        repeat(2) { s.controller.next(it + 1) }
         runCurrent()
         assertEquals(listOf(tooMany, tooMany, false), s.ui().let { listOf(it.leaveDaysError, it.disabledTitle, it.canProceed) })
-        s.controller.next()
+        s.controller.next(3)
         s.controller.create()
         runCurrent()
         assertTrue(s.adding.ghosts.isEmpty())
@@ -742,7 +745,7 @@ class AddUserControllerTest {
         val s = setup(invitesOn = false, contexts = contexts, sharing = whileOpen(pageOpen))
         assertEquals("it listens with nobody looking: another page may be over it", 1, contexts.subscriptionCount.value)
         s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1")) }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         s.adding.running = CompletableDeferred()
         s.controller.create(nameConfirmed = true)
@@ -763,7 +766,7 @@ class AddUserControllerTest {
     fun aTapAfterThePersonIsAddedAddsNobodyTwice() = runTest {
         val s = setup(context = context(ghosts = true), invitesOn = false)
         s.controller.update { it.copy(firstName = "Gus", surname = "Ghost", operativeRate = "180", lineManagerIds = listOf("m1")) }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         s.controller.create(nameConfirmed = true)
         runCurrent()
@@ -777,7 +780,7 @@ class AddUserControllerTest {
     fun aRefusedRateShowsUnderTheRateField() = runTest {
         val s = setup()
         s.adding.result = AddUserResult.Refused("Set a day rate", rateField = true)
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         s.controller.create()
         runCurrent()
@@ -793,7 +796,7 @@ class AddUserControllerTest {
     fun anInvitationsRateIsReadByTheRulebook() = runTest {
         val s = setup()
         s.controller.update { it.copy(managerRate = "1,25") }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         assertNull("said by Create, as a missing rate is", s.ui().rateError)
         s.controller.create()
@@ -814,7 +817,7 @@ class AddUserControllerTest {
     fun anInvitationMayHaveAnHourlyRate() = runTest {
         val s = setup()
         s.controller.update { it.copy(managerRate = "180", payBasis = AddUserForm.HOURLY, hourlyRate = "150") }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         s.controller.create()
         runCurrent()
@@ -831,7 +834,7 @@ class AddUserControllerTest {
     fun aRateWithNoAnswerFromTheRulebookInvitesNobody() = runTest {
         val s = setup()
         s.controller.update { it.copy(managerRate = "7") }
-        repeat(3) { s.controller.next() }
+        repeat(3) { s.controller.next(it + 1) }
         runCurrent()
         s.controller.create()
         runCurrent()
@@ -847,7 +850,7 @@ class AddUserControllerTest {
         val s = setup(context = context(ghosts = true), extra = listOf(hourly, thousand))
         s.controller.setGhost(true)
         runCurrent()
-        s.controller.next()
+        s.controller.next(1)
         s.controller.update { it.copy(firstName = "Gus", surname = "Ghost") }
         runCurrent()
         assertNull("nothing typed yet is no unclear rate", s.ui().rateError)
@@ -866,7 +869,7 @@ class AddUserControllerTest {
         runCurrent()
         assertNull(s.ui().rateError)
         assertTrue(s.ui().canProceed)
-        repeat(2) { s.controller.next() }
+        repeat(2) { s.controller.next(it + 2) }
         runCurrent()
         s.controller.create()
         runCurrent()
@@ -889,6 +892,147 @@ class AddUserControllerTest {
         assertEquals(true, ui.form.toggles["adminAccess"])
         assertEquals("25", ui.form.leaveDays)
         assertTrue(ui.summary.isNotEmpty())
+    }
+
+    /** Fails without the cure: the old step stays drawn, its Next on, until the rulebook has answered, and the second tap skipped Access. */
+    @Test
+    fun aSecondQuickTapOnNextSkipsNoStep() = runTest {
+        val s = setup()
+        val answers = CompletableDeferred<Unit>().also { s.engine.slow = it }
+        repeat(2) { s.controller.next(s.ui().step); runCurrent() }
+        assertEquals("the first step is still drawn", 1, s.ui().step)
+        answers.complete(Unit)
+        runCurrent()
+        assertEquals(2, s.ui().step)
+    }
+
+    /** Fails without the cure: the form came back as it was before the rulebook was asked, on its first step and empty. */
+    @Test
+    fun whatIsDoneWhileANewLevelIsAskedAboutStays() = runTest {
+        val s = setup()
+        val answers = CompletableDeferred<Unit>().also { s.engine.slow = it }
+        s.controller.selectLevel("operative")
+        runCurrent()
+        s.controller.next(1)
+        s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test") }
+        s.controller.setLineManagers(listOf("m1"), none = false)
+        answers.complete(Unit)
+        runCurrent()
+        val form = s.ui().form
+        assertEquals(listOf(2, "operative", "Nia", "nia@x.test", listOf("m1")), listOf(form.step, form.level, form.firstName, form.email, form.lineManagerIds))
+        assertEquals("the new level's own", true, form.toggles["operativeMode"])
+    }
+
+    /** An operative's invitation filled in as far as Access, with no pay. */
+    private fun TestScope.filledInvite(): Setup = setup().also { s ->
+        s.controller.selectLevel("operative")
+        runCurrent()
+        s.controller.next(1)
+        s.controller.update { it.copy(firstName = "Nia", surname = "New", email = "nia@x.test", mobile = "07700 900123", tradePreset = "Electrician", leaveCarries = true) }
+        s.controller.setLineManagers(listOf("m1"), none = false)
+        s.controller.next(2)
+        runCurrent()
+    }
+
+    /** Android closed the app behind the phone's contacts: the four steps were empty again (finding of 27 Dec). */
+    @Test
+    fun afterAndroidClosedTheAppTheFormIsBackAsItWas() = runTest {
+        val first = filledInvite()
+        val kept = first.controller.filled()!!
+        val again = setup(kept = kept)
+        assertEquals(first.ui().form, again.ui().form)
+        assertEquals("and once more", kept, again.controller.filled())
+        assertTrue("it saves nothing by itself", again.adding.invites.isEmpty())
+        again.controller.next(3)
+        again.adding.running = CompletableDeferred()
+        again.controller.create()
+        runCurrent()
+        assertNull("not while it is saved: it could be saved twice", again.controller.filled())
+        again.adding.running!!.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("Nia" to "07700 900123"), again.adding.invites.map { it.first.firstName to it.first.mobileNumber })
+        assertNull("nor once the person is added", again.controller.filled())
+    }
+
+    @Test
+    fun aFormNobodyTouchedIsNotKept() = runTest {
+        val s = setup()
+        assertNull(s.controller.filled())
+        s.controller.setToggle("weeklyReports", true)
+        assertTrue(setup(kept = s.controller.filled()).controller.filled()!!.contains("\"weeklyReports\":true"))
+    }
+
+    /** Pay and the VAT and UTR numbers are never written to the phone, as on Edit user: their boxes are empty, and the form opens where they are. */
+    @Test
+    fun payAndTaxNumbersAreNotKept() = runTest {
+        val first = filledInvite()
+        first.controller.next(3)
+        first.controller.update { it.copy(operativeRate = "1,250", vat = "GB999", utr = "UTR77") }
+        runCurrent()
+        assertEquals(4, first.ui().step)
+        val kept = first.controller.filled()!!
+        for (typed in listOf("1,250", "GB999", "UTR77")) assertFalse(typed, typed in kept)
+        val again = setup(kept = kept).ui()
+        assertEquals(listOf("", "", ""), again.form.run { listOf(operativeRate, vat, utr) })
+        assertEquals("on Details", 2, again.step)
+        assertEquals("Nia", again.form.firstName)
+        // PAYE and by the hour say what somebody is paid too.
+        first.controller.update { it.copy(operativeRate = "", vat = "", utr = "", employmentType = AddUserForm.PAYE, payBasis = AddUserForm.HOURLY) }
+        val terms = first.controller.filled()!!
+        assertFalse(AddUserForm.PAYE in terms || AddUserForm.HOURLY in terms)
+        assertEquals(2, setup(kept = terms).ui().step)
+    }
+
+    @Test
+    fun aKeptFormGoesToNobodyElseAndToNoOtherCompany() = runTest {
+        val kept = filledInvite().controller.filled()!!
+        for (other in listOf(session().copy(organizationId = "org2"), session().copy(uid = "b2"))) {
+            val s = setup(session = other, kept = kept)
+            assertNull(s.controller.filled())
+            assertFalse("Nia" in s.controller.ui.value.toString())
+        }
+        // Somebody who adds operatives only gets no admin's form.
+        val admins = setup().also { it.controller.selectLevel("admin"); runCurrent(); it.controller.update { f -> f.copy(firstName = "Nia") } }.controller.filled()
+        assertEquals("operative" to "", setup(operativeOnly = true, kept = admins).ui().form.run { level to firstName })
+    }
+
+    @Test
+    fun aKeptFormThatCannotBeReadIsDropped() = runTest {
+        for (kept in listOf("not a form", """{"step":3,"firstName":"Nia"}""")) {
+            val s = setup(kept = kept)
+            assertEquals(1 to "", s.ui().form.run { step to firstName })
+            assertNull(s.controller.filled())
+        }
+    }
+
+    /** Closed again before the company's people were read: what was kept waits for them. */
+    @Test
+    fun aKeptFormWaitsForThePage() = runTest {
+        val first = filledInvite()
+        val kept = first.controller.filled()!!
+        val contexts = MutableStateFlow<AddUserContextState>(AddUserContextState.Loading)
+        val again = setup(contexts = contexts, kept = kept)
+        assertEquals(kept, again.controller.filled())
+        contexts.value = AddUserContextState.Ready(context())
+        runCurrent()
+        assertEquals(first.ui().form, again.ui().form)
+    }
+
+    /** The answer about a ghost was lost and the app closed: pressing Add again still asks for the same ghost, never a second one. */
+    @Test
+    fun aGhostPressedAgainAfterAndroidClosedTheAppIsTheSameGhost() = runTest {
+        val first = filledGhost()
+        first.adding.result = AddUserResult.Unconfirmed("they may already be added") { null }
+        first.controller.create()
+        runCurrent()
+        val noRate = ghostCall("\"Gus\"") { it.replace("\"lineManagerIds\":[]", "\"lineManagerIds\":[\"m1\"]") }
+        val again = setup(context = context(ghosts = true), kept = first.controller.filled(), extra = listOf(noRate))
+        assertEquals("its rate is asked for again", 2 to "", again.ui().form.run { step to operativeRate })
+        again.controller.update { it.copy(operativeRate = "180") }
+        runCurrent()
+        again.controller.create()
+        runCurrent()
+        assertEquals(first.adding.ghosts, again.adding.ghosts)
     }
 
     /** The field starts as Swift's "%.1f" writes the company's days: a half goes to the even digit. */

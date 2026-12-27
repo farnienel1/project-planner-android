@@ -106,6 +106,7 @@ import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.rememberTypedText
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFamily
@@ -124,6 +125,8 @@ fun AddUserScreen(
     onClose: () -> Unit,
     page: Page? = null,
 ) {
+    // Somebody looks an address up in another app and Android closes this one behind it. First, as `open` starts from what it kept.
+    KeepFilledForm(now = viewModel::filled, reopen = viewModel::reopen)
     LaunchedEffect(session) { viewModel.open(session, shared, operativeOnly, startAsGhost, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     AddUserContent(ui, viewModel.actions, onClose)
@@ -811,7 +814,7 @@ private fun Footer(ui: AddUserUi, actions: AddUserActions) {
             val shape = RoundedCornerShape(15.dp)
             Row(
                 Modifier.weight(1f).heightIn(min = 52.dp).clip(shape).background(if (enabled) PPInk.BlueFill else PPInk.SlateTint)
-                    .clickable(enabled = enabled, role = Role.Button) { if (ui.review) actions.create() else actions.next() }
+                    .clickable(enabled = enabled, role = Role.Button) { if (ui.review) actions.create() else actions.next(f.step) }
                     .padding(horizontal = 14.dp, vertical = 8.dp).testTag("$TAG.next"),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
