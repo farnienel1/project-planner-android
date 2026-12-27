@@ -4,7 +4,7 @@ import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.ppDynamic
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import us.projectplanner.android.ui.components.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue

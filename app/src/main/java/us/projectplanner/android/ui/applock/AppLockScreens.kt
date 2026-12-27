@@ -32,7 +32,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import us.projectplanner.android.ui.components.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -187,10 +187,11 @@ internal fun AppLockWindow(state: AppLockState, onUnlock: () -> Unit, onSignOut:
  * and its alert opens by itself. Looked at only while the lock's window does not have the focus, and never while the phone
  * is asking (a new window could end its prompt). The phone's own windows (its prompt, the notification shade) are not the
  * app's, and [ownWindows] is the lock's own question about signing out, so neither counts. The new window is the last one
- * added, so this never goes round in circles.
+ * added, so this never goes round in circles. The rules' own page over the app is kept there in the same way; it is never up
+ * together with the lock.
  */
 @Composable
-private fun StayOnTop(watching: Boolean, ownWindows: Int, onCovered: () -> Unit) {
+internal fun StayOnTop(watching: Boolean, ownWindows: Int, onCovered: () -> Unit) {
     val view = LocalView.current
     val focused = LocalWindowInfo.current.isWindowFocused
     val own by rememberUpdatedState(ownWindows)

@@ -20,6 +20,12 @@ class DialogsScrollTest {
         assertEquals(materialsOwn, sources.filterValues { material.containsMatchIn(it) }.keys)
     }
 
+    /** A sheet of Material's own would make the phone's clock dark over a navy page (known issue #1498; `StatusBarContentTest`). */
+    @Test fun everySheetIsTheAppsOwn() {
+        val material = Regex("""androidx\.compose\.material3\.(\*|ModalBottomSheet\b)""")
+        assertEquals(setOf("ModalBottomSheet.kt"), sources.filterValues { material.containsMatchIn(it) }.keys)
+    }
+
     /** From the call's `(` to the `)` that closes it. */
     private fun call(source: String, open: Int): String {
         var depth = 0

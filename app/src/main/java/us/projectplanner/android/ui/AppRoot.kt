@@ -39,12 +39,9 @@ import us.projectplanner.android.ui.booking.ReplaceQuestionHost
 import us.projectplanner.android.ui.offline.LateRefusalAlertHost
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionGate
-import us.projectplanner.android.rulebook.EngineState
-import us.projectplanner.android.ui.applock.AppLockMainWindowCover
 import us.projectplanner.android.ui.applock.AppLockOverlayHost
 import us.projectplanner.android.ui.applock.AppLockViewModel
 import us.projectplanner.android.ui.applock.HeldUntilFirstUnlock
-import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.AppLockSignInOfferHost
 import us.projectplanner.android.ui.auth.PasswordResetScreen
 import us.projectplanner.android.ui.auth.SignInScreen
@@ -80,11 +77,12 @@ import us.projectplanner.android.ui.session.sessionScopeKey
 import us.projectplanner.android.ui.session.SessionViewModel
 import us.projectplanner.android.ui.settings.GateDeleteMyAccountScreen
 import us.projectplanner.android.ui.settings.SettingsScreen
+import us.projectplanner.android.ui.startup.AppUnderTheRulesPage
 import us.projectplanner.android.ui.startup.EngineFailedScreen
+import us.projectplanner.android.ui.startup.LocalRulesAway
+import us.projectplanner.android.ui.startup.RulesPage
 import us.projectplanner.android.ui.startup.CheckingScreen
-import us.projectplanner.android.ui.startup.StartingScreen
 import us.projectplanner.android.ui.startup.StartupViewModel
-import us.projectplanner.android.ui.startup.UnsupportedPhoneScreen
 import us.projectplanner.android.ui.leave.AnnualLeaveScreen
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
@@ -135,35 +133,34 @@ import us.projectplanner.android.ui.nav.saysWhatFailedOnTab
  */
 @Composable
 fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
-    val state by startup.engineState.collectAsStateWithLifecycle()
-    when (state) {
-        EngineState.Starting -> StartingScreen()
-        is EngineState.Unsupported -> UnsupportedPhoneScreen(onRetry = startup::retry)
-        is EngineState.Failed -> EngineFailedScreen(onRetry = startup::retry)
-        is EngineState.Ready -> Box(Modifier.fillMaxSize()) {
-            val session: SessionViewModel = hiltViewModel()
-            val appLock: AppLockViewModel = hiltViewModel()
-            val lock by appLock.state.collectAsStateWithLifecycle()
-            // While the lock or the privacy cover is up, the app's own dialogs and sheets that can open by themselves
-            // wait (`LocalAppLockCovering`), so none is added above the lock's window.
-            // The main window itself is also covered then, so nothing shows through while the lock's window is replaced.
-            CompositionLocalProvider(LocalAppLockCovering provides lock.covering) {
-                AppLockMainWindowCover(lock.covering) {
-                    // On its side the phone's camera and Android's three buttons stand beside the pages, never over them.
-                    Box(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
-                        SessionRoot(session, lockFor = lock.uid)
-                        ForcedUpdateOverlay()
-                        // A booking write refused after its wait ran out (iOS's app-wide "Change not saved").
-                        LateRefusalAlertHost()
-                        ReplaceQuestionHost()
-                    }
-                }
+    val rules by startup.rules.collectAsStateWithLifecycle()
+    // Before the app was ever open there is nothing under the rules' page. Once it was, that page lies over it instead.
+    if (!rules.appOpen) {
+        RulesPage(rules.engine, onRetry = startup::retry)
+        return
+    }
+    Box(Modifier.fillMaxSize()) {
+        val session: SessionViewModel = hiltViewModel()
+        val appLock: AppLockViewModel = hiltViewModel()
+        val lock by appLock.state.collectAsStateWithLifecycle()
+        // While the lock or the privacy cover is up, the app's own dialogs and sheets that can open by themselves
+        // wait (`LocalAppLockCovering`), so none is added above the lock's window.
+        // The main window itself is also covered then, so nothing shows through while the lock's window is replaced.
+        // While the rules cannot be asked their page covers the app in the same way.
+        AppUnderTheRulesPage(rules.engine, lockCovering = lock.covering, onRetry = startup::retry) {
+            // On its side the phone's camera and Android's three buttons stand beside the pages, never over them.
+            Box(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
+                SessionRoot(session, lockFor = lock.uid)
+                if (!LocalRulesAway.current) ForcedUpdateOverlay()
+                // A booking write refused after its wait ran out (iOS's app-wide "Change not saved").
+                LateRefusalAlertHost()
+                ReplaceQuestionHost()
             }
-            // Over the app while someone is signed in, gates and the forced update included (iOS's lock window sits at
-            // alert + 1, above the root view's whole ZStack).
-            val signingOut by session.signingOut.collectAsStateWithLifecycle()
-            AppLockOverlayHost(onSignOut = session::signOut, signingOut = signingOut, viewModel = appLock)
         }
+        // Over the app while someone is signed in, gates and the forced update included (iOS's lock window sits at
+        // alert + 1, above the root view's whole ZStack).
+        val signingOut by session.signingOut.collectAsStateWithLifecycle()
+        AppLockOverlayHost(onSignOut = session::signOut, signingOut = signingOut, viewModel = appLock)
     }
 }
 
@@ -543,11 +540,13 @@ private fun MainNavigation(session: Session, access: Int, sync: OfflineSyncViewM
                     },
                     page = { page -> PageRegistry(page, session, onSignOut) },
                     always = {
-                        ReturnToPlace(place, session, sessionData.engine)
                         DataCheckHost(session)
-                        PushTapRouting(session)
-                        AppIconNumberHost(session)
-                        LocalRemindersHost(session)
+                        if (!LocalRulesAway.current) {
+                            ReturnToPlace(place, session, sessionData.engine)
+                            PushTapRouting(session)
+                            AppIconNumberHost(session)
+                            LocalRemindersHost(session)
+                        }
                         NotSyncedHost(sync)
                         LateInvitationAlertHost(session)
                         UserDeleteNoticeHost(session)

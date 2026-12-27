@@ -3,8 +3,10 @@ package us.projectplanner.android.ui.startup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonArray
 import org.junit.After
@@ -12,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import us.projectplanner.android.data.AppForegrounds
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -40,7 +43,7 @@ class StartupViewModelTest {
 
     @Test fun theAppOpenedAgainAsksOnceMoreWhenThePhoneWasTooOld() {
         val engine = Engine(EngineState.Unsupported("JavaScriptSandbox"))
-        val startup = StartupViewModel(engine, AppForegrounds())
+        val startup = StartupViewModel(engine, AppForegrounds(), ReadRetries())
         assertEquals("once, though the phone is still too old", 1, engine.starts)
         startup.retry()
         assertEquals(2, engine.starts)
@@ -53,7 +56,7 @@ class StartupViewModelTest {
     @Test fun rulesThatFailedAreTriedOnceForEachReturnToTheApp() {
         val foregrounds = AppForegrounds()
         val engine = Engine(ready, next = failed)
-        StartupViewModel(engine, foregrounds)
+        StartupViewModel(engine, foregrounds, ReadRetries())
         engine.state.value = failed
         assertEquals("not by itself", 0, engine.starts)
         foregrounds.post()
@@ -67,7 +70,7 @@ class StartupViewModelTest {
 
     @Test fun theAppOpenedAgainTriesOnceMoreWhenTheRulesHadFailed() {
         val engine = Engine(failed, next = failed)
-        StartupViewModel(engine, AppForegrounds())
+        StartupViewModel(engine, AppForegrounds(), ReadRetries())
         assertEquals("once, though they failed again", 1, engine.starts)
     }
 
@@ -75,9 +78,47 @@ class StartupViewModelTest {
         for (state in listOf(EngineState.Starting, ready)) {
             val foregrounds = AppForegrounds()
             val engine = Engine(state)
-            StartupViewModel(engine, foregrounds)
+            StartupViewModel(engine, foregrounds, ReadRetries())
             foregrounds.post()
             assertEquals("$state", 0, engine.starts)
         }
+    }
+
+    /** Known issue #1761: the page about the rules took the open app's place, and a half-filled form went with it. */
+    @Test fun onceOpenTheAppStaysUnderThePageAboutTheRules() {
+        val engine = Engine(EngineState.Starting, next = failed)
+        val startup = StartupViewModel(engine, AppForegrounds(), ReadRetries())
+        assertEquals("a cold start", AppRules(EngineState.Starting, appOpen = false), startup.rules.value)
+        engine.state.value = failed
+        assertEquals("never open yet", AppRules(failed, appOpen = false), startup.rules.value)
+        engine.state.value = ready
+        assertEquals(AppRules(ready, appOpen = true), startup.rules.value)
+        for (now in listOf(failed, EngineState.Starting, EngineState.Unsupported("JavaScriptSandbox"), ready)) {
+            engine.state.value = now
+            assertEquals("open, and then $now", AppRules(now, appOpen = true), startup.rules.value)
+        }
+    }
+
+    /** Closed with Back on Android 10 and 11 and opened again, or closed by Android: nothing is open under the page. */
+    @Test fun anAppOpenedAnewIsOpenOnlyWithTheRules() {
+        assertEquals(false, StartupViewModel(Engine(failed, next = failed), AppForegrounds(), ReadRetries()).rules.value.appOpen)
+        assertEquals(true, StartupViewModel(Engine(ready), AppForegrounds(), ReadRetries()).rules.value.appOpen)
+    }
+
+    /** A page that was asked meanwhile has its own "Couldn't load the rules": the one Try again is enough for it too. */
+    @Test fun whatHadNoAnswerMeanwhileIsAskedAgainOnceTheRulesAreBack() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        var asked = 0
+        backgroundScope.launch { retries.asked.collect { asked++ } }
+        val engine = Engine(EngineState.Starting, next = failed)
+        val startup = StartupViewModel(engine, AppForegrounds(), retries)
+        engine.state.value = ready
+        assertEquals("nothing was asked before the app was open", 0, asked)
+        engine.state.value = failed
+        startup.retry()
+        assertEquals("failed again", 0, asked)
+        engine.next = ready.copy(startupMillis = 7)
+        startup.retry()
+        assertEquals(1, asked)
     }
 }
