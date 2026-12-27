@@ -224,6 +224,15 @@ class LeaveDecisionRulesTest {
         assertEquals(Answered<JsonObject>(null), engine.leaveDecisionRequester(objOf("""{"id":"x","status":"pending"}"""), roster))
     }
 
+    /** Asked together (a person's leave calendar): the same answers in the same order. */
+    @Test fun theRequestersOfManyRecordsAreEachRecordsOwn() = runTest {
+        val records = listOf(record("p"), objOf("""{"id":"x","status":"pending"}"""), objOf("""{"id":"c","operativeId":"cat"}"""), record("p"))
+        val each = engine.leaveDecisionRequesterEach(records, roster)
+        assertEquals(records.map { engine.leaveDecisionRequester(it, roster) }, each)
+        assertEquals(listOf("u1", null, "cat", "u1"), each?.map { it.value?.text("id") })
+        assertEquals(emptyList<Answered<JsonObject>>(), engine.leaveDecisionRequesterEach(emptyList(), roster))
+    }
+
     // MARK: The other line managers (P664)
 
     private val withTwoManagers = objsOf(

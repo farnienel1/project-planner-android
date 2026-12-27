@@ -239,12 +239,24 @@ suspend fun RulebookEngine.holidayDecisionRecipients(requester: JsonObject, deci
  * iOS: `AnnualLeaveApproval.requester(for:users:operatives:)`.
  */
 suspend fun RulebookEngine.leaveDecisionRequester(record: JsonObject, roster: List<JsonObject>): Answered<JsonObject>? =
-    when (val answer = call("leaveDecisionRequester", args(record, JsonArray(roster))).valueOrNull()) {
-        null -> null
-        JsonNull -> Answered(null)
-        is JsonObject -> Answered(answer)
-        else -> null
-    }
+    requesterOf(call("leaveDecisionRequester", args(record, JsonArray(roster))))
+
+/**
+ * [leaveDecisionRequester] for each of [records], in order: every call carries the whole roster, so as many go per trip as
+ * [tripSizeCarrying] allows. Null when any had no answer.
+ */
+suspend fun RulebookEngine.leaveDecisionRequesterEach(records: List<JsonObject>, roster: List<JsonObject>): List<Answered<JsonObject>>? {
+    if (records.isEmpty()) return emptyList()
+    val all = JsonArray(roster)
+    return batchInTrips(records.map { RuleCall("leaveDecisionRequester", args(it, all)) }, tripSizeCarrying(all)).map { requesterOf(it) ?: return null }
+}
+
+private fun requesterOf(answer: RuleAnswer): Answered<JsonObject>? = when (val row = answer.valueOrNull()) {
+    null -> null
+    JsonNull -> Answered(null)
+    is JsonObject -> Answered(row)
+    else -> null
+}
 
 /**
  * `leaveDecisionPeerNotices(input)` (§13, P664): after a leave decision, the requester's other active line managers'
