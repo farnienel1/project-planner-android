@@ -998,13 +998,13 @@ open class ScheduleBookingModelTest {
         val h = backgroundScope.dayHarness(source, saver)
         choose(h, listOf(MONDAY), listOf(ann)) { h.model.decide(annsRow, BookingConflictDecision.REPLACE) }
         saver.hold = CompletableDeferred()
-        val other = Source()
-        val first = backgroundScope.harness(other, saver)
-        choose(first, listOf(TUESDAY), listOf(ann))
+        val first = backgroundScope.harness(Source(), saver)
+        choose(first, listOf(MONDAY), listOf(max))
         first.model.confirm()
         advanceUntilIdle()
         h.model.confirm()
         advanceUntilIdle()
+        assertTrue("the first is on its way, this one waits its turn", saver.saved.isEmpty() && h.model.ready().saving)
         source.state.value = later(true)
         saver.report = { input -> if (input.requests.any { it.requestId == annsRow }) ClashPlans.report(input, annsRow) { error("booked over it") } else BookingSaveReport(CONFIRMED) }
         saver.hold!!.complete(Unit)

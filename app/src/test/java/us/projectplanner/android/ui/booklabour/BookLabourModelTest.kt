@@ -738,9 +738,10 @@ class BookLabourModelTest {
     private val annsRow = BookLabourModel.requestId(ann.userId, DAY)
 
     /** The day as it opens (B-9); [later]: a colleague's B-10 has come in too, and Ann is off the list of the unbooked. */
-    private fun day(later: Boolean) = BookLabourState.Ready(if (later) snapshot(listOf(max)).copy(now = 1L) else snapshot())
+    private fun day(later: Boolean, people: List<BookLabourCandidate> = if (later) listOf(max) else listOf(ann, max)) =
+        BookLabourState.Ready(snapshot(people).copy(now = if (later) 1L else 0L, jobs = listOf(job, two)))
 
-    private fun daySource() = Source(snapshot()).apply { storedIn = { if (it.now == 1L) listOf(ClashPlans.there(DAY), ClashPlans.cameIn(DAY)) else listOf(ClashPlans.there(DAY)) } }
+    private fun daySource() = Source(snapshot().copy(jobs = listOf(job, two))).apply { storedIn = { if (it.now == 1L) listOf(ClashPlans.there(DAY), ClashPlans.cameIn(DAY)) else listOf(ClashPlans.there(DAY)) } }
 
     /** Ann's day planned as the rulebook plans it; Max's is free. [otherwise]: what a save with nothing left to answer comes to. */
     private fun ruled(otherwise: () -> BookingSaveReport = { BookingSaveReport(CONFIRMED) }): Saver {
@@ -784,7 +785,7 @@ class BookLabourModelTest {
     @Test
     fun aBookingThatGoesAgainOrADroppedDayAsksNothing() = runTest(UnconfinedTestDispatcher()) {
         for ((value, before) in listOf(BookingConflictDecision.CONFIRM to true, BookingConflictDecision.DROP to false)) {
-            val source = daySource().apply { state.value = BookLabourState.Ready(snapshot().copy(now = if (before) 1L else 0L)) }
+            val source = daySource().apply { state.value = day(later = before, people = listOf(ann, max)) }
             val h = backgroundScope.harness(source, ruled())
             bookAnnOnTheJob(h)
             h.model.decide(annsRow, value)
