@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,6 +98,8 @@ class LegalTermsViewModel @Inject constructor(
                 val late = followServerAnswer(result.confirmation) {
                     _ui.update { if (it.serverWait != null) it.copy(serverWait = ServerWaitState.NOT_CONFIRMED) else it }
                 }
+                // Never said to the next person ([keepFor]); refused, the former one is asked for the terms again.
+                currentCoroutineContext().ensureActive()
                 _ui.update { it.copy(serverWait = null) }
                 show(late, onSaved)
             }

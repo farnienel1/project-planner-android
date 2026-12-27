@@ -5,7 +5,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingCommand
@@ -14,7 +18,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.data.LateReason
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -131,14 +134,26 @@ class OpenPages(
             }
         }
         // Somebody's access changed, or another company was opened: the page and its model go, the save does not.
-        if (!model.keptByTheApp) scope.coroutineContext[Job]?.invokeOnCompletion {
-            afterwards?.launch {
-                withTimeoutOrNull(STILL_SAVING) {
-                    model.unread.first()?.let { why -> late(why); model.failedTold() }
-                    hear(model, onPage, flowOf(false), late)
-                }
+        // Undispatched, so that a model that has gone already is heard too.
+        if (!model.keptByTheApp) scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                afterwards?.launch { hearAfter(model, scope.coroutineContext[Job], onPage, late) }
             }
         }
+    }
+
+    /**
+     * What [model] says once it has gone: while a save of it still waits for the server ([saving], the model's own job, ends only
+     * then), and [STILL_SAVING] longer for what is saved apart from it.
+     */
+    private suspend fun hearAfter(model: SaysWhatFailed, saving: Job?, onPage: MutableList<LateReason>, late: (LateReason) -> Unit) = coroutineScope {
+        model.unread.first()?.let { why -> late(why); model.failedTold() }
+        val hearing = launch { hear(model, onPage, flowOf(false), late) }
+        saving?.join()
+        delay(STILL_SAVING)
+        hearing.cancel()
     }
 
     private suspend fun hear(model: SaysWhatFailed, onPage: MutableList<LateReason>, isOpen: Flow<Boolean>, late: (LateReason) -> Unit) =

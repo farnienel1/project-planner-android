@@ -56,6 +56,8 @@ class SubcontractorBookingSaverTest {
         """{"role":{"isAdmin":false,"isSuperAdmin":false,"isManager":false,"isOperativeMode":true},"ids":["u1"],"uid":"u1","email":"sam@x.test"}""",
     ).jsonObject
     private var lateRefusals = 0
+    /** Which firm's booking and which day, as each late refusal was told. */
+    private val refusedLate = mutableListOf<Pair<String?, String>>()
     private var signedIn: String? = "u1"
 
     /** What the server has on the days asked for, and what it was asked. */
@@ -107,7 +109,7 @@ class SubcontractorBookingSaverTest {
         val ids = ArrayDeque(newIds)
         return SubcontractorBookingSaver(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 15_000), online, reads,
-            now = { 1_765_700_000_000L }, newId = { ids.removeFirst() }, lateRefusal = { lateRefusals++ },
+            now = { 1_765_700_000_000L }, newId = { ids.removeFirst() }, lateRefusal = { _, firm, day -> lateRefusals++; refusedLate += firm to day },
             signedInUid = { signedIn },
         )
     }
@@ -503,6 +505,7 @@ class SubcontractorBookingSaverTest {
         // A refusal after the wait is told to the app-wide alert.
         sink.finish!!(Refusal("permission-denied"))
         assertEquals(1, lateRefusals)
+        assertEquals(listOf(null to "2026-12-17"), refusedLate)
     }
 
     /** The rulebook's `bookingSaveOutcome` answer: its kind and its message. */

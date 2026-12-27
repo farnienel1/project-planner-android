@@ -51,7 +51,7 @@ fun BookingEditNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> U
         is BookingEditRouting.Outcome.NotSaved -> AlertDialog(
             onDismissRequest = onShown,
             title = { Text(stringResource(R.string.booking_not_saved_title)) },
-            text = { Text(listOf(shown.about, bookingEditMessageText(shown.why)).filter { it.isNotEmpty() }.joinToString("\n")) },
+            text = { Text(underBooking(shown.about, bookingEditMessageText(shown.why))) },
             confirmButton = {
                 TextButton(onClick = onShown, modifier = Modifier.testTag("${tag}OK")) { Text(stringResource(R.string.ok)) }
             },
@@ -59,7 +59,7 @@ fun BookingEditNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> U
         is BookingEditRouting.Outcome.NotDeleted -> AlertDialog(
             onDismissRequest = onShown,
             title = { Text(stringResource(R.string.booking_not_deleted)) },
-            text = { Text(shown.text ?: stringResource(R.string.booking_not_deleted_fallback)) },
+            text = { Text(underBooking(posted?.about, shown.text ?: stringResource(R.string.booking_not_deleted_fallback))) },
             confirmButton = {
                 TextButton(onClick = onShown, modifier = Modifier.testTag("${tag}OK")) { Text(stringResource(R.string.ok)) }
             },
@@ -75,6 +75,9 @@ fun BookingEditNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> U
         else -> Unit
     }
 }
+
+/** An alert's [words] under whose booking and which day it is [about], when that is known: a slow answer can show after another booking was opened. */
+internal fun underBooking(about: String?, words: String): String = listOfNotNull(about?.takeIf(String::isNotBlank), words).joinToString("\n")
 
 /** The words of [message]: its own (the rulebook's or the server's), or the fixed ones of its kind. */
 @Composable

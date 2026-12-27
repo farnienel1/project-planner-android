@@ -794,6 +794,7 @@ class PersonLeaveViewModel @Inject constructor(
             PersonLeaveState.Loading -> PageState.Loading
             PersonLeaveState.RulesUnavailable -> PageState.RulesUnavailable
             PersonLeaveState.NotOnTeam -> PageState.Ready(PersonLeavePage.NotOnTeam)
+            is PersonLeaveState.Unread -> PageState.RecordUnread(state.why)
             is PersonLeaveState.Ready -> {
                 val month = YearMonth.parse(state.monthKey)
                 val pendingRows = pendingDays(state)

@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.nav
 
+import us.projectplanner.android.ui.components.followServerAnswer
+import us.projectplanner.android.data.write.ServerConfirmation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -220,6 +224,42 @@ class OpenPagesTest {
         model.photo.value = photo
         runCurrent()
         assertEquals("not listened to for ever", 1, said.size)
+    }
+
+    /**
+     * #1341: the save has waited 15 seconds for the server as the person's access changes: its model has gone, and it is refused
+     * after that, while its note was still amber or once it had turned red.
+     */
+    @Test fun aSaveStillWaitingForTheServerAsItsModelGoesIsToldOnceItIsRefused() = runTest {
+        for (waited in listOf(10_000L, 60 * 60_000L)) {
+            val pages = OpenPages(afterwards = backgroundScope)
+            val page = Page(Routes.WHOLESALERS).also { pages.now(listOf(it)) }
+            val refused = LateReason.Words("You don't have permission", "Bolt Trade")
+            val server = CompletableDeferred<LateReason?>()
+            val model = Profile()
+            val session = CoroutineScope(coroutineContext + Job())
+            val said = mutableListOf<LateReason>()
+            var red = 0
+            pages.sayWhatFailed(model, session, page) { said += it }
+            session.launch { model.photo.value = followServerAnswer(ServerConfirmation { server.await() }) { red++ } }
+            runCurrent()
+            session.cancel()
+            runCurrent()
+            assertTrue(said.isEmpty())
+            model.line.value = mobile
+            runCurrent()
+            assertEquals("another failure does not wait for it", listOf<LateReason>(mobile), said)
+            advanceTimeBy(waited)
+            assertEquals("no page is left to turn red", 0, red)
+            server.complete(refused)
+            runCurrent()
+            assertEquals("after $waited", listOf(mobile, refused), said)
+            assertNull("once", model.photo.value)
+            advanceTimeBy(6 * 60_000L)
+            model.photo.value = photo
+            runCurrent()
+            assertEquals("not listened to for ever", 2, said.size)
+        }
     }
 
     /** A catalogue upload's result is the app's: the page's next model says it, so the one that went does not take it. */

@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.materials
 
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -603,5 +606,34 @@ class CatalogueEditorControllerTest {
         assertEquals("apple box", input.name)
         assertEquals("Other", input.category)
         assertEquals(row["orderUnit"]!!.jsonPrimitive.content, input.orderUnit)
+    }
+
+    /** Known issue #1341: the save waits for the server, the person's access changes and the page's model goes; the refusal comes after. */
+    @Test fun anItemRefusedOnceItsModelHasGoneIsSaidOverTheApp() = runTest {
+        for (closed in listOf(false, true)) {
+            val late = CompletableDeferred<CatalogueSave>()
+            val model = CoroutineScope(coroutineContext + Job())
+            // The real engine runs its script on another thread: nothing asked of it with a cancelled scope is answered.
+            val canned = engine()
+            val rules = object : RulebookEngine by canned {
+                override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+                    currentCoroutineContext().ensureActive()
+                    return calls.map { if (it.function == CatalogueEditorController.PERMISSION_MESSAGE) RuleAnswer.Value(JsonPrimitive("You don't have permission")) else canned.batch(listOf(it)).single() }
+                }
+            }
+            val c = CatalogueEditorController(rules, FakeEditing().apply { answers += CatalogueSave.WaitingForServer(ServerConfirmation { late.await() }) }, model, session)
+            val page = LeftPage(this, c.failed, c.unread, c::failedTold, model)
+            c.openNew()
+            runCurrent()
+            c.change(c.editor.value!!.input.copy(name = "Glue"))
+            c.save()
+            runCurrent()
+            if (closed) c.cancel()
+            model.cancel()
+            runCurrent()
+            late.complete(CatalogueSave.NotAllowed)
+            runCurrent()
+            assertEquals("closed $closed", listOf<LateReason>(LateReason.Words("You don't have permission", "Glue")), page.said)
+        }
     }
 }

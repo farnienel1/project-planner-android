@@ -118,9 +118,9 @@ class MyScheduleEditContentTest {
     }
 
     @Test fun aRefusedLabourDeleteIsAnAlert() {
-        show(ready(operative = false), BookingEditRouting.Notice(7, BookingEditRouting.Outcome.NotDeleted(null)))
+        show(ready(operative = false), BookingEditRouting.Notice(7, BookingEditRouting.Outcome.NotDeleted(null), about = "Sam Lee, Wed 9 Dec"))
         rule.onNodeWithText("Booking not deleted").assertIsDisplayed()
-        rule.onNodeWithText("This booking could not be deleted.").assertIsDisplayed()
+        rule.onNodeWithText("Sam Lee, Wed 9 Dec\nThis booking could not be deleted.").assertIsDisplayed()
         rule.onNodeWithTag("schedule.noticeOK").performClick()
         assertEquals(listOf(7L), shown)
     }

@@ -141,8 +141,8 @@ class JobGridEditContentTest {
         assertEquals(1, cancelled)
     }
 
-    private fun notice(outcome: GridEditRouting.Outcome, shown: MutableList<Long>, words: BookingSaveOutcomeText? = null) = rule.setContent {
-        GridNoticeHost(GridEditRouting.Notice(7, outcome, words), onShownId = { shown += it })
+    private fun notice(outcome: GridEditRouting.Outcome, shown: MutableList<Long>, words: BookingSaveOutcomeText? = null, about: String? = null) = rule.setContent {
+        GridNoticeHost(GridEditRouting.Notice(7, outcome, words, about = about), onShownId = { shown += it })
     }
 
     /** `bookingSaveOutcome` with `edit: true` as the packed 1.125.0 script answers it (taken with node). */
@@ -192,9 +192,9 @@ class JobGridEditContentTest {
     }
 
     @Test fun aRefusedDeleteIsBookingNotDeleted() {
-        notice(GridEditRouting.Outcome.Deleted(BookingEditRouting.Outcome.NotDeleted("Connect to the internet to change this")), mutableListOf())
+        notice(GridEditRouting.Outcome.Deleted(BookingEditRouting.Outcome.NotDeleted("Connect to the internet to change this")), mutableListOf(), about = "Sam Lee, Wed 9 Dec")
         rule.onNodeWithText("Booking not deleted").assertIsDisplayed()
-        rule.onNodeWithText("Connect to the internet to change this").assertIsDisplayed()
+        rule.onNodeWithText("Sam Lee, Wed 9 Dec\nConnect to the internet to change this").assertIsDisplayed()
     }
 
     /**

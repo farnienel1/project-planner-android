@@ -376,7 +376,8 @@ class CatalogueEditorController(
      * rules — try again" with Try again ([retry]).
      */
     private suspend fun notAllowed(retry: (() -> Unit)?, item: String? = null, alert: (String) -> CatalogueAlert) {
-        val words = engine.constantText(PERMISSION_MESSAGE)
+        // Also once the page's model has gone: the app says it then.
+        val words = withContext(NonCancellable) { engine.constantText(PERMISSION_MESSAGE) }
         _alert.value = if (words != null) alert(words) else CatalogueAlert.RulesUnavailable(retry, item)
     }
 

@@ -120,9 +120,10 @@ class SubcontractorBookingSaver(
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     /**
      * Told when a write the server had not answered in time is refused afterwards (iOS
-     * `SDKPendingWrites.lateRefusalNotification`, the app-wide "Change not saved" alert), as [BookingSaver] does.
+     * `SDKPendingWrites.lateRefusalNotification`, the app-wide "Change not saved" alert), as [BookingSaver] does: with the firm's
+     * name and the day.
      */
-    private val lateRefusal: () -> Unit = {},
+    private val lateRefusal: (session: Session, firmName: String?, dayKey: String) -> Unit = { _, _, _ -> },
     /** The account signed in now, as [BookingSaver]'s: a save stops before its next day when another is. Null: not checked. */
     private val signedInUid: (() -> String?)? = null,
 ) : SubcontractorBookingSaving {
@@ -165,7 +166,7 @@ class SubcontractorBookingSaver(
     /** By who, company and everything the booking holds. A late refusal takes its day out: nothing is kept of it. */
     private val openDays = ConcurrentHashMap<String, OpenDay>()
 
-    private class PressDay(val key: String, val dayKey: String, val dateMs: Long, val booking: JsonObject, var open: OpenDay)
+    private class PressDay(val key: String, val dayKey: String, val dateMs: Long, val booking: JsonObject, var open: OpenDay, val firmName: String?)
 
     override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport =
         oneSave.withLock { saveNow(session, request).copy(accountChanged = accountChanged(session)) }
@@ -216,7 +217,7 @@ class SubcontractorBookingSaver(
                 put("jobCollection", JsonPrimitive(request.jobCollection))
             })
             val key = "${session.uid}|${session.organizationId}|$booking"
-            press += PressDay(key, day.dayKey, dateMs, booking, openDays[key] ?: OpenDay(newId()))
+            press += PressDay(key, day.dayKey, dateMs, booking, openDays[key] ?: OpenDay(newId()), request.firm?.text("name"))
         }
         press.forEach { it.open.watched = true }
         try {
@@ -322,7 +323,7 @@ class SubcontractorBookingSaver(
             trigger = SyncWriteTrigger.USER_ACTION,
             wait = waitMillis,
             onSettledAfterTimeout = { error ->
-                if (open.settled(error, onRefused = { openDays.remove(day.key, open) })) lateRefusal()
+                if (open.settled(error, onRefused = { openDays.remove(day.key, open) })) lateRefusal(session, day.firmName, day.dayKey)
             },
         )
         return when (written) {

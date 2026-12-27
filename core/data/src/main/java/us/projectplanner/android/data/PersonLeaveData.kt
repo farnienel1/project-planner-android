@@ -57,6 +57,9 @@ sealed interface PersonLeaveState {
     /** `annualLeaveTeamPeople` doesn't list this person for the viewer (or the Team page is hidden): nothing is shown. */
     data object NotOnTeam : PersonLeaveState
 
+    /** As [NotOnTeam], but the people were not read, for [why]: nobody knows whether they are on it (known issue 1410). */
+    data class Unread(val why: NotRead) : PersonLeaveState
+
     data class Ready(
         /** The person as `annualLeaveTeamPeople` listed them (a users row, or a catalogue operative with no account). */
         val person: JsonObject,
@@ -359,7 +362,8 @@ class PersonLeaveData(
         val unavailable = PersonLeaveState.RulesUnavailable
 
         val team = LeaveTeam.of(engine, session, viewer.viewer, users.items, operatives.items) ?: return unavailable
-        val person = (find(personId, team, users.items) ?: return unavailable).person ?: return PersonLeaveState.NotOnTeam
+        val person = (find(personId, team, users.items) ?: return unavailable).person
+            ?: return listOfNotNull(users.missingNotRead(), operatives.missingNotRead()).maxOrNull()?.let(PersonLeaveState::Unread) ?: PersonLeaveState.NotOnTeam
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         val records = engine.leaveRecordsForAccount(leave.items, team.accountOf(person), team.operativeRows) ?: return unavailable
         // The report link: `canViewAnnualLeaveAdjustments` for an account (null answer: rules unavailable).

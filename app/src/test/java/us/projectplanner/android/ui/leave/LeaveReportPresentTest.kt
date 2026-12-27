@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.leave
 
+import us.projectplanner.android.data.PersonLeaveState
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -61,6 +62,13 @@ class LeaveReportPresentTest {
     @Test fun leaveThatWasNotReadIsToldToThePage() {
         assertEquals(NotRead.WAITING, (LeaveReportViewModel.present(state().copy(unread = NotRead.WAITING)) as PageState.Ready).unread)
         assertEquals(null, (LeaveReportViewModel.present(state()) as PageState.Ready).unread)
+    }
+
+    /** Known issue #1410: with the people not read nobody knows whether they are on the team, so the page does not say they are not. */
+    @Test fun aPersonWhoWasNotReadIsNotCalledOffTheTeam() {
+        assertEquals(PageState.RecordUnread(NotRead.WAITING), LeaveReportViewModel.present(LeaveReportState.Unread(NotRead.WAITING)))
+        assertEquals(PageState.Ready(LeaveReportPage.NotOnTeam), LeaveReportViewModel.present(LeaveReportState.NotOnTeam))
+        assertEquals(PageState.RecordUnread(NotRead.FAILED), PersonLeaveViewModel.present(PersonLeaveState.Unread(NotRead.FAILED)))
     }
 
     @Test fun aMissingFigureIsNeverGuessed() {

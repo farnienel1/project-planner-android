@@ -1,15 +1,22 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 
 /** Why a change was not saved, as the app says it under "Change not saved" when no page is left to say it on. */
 sealed interface LateReason {
     /** The rulebook's words for a booking (`LATE_REFUSAL_MESSAGE`): "... Please check the booking and try again." */
     data object Booking : LateReason
+
+    /** The same words, under whose booking and which day ("Sam Lee, Wed 9 Dec"): another booking may be open by then. */
+    data class BookingOf(val about: String) : LateReason
 
     /** The words the page itself would have shown; [about]: what the change was about, as it is called on the page. */
     data class Words(val text: String, val about: String? = null) : LateReason
@@ -108,6 +115,26 @@ class LateRefusals(
         elsewhere.value = emptyList()
         unseen.value = emptyList()
     }
+}
+
+/**
+ * Tells [refusals] of a booking the server refused after its wait had run out, named as Edit booking names it (its "Booking
+ * not saved"): whose it is and which day. Told as [LateRefusals.refusedFor]: to the person who saved it, in its company.
+ */
+class LateBookingRefusals(
+    private val engine: RulebookEngine,
+    private val refusals: LateRefusals,
+    /** Outlives the page, and the save, which is over by then. */
+    private val scope: CoroutineScope,
+) {
+    /** [who]: the person's or firm's name; [dayKey]'s words are `timesheetChangeDayLabel`'s. What is not known is left out. */
+    fun refused(session: Session, who: String?, dayKey: String) {
+        scope.launch { refused(session, listOfNotNull(who?.trim(), engine.timesheetChangeDayLabel(dayKey)).filter { it.isNotEmpty() }.joinToString(", ")) }
+    }
+
+    /** The same, already named; blank: the rulebook's words alone. */
+    fun refused(session: Session, about: String) =
+        refusals.refusedFor(session, if (about.isBlank()) LateReason.Booking else LateReason.BookingOf(about))
 }
 
 /**
