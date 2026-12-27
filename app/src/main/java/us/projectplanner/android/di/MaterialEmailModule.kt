@@ -30,7 +30,7 @@ import us.projectplanner.android.ui.materials.notRecorded
 @InstallIn(SingletonComponent::class)
 object MaterialEmailModule {
     @Provides @Singleton
-    fun provideMaterialEmailSending(@ForPages engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity, lateRefusals: LateRefusals): MaterialEmailSending =
+    fun provideMaterialEmailSending(engine: RulebookEngine, @ForPages pages: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity, lateRefusals: LateRefusals): MaterialEmailSending =
         MaterialRequestSender(
             engine = engine,
             writer = writer,
@@ -47,5 +47,6 @@ object MaterialEmailModule {
                 val type = if (input.requestType == MaterialRequestType.Quote.script) MaterialRequestType.Quote else MaterialRequestType.Order
                 lateRefusals.refusedFor(session, notRecorded(type, input.siteName.trim().ifEmpty { input.jobNumber }))
             },
+            pages = pages,
         )
 }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -38,6 +39,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.RulesWaitedFor
 import java.time.Instant
 
 /**
@@ -61,6 +63,7 @@ class MaterialRequestSenderTest {
 
     private class Canned(private val calls: List<JsonObject>, var silent: Set<String> = emptySet()) : RulebookEngine {
         val missed = mutableListOf<String>()
+        val all get() = calls.map { it["function"]!!.jsonPrimitive.content }.toSet()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
@@ -642,6 +645,32 @@ class MaterialRequestSenderTest {
         ids = 0
         val whole = FakeSink().also { sender(engine(), it, FakeTransport(sentAnswer)).send(session, input()) }
         assertEquals("the same record", recordOf(whole).single().second, record)
+    }
+
+    /**
+     * The same with the engine gone for good and "Couldn't load the rules" over the app: only what the page asks waits for "Try again"
+     * ([RulesWaitedFor]). Failed before: the send waited too, so with the app closed there the order was in no history.
+     */
+    @Test fun anOrderTheRulesAreLostAfterIsRecordedWithoutWaitingForThem() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val transport = object : MaterialEmailTransport {
+            override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
+                engine.silent = engine.all
+                return sentAnswer
+            }
+        }
+        val s = MaterialRequestSender(
+            engine, FirestoreWriter(engine(), sink, PendingWrites(), waitMillis = 1_000), transport, MutableStateFlow(true),
+            newId = { "r1" }, nowMs = { now }, pages = RulesWaitedFor(engine, { "u1" }, MutableStateFlow("u1")),
+        )
+        assertEquals(MaterialSendResult.Sent(2, 2), withTimeoutOrNull(3_600_000) { s.send(session, input()) })
+        assertEquals(listOf<Any?>("ordered", "ordered"), statusesOf(sink))
+        assertEquals("organizations/org1/materialSendRecords/r1", recordOf(sink).single().first)
+        val asked = async { s.maySend(session) }
+        testScheduler.advanceUntilIdle()
+        assertFalse("the page's own question waits", asked.isCompleted)
+        asked.cancel()
     }
 
     /** Nothing went for want of the rules: pressed again it goes, and the order after that is a new email. */

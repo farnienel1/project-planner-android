@@ -29,4 +29,9 @@ class PagesWaitForTheRulesTest {
             assertTrue(asks, sources.any { asks in it })
         }
     }
+
+    /** Once an order's email has gone nothing may wait: it is recorded with what the rules said before (`MaterialRequestSenderTest`). */
+    @Test fun aMaterialOrdersSendDoesNot() {
+        assertTrue(sources.any { "fun provideMaterialEmailSending(engine: RulebookEngine, @ForPages pages: RulebookEngine," in it && "pages = pages," in it })
+    }
 }

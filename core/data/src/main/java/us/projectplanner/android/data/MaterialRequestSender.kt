@@ -178,6 +178,8 @@ class MaterialRequestSender(
     private val lateRefused: (Session, MaterialSendInput) -> Unit = { _, _ -> },
     /** Outlives the page, for an answer that comes after the wait. */
     private val later: CoroutineScope = afterwardsScope { log("materials/send: a late answer was not dealt with: ${it.javaClass.simpleName}") },
+    /** [engine] as the page asks it ([maySend], [offlineAllowed]). A send never waits for the rules: the email may have gone, and must be recorded. */
+    private val pages: RulebookEngine = engine,
 ) : MaterialEmailSending {
     override val connection: StateFlow<Boolean> get() = online
 
@@ -197,12 +199,12 @@ class MaterialRequestSender(
     private val retryIds = HashMap<String, Kept>()
 
     override suspend fun maySend(session: Session): Boolean? {
-        val role = engine.taskViewerRole(session.userDocument) ?: return null
-        return engine.canSendMaterialOrders(role)
+        val role = pages.taskViewerRole(session.userDocument) ?: return null
+        return pages.canSendMaterialOrders(role)
     }
 
     override suspend fun offlineAllowed(): Boolean? =
-        engine.offlineAvailability(ACTION)?.let { it == OfflineAvailability.ALLOWED_OFFLINE }
+        pages.offlineAvailability(ACTION)?.let { it == OfflineAvailability.ALLOWED_OFFLINE }
 
     override suspend fun check(session: Session, input: MaterialSendInput): MaterialSendResult? =
         when (val checked = checkRecipients(session, input)) {
