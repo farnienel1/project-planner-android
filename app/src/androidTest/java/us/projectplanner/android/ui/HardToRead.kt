@@ -39,6 +39,13 @@ internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (Sem
     }.distinct()
 }
 
+/** The words that stand above [from], under the phone's own bar, though nothing on the page was scrolled to bring them there. */
+internal fun wordsUnderThePhonesBar(nodes: List<SemanticsNode>, from: Float, shift: (SemanticsNode) -> Offset): List<String> = nodes.filter { node ->
+    val lines = node.linesInRoot()
+    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.isNotBlank() } && lines != null && lines.translate(shift(node)).top < from &&
+        node.andAbove().none { (it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f) > 0f }
+}.map { node -> node.config[SemanticsProperties.Text].joinToString(" ") { it.text }.take(60) }.distinct()
+
 /** [words] on what is tagged [tag] stand out from what is behind them by only [contrast] to 1. */
 internal data class Faint(val words: String, val tag: String?, val contrast: Double) {
     /** The same words in the same place, whatever was measured: over a picture that moves, it is never twice the same. */

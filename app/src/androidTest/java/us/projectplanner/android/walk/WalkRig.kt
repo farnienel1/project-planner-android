@@ -49,6 +49,7 @@ import us.projectplanner.android.ui.badlyNamed
 import us.projectplanner.android.ui.andAbove
 import us.projectplanner.android.ui.Faint
 import us.projectplanner.android.ui.hardToRead
+import us.projectplanner.android.ui.wordsUnderThePhonesBar
 import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.ui.settings.AppearancePreference
 import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
@@ -361,10 +362,13 @@ abstract class WalkRig {
      * A word is written down only when a second picture, taken once the page has come to rest, says the same.
      */
     private fun canBeRead(picture: Bitmap? = picture()) {
-        val first = faint(picture) { measured++ }
+        val first = if (fresh) faint(picture) { measured++ } else emptyList()
+        if (!fresh) remark("the phone did not draw the page again within 3 s, so its words were not measured")
+        val bar = phonesBar()
+        wordsUnderThePhonesBar(onTop(nodes()), bar) { it.positionOnScreen - it.positionInRoot }.forEach { remark("under the phone's own bar: \"$it\"") }
         if (first.isNotEmpty()) {
             pass(600)
-            val second = faint(picture()) {}
+            val second = faint(picture()) {}.takeIf { fresh }.orEmpty()
             first.filter { one -> second.any(one::isAlso) }.forEach { remark("hard to read: $it") }
         }
         badlyNamed(onTop(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false))).forEach { remark(it.take(240)) }
@@ -374,6 +378,9 @@ abstract class WalkRig {
         val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return emptyList()
         return hardToRead(plain, onTop(nodes()), { it.positionOnScreen - it.positionInRoot }, phonesBar(), onLooked)
     }
+
+    /** Whether the last [picture] is of the page as it was drawn again for it. */
+    private var fresh = true
 
     /** The view of the window on top. */
     private fun viewOnTop(): View? = (nodes().lastOrNull { it.isRoot }?.root as? ViewRootForTest)?.view
@@ -387,6 +394,7 @@ abstract class WalkRig {
      * called hard to read. So the window on top is drawn once more first, as Compose's own `captureToImage` does.
      */
     private fun picture(): Bitmap? {
+        fresh = true
         rule.waitForIdle()
         viewOnTop()?.let { view ->
             val drawn = CountDownLatch(1)
@@ -395,7 +403,7 @@ abstract class WalkRig {
                 view.rootView.invalidate()
                 view.invalidate()
             }
-            drawn.await(3, TimeUnit.SECONDS)
+            fresh = drawn.await(3, TimeUnit.SECONDS)
         }
         // From the window onto the screen.
         Thread.sleep(150)
