@@ -218,7 +218,7 @@ class OrganizationMemberships(
 
     private suspend fun text(): OrganizationSwitcherText = engine.organizationSwitcherText().orNoAnswer()
 
-    private suspend fun userDocument(uid: String): JsonObject? = when (val read = reader.serverThenCache("users/$uid")) {
+    private suspend fun userDocument(uid: String): JsonObject? = when (val read = reader.serverThenCacheEvenRefused("users/$uid")) {
         is DocumentRead.Found -> FirestoreJson.document(read.data)
         DocumentRead.Missing -> JsonObject(emptyMap())
         is DocumentRead.Failed -> null

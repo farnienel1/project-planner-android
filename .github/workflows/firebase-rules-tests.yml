@@ -103,7 +103,7 @@ jobs:
         # Before the emulators start, so they aren't idling while Gradle compiles.
         run: ./gradlew --console=plain :core:data:assembleDebugAndroidTest
       - name: Writer tests on a phone emulator, against web's rules on the Firebase emulators
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         # The backstop for a hang the two limits inside the script don't catch. Normally about 5 minutes: SDK install,
         # boot and the tests (about 2½ minutes).
         timeout-minutes: 35

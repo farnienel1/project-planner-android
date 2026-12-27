@@ -60,7 +60,7 @@ jobs:
         # Before the emulator starts, so the emulator isn't idling while Gradle compiles.
         run: ./gradlew --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
       - name: The app's screen tests on an emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 36
           target: google_apis

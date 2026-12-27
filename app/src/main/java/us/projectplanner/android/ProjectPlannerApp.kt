@@ -20,6 +20,7 @@ import us.projectplanner.android.data.LastSeenHeartbeat
 import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.OwnEmailChange
 import us.projectplanner.android.data.OwnTimesheetNotes
+import us.projectplanner.android.data.PostcodeLookup
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.UnfinishedExports
 import us.projectplanner.android.data.offline.OutboxSync
@@ -54,6 +55,7 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var reminders: LocalReminderSchedule
     @Inject lateinit var switcher: dagger.Lazy<OrganizationSwitcher>
     @Inject lateinit var ownNotes: dagger.Lazy<OwnTimesheetNotes>
+    @Inject lateinit var postcodes: dagger.Lazy<PostcodeLookup>
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -125,8 +127,10 @@ class ProjectPlannerApp : Application() {
         appScope.launch { CacheWeeklyReportFiles.clearWhenSignedOut(auth.user.map { it?.uid }) { File(cacheDir, StoredFileFetcher.VIEWER_FOLDER) } }
         // A toolbox talk's PDF holds signatures (A54).
         appScope.launch { ToolboxTalkPdfFiles.clearWhenSignedOut(auth.user.map { it?.uid }) { File(cacheDir, StoredFileFetcher.VIEWER_FOLDER) } }
-        // The overtime, price work, expense and site audit reports, the variations workbook, the week's calendar, and the
-        // copies of photos and documents taken or picked.
-        appScope.launch { SignedOutFiles.clearWithTheAccount(auth.user.map { it?.uid }, cacheDir) }
+        // The overtime, price work, expense and site audit reports, the variations workbook, the week's calendar, the maps'
+        // pictures and postcodes, and the copies of photos and documents taken or picked.
+        appScope.launch {
+            SignedOutFiles.clearWithTheAccount(auth.user.map { it?.uid }, cacheDir, PostcodeLookup.savedIn(filesDir)) { postcodes.get().forget() }
+        }
     }
 }

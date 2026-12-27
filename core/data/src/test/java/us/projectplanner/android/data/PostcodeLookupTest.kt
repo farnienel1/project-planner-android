@@ -1,10 +1,13 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -12,6 +15,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,12 +26,14 @@ import us.projectplanner.android.rulebook.PostcodeAnswer
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import java.io.File
 import java.io.IOException
 
 /**
  * [PostcodeLookup] over canned rulebook answers (web's `siteMapPlacement.test.ts` values; `SiteMapPlacementRulesTest`
  * checks the wrappers against the real engine). No test calls the network.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PostcodeLookupTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -93,6 +99,36 @@ class PostcodeLookupTest {
         next.ask(listOf("SW1X 9HR"))
         assertEquals(mapOf<String, PostcodeAnswer>("SW1X 9HR" to point), next.known.value)
         assertTrue(server.sent.isEmpty())
+    }
+
+    @Test fun forgettingClearsThePostcodesHereAndInTheFile() = runTest {
+        val file = PostcodeLookup.savedIn(folder.root)
+        val lookup = PostcodeLookup(Canned(), folder.root, answers())
+        lookup.ask(listOf("SW1X 9HR", "ZZ1 1ZZ"))
+        assertTrue(file.isFile)
+        lookup.forget()
+        assertEquals(emptyMap<String, PostcodeAnswer>(), lookup.known.value)
+        assertFalse(file.exists())
+        // The next person's map asks for its own.
+        lookup.ask(listOf("SW1X 9HR"))
+        assertEquals(mapOf<String, PostcodeAnswer>("SW1X 9HR" to point), lookup.known.value)
+        // Not looked up since the app was opened: the file goes all the same.
+        PostcodeLookup(Canned(), folder.root, answers()).forget()
+        assertFalse(file.exists())
+    }
+
+    @Test fun anAnswerThatComesWhilePostcodesAreForgottenIsNotKept() = runTest {
+        val arrives = CompletableDeferred<Unit>()
+        val lookup = PostcodeLookup(Canned(), folder.root, HttpClient { _, _, _ -> arrives.await(); HttpAnswer(200, emptyMap(), body.encodeToByteArray()) })
+        val asking = launch { lookup.ask(listOf("SW1X 9HR", "ZZ1 1ZZ")) }
+        runCurrent()
+        val forgetting = launch { lookup.forget() }
+        runCurrent()
+        arrives.complete(Unit)
+        asking.join()
+        forgetting.join()
+        assertEquals(emptyMap<String, PostcodeAnswer>(), lookup.known.value)
+        assertFalse(PostcodeLookup.savedIn(folder.root).exists())
     }
 
     @Test fun anUnreachableLookupIsNeverNotFoundAndIsAskedAgainOnRetry() = runTest {
