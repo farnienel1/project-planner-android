@@ -30,11 +30,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.ppNavyPlainBar
 import us.projectplanner.android.ui.theme.PPColor
@@ -57,7 +56,7 @@ private val PointSaver = listSaver<MapPoint?, Double>(
  */
 @Composable
 fun PinPickerDialog(pin: MapPoint?, start: MapPoint?, onCancel: () -> Unit, onUse: (MapPoint) -> Unit, saving: Boolean = false, message: String? = null) {
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    WholePageDialog(onDismissRequest = onCancel) {
         PinPickerContent(pin, start, onCancel, onUse, saving, message)
     }
 }

@@ -26,8 +26,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 /**
  * [page] with a strip under it that stays in sight while there is something [said]: why a save was refused, on a page whose Save
@@ -82,7 +80,7 @@ internal fun Modifier.scrollBar(scroll: ScrollState, colour: Color, fromEnd: Dp 
 /** A form in a window of its own over the page. Android does not make such a window smaller for the keyboard, so the form does (#804). */
 @Composable
 internal fun FormWindow(onDismiss: () -> Unit, form: @Composable () -> Unit) =
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { AboveTheKeyboard(form) }
+    WholePageDialog(onDismissRequest = onDismiss) { AboveTheKeyboard(form) }
 
 /** [form] ends where the keyboard starts. */
 @Composable

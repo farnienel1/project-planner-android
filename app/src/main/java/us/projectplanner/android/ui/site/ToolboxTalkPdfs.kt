@@ -35,8 +35,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +63,7 @@ import us.projectplanner.android.rulebook.toolboxTalkPdfSignatureRefs
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.pdf.LayoutOpPdf
 import us.projectplanner.android.ui.viewer.FileViewerContent
@@ -251,7 +250,7 @@ internal fun ToolboxTalkPdfOutcome(pdfs: ToolboxTalkPdfs) {
                 shareViewerFile(context, pdf.file, TALK_PDF_TYPE)
             }
         } else {
-            Dialog(onDismissRequest = pdfs::done, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            WholePageDialog(onDismissRequest = pdfs::done) {
                 FileViewerContent(
                     FileViewerRequest("", pdf.previewTitle), ViewerPhase.Pdf(pdf.file, pdf.pages),
                     onClose = pdfs::done, onRetry = {}, onShare = { file, type -> shareViewerFile(context, file, type) },

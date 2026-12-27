@@ -22,8 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
@@ -46,6 +44,7 @@ import us.projectplanner.android.data.PushTapResolver
 import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.components.AlertDialog
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Page
@@ -229,7 +228,7 @@ internal fun PushTapRouting(session: Session, viewModel: PushTapViewModel = hilt
 @Composable
 internal fun NoticeCompanyOpeningCover() {
     if (LocalAppLockCovering.current) return
-    Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    WholePageDialog(onDismissRequest = {}, dismissOnBackPress = false, dismissOnClickOutside = false) {
         OpeningScreen(switching = true)
     }
 }
