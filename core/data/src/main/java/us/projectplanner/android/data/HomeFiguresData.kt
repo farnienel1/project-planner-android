@@ -22,6 +22,7 @@ import us.projectplanner.android.rulebook.homeTodayStatus
 import us.projectplanner.android.rulebook.homeWarningsStatusLabel
 import us.projectplanner.android.rulebook.isAdminOutsideOperativeMode
 import us.projectplanner.android.rulebook.rosterPeople
+import us.projectplanner.android.rulebook.taskRuleRow
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.visibleTasksForViewer
 import java.util.concurrent.atomic.AtomicReference
@@ -294,7 +295,8 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
             "roster" to JsonArray(roster),
             "operatives" to JsonArray(inputs.operatives.map(::taskOperativeRow)),
             "managers" to JsonArray(inputs.managers.map(::taskManagerRow)),
-            "tasks" to JsonArray(visible),
+            // Under the rule's own names (`dueDate`): as read, a task has no due date to it and every "Tasks Due" figure is 0.
+            "tasks" to JsonArray(visible.map(::taskRuleRow)),
             "bookings" to JsonArray(inputs.bookings.map { b ->
                 bookingDay(b, "operativeId", mapOf("status" to (b["status"] ?: JsonNull)))
             }),
