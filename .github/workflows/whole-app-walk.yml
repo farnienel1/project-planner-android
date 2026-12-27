@@ -20,12 +20,17 @@ on:
         type: choice
         options: ['36', '35', '34']
         default: '36'
+      look:
+        description: 'The app in light or in dark mode'
+        type: choice
+        options: [light, dark]
+        default: light
 
 permissions:
   contents: read
 
 concurrency:
-  group: whole-app-walk-${{ inputs.api || '36' }}-${{ github.ref }}
+  group: whole-app-walk-${{ inputs.api || '36' }}-${{ inputs.look || 'light' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -122,7 +127,7 @@ jobs:
             timeout 30 adb logcat -c || true
             adb shell settings put global hide_error_dialogs 1 || true
             adb shell device_config put interaction_jank_monitor enabled false || true
-            test -f app/build/walk/failed || firebase emulators:exec --only firestore,auth,storage --project "$FIREBASE_PROJECT" --config "$RULES_DIR/firebase.json" "cd '$GITHUB_WORKSPACE' && scripts/ci-phone-ready.sh reach 10.0.2.2 8080 9099 9199 && scripts/whole-app-walk.sh ${{ matrix.class }} ${{ matrix.method }} '${{ matrix.only }}'" || touch app/build/walk/failed
+            test -f app/build/walk/failed || firebase emulators:exec --only firestore,auth,storage --project "$FIREBASE_PROJECT" --config "$RULES_DIR/firebase.json" "cd '$GITHUB_WORKSPACE' && scripts/ci-phone-ready.sh reach 10.0.2.2 8080 9099 9199 && scripts/whole-app-walk.sh ${{ matrix.class }} ${{ matrix.method }} '${{ matrix.only }}' '${{ inputs.look || 'light' }}'" || touch app/build/walk/failed
             timeout 60 adb logcat -d -v time > app/build/walk/logcat.txt || true
             test ! -f app/build/walk/failed
       - name: Keep the pictures, the table and the logs

@@ -41,6 +41,9 @@ import us.projectplanner.android.MainActivity
 import us.projectplanner.android.ProjectPlannerApp
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.ui.legal.LegalPack
+import us.projectplanner.android.ui.settings.AppearancePreference
+import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
+import us.projectplanner.android.ui.settings.ThemeChoice
 import java.io.File
 
 /**
@@ -161,6 +164,7 @@ abstract class WalkRig {
 
     internal fun launch() {
         scenario?.close()
+        if (DARK) AppearancePreference(SharedPreferencesAppearanceStore(app)).save(ThemeChoice.Dark)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         await(60) { "signIn.email" in it.tags || "tab.bar" in it.tags }
     }
@@ -284,6 +288,7 @@ abstract class WalkRig {
         while (ends < 2 && looks++ < 16) {
             if (pageDown()) { down = true; ends = 0 } else { ends++; pass(500) }
             all += seen()
+            if (name != null && ends == 0) canBeRead()
             eachScreen()
         }
         if (name != null) {
@@ -334,8 +339,15 @@ abstract class WalkRig {
         rule.waitForIdle()
         Thread.sleep(250)
         val picture = instrumentation.uiAutomation.takeScreenshot() ?: return
+        canBeRead(picture)
         val small = Bitmap.createScaledBitmap(picture, picture.width / 2, picture.height / 2, true)
         File(book.folder, "%03d-%s.jpg".format(book.pictures + 1, fileName(name))).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }
+    }
+
+    /** Every word on the screen, against what is behind it in the picture ([hardToRead]). */
+    private fun canBeRead(picture: Bitmap? = instrumentation.uiAutomation.takeScreenshot()) {
+        val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return
+        hardToRead(plain, nodes()).forEach { remark("hard to read: $it") }
     }
 
     internal fun fileName(name: String) = name.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)
@@ -602,6 +614,9 @@ abstract class WalkRig {
     }
 
     private companion object {
+        /** The whole walk in the app's dark mode (scripts/whole-app-walk.sh, its last word). */
+        val DARK = InstrumentationRegistry.getArguments().getString("look") == "dark"
+
         /** Only these steps, when the run names any (`-e only "31;33"`); else all. */
         val ONLY: Set<String> = InstrumentationRegistry.getArguments().getString("only").orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val WRONG = Regex("couldn['’]t|could not|can['’]t be (shown|opened|read|loaded)|something went wrong|try again|may be offline|permission.denied|not opened|failed to|no answer", RegexOption.IGNORE_CASE)
