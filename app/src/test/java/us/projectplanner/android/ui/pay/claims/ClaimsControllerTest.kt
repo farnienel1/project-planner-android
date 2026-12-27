@@ -59,6 +59,8 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.pay.ShownPages
 import java.io.File
+import us.projectplanner.android.R
+import us.projectplanner.android.data.ClaimOutcome
 
 /**
  * The claim pages' controllers (parity A69) against hand-canned rulebook answers: the reviewer's ✓ / ✕ are planned by

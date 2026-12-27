@@ -56,6 +56,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
 import us.projectplanner.android.ui.files.PickedFacts
 import java.io.File
+import us.projectplanner.android.R
 
 /**
  * Create Personal Site Audit's controller (parity A53, wave 7 slice 1) against hand-canned rulebook answers: the form
