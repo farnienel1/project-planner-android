@@ -68,17 +68,17 @@ class InkPngTest {
     /** What is drawn past the pad's edge is never shown, so it is not stored and does not make the signature small. */
     @Test fun onlyTheInkOnThePadIsMeasured() {
         val pad = IntSize(1000, 450)
-        fun box(vararg stroke: Offset) = TalkSignature.inkBox(listOf(stroke.toList()), pad, 6f)
-        val signature = arrayOf(Offset(100f, 200f), Offset(900f, 200f))
+        fun box(vararg stroke: Pair<Int, Int>) = TalkSignature.inkBox(listOf(stroke.map { (x, y) -> Offset(x.toFloat(), y.toFloat()) }), pad, 6f)
+        val signature = arrayOf(100 to 200, 900 to 200)
         assertEquals(Rect(97f, 197f, 903f, 203f), box(*signature))
-        assertEquals("a tail far below the pad ends at its edge", Rect(97f, 197f, 903f, 450f), box(*signature, Offset(900f, 4_000f)))
-        assertEquals("up and out, and back in", Rect(97f, 0f, 903f, 203f), box(*signature, Offset(900f, -4_000f), Offset(500f, -4_000f), Offset(500f, 100f)))
+        assertEquals("a tail far below the pad ends at its edge", Rect(97f, 197f, 903f, 450f), box(*signature, 900 to 4_000))
+        assertEquals("up and out, and back in", Rect(97f, 0f, 903f, 203f), box(*signature, 900 to -4_000, 500 to -4_000, 500 to 100))
         // Out at the right halfway down: the line is cut, not only its end moved in.
-        assertEquals(Rect(797f, 97f, 1000f, 306f), box(Offset(800f, 100f), Offset(1200f, 500f)))
-        assertEquals("right across", Rect(0f, 197f, 1000f, 203f), box(Offset(-500f, 200f), Offset(5_000f, 200f)))
-        assertEquals("a dot", Rect(7f, 7f, 13f, 13f), box(Offset(10f, 10f)))
-        assertNull("never on the pad", box(Offset(1200f, 10f), Offset(1300f, 400f)))
-        assertNull("past a corner", box(Offset(900f, -200f), Offset(1200f, 100f)))
+        assertEquals(Rect(797f, 97f, 1000f, 306f), box(800 to 100, 1200 to 500))
+        assertEquals("right across", Rect(0f, 197f, 1000f, 203f), box(-500 to 200, 5_000 to 200))
+        assertEquals("a dot", Rect(7f, 7f, 13f, 13f), box(10 to 10))
+        assertNull("never on the pad", box(1200 to 10, 1300 to 400))
+        assertNull("past a corner", box(900 to -200, 1200 to 100))
         assertNull(TalkSignature.inkBox(emptyList(), pad, 6f))
     }
 
