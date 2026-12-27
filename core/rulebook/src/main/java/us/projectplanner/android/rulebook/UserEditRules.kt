@@ -229,13 +229,13 @@ data class SuperAdminQuestion(val title: String, val message: String, val cancel
 /**
  * `superAdminChangeQuestion(person, { makeAdmin })` (1.188.0, point 130) for each of [people], as [superAdminSuccessors] or,
  * with [makeAdmin], [superAdminPromotable] answers them: what is asked before Super Admin passes to them, and before the same
- * press makes them an administrator. Null: no answer. iOS has no wrapper yet
+ * press makes them an administrator. In trips ([batchInTrips]). Null: no answer. iOS has no wrapper yet
  * (`EditUserView.pendingSuperAdminConfirmationMessage`).
  */
 suspend fun RulebookEngine.superAdminChangeQuestions(people: List<JsonObject>, makeAdmin: Boolean = false): List<SuperAdminQuestion>? {
     if (people.isEmpty()) return emptyList()
     val options = if (makeAdmin) listOf(JsonObject(mapOf("makeAdmin" to JsonPrimitive(true)))) else emptyList()
-    return batch(people.map { RuleCall("superAdminChangeQuestion", JsonArray(listOf(it) + options)) }).map { answer ->
+    return batchInTrips(people.map { RuleCall("superAdminChangeQuestion", JsonArray(listOf(it) + options)) }).map { answer ->
         val words = answer.valueOrNull() as? JsonObject ?: return null
         SuperAdminQuestion(
             title = words["title"].asText() ?: return null, message = words["message"].asText() ?: return null,

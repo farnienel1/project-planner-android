@@ -380,6 +380,51 @@ class ListTripsTest {
         assertTrue(engine.trips.flatten().all { it.args[0] == JsonArray(records) && it.args[2] == JsonArray(many) })
     }
 
+    /**
+     * Known issue #1980. Every row of a job's week grid carries the whole staff list. Failed before: all the rows went in one trip, whatever
+     * they carried, and past the engine's time limit nobody could be quick added.
+     */
+    @Test fun quickAddRowsGoInTripsSizedByTheStaffListTheyCarry() = runBlocking<Unit> {
+        val staff = JsonArray((0 until 1_000).map { obj("id" to "u$it", "kind" to "operative", "name" to "Person number $it") })
+        val rows = (0 until 60).map { JsonObject(mapOf("target" to text("u$it"), "people" to staff)) }
+        val perTrip = tripSizeCarrying(rows.maxOf { it.toString().length })
+        assertTrue("several trips", perTrip in 1 until 60)
+        fun personId(c: RuleCall) = ((c.args[0] as JsonObject)["target"] as JsonPrimitive).content
+        // Canned: u59 cannot be quick added, which is an answer.
+        val answer: (RuleCall) -> JsonElement = { c ->
+            if (personId(c) == "u59") JsonNull
+            else JsonObject(mapOf("collection" to text("bookings"), "personId" to text(personId(c)), "showNotes" to JsonPrimitive(false)))
+        }
+        val engine = TripEngine(answer = answer)
+        assertEquals((0 until 59).map { "u$it" } + null, engine.scheduleQuickAddTargets(rows)!!.map { it?.personId })
+        assertEquals(rows.chunked(perTrip).map { it.size }, engine.trips.map { it.size })
+        assertEquals("the same questions", rows.map { RuleCall("scheduleQuickAddTarget", JsonArray(listOf(it))) }, engine.trips.flatten())
+        assertNull(TripEngine(failAt = 59, answer = answer).scheduleQuickAddTargets(rows))
+    }
+
+    /** Known issue #1980: a list as long as the company's data. Failed before: each went in one trip. */
+    @Test fun emptyDaysHoursAndSuperAdminQuestionsCrossATrip() = runBlocking<Unit> {
+        val many = people(251)
+        val words = TripEngine { c -> text("empty for " + firstId(c)) }
+        assertEquals((0 until 251).map { "empty for u$it" }, words.scheduleEmptyDayLabels(many))
+        assertEquals(listOf(250, 1), words.trips.map { it.size })
+        assertNull(TripEngine(failAt = 250) { text("x") }.scheduleEmptyDayLabels(many))
+
+        val figures = (0 until 251).map { it.toDouble() }
+        val hours = TripEngine { c -> text((c.args[0] as JsonPrimitive).content + "h") }
+        assertEquals(figures.map { "${it}h" }, hours.variationHoursTextEach(figures))
+        assertEquals(listOf(250, 1), hours.trips.map { it.size })
+        assertNull(TripEngine(failAt = 250) { text("x") }.variationHoursTextEach(figures))
+
+        val question = { c: RuleCall -> obj("title" to "for " + firstId(c), "message" to "m", "cancel" to "c", "confirm" to "ok") }
+        val asked = TripEngine(answer = question)
+        assertEquals((0 until 251).map { "for u$it" }, asked.superAdminChangeQuestions(many, makeAdmin = true)!!.map { it.title })
+        assertEquals(listOf(250, 1), asked.trips.map { it.size })
+        val makeAdmin = JsonObject(mapOf("makeAdmin" to JsonPrimitive(true)))
+        assertEquals(RuleCall("superAdminChangeQuestion", JsonArray(listOf(many[250], makeAdmin))), asked.trips[1].single())
+        assertNull(TripEngine(failAt = 250, answer = question).superAdminChangeQuestions(many))
+    }
+
     /** The inbox (every notification of the person): the visibility calls cross trips and the one sort rides last. */
     @Test fun theInboxCrossesATripWithTheSortLast() = runBlocking<Unit> {
         val rows = (0 until 300).map { JsonObject(mapOf("id" to text("n$it"), "userId" to text("u1"), "createdAtMs" to JsonPrimitive(it))) }

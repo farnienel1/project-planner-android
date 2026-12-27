@@ -20,10 +20,10 @@ suspend fun RulebookEngine.variationNewLabourHours(shortcuts: List<VariationHour
 /** `variationHoursText(hours)`: hours on a variation, no unit ("8", "7.25"). */
 suspend fun RulebookEngine.variationHoursText(hours: Double): String? = variationHoursTextEach(listOf(hours))?.single()
 
-/** [variationHoursText] for many figures in one engine trip, in the order given. Null when any answer is missing. */
+/** [variationHoursText] for many figures, in the order given, in trips ([batchInTrips]). Null when any answer is missing. */
 suspend fun RulebookEngine.variationHoursTextEach(hours: List<Double>): List<String>? {
     if (hours.isEmpty()) return emptyList()
-    val answers = batch(hours.map { RuleCall("variationHoursText", JsonArray(listOf(JsonPrimitive(it)))) })
+    val answers = batchInTrips(hours.map { RuleCall("variationHoursText", JsonArray(listOf(JsonPrimitive(it)))) })
     if (answers.size != hours.size) return null
     return answers.map { it.valueOrNull().textOrNull() ?: return null }
 }
