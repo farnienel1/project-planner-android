@@ -11,6 +11,7 @@ import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.LateServerAnswer
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.ServerConfirmation
+import us.projectplanner.android.data.write.ServerReason
 import us.projectplanner.android.data.write.StoredRows
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
@@ -84,8 +85,11 @@ sealed interface WholesalerSave {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : WholesalerSave
 
-    /** The server refused it or it could not be sent; [message] is in the rulebook's words (deleted elsewhere). */
-    data class Failed(val message: String) : WholesalerSave
+    /**
+     * The server refused it or it could not be sent; [message] is in the rulebook's words (deleted elsewhere). [server]: it is
+     * only why, so where no title says what was not saved that comes first ([failureWords]).
+     */
+    data class Failed(val message: String, val server: ServerReason? = null) : WholesalerSave
 
     /**
      * The server did not answer within `FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS` (known issue #128): saved on this
@@ -299,7 +303,7 @@ class WholesalerEditor(
         return when (result) {
             is TransactionResult.Committed -> result.value
             TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> WholesalerSave.RulesUnavailable
-            is TransactionResult.Failed -> WholesalerSave.Failed(result.message)
+            is TransactionResult.Failed -> WholesalerSave.Failed(result.message, result.server)
         }
     }
 
@@ -309,7 +313,7 @@ class WholesalerEditor(
         return when (val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { delete(path) }) {
             is TransactionResult.Committed -> WholesalerSave.Saved
             TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> WholesalerSave.RulesUnavailable
-            is TransactionResult.Failed -> WholesalerSave.Failed(result.message)
+            is TransactionResult.Failed -> WholesalerSave.Failed(result.message, result.server)
         }
     }
 
@@ -343,7 +347,7 @@ class WholesalerEditor(
         WriteResult.PendingSync -> WholesalerSave.PendingSync
         WriteResult.RulesUnavailable, WriteResult.NotAllowed -> WholesalerSave.RulesUnavailable
         is WriteResult.Refused -> WholesalerSave.Failed(result.message)
-        is WriteResult.Failed -> WholesalerSave.Failed(result.message)
+        is WriteResult.Failed -> WholesalerSave.Failed(result.message, result.server)
     }
 
     companion object {

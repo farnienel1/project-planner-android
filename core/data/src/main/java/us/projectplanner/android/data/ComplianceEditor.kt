@@ -292,7 +292,7 @@ class ComplianceEditor(
     private suspend fun failure(result: TransactionResult<*>, sentence: String = NotSaved.COMPLIANCE): ComplianceOutcome = when (result) {
         is TransactionResult.Committed -> ComplianceOutcome.Saved
         TransactionResult.RulesUnavailable -> ComplianceOutcome.RulesUnavailable
-        TransactionResult.NotAllowed -> ComplianceOutcome.Failed(null)
+        TransactionResult.NotAllowed -> ComplianceOutcome.Failed(sentence)
         is TransactionResult.Failed -> ComplianceOutcome.Failed(engine.failureWords(sentence, result))
     }
 

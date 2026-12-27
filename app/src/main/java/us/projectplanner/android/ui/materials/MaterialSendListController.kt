@@ -18,10 +18,12 @@ import us.projectplanner.android.data.MaterialSendInput
 import us.projectplanner.android.data.MaterialSendList
 import us.projectplanner.android.data.MaterialSendRecipient
 import us.projectplanner.android.data.MaterialSendResult
+import us.projectplanner.android.data.NotSaved
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.WholesalerEditing
 import us.projectplanner.android.data.WholesalerOpened
 import us.projectplanner.android.data.WholesalerSave
+import us.projectplanner.android.data.failureWords
 import us.projectplanner.android.rulebook.MaterialWhatsAppInput
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.MaterialWhatsAppRow
@@ -694,7 +696,7 @@ class MaterialSendListController(
             Feedback.saved(FeedbackOutcomes.wholesaler(result))
             val hint = when (val r = result) {
                 WholesalerSave.Saved, WholesalerSave.NothingToSave, WholesalerSave.PendingSync, is WholesalerSave.WaitingForServer -> WhatsAppHint.MobileSaved
-                is WholesalerSave.Failed -> WhatsAppHint.Reason(r.message)
+                is WholesalerSave.Failed -> WhatsAppHint.Reason(engine.failureWords(NotSaved.CONTACT_MOBILE, r))
                 is WholesalerSave.OnlineOnly -> WhatsAppHint.Reason(r.message)
                 is WholesalerSave.Incomplete -> WhatsAppHint.Reason(r.message)
                 WholesalerSave.RulesUnavailable -> WhatsAppHint.RulesUnavailable

@@ -471,10 +471,10 @@ class PayeClaimEditorTest {
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_9.jpg"), r.store.deletes)
         // Someone else's item: nothing deleted.
         val other = rig()
-        assertTrue(other.editor.delete(session, "expense", obj("id" to "e2", "userId" to "u2")) is ClaimOutcome.Failed)
+        assertEquals("never \"could not be saved\"", ClaimOutcome.Failed("Could not delete it. Try again."), other.editor.delete(session, "expense", obj("id" to "e2", "userId" to "u2")))
         assertTrue(other.sink.committed.isEmpty())
         val refused = rig().apply { sink.transactionErrors.addLast(Refusal("permission-denied")) }
-        assertEquals(ClaimOutcome.Failed("This could not be saved. The server refused it."), refused.editor.delete(session, "expense", obj("id" to "e1", "userId" to "u1")))
+        assertEquals(ClaimOutcome.Failed("Could not delete it. The server refused it."), refused.editor.delete(session, "expense", obj("id" to "e1", "userId" to "u1")))
     }
 
     @Test

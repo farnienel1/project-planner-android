@@ -22,6 +22,7 @@ import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.ServerReason
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -272,7 +273,7 @@ class WholesalerEditorTest {
 
     @Test fun aRefusedEditSaysWhy() = runTest {
         val sink = server().apply { transactionErrors.add(Refusal("unavailable")) }
-        assertEquals(WholesalerSave.Failed("Check your connection and try again."), editor(engine(), sink).save(session, opened, bolt.copy(trade = "Electrical")))
+        assertEquals(WholesalerSave.Failed("Check your connection and try again.", ServerReason("Check your connection and try again.")), editor(engine(), sink).save(session, opened, bolt.copy(trade = "Electrical")))
         assertNothingWritten("refused", sink)
         val left = bolt.copy(contacts = listOf(WholesalerContactInput("n9", "Bob", "", "", isPrimary = true)))
         val engine = engine()

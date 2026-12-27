@@ -860,12 +860,12 @@ class UserAdder(
         val sent = sendOnce(session, setOf(key, ghostKey), batch) { error, _ ->
             val result = when (writer.storedAfterAll(engine, error, plan.invitationPath, plan.invitation)) {
                 true -> given()
-                false -> refused(failure(writer.outcomeOf(error!!)) ?: return@sendOnce)
+                false -> refused(failure(writer.outcomeOf(error!!), NotSaved.APP_ACCESS) ?: return@sendOnce)
                 null -> AppAccessResult.Refused(NOT_CONFIRMED_MESSAGE)
             }
             late.accessGiven(session, "${ghost.text("firstName").orEmpty()} ${ghost.text("surname").orEmpty()}".trim(), result)
         }
-        return failure(sent)?.let(::refused) ?: given()
+        return failure(sent, NotSaved.APP_ACCESS)?.let(::refused) ?: given()
     }
 
     /** `operativeCreatedNotices` written through [notices]; best effort (no answer or a failed row changes nothing saved). */
@@ -1040,14 +1040,14 @@ class UserAdder(
         else -> refused
     }
 
-    private fun failure(result: WriteResult): AddUserResult? = when (result) {
+    private suspend fun failure(result: WriteResult, sentence: String = NotSaved.ADD_PERSON): AddUserResult? = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite -> null
         // Online only: a write left waiting for the server did not reach it.
         WriteResult.PendingSync -> AddUserResult.Failed(NOT_CONFIRMED_MESSAGE)
         WriteResult.RulesUnavailable -> AddUserResult.RulesUnavailable
         WriteResult.NotAllowed -> AddUserResult.Failed(NOT_ALLOWED_MESSAGE)
         is WriteResult.Refused -> AddUserResult.Failed(result.message)
-        is WriteResult.Failed -> AddUserResult.Failed(result.message)
+        is WriteResult.Failed -> AddUserResult.Failed(engine.failureWords(sentence, result))
     }
 
     companion object {

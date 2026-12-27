@@ -8,11 +8,24 @@ package us.projectplanner.android.data
 object NotSaved {
     /** Price work, expenses and a person's own entries and note (the app's `pay_claims_failed`; web "It could not be saved."). */
     const val CLAIM = "This could not be saved. Try again."
+    /** Deleting one of them (web `PayeClaimsScreen`; the app's `pay_claims_delete_failed`). */
+    const val CLAIM_DELETE = "Could not delete it. Try again."
 
     /** Insurance & accreditations (iOS, web; the app's `compliance_not_saved`) and a firm's documents (`subdocs_not_saved`). */
     const val COMPLIANCE = "This document could not be saved. Try again."
     /** Web `InsuranceAccreditationsPanel`. */
     const val COMPLIANCE_REMOVE = "The document could not be removed. Try again."
+
+    /** Add user, and giving somebody added by name the app (iOS `UserStore+Ghosts`). */
+    const val ADD_PERSON = "Couldn't add this person. Try again."
+    const val APP_ACCESS = "Couldn't give app access. Try again."
+
+    /** Job types: said where no title says it (the titles are the app's `job_types_not_added`, `job_types_not_deleted`). */
+    const val JOB_TYPE_ADD = "Could not add job type. Try again."
+    const val JOB_TYPE_DELETE = "Could not delete job type. Try again."
+
+    /** "Save mobile to this contact" (iOS `MaterialsWhatsAppSheet`). */
+    const val CONTACT_MOBILE = "Could not save the mobile number. Try again."
 
     /** "Unlock order" on a job's variation tracker (the app's `variation_tracker_not_unlocked`). */
     const val TRACKER_UNLOCK = "The order was not unlocked. Try again."

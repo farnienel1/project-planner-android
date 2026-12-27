@@ -268,7 +268,7 @@ class OvertimeActions(
                 is TransactionResult.Failed -> when (engine.offlineDeleteRefusalDecision(read.code)) {
                     null -> return OvertimeWriteResult.RulesUnavailable
                     OfflineRefusalDecision.REFUSE_PERMISSION -> unreadable += bookingId
-                    else -> return OvertimeWriteResult.Failed(read.message, read.code)
+                    else -> return OvertimeWriteResult.Failed(engine.failureWords(NotSaved.CLAIM, read), read.code)
                 }
             }
         }

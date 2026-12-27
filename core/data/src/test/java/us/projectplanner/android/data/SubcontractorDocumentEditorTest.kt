@@ -355,6 +355,13 @@ class SubcontractorDocumentEditorTest {
         assertTrue(gone.store.deletes.isEmpty())
     }
 
+    @Test
+    fun aRefusedRemovalSaysTheDocumentWasNotRemovedAndWhy() = runTest {
+        val r = rig().apply { sink.transactionErrors.addLast(Refusal("permission-denied")) }
+        assertEquals(DocumentOutcome.Failed("The document could not be removed. The server refused it."), r.editor.remove(session, "s1", "rams", document))
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
     /** Two uploads that start in one millisecond: two files, two entries, never the one in the other's place. */
     @Test
     fun twoDocumentsOfOneMillisecondAreTwoFiles() = runTest {

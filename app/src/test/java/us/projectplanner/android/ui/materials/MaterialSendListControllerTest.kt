@@ -36,6 +36,7 @@ import us.projectplanner.android.data.WholesalerEditing
 import us.projectplanner.android.data.WholesalerInput
 import us.projectplanner.android.data.WholesalerOpened
 import us.projectplanner.android.data.WholesalerSave
+import us.projectplanner.android.data.write.ServerReason
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -91,6 +92,11 @@ class MaterialSendListControllerTest {
         }
     }
 
+    /** `failureMessage` (1.200.0 §36); the real one is `FailureReasonRulesTest`'s. */
+    private val refusedCalls = Json.parseToJsonElement(
+        """[{"function":"failureMessage","args":["Could not save the mobile number. Try again.","The server refused it."],"answer":"Could not save the mobile number. The server refused it."}]""",
+    ).jsonArray.map { it.jsonObject }
+
     /**
      * The required delivery editor's answers (`material-delivery-canned.json`, the packed rulebook 1.132.0 run with node):
      * the list's default read back, then a day and a time picked.
@@ -109,7 +115,7 @@ class MaterialSendListControllerTest {
     private val oneOffCalls = Json.parseToJsonElement(javaClass.getResource("/material-one-off-canned.json")!!.readText())
         .jsonObject["calls"]!!.jsonArray.map { it.jsonObject }
 
-    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + deliveryCalls + reviewCalls + oneOffCalls, silent)
+    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + deliveryCalls + reviewCalls + oneOffCalls + refusedCalls, silent)
 
     private fun TestScope.controller(engine: RulebookEngine = engine()) = MaterialSendListController(engine, this, sender).also { it.listReady(list) }
 
@@ -537,6 +543,21 @@ class MaterialSendListControllerTest {
 
     private fun TestScope.whatsAppController(wholesalers: FakeWholesalers) =
         MaterialSendListController(engine(), this, sender, FakeEmail(), session, wholesalers).also { it.listReady(list) }
+
+    /** The hint has no title: what was not saved comes before the server's reason. */
+    @Test fun aMobileTheServerRefusesSaysWhatWasNotSavedAndWhy() = runTest {
+        for ((reason, said) in listOf("The server refused it." to "Could not save the mobile number. The server refused it.", null to "Could not save the mobile number. Try again.")) {
+            val c = whatsAppController(FakeWholesalers(true, WholesalerSave.Failed(reason ?: "Please try again.", ServerReason(reason))))
+            c.toggleContact("c2")
+            c.beginWhatsApp(list)
+            advanceUntilIdle()
+            c.setPhone("07700 900456")
+            advanceUntilIdle()
+            c.saveMobile()
+            advanceUntilIdle()
+            assertEquals(WhatsAppHint.Reason(said), c.whatsApp.value!!.hint)
+        }
+    }
 
     @Test fun aTypedMobileIsSavedToTheContact() = runTest {
         val wholesalers = FakeWholesalers(true, WholesalerSave.Failed("Missing or insufficient permissions."), WholesalerSave.Saved)

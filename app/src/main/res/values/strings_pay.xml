@@ -181,6 +181,7 @@
     <!-- ClaimEvidenceLinks and PayeClaimDetailSheet: the evidence that is a copy of a personal site audit. -->
     <string name="pay_claims_audit_copy_name">%1$s (personal site audit copy)</string>
     <string name="pay_claims_failed">This could not be saved. Try again.</string>
+    <string name="pay_claims_delete_failed">Could not delete it. Try again.</string>
     <string name="pay_claims_close">Close</string>
     <string name="pay_claims_cancel">Cancel</string>
     <string name="pay_claims_keep_it">Keep it</string>

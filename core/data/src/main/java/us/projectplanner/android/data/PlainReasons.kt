@@ -66,6 +66,10 @@ internal suspend fun RulebookEngine.failureSentence(sentence: String, reason: St
 internal suspend fun RulebookEngine.failureWords(sentence: String, failed: FailedWrite): String =
     failed.server?.let { failureSentence(sentence, it.text) } ?: failed.message
 
+/** The same of a wholesaler not saved, on a page with no title that says so. */
+suspend fun RulebookEngine.failureWords(sentence: String, failed: WholesalerSave.Failed): String =
+    failed.server?.let { failureSentence(sentence, it.text) } ?: failed.message
+
 /** A write that threw before it was sent, as the writer gives a refused one. */
 internal suspend fun RulebookEngine.writeThrew(error: Exception): WriteResult.Failed {
     val reason = failureReason(error)

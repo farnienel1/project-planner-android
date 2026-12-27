@@ -498,6 +498,20 @@ class OvertimeWorkTest {
         assertTrue((notice["message"] as String).contains("Lee Jones"))
     }
 
+    /** A booking that could not be read stops the Return: what was not saved, then why. */
+    @Test fun aReturnWhoseFirstReadFailsSaysItWasNotSavedAndWhy() = runTest {
+        val given = listOf("serverErrorReason", "failureMessage").associateWith { cannedWriteRules.getValue(it) } + ("offlineDeleteRefusalDecision" to { _: JsonArray -> JsonPrimitive("retry") })
+        val w = world("lee", OvertimeCanned.engine(given = given))
+        val writes = actions(w)
+        stored(writes)
+        writes.sink.transactionErrors += Refusal("unavailable")
+        assertEquals(
+            OvertimeWriteResult.Failed("This could not be saved. Check your connection and try again.", "unavailable"),
+            writes.actions.returnRequest(page(w, "sam", listOf(r1)), "r1", JsonObject(emptyMap())),
+        )
+        assertTrue(writes.sink.committedUpdates.isEmpty())
+    }
+
     @Test fun aBookingTheDeciderCannotReadIsLeftOutAndNamed() = runTest {
         val w = world("lee")
         val p = page(w, "sam", listOf(r1))

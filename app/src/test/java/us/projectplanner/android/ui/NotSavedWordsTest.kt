@@ -13,10 +13,12 @@ class NotSavedWordsTest {
 
     @Test fun theyAreThePagesOwn() {
         val pages = mapOf(
-            "pay_claims_failed" to NotSaved.CLAIM, "compliance_not_saved" to NotSaved.COMPLIANCE, "subdocs_not_saved" to NotSaved.COMPLIANCE,
+            "pay_claims_failed" to NotSaved.CLAIM, "pay_claims_delete_failed" to NotSaved.CLAIM_DELETE, "compliance_not_saved" to NotSaved.COMPLIANCE, "subdocs_not_saved" to NotSaved.COMPLIANCE,
             "variation_tracker_not_unlocked" to NotSaved.TRACKER_UNLOCK, "hs_change_not_saved" to NotSaved.LEAVE_CHANGE,
         )
         for ((name, words) in pages) assertEquals(name, strings[name], words)
+        // The titles job types have in their dialogs.
+        for ((name, words) in mapOf("job_types_not_added" to NotSaved.JOB_TYPE_ADD, "job_types_not_deleted" to NotSaved.JOB_TYPE_DELETE)) assertEquals(name, "${strings[name]}. Try again.", words)
         // These end in more than "Try again.", which `failureMessage` would leave standing before the reason.
         for ((name, words) in mapOf("personal_audit_failed" to NotSaved.AUDIT, "own_correct_failed" to NotSaved.CORRECTION, "person_leave_book_failed" to NotSaved.LEAVE_BOOK)) {
             assertEquals(name, strings[name]!!.substringBefore(". ").removeSuffix("."), words.substringBefore(". "))

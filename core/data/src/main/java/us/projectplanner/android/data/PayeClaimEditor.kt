@@ -327,15 +327,15 @@ class PayeClaimEditor(
         gateOutcome(PayeClaimActions.SAVE)?.let { return it }
         val itemUserId = item.text("userId").orEmpty()
         val allowed = engine.canWritePayeClaim(session.uid, itemUserId) ?: return ClaimOutcome.RulesUnavailable
-        if (!allowed) return ClaimOutcome.Failed(null)
+        if (!allowed) return ClaimOutcome.Failed(NotSaved.CLAIM_DELETE)
         val collection = collection(kind) ?: return ClaimOutcome.RulesUnavailable
-        val id = item.text("id") ?: return ClaimOutcome.Failed(null)
+        val id = item.text("id") ?: return ClaimOutcome.Failed(NotSaved.CLAIM_DELETE)
         val path = "organizations/${session.organizationId}/$collection/$id"
         when (val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { delete(path) }) {
             is TransactionResult.Committed -> Unit
             TransactionResult.RulesUnavailable -> return ClaimOutcome.RulesUnavailable
-            TransactionResult.NotAllowed -> return ClaimOutcome.Failed(null)
-            is TransactionResult.Failed -> return ClaimOutcome.Failed(engine.failureWords(NotSaved.CLAIM, result))
+            TransactionResult.NotAllowed -> return ClaimOutcome.Failed(NotSaved.CLAIM_DELETE)
+            is TransactionResult.Failed -> return ClaimOutcome.Failed(engine.failureWords(NotSaved.CLAIM_DELETE, result))
         }
         files.discard(session, (item["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty())
         return ClaimOutcome.Saved

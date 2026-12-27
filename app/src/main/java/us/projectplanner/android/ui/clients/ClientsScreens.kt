@@ -656,7 +656,7 @@ internal fun AddJobTypeContent(ui: JobTypesEditUi, onType: (String) -> Unit = {}
                     colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = PPInk.Line),
                     modifier = Modifier.fillMaxWidth().spokenField(stringResource(R.string.job_type_name), ui.adding.orEmpty()).testTag("$tag.name"),
                 )
-                ui.addProblem?.let { Text(problemText(it), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$tag.error")) }
+                ui.addProblem?.let { Text((it as? JobTypeProblem.Message)?.said ?: problemText(it), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$tag.error")) }
                 ui.blocked?.let { OfflineNote(it, "$tag.offline") }
             }
         }

@@ -221,7 +221,7 @@ class SubcontractorDocumentEditor(
     /** Remove: unlinks [document]; its file is deleted only when `fileDeletePermission` allows it. */
     suspend fun remove(session: Session, firmId: String, kind: String, document: SubcontractorDocument): DocumentOutcome {
         gateOutcome()?.let { return it }
-        val result = listTransaction(session, firmId) { stored ->
+        val result = listTransaction(session, firmId, NotSaved.COMPLIANCE_REMOVE) { stored ->
             engine.subcontractorDocumentRemoveWriteFields(stored, kind, firmId, document.id)
         }
         if (result !is ListResult.Done) return result.outcome()
@@ -238,7 +238,7 @@ class SubcontractorDocumentEditor(
         data class Done(val answer: SubcontractorDocumentAnswer) : ListResult
         data object Gone : ListResult
         data object RulesUnavailable : ListResult
-        data object NotAllowed : ListResult
+        data class NotAllowed(val message: String) : ListResult
         data class Failed(val message: String) : ListResult
     }
 
@@ -246,7 +246,7 @@ class SubcontractorDocumentEditor(
         is ListResult.Done -> DocumentOutcome.Saved
         ListResult.Gone -> engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE")?.let { DocumentOutcome.Refused(it) } ?: DocumentOutcome.RulesUnavailable
         ListResult.RulesUnavailable -> DocumentOutcome.RulesUnavailable
-        ListResult.NotAllowed -> DocumentOutcome.Failed(null)
+        is ListResult.NotAllowed -> DocumentOutcome.Failed(message)
         is ListResult.Failed -> DocumentOutcome.Failed(message)
     }
 
@@ -255,8 +255,11 @@ class SubcontractorDocumentEditor(
     /**
      * One transaction: read the stored firm, ask [plan] for the list write, write it (one field path) with write
      * metadata and `updatedAt` as server time. A firm deleted elsewhere is never re-created ([ListResult.Gone]).
+     * [sentence]: what the page says before the server's reason.
      */
-    private suspend fun listTransaction(session: Session, firmId: String, plan: suspend (JsonObject) -> SubcontractorDocumentAnswer?): ListResult {
+    private suspend fun listTransaction(
+        session: Session, firmId: String, sentence: String = NotSaved.COMPLIANCE, plan: suspend (JsonObject) -> SubcontractorDocumentAnswer?,
+    ): ListResult {
         val path = firmPath(session, firmId)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(path) ?: return@transaction null
@@ -267,8 +270,8 @@ class SubcontractorDocumentEditor(
         return when (result) {
             is TransactionResult.Committed -> result.value?.let { ListResult.Done(it) } ?: ListResult.Gone
             TransactionResult.RulesUnavailable -> ListResult.RulesUnavailable
-            TransactionResult.NotAllowed -> ListResult.NotAllowed
-            is TransactionResult.Failed -> ListResult.Failed(engine.failureWords(NotSaved.COMPLIANCE, result))
+            TransactionResult.NotAllowed -> ListResult.NotAllowed(sentence)
+            is TransactionResult.Failed -> ListResult.Failed(engine.failureWords(sentence, result))
         }
     }
 

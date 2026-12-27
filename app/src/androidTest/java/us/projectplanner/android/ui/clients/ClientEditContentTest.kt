@@ -344,6 +344,8 @@ class ClientEditContentTest {
         rule.onNodeWithTag("addJobType.error").assertTextEquals("This job type already exists")
         rule.runOnIdle { ui = ui.copy(addProblem = JobTypeProblem.Message("Job type name cannot be empty")) }
         rule.onNodeWithTag("addJobType.error").assertTextEquals("Job type name cannot be empty")
+        rule.runOnIdle { ui = ui.copy(addProblem = JobTypeProblem.Message("The server refused it.", "Could not add job type. The server refused it.")) }
+        rule.onNodeWithTag("addJobType.error").assertTextEquals("Could not add job type. The server refused it.")
     }
 
     @Test fun theFormsUnderEachCondition() {

@@ -258,7 +258,7 @@ sealed interface FailedWrite {
 }
 
 /** Why the server refused, in the rulebook's words (`serverErrorReason`); [text] null: nothing a person can do. */
-class ServerReason(val text: String?)
+data class ServerReason(val text: String?)
 
 /**
  * The one place Android writes a shared document (parity checklist A80). The twin of iOS `FirestoreWriteAck.run` with
