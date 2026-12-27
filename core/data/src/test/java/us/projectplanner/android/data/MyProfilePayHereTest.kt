@@ -4,6 +4,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -76,14 +77,28 @@ class MyProfilePayHereTest {
         "bookingIdsForAccount" to { JsonArray(emptyList()) },
         "ownReadIdsForAccount" to { JsonArray(emptyList()) },
         "formerLoginReadIds" to { JsonArray(emptyList()) },
-        "personQualifications" to { JsonArray(emptyList()) },
+        "personQualifications" to { a -> JsonArray((a[0].jsonObject.getValue("rows") as JsonArray).flatMap { it.jsonObject["qualifications"] as? JsonArray ?: JsonArray(emptyList()) }) },
+        "parseOperativeDocument" to { a -> JsonObject(a[1].jsonObject + ("id" to a[0])) },
+        "parseUserEmailClaim" to { a -> a[0].jsonObject.getValue("userId") },
+        "rosterPeople" to { a -> figuresObj("people" to a[0]) },
+        // As the rule for these entries: the one on an email the company gave the person.
+        "operativeRowsForPerson" to { a ->
+            val input = a[0].jsonObject
+            JsonArray((input.getValue("operatives") as JsonArray).filter { (input["emailClaims"] as? JsonObject)?.get(it.jsonObject.getValue("email").jsonPrimitive.content) == input.getValue("person").jsonObject["id"] })
+        },
         "safeExternalUrl" to { JsonNull },
     )
 
     /** The pay profiles here by id: under the login they have now ([own]) and an older one. */
-    private inner class Store(val me: JsonObject, val own: MutableStateFlow<PlannedRows>, val older: PlannedRows) : PlannedListener {
+    private inner class Store(
+        val me: JsonObject, val own: MutableStateFlow<PlannedRows>, val older: PlannedRows, val lists: Map<String, MutableStateFlow<PlannedRows>>,
+    ) : PlannedListener {
         val asked = mutableListOf<String>()
-        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = flowOf(none)
+
+        /** The company's lists that were listened to. */
+        val heard = mutableListOf<String>()
+        override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
+            queries.singleOrNull()?.collection.let { name -> (lists[name] ?: flowOf(none)).onStart { heard += name.orEmpty() } }
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("ollie", me)), false, 0))
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = flowOf(PlannedRows(listOf(StoredDocument("org-1", JsonObject(emptyMap()))), false, 0))
         override fun listenDocument(path: String): Flow<PlannedRows> {
@@ -109,15 +124,16 @@ class MyProfilePayHereTest {
 
     private inner class Page(
         scope: TestScope, first: PlannedRows, privatePay: Boolean = false, me: JsonObject = account, older: PlannedRows = none, without: String = "",
+        level: String = "operative", lists: Map<String, MutableStateFlow<PlannedRows>> = emptyMap(), more: Map<String, (JsonArray) -> JsonElement> = emptyMap(),
     ) {
         val answer = MutableStateFlow(first)
-        val store = Store(me, answer, older)
+        val store = Store(me, answer, older, lists)
         var state: AccountLoad<MyProfile>? = null
         val shown get() = (state as AccountLoad.Ready).value.pay()
 
         init {
-            val engine = CannedEngine(rules - without)
-            val session = Session("ollie", "ollie@x.test", "org-1", "Acme", "Europe/London", "operative", me, me)
+            val engine = CannedEngine(rules + more - without)
+            val session = Session("ollie", "ollie@x.test", "org-1", "Acme", "Europe/London", level, me, me)
             val config = MutableStateFlow<JsonObject?>(figuresObj("privatePay" to privatePay))
             val now = { 1_796_720_400_000L + scope.testScheduler.currentTime }
             val org = OrganizationData(engine, store, session, config, flowOf(emptyList()), scope.backgroundScope, nowMs = now)
@@ -177,6 +193,33 @@ class MyProfilePayHereTest {
         )
         for (gone in pay) assertEquals(gone, AccountLoad.RulesUnavailable, Page(this, none, without = gone).state)
         assertEquals(AccountLoad.RulesUnavailable, Page(this, failed, without = "PAY_NOT_READ_MESSAGE").state)
+    }
+
+    /**
+     * 1.199.0 (§11): a visiting manager's own entry is on the email this company gave them. My Profile lists its qualifications, as
+     * My Qualifications does; the page does not wait for the claims. An entry found by a booking id is still found.
+     */
+    @Test fun myProfileListsTheEntryOnTheEmailUsedHere() = page {
+        fun entry(id: String, email: String, name: String) = StoredDocument(id, figuresObj("email" to email, "qualifications" to JsonArray(listOf(figuresObj("id" to name, "name" to name)))))
+        val claims = PlannedRows(listOf(StoredDocument("ollie@here.test", figuresObj("userId" to "ollie"))), fromCache = false, failedSources = 0)
+        fun lists() = mapOf(
+            "operatives" to MutableStateFlow(PlannedRows(listOf(entry("op1", "ollie@here.test", "CSCS"), entry("op2", "kim@here.test", "IPAF"), entry("op3", "old@x.test", "First aid")), fromCache = false, failedSources = 0)),
+            "userEmails" to MutableStateFlow(PlannedRows(emptyList(), fromCache = true, failedSources = 0)),
+        )
+        fun Page.names() = (state as AccountLoad.Ready).value.qualifications
+        val byBookings: Map<String, (JsonArray) -> JsonElement> = mapOf("bookingIdsForAccount" to { JsonArray(listOf(JsonPrimitive("op3"))) })
+        val open = Page(this, paidHere, level = "manager", lists = lists(), more = byBookings)
+        assertEquals("the page does not wait", listOf("First aid"), open.names())
+        open.store.lists.getValue("userEmails").value = claims
+        assertEquals(listOf("CSCS", "First aid"), open.names())
+        // The rulebook cannot say whose the claims are: not "None".
+        val mute = Page(this, paidHere, level = "manager", lists = lists(), without = "parseUserEmailClaim")
+        mute.store.lists.getValue("userEmails").value = claims
+        assertEquals(AccountLoad.RulesUnavailable, mute.state)
+        // An operative's page asks for no claims and is as it was.
+        val operative = Page(this, paidHere, lists = lists(), more = byBookings)
+        operative.store.lists.getValue("userEmails").value = claims
+        assertEquals(listOf("First aid"), operative.names())
     }
 
     private companion object {

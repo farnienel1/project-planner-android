@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
@@ -138,13 +139,28 @@ class CompanyClaimsTest {
         assertEquals("nor asked about", emptyList<JsonElement>(), duplicatesAsked)
     }
 
-    /** The claims could not be read: the answer is the one from before, and nobody waits for ever. */
-    @Test fun claimsThatCannotBeReadLeaveTheAnswerFromBefore() = runTest {
-        val listener = Listener(MutableStateFlow(failed))
-        val listed = page(listener).last() as MyQualifications.Listed
-        assertEquals("a new entry, as before 1.199.0", "vi", listed.operativeId)
-        assertEquals("vi", listed.newRowFor?.text("id"))
-        assertEquals("said as not read", listOf<JsonElement>(JsonNull), duplicatesAsked)
+    /** The claims could not be read and are tried again: no new entry in that gap. It comes, or the entry opens, once they are read. */
+    @Test fun aReadThatFailedOffersNoNewEntry() = runTest {
+        for ((read, opens) in listOf(hers to "op1", server(claim("ann@here.test", "ann")) to "vi")) {
+            val listener = Listener(MutableStateFlow(failed))
+            val seen = page(listener)
+            assertEquals(listOf<MyQualifications>(MyQualifications.NotLinked("Still loading.", loading = true)), seen)
+            listener.claims.value = read
+            runCurrent()
+            assertEquals(opens, (seen.last() as MyQualifications.Listed).operativeId)
+        }
+    }
+
+    /** The rulebook cannot say whose the claims are: the profile says so, never that there are no qualifications. */
+    @Test fun noAnswerOnTheClaimsIsNotNoQualifications() = runTest {
+        val mute = CannedEngine(engine.answers - "parseUserEmailClaim")
+        val listener = Listener(MutableStateFlow(hers))
+        val org = OrganizationData(mute, listener, session(), flowOf(null), flowOf(emptyList()), backgroundScope)
+        val people = PeopleData(mute, org, listener, session(), flowOf(PlatformConfigSnapshot(null, fromCache = false, failed = false)), backgroundScope)
+        val shown = mutableListOf<PersonState>()
+        backgroundScope.launch { people.person("vi").collect { shown += it } }
+        runCurrent()
+        assertNull((shown.last() as PersonState.Ready).qualifications)
     }
 
     /** The check before a new entry is given the claims too. */

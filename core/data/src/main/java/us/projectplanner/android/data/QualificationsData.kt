@@ -240,7 +240,7 @@ internal suspend fun RulebookEngine.qualificationsOf(
         ))
         if (claims == CompanyClaims.RulesUnavailable) return null
         // Never a second row for somebody who is on the list under another email or an old login: that needs the accounts too, and
-        // the company's email claims while they are on their way (1.199.0). Claims that cannot be read keep nobody waiting.
+        // the company's email claims (1.199.0).
         if (!storedUsers.serverAnswered || storedUsers.failedSources > 0 || claims == CompanyClaims.Loading) return MyQualifications.NotLinked(textConstant("OPERATIVE_ROWS_NOT_LOADED_MESSAGE") ?: return null, loading = true)
         val duplicate = operativeRowDuplicateOf(context, rowId, email, claims.byEmail) ?: return null
         if (duplicate.value != null) return MyQualifications.NotLinked(textConstant("OPERATIVE_ROW_DUPLICATE_MESSAGE") ?: return null)
