@@ -125,9 +125,11 @@ fun HelpScreen(onBack: () -> Unit, glassBack: Boolean = false) {
 internal fun HelpContent(onBack: () -> Unit, glassBack: Boolean = false, onTopic: (HelpTopic) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     val titles = HelpTopic.entries.associateWith { stringResource(it.title) to stringResource(it.description) }
+    // A word taken from the keyboard's suggestions ends in a space (known issue #1911).
+    val wanted = search.trim()
     val shown = HelpTopic.entries.filter { topic ->
         val (title, description) = titles.getValue(topic)
-        search.isEmpty() || title.contains(search, ignoreCase = true) || description.contains(search, ignoreCase = true)
+        wanted.isEmpty() || title.contains(wanted, ignoreCase = true) || description.contains(wanted, ignoreCase = true)
     }
     val questions = stringArrayResource(R.array.help_faq_questions)
     val answers = stringArrayResource(R.array.help_faq_answers)
