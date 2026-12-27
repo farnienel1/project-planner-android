@@ -22,6 +22,7 @@ import us.projectplanner.android.data.BookingHoursAsked
 import us.projectplanner.android.data.BookingRemoval
 import us.projectplanner.android.data.BookingRemovalAsked
 import us.projectplanner.android.data.HoursTyped
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.ManagerAction
 import us.projectplanner.android.data.ManagerBookingEditor
 import us.projectplanner.android.data.ManagerLabourLine
