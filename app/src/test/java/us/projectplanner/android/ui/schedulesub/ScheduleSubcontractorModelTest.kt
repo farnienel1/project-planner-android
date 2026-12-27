@@ -596,7 +596,7 @@ class ScheduleSubcontractorModelTest {
             open = !closes
             server.complete(Unit)
             advanceUntilIdle()
-            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.", "Acme Roofing")) else emptyList(), refusals)
+            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.", "Acme Roofing, Mon 14 Dec")) else emptyList(), refusals)
             assertEquals("closed $closes", !closes, h.model.alert.value != null)
         }
     }

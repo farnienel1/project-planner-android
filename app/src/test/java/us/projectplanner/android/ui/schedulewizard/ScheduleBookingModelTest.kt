@@ -459,7 +459,7 @@ open class ScheduleBookingModelTest {
             saver.hold!!.complete(Unit)
             advanceUntilIdle()
             assertEquals(case, 1, saver.saved.size)
-            assertEquals(case, if (closes && outcome == refused) listOf<LateReason>(LateReason.Words("This booking could not be saved.", "Ann Ay")) else emptyList(), refusals)
+            assertEquals(case, if (closes && outcome == refused) listOf<LateReason>(LateReason.Words("This booking could not be saved.", "Ann Ay, Mon 14 Dec")) else emptyList(), refusals)
             assertEquals("$case: the page says it itself while it is open", !closes && outcome == refused, h.model.alert.value != null)
         }
     }
