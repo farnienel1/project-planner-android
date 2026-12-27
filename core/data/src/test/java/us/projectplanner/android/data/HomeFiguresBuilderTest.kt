@@ -316,7 +316,7 @@ class HomeFiguresBuilderTest {
         assertEquals(2, tasksInput!!["tasks"]!!.jsonArray.size)
         assertEquals(setOf("operativeId", "dayKey", "date", "status"), input["bookings"]!!.jsonArray[0].jsonObject.keys)
         assertEquals(setOf("userId", "date", "locationType"), input["managerSiteBookings"]!!.jsonArray[0].jsonObject.keys)
-        // With the stored account link, as the iPhone's rows: it may be all that ties a row to its person (#1830).
+        // The rows as Tasks gives them, the stored account link included (#1830).
         for (rows in listOf(input, tasksInput!!)) {
             assertEquals(listOf(obj("id" to "op1", "email" to "op@example.test", "linkedUserId" to "u-op", "isActive" to true)), rows["operatives"]!!.jsonArray.toList())
             assertEquals(listOf(obj("id" to "m1", "email" to "m@example.test", "linkedUserId" to null)), rows["managers"]!!.jsonArray.toList())
