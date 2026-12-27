@@ -1,6 +1,8 @@
 package us.projectplanner.android.data.offline
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -45,6 +47,32 @@ class OfflineSyncControlTest {
         sink.answerAtOnce = Result.failure(Refusal("unavailable"))
         store.enqueue(partialEntry(id = "a"))
         assertEquals(1, control.syncBeforeSignOut("u1"))
+    }
+
+    /**
+     * The signal is back and a pass began by itself; it still asks which companies are theirs, and sends nothing yet. Sync now
+     * said at once that both changes were still waiting; it waits for that pass, and only the other company's is left.
+     */
+    @Test fun syncBeforeSignOutWaitsForAPassStillAtItsChecks() = runTest {
+        val companies = CompletableDeferred<List<String>>()
+        val replayer = OutboxReplayer(
+            store, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope,
+            waiting = WaitingChanges(engine, { "o1" }, { companies.await() }, now = { 1L }),
+        )
+        val control = OfflineSyncControl(store, replayer, online, backgroundScope, finishSyncMillis = 5_000)
+        store.enqueue(partialEntry(id = "a"))
+        store.enqueue(partialEntry(id = "b", path = "users/b", organizationId = "o2"))
+        backgroundScope.launch { replayer.replay("u1") }
+        runCurrent()
+        assertTrue(replayer.passRunning.value)
+        assertFalse("nothing is being sent yet", replayer.syncing.value)
+        backgroundScope.launch {
+            delay(1_000)
+            companies.complete(listOf("o1", "o2"))
+        }
+        assertEquals(1, control.syncBeforeSignOut("u1"))
+        assertEquals(listOf("b"), control.entries.value.map { it.id })
+        assertEquals(1, sink.written.size)
     }
 
     @Test fun syncBeforeSignOutNeverWaitsLongerThanTheLimit() = runTest {

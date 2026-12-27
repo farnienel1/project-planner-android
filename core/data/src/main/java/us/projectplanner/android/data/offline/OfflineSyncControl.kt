@@ -153,7 +153,8 @@ class OfflineSyncControl(
 
     /**
      * "Sync now" before signing out: sends what is waiting, waiting at most [finishSyncMillis] (a slow send carries
-     * on in the background). Offline nothing is sent. Returns how many changes are still waiting.
+     * on in the background). Offline nothing is sent. Returns how many changes are still waiting. The wait is on the whole
+     * pass, as [refreshConnectionAndSync]'s: one that began by itself when the signal came back may still be at its checks.
      */
     suspend fun syncBeforeSignOut(userId: String?): Int {
         safely { store.load() }
@@ -161,16 +162,16 @@ class OfflineSyncControl(
             withTimeoutOrNull(finishSyncMillis) {
                 val audits = scope.launch { safely { others.sendAll() } }
                 scope.launch { safely { replayer.replay(userId) } }.join()
-                replayer.syncing.first { !it }
+                replayer.passRunning.first { !it }
                 audits.join()
             }
         }
         return store.entries.value.size + others.waiting.value
     }
 
-    /** "Sign out anyway": lets a pass that is sending now finish first, never waiting longer than the limit. */
+    /** "Sign out anyway": lets a pass that is running now finish first, never waiting longer than the limit. */
     suspend fun waitUntilIdle() {
-        withTimeoutOrNull(finishSyncMillis) { replayer.syncing.first { !it } }
+        withTimeoutOrNull(finishSyncMillis) { replayer.passRunning.first { !it } }
     }
 
     /**
