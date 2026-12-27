@@ -375,7 +375,8 @@ private fun LazyListScope.recipients(form: ToolboxIssueForm, page: ToolboxIssueP
 private fun PeopleGroupCard(group: ToolboxPeopleGroup, chosen: Set<String>, selectAll: String, clear: String, liveChip: String, actions: ToolboxIssueActions) {
     val all = group.people.all { it.userId in chosen }
     Column {
-        // "Select all" and "Live" end their rows as on the iPhone; they go under the words where one of them would be split.
+        // "Select all" and "Live" end their rows (the iPhone has "Select all in…" on a line of its own, and no "Live"); they go under
+        // the words where one of them would be split.
         BesideOrUnder(0.dp, Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), atEdge = true) {
             Text(group.trade, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.testTag("toolboxIssue.group.${group.trade}.title"))
             LinkButton(if (all) clear else selectAll, "toolboxIssue.group.${group.trade}") { actions.setPeople(group.people.map { it.userId }, on = !all) }

@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
@@ -160,10 +161,21 @@ class VariationTrackerContentTest {
         var saved = 0
         rule.setContent { VariationNumberBody(NumberChangeUi(tracker.rows[1], "VO-9"), tracker.labels, {}, {}, { saved++ }, canSave) }
         rule.onNodeWithTag("variationNumberChange.save").assertIsNotEnabled()
+        rule.onNodeWithTag("variationNumberChange.field").performClick().performImeAction()
+        assertEquals("the keyboard's Done", 0, saved)
         canSave = true
         rule.waitForIdle()
+        rule.onNodeWithTag("variationNumberChange.field").performImeAction()
+        assertEquals("the keyboard's Done", 1, saved)
         rule.onNodeWithTag("variationNumberChange.save").assertIsEnabled().performClick()
-        assertEquals(1, saved)
+        assertEquals(2, saved)
+    }
+
+    /** Row 1783: "Use it again" waits for the settings too. */
+    @Test fun useItAgainWaitsForTheTrackersSettings() {
+        rule.setContent { VariationReuseDialog("Use VO-009 again for this variation?", movable.labels, onUse = {}, onKeep = {}, canUse = false) }
+        rule.onNodeWithTag("variationNumberChange.useAgain").assertIsNotEnabled()
+        rule.onNodeWithTag("variationNumberChange.keep").assertIsEnabled()
     }
 
     @Test fun theTrackerShowsTheRulebooksOrderNumbersAndLock() {
