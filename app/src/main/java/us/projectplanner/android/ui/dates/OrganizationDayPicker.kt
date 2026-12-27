@@ -63,6 +63,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.IosLineLimitShrink
+import us.projectplanner.android.ui.components.DialogColours
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.spokenByItsRow
 
@@ -536,7 +537,7 @@ internal fun DayPickerDialogWindow(onDismiss: () -> Unit, content: @Composable (
  * phone's height less 24 dp above and below. The card's own size is its whole size ([dialogCardSize]: no margin
  * around it), so a tap beside it is outside the dialog's content. TalkBack announces it as a pane titled [paneTitle],
  * as Material's dialogs. [content] scrolls (large text on a small phone) and [buttons] stay under it, at the end,
- * wrapping when they don't fit on one line.
+ * wrapping when they don't fit on one line. Their words take a dialog's blue ([DialogColours]).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -552,12 +553,14 @@ internal fun DayPickerDialogCard(
         color = DatePickerDefaults.colors().containerColor,
         tonalElevation = DatePickerDefaults.TonalElevation,
     ) {
-        Column {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
-            FlowRow(
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            ) { buttons() }
+        DialogColours {
+            Column {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) { buttons() }
+            }
         }
     }
 }

@@ -366,20 +366,46 @@ class BookingEditorSlotsTest {
     }
 
     /**
-     * Review of #395: a stored Full day 07:10–18:00 shows as it is, its wheels on 07:15 (`bookingWheelTimes`). A tap on the 07 or
-     * the 15 already there moves nothing, so the booking keeps its times (before: the times went, 11.5 paid hours became 8).
+     * Review of #395: a tap on the time a named slot already shows moves nothing, so a stored Full day 07:10–18:00 keeps its
+     * times (before: they went, and 11.5 paid hours became 8). Its start wheel stands on 07:15 (`bookingWheelTimes`) and is not
+     * touched here: the stored 07:10 stays.
      */
     @Test fun aTapOnTheTimeANamedSlotAlreadyShowsWritesNothing() = runTest {
         for (chips in listOf(true, false)) {
             requests.clear()
             val c = editor("fullDayOdd", options = BookingEditOptions(showsSlotChips = chips, showsRate = false))
             assertEquals("FULL DAY" to ("07:10" to "18:00"), c.ui.value.selectedSlot to c.ui.value.times)
-            c.setStart(7 * 60 + 15)
             c.setEnd(18 * 60)
             advanceUntilIdle()
-            assertEquals("FULL DAY", c.ui.value.selectedSlot)
+            assertEquals("FULL DAY" to ("07:10" to "18:00"), c.ui.value.selectedSlot to c.ui.value.times)
             assertEquals("chips $chips", fields(), saved(c))
         }
+    }
+
+    /**
+     * Known issue #1707: 07:10 is on the page and its wheel stands on 07:15, so a tap on the 07 or the 15 there is a start of
+     * 07:15, not nothing. The same tapped twice, and through another time: on My Schedule (no chips) 07:15 could not be had at all.
+     */
+    @Test fun aTapOnTheQuarterATimeOffItStandsOnTakesThatQuarter() = runTest {
+        for (chips in listOf(true, false)) for (taps in listOf(listOf(15), listOf(15, 15), listOf(30, 15))) {
+            requests.clear()
+            val c = editor("fullDayOdd", options = BookingEditOptions(showsSlotChips = chips, showsRate = false))
+            assertEquals(7 * 60 + 15, c.ui.value.startMinutes)
+            taps.forEach { c.setStart(7 * 60 + it) }
+            advanceUntilIdle()
+            assertEquals("chips $chips, $taps", "CUSTOM" to ("07:15" to "18:00"), c.ui.value.selectedSlot to c.ui.value.times)
+            assertEquals("chips $chips, $taps", hours("CUSTOM_HOURS", "07:15", "18:00"), saved(c))
+        }
+    }
+
+    /** 07:15 typed that way counts as any time typed: back on the stored slot its stored times go (RULEBOOK §4.3), as with another time. */
+    @Test fun aQuarterTakenThatWayStillCountsBackOnTheStoredSlot() = runTest {
+        val c = editor("fullDayOdd")
+        c.setStart(7 * 60 + 15)
+        c.selectSlot("FULL DAY")
+        advanceUntilIdle()
+        assertEquals("FULL DAY" to ("07:30" to "16:00"), c.ui.value.selectedSlot to c.ui.value.times)
+        assertEquals(hours("FULL DAY", null, null), saved(c))
     }
 
     /** A company day from 07:20: Full day shows it, and its start stays 07:20 when only the finish is moved (before: the wheel's 07:15). */

@@ -204,9 +204,7 @@ class BookingEditorController(
         val keepEnd: String?,
         /** `midnightFinish` (1.166.0): the finish given is 24:00, so the finish wheel offers it. */
         val midnight: Boolean,
-    ) {
-        val minutes: Pair<Int, Int> get() = start to end
-    }
+    )
 
     /** What does not change while the editor is open. */
     private data class Fixed(
@@ -760,23 +758,26 @@ class BookingEditorController(
      * The start wheel moved. Any time is kept: whether a finish is after the start is the rulebook's question at Save
      * (`customHoursBookingFields`, 1.125.0 P196), so the iPhone's Swift guard (`applyStartChange`) is not copied.
      */
-    fun setStart(minutes: Int) = inputs.update { if (it.showsNamed(it.start, minutes)) it else synced(it.copy(start = minutes, startExact = null)) }
+    fun setStart(minutes: Int) = inputs.update { if (it.showsNamed(it.startTime, minutes)) it else synced(it.copy(start = minutes, startExact = null)) }
 
     /** The end wheel moved; as [setStart] (iOS `applyEndChange`'s guard is not copied). */
-    fun setEnd(minutes: Int) = inputs.update { if (it.showsNamed(it.end, minutes)) it else synced(it.copy(end = minutes, endExact = null)) }
+    fun setEnd(minutes: Int) = inputs.update { if (it.showsNamed(it.endTime, minutes)) it else synced(it.copy(end = minutes, endExact = null)) }
 
-    /** A tap on the time a named slot already shows: nothing moved, so the slot and its stored time stay. */
-    private fun Inputs.showsNamed(now: Int, tapped: Int) = slot != CUSTOM && now == tapped
+    /**
+     * A tap on the time a named slot already shows: nothing moved, so the slot and its stored time stay. A stored 07:20 shows as
+     * 07:20 with its wheel on 07:15, so a tap there is another time, 07:15 (before, it did nothing: known issue #1707).
+     */
+    private fun Inputs.showsNamed(shown: String, tapped: Int) = slot != CUSTOM && shown == clock(tapped)
 
     /**
      * iOS `syncSlotWithTimes`: a wheel moved on a named slot makes it custom hours. With no chip row
-     * nothing on screen names the slot, so wheels moved back to where a named slot opened are that slot again, untouched:
+     * nothing on screen names the slot, so wheels moved back to the times a named slot opened on are that slot again, untouched:
      * nobody changed the hours (RULEBOOK §4.3, 1.160.0). With the row, the Custom chip stays picked, as on the iPhone.
-     * "Back where it opened" is asked of the wheels: they cannot stand on a time off the quarter hour.
+     * "Back where it opened" is asked of the times shown: a wheel cannot go back to 07:20, only to 07:15, which is another start.
      */
     private fun synced(i: Inputs): Inputs {
         val f = ready() ?: return i
-        val opened = i.start to i.end == f.openWheels.minutes
+        val opened = i.startTime == f.opened.start && i.endTime == f.opened.end
         val moved = i.copy(slot = CUSTOM, typed = (i.startTime to i.endTime).takeUnless { opened })
         val back = !options.showsSlotChips && f.opened.slot != CUSTOM && opened
         return if (back) moved.copy(slot = f.opened.slot, startExact = f.openWheels.keepStart, endExact = f.openWheels.keepEnd) else moved
