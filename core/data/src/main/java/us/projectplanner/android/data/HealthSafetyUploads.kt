@@ -283,7 +283,7 @@ class HealthSafetyUploads(
             is TransactionResult.Failed ->
                 if (result.code in REFUSED) notSaved(
                     session, uploaded, ms,
-                    healthSafetyPageFull(engine, result.code, result.message)?.let(HsUploadOutcome::Refused) ?: HsUploadOutcome.Failed(result.message),
+                    healthSafetyPageFull(engine, result.code, result.serverWords)?.let(HsUploadOutcome::Refused) ?: HsUploadOutcome.Failed(result.message),
                 )
                 else when (storedRow(path, document, sent?.url)) {
                     StoredRow.There -> HsUploadOutcome.Saved

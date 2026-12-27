@@ -439,7 +439,7 @@ class ManagerBookingEditor(
         if (fields == null || live == null) fields == null && live == null
         else live.text("updatedBy") == uid && fields.set.all { (key, value) -> live[key] == value } && fields.remove.none(live::containsKey)
 
-    /** What a failure is told as: refused by the security rules, gone, no signal, or Firestore's own words. */
+    /** What a failure is told as: refused by the security rules, gone, no signal, or why in plain words. */
     private suspend fun failed(failure: TransactionResult.Failed): ManagerSaveOutcome? = when (failure.code) {
         "permission-denied" -> refused("TIMESHEET_REVIEW_BOOKING_REFUSED_MESSAGE")
         "not-found" -> refused(MISSING)

@@ -105,7 +105,7 @@ sealed interface ManagerSaveOutcome {
     /** Another of this reviewer's saves is under way: this press did nothing. */
     data object Busy : ManagerSaveOutcome
 
-    /** The server refused it or it could not be sent; [message] is Firestore's. Nothing written. */
+    /** The server refused it or it could not be sent; [message] is why in plain words. Nothing written. */
     data class Failed(val message: String) : ManagerSaveOutcome
 
     /** It was sent and no answer came back: it may or may not be saved. */

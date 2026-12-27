@@ -37,6 +37,26 @@ internal class CannedEngine(val answers: Map<String, (JsonArray) -> JsonElement>
     }
 }
 
+/** `serverErrorReason` and `failureMessage` (rulebook 1.200.0 §36) for the codes and sentences these tests use. The real ones: core/rulebook FailureReasonRulesTest. */
+internal val cannedReasons: Map<String, (JsonArray) -> JsonElement> = mapOf(
+    "serverErrorReason" to { a ->
+        JsonPrimitive(
+            when ((a[0] as? JsonPrimitive)?.takeIf { it.isString }?.content) {
+                "permission-denied", "storage/unauthorized" -> "The server refused it."
+                "unavailable", "deadline-exceeded", "network-request-failed", "storage/retry-limit-exceeded" -> "Check your connection and try again."
+                "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL" -> "The password is not right."
+                "too-many-requests" -> "Too many tries. Wait a few minutes, then try again."
+                "ERROR_USER_DISABLED" -> "This login is switched off."
+                else -> null
+            },
+        )
+    },
+    "failureMessage" to { a ->
+        val (sentence, reason) = a.map { (it as JsonPrimitive).content }
+        JsonPrimitive("${sentence.removeSuffix(" Try again.")} $reason")
+    },
+)
+
 /** The words of an upload that stands still (`TASK_COPY.errors.uploadStalled`, filled in by `taskCopyText`), as rulebook 1.188.0 has them. */
 internal val cannedUploadStalled: Map<String, (JsonArray) -> JsonElement> = mapOf(
     "TASK_COPY" to { _ -> JsonObject(mapOf("errors" to JsonObject(mapOf("uploadStalled" to JsonPrimitive("{name} stopped uploading. Check your connection and retry."))))) },

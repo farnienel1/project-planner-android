@@ -138,7 +138,7 @@ sealed interface VariationSave {
     /** "Couldn't load the rules — try again". Nothing written. */
     data object RulesUnavailable : VariationSave
 
-    /** The server refused it or it could not be sent; Firestore's words. Nothing written. */
+    /** The server refused it or it could not be sent; [message] is why in plain words. Nothing written. */
     data class Failed(val message: String) : VariationSave
 }
 

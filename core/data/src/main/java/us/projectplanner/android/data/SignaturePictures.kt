@@ -36,9 +36,9 @@ class SignaturePictures(private val reader: DocumentReader, private val organiza
 /**
  * `HEALTH_SAFETY_PAGE_FULL_MESSAGE` when a save of a job's Health & Safety document was refused because it would be over
  * Firestore's limit (RULEBOOK §1): it is shown alone, never Firestore's words. The code alone does not say it, as a field
- * Firestore cannot store has the same one, so its message has to name the bytes. Null for any other refusal.
+ * Firestore cannot store has the same one, so its own words ([serverWords]) have to name the bytes. Null for any other refusal.
  */
-internal suspend fun healthSafetyPageFull(engine: RulebookEngine, code: String?, message: String?): String? =
-    if (code == "invalid-argument" && message != null && BYTES.containsMatchIn(message)) engine.healthSafetyPageFullMessage() else null
+internal suspend fun healthSafetyPageFull(engine: RulebookEngine, code: String?, serverWords: String?): String? =
+    if (code == "invalid-argument" && serverWords != null && BYTES.containsMatchIn(serverWords)) engine.healthSafetyPageFullMessage() else null
 
 private val BYTES = Regex("\\bbytes\\b")

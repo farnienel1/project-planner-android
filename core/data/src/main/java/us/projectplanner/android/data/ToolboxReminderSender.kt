@@ -133,7 +133,7 @@ class ToolboxReminderSender(
                 TransactionResult.NotAllowed -> ToolboxRemindOutcome.Failed("")
                 is TransactionResult.Failed ->
                     if (result.code == UNAVAILABLE) engine.offlineOnlineOnlyMessage()?.let(ToolboxRemindOutcome::Offline) ?: ToolboxRemindOutcome.RulesUnavailable
-                    else healthSafetyPageFull(engine, result.code, result.message)?.let(ToolboxRemindOutcome::PageFull) ?: ToolboxRemindOutcome.Failed(result.message)
+                    else healthSafetyPageFull(engine, result.code, result.serverWords)?.let(ToolboxRemindOutcome::PageFull) ?: ToolboxRemindOutcome.Failed(result.message)
             }
         } catch (e: CancellationException) {
             throw e

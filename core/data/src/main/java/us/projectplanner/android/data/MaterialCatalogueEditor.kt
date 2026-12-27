@@ -100,7 +100,7 @@ sealed interface CatalogueSave {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : CatalogueSave
 
-    /** The server refused it or it could not be sent; [message] is Firestore's or the rulebook's (deleted elsewhere). */
+    /** The server refused it or it could not be sent; [message] is in the rulebook's words (deleted elsewhere). */
     data class Failed(val message: String) : CatalogueSave
 
     /**
@@ -237,7 +237,7 @@ class MaterialCatalogueEditor(
                 val message = engine.textConstant(MISSING_MESSAGE) ?: return CatalogueSave.RulesUnavailable
                 return CatalogueSave.Failed(message)
             }
-            is DocumentRead.Failed -> return CatalogueSave.Failed(read.error.localizedMessage?.ifBlank { null } ?: RETRY_MESSAGE)
+            is DocumentRead.Failed -> return CatalogueSave.Failed(engine.failureReasonOrRetry(read.error))
         }
         val asOpened = engine.materialCatalogueItemFields(opened.json(id, creator = null)) ?: return CatalogueSave.RulesUnavailable
         val fields = engine.materialCatalogueItemFields(input.json(id, creator = null)) ?: return CatalogueSave.RulesUnavailable

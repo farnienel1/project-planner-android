@@ -100,7 +100,7 @@ sealed interface DocumentOutcome {
     /** Edit expiry: the document was removed on another device (`missing`), in `ORG_COMPLIANCE_MESSAGES.missing`'s words. */
     data class DocumentGone(val message: String) : DocumentOutcome
 
-    /** The server refused it or it could not be sent; [message] is the platform's, if any. [named]: it says which file it was. */
+    /** The server refused it or it could not be sent; [message] is why in the rulebook's words, if it has any. [named]: it says which file it was. */
     data class Failed(val message: String?, val named: Boolean = false) : DocumentOutcome
 }
 

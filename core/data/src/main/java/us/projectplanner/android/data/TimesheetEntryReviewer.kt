@@ -109,7 +109,7 @@ sealed interface EntryReviewOutcome {
     /** The sheet changed meanwhile (signed off, exported, signature removed): no decision may be made now. Nothing written. */
     data object NoLongerDecidable : EntryReviewOutcome
 
-    /** The server refused it or it could not be sent; [message] is Firestore's. */
+    /** The server refused it or it could not be sent; [message] is why in plain words. */
     data class Failed(val message: String) : EntryReviewOutcome
 }
 

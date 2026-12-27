@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.util.concurrent.atomic.AtomicReference
+import us.projectplanner.android.data.failureReasonOrRetry
 import us.projectplanner.android.rulebook.CreateDocument
 import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.rulebook.QualificationLibraryWrite
@@ -233,10 +234,15 @@ sealed interface WriteResult {
     data object NotAllowed : WriteResult
 
     /**
-     * The server refused it for another reason, or the write could not be sent; [message] is Firestore's and [code]
-     * its error code text (`permission-denied`, `unavailable`, …), for the rulebook's replay rules.
+     * The server refused it for another reason, or the write could not be sent; [message] is why in the rulebook's words
+     * (`serverErrorReason`), else "Please try again."; [code] is Firestore's error code text (`permission-denied`,
+     * `unavailable`, …), for the rulebook's replay rules.
      */
-    data class Failed(val message: String, val code: String? = null) : WriteResult
+    data class Failed(val message: String, val code: String? = null) : WriteResult {
+        /** Firestore's own words. Never shown: only to tell a full page from another refusal ([us.projectplanner.android.data.healthSafetyPageFull]). */
+        var serverWords: String? = null
+            internal set
+    }
 }
 
 /**
@@ -666,7 +672,8 @@ class FirestoreWriter(
             @Suppress("UNCHECKED_CAST")
             return TransactionResult.Committed(answer.get() as T)
         }
-        return TransactionResult.Failed(error.localizedMessage?.ifBlank { null } ?: "Please try again.", sink.errorCode(error))
+        val code = sink.errorCode(error)
+        return TransactionResult.Failed(engine.failureReasonOrRetry(code), code).also { it.serverWords = error.message }
     }
 
     /**
@@ -987,7 +994,7 @@ class FirestoreWriter(
             val message = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return WriteResult.RulesUnavailable
             return WriteResult.Refused(message)
         }
-        return WriteResult.Failed(error.localizedMessage?.ifBlank { null } ?: "Please try again.", code)
+        return WriteResult.Failed(engine.failureReasonOrRetry(code), code).also { it.serverWords = error.message }
     }
 
     private class Settled(val error: Throwable?)
@@ -1086,8 +1093,15 @@ sealed interface TransactionResult<out T> {
     /** The trigger may not write, or a write was refused before it was made (see [TransactionWriter.create]). */
     data object NotAllowed : TransactionResult<Nothing>
 
-    /** The server refused it or it could not run; [code] is the Firestore error code text, for the rulebook. */
-    data class Failed(val message: String, val code: String?) : TransactionResult<Nothing>
+    /**
+     * The server refused it or it could not run; [message] is why in the rulebook's words (`serverErrorReason`), else "Please
+     * try again."; [code] is the Firestore error code text, for the rulebook.
+     */
+    data class Failed(val message: String, val code: String?) : TransactionResult<Nothing> {
+        /** As [WriteResult.Failed.serverWords]: never shown. */
+        var serverWords: String? = null
+            internal set
+    }
 }
 
 /**

@@ -83,7 +83,7 @@ class FirestoreLinkedRowReads(private val engine: RulebookEngine, private val re
         return when (val read = reader.serverThenCache(operativeRowPath(organizationId, rowId))) {
             is DocumentRead.Found -> StoredRowRead.Found(FirestoreJson.document(read.data))
             DocumentRead.Missing -> StoredRowRead.Gone
-            is DocumentRead.Failed -> StoredRowRead.Failed(read.error.message ?: read.error.toString())
+            is DocumentRead.Failed -> StoredRowRead.Failed(engine.failureReasonOrRetry(read.error))
         }
     }
 }
@@ -134,7 +134,7 @@ sealed interface LinkedRowCopyResult {
     /** The rulebook did not answer: nothing was written. */
     data object RulesUnavailable : LinkedRowCopyResult
 
-    /** A read or the write failed; [message] is Firestore's or the rulebook's. */
+    /** A read or the write failed; [message] is in the rulebook's words. */
     data class Failed(val message: String) : LinkedRowCopyResult
 }
 

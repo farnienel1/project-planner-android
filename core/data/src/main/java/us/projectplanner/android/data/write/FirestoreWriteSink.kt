@@ -10,6 +10,7 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.FirestoreJson
+import us.projectplanner.android.data.firestoreErrorCode
 import us.projectplanner.android.rulebook.ServerCopy
 import us.projectplanner.android.rulebook.ServerCopyState
 
@@ -110,7 +111,5 @@ class FirestoreWriteSink(private val db: FirebaseFirestore) : WriteSink {
         return ServerCopy(ServerCopyState.FOUND, fields, unsent)
     }
 
-    /** `NOT_FOUND` → `not-found`, the code text web and the rulebook use. */
-    override fun errorCode(error: Throwable): String? =
-        (error as? FirebaseFirestoreException)?.code?.name?.lowercase()?.replace('_', '-')
+    override fun errorCode(error: Throwable): String? = (error as? FirebaseFirestoreException)?.let(::firestoreErrorCode)
 }

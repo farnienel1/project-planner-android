@@ -169,7 +169,7 @@ class OwnLeaveChanger(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            WriteResult.Failed(e.message ?: e.javaClass.simpleName)
+            WriteResult.Failed(engine.failureReasonOrRetry(e))
         }
         return outcome(result)
     }
@@ -240,7 +240,7 @@ class OwnLeaveChanger(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            WriteResult.Failed(e.message ?: e.javaClass.simpleName)
+            WriteResult.Failed(engine.failureReasonOrRetry(e))
         }
     }
 
