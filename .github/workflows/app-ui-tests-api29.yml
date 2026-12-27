@@ -1,21 +1,28 @@
-name: App UI tests (Android 10)
+name: App UI tests (an older Android)
 
-# The app's own emulator tests (app/src/androidTest), as app-ui-tests.yml runs them, on Android 10 (API 29), the oldest
-# phone the app supports (known issue #3). By hand only: GitHub, Actions, "App UI tests (Android 10)", Run workflow.
+# The app's own emulator tests (app/src/androidTest), as app-ui-tests.yml runs them on Android 16, on an older Android: 10
+# (API 29), the oldest phone the app supports (known issue #3), or the one chosen. By hand only: GitHub, Actions, "App UI
+# tests (an older Android)", Run workflow.
 # Start it on `main`: no merge waits for it there. Started on a pull request's branch it is one more check on that commit,
 # and docs/coordinator/autoland.sh waits for every check there and stops at a red one.
 #
-# They show pages with made-up states, so they don't need the rule engine, which this emulator can't run: its WebView is
-# too old and can't be updated without the Play Store. A test that fails here and passes in app-ui-tests is a fault on
+# They show pages with made-up states. The few that ask the rule engine fail on the emulators whose WebView is older than
+# 104 (Android 10 to 13): it can't be updated without the Play Store. Android 14's can run it. A test that fails here and passes in app-ui-tests is a fault on
 # older phones, or something only a newer Android can test: read it before changing either.
 on:
   workflow_dispatch:
+    inputs:
+      api:
+        description: 'Android version (29 is Android 10, 34 is Android 14, 35 is Android 15)'
+        type: choice
+        options: ['29', '30', '31', '33', '34', '35']
+        default: '29'
 
 permissions:
   contents: read
 
 concurrency:
-  group: app-ui-tests-api29-${{ github.ref }}
+  group: app-ui-tests-api${{ inputs.api }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,7 +55,7 @@ jobs:
       - name: The app's screen tests on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 29
+          api-level: ${{ inputs.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
