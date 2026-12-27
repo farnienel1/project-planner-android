@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -584,6 +587,14 @@ class AddUserContentTest {
 
     @Test fun theAccessStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() =
         stepStaysUsable(3, listOf("addUser.permission.materials", "addUser.permission.siteAudit", "addUser.annualLeaveAllowance", "addUser.leaveStart", "addUser.carriesOver"))
+
+    /** Known issue #1861: the pills said "From month" and "To month" and never which (iOS `accessibilityValue`). */
+    @Test fun aScreenReaderHearsTheMonthsOfTheLeaveYear() {
+        rule.setContent { AddUserContent(PageState.Ready(ui(filled.copy(step = 3, leaveStart = 4, leaveEnd = 3))), NoAddUserActions, onClose = {}) }
+        rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.leaveStart"))
+        rule.onNodeWithTag("addUser.leaveStart").assertContentDescriptionContains("From month").assert(hasStateDescription("Apr"))
+        rule.onNodeWithTag("addUser.leaveEnd").assertContentDescriptionContains("To month").assert(hasStateDescription("Mar"))
+    }
 
     @Test fun theReviewStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() =
         stepStaysUsable(4, listOf("addUser.reviewStats"))
