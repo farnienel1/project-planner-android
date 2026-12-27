@@ -97,6 +97,22 @@ class StatusBarContentTest {
         assertEquals("$at: white icons", false, rule.activity.window.darkIcons())
     }
 
+    /** A pale page's own colour stays behind the clock while its bar scrolls away: its words never run through the clock. */
+    @Test fun aPalePagesWordsNeverRunThroughTheClock() {
+        show { PPPage(title = "Timesheet", tag = "demo", onBack = {}, systemBar = true) { items(60) { Text("Row $it", Modifier.height(48.dp)) } } }
+        for (mode in listOf(ThemeChoice.Light, ThemeChoice.Dark)) {
+            rule.runOnIdle { PPAppearance.choice = mode }
+            rule.onNodeWithTag("demo.page").performScrollToIndex(0)
+            assertEquals("$mode: the bar starts under the clock, once", CLOCK.value, rule.onNodeWithTag("demo.page").getUnclippedBoundsInRoot().top.value, 0.6f)
+            rule.onNodeWithTag("demo.page").performScrollToIndex(20)
+            val strip = rule.onNodeWithTag(STATUS_BAR_PAGE)
+            assertEquals("$mode: at the very top", 0.dp, strip.getUnclippedBoundsInRoot().top)
+            assertEquals("$mode: as high as the status bar", CLOCK.value, strip.getUnclippedBoundsInRoot().bottom.value, 0.6f)
+            val drawn = strip.captureToImage().toPixelMap()
+            for (x in 0 until drawn.width) for (y in 0 until drawn.height) assertEquals("$mode: nothing but the page's colour", drawn[0, 0], drawn[x, y])
+        }
+    }
+
     @Test fun theNavyStaysBehindTheClockWhileAPageScrolls() {
         show { PPPage(title = "Title", tag = "demo", onBack = {}) { items(60) { Text("Row $it", Modifier.height(48.dp)) } } }
         for (mode in listOf(ThemeChoice.Light, ThemeChoice.Dark)) {

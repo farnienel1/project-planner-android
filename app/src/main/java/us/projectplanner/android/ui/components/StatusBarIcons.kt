@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -30,6 +31,9 @@ import us.projectplanner.android.ui.theme.PPColor
 
 /** The test tag of [StatusBarNavy]. */
 const val STATUS_BAR_NAVY = "statusBar.navy"
+
+/** The test tag of the strip of [BelowStatusBarPage]. */
+const val STATUS_BAR_PAGE = "statusBar.page"
 
 /**
  * The navy behind the phone's clock while a page scrolls under it: iOS `.ppNavyNavigationBar()` keeps the bar navy and its icons
@@ -46,8 +50,19 @@ fun StatusBarNavy(modifier: Modifier = Modifier) =
  * to (a search, TalkBack, the keyboard) is always in sight. The page's header then leaves no room for the clock itself.
  */
 @Composable
-fun BelowStatusBarNavy(modifier: Modifier = Modifier, page: @Composable BoxScope.() -> Unit) = Column(modifier) {
-    StatusBarNavy()
+fun BelowStatusBarNavy(modifier: Modifier = Modifier, page: @Composable BoxScope.() -> Unit) = BelowStatusBar({ StatusBarNavy() }, modifier, page)
+
+/**
+ * As [BelowStatusBarNavy] for a page with no navy: its own [colour] stays behind the phone's clock. The iPhone's bar stays there;
+ * here it scrolls away with the page, and without this the page's words ran through the clock.
+ */
+@Composable
+fun BelowStatusBarPage(colour: Color, modifier: Modifier = Modifier, page: @Composable BoxScope.() -> Unit) =
+    BelowStatusBar({ Spacer(Modifier.fillMaxWidth().testTag(STATUS_BAR_PAGE).background(colour).statusBarsPadding()) }, modifier, page)
+
+@Composable
+private fun BelowStatusBar(strip: @Composable () -> Unit, modifier: Modifier, page: @Composable BoxScope.() -> Unit) = Column(modifier) {
+    strip()
     Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars), content = page)
 }
 
