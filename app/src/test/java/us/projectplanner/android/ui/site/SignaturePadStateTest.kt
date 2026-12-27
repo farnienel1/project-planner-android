@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.site
 
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,6 +29,16 @@ class SignaturePadStateTest {
         assertEquals(listOf(listOf(Offset(1f, 2f), Offset(3.5f, 4.25f), Offset(5f, 6f)), listOf(Offset(9f, 9f))), back.strokes.map { it.toList() })
         back.extend(Offset(10f, 10f))
         assertEquals(listOf(Offset(9f, 9f), Offset(10f, 10f)), back.strokes.last().toList())
+    }
+
+    /** Signed sideways and turned back: the drawing is measured against the pad it was drawn on, not the narrower one. */
+    @Test fun theWidestPadItWasDrawnOnIsKept() {
+        val pad = SignaturePadState().apply { drawnOn(IntSize(2000, 440)); start(Offset(1900f, 2f)) }
+        val back = keptAndBack(pad)
+        back.drawnOn(IntSize(1000, 450))
+        assertEquals(IntSize(2000, 450), back.size)
+        back.clear()
+        assertEquals(IntSize.Zero, back.size)
     }
 
     @Test fun anEmptyPadStaysEmpty() = assertFalse(keptAndBack(SignaturePadState()).hasDrawing)

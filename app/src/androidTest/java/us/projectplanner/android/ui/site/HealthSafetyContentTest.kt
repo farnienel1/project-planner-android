@@ -76,6 +76,7 @@ import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.ui.components.PageState
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.offline.WithSignal
@@ -139,6 +140,7 @@ class HealthSafetyContentTest {
 
     /** `healthSafetySignatureImageSpec`'s answer. */
     private val drawnAs = HealthSafetySignatureImageSpec(maxWidth = 280, maxHeight = 90, levels = 4, maxBase64Length = 6000)
+    private val onPad = IntSize(1000, 500)
     private val takeBack = ToolboxTakeBackCopy(
         remove = "Remove it", cancelTalk = "Cancel Toolbox Talk", removeQuestion = "Remove this toolbox talk?", removeText = "This cannot be undone.", keep = "Keep",
     )
@@ -808,14 +810,30 @@ class HealthSafetyContentTest {
         assertEquals("the app's ink", setOf(0x16202E), pixels.filter { it ushr 24 == 255 }.map { it and 0xFFFFFF }.toSet())
     }
 
+    /** A finger that runs off the bottom of the pad: that tail is never shown, and the signature stays its size. */
+    @Test fun aTailOffThePadDoesNotMakeTheSignatureSmall() {
+        val submitted = mutableListOf<String>()
+        rule.setContent { SignTalkDialog(operativePage.issues.first(), drawnAs, onOpenFile = {}, onReportFile = {}, onSubmit = { submitted += it }, onClose = {}) }
+        reach("hsSignTalk.readConfirmed").performClick()
+        reach("hsSignaturePad.canvas").performTouchInput {
+            down(centerLeft + Offset(20f, 0f))
+            moveTo(centerRight - Offset(20f, 0f))
+            moveTo(Offset(centerX, height * 12f))
+            up()
+        }
+        reach("hsSignTalk.submitSignature").performClick()
+        val picture = ToolboxTalkPdf.signature(submitted.single())!!
+        assertTrue("${picture.width}x${picture.height}", picture.width > 100)
+    }
+
     /** A signature drawn all over the pad still fits, by having fewer pixels. */
     @Test fun aBusySignatureFitsToo() {
         val strokes = List(12) { row -> List(120) { x -> Offset(x * 8f, (row * 37 + (x * 53) % 41).toFloat()) } }
-        val busy = TalkSignature.encode(strokes, 2f, drawnAs)!!
+        val busy = TalkSignature.encode(strokes, onPad, 2f, drawnAs)!!
         assertTrue("${busy.length}", busy.length <= drawnAs.maxBase64Length)
         val picture = ToolboxTalkPdf.signature(busy)!!
         assertTrue("${picture.width}x${picture.height}", picture.width in 1..280 && picture.height in 1..90)
-        assertEquals("never made larger", 8, ToolboxTalkPdf.signature(TalkSignature.encode(listOf(listOf(Offset(5f, 5f), Offset(7f, 5f))), 2f, drawnAs)!!)!!.width)
+        assertEquals("never made larger", 8, ToolboxTalkPdf.signature(TalkSignature.encode(listOf(listOf(Offset(5f, 5f), Offset(7f, 5f))), onPad, 2f, drawnAs)!!)!!.width)
     }
 
     /** Turning the phone makes the page again: the tick and the drawing stay, as on the iPhone, and never come back on another talk. */
@@ -945,7 +963,7 @@ class HealthSafetyContentTest {
 
     /** Rulebook 1.198.0: a picture that is a document of its own loads, or says that it did not; one in the row shows as before. */
     @Test fun aSignatureKeptElsewhereLoadsOrSaysItDidNot() {
-        val ink = TalkSignature.encode(listOf(listOf(Offset(0f, 0f), Offset(60f, 20f))), 2f, drawnAs)!!
+        val ink = TalkSignature.encode(listOf(listOf(Offset(0f, 0f), Offset(60f, 20f))), onPad, 2f, drawnAs)!!
         val answers = mutableMapOf<String, CompletableDeferred<SignaturePictureRead>>()
         var mine by mutableStateOf(mineSigned.copy(imageBase64 = ink))
         rule.setContent {
@@ -962,8 +980,15 @@ class HealthSafetyContentTest {
             rule.runOnIdle { answers.getValue(path).complete(answer) }
             rule.onNodeWithText("Loading signature…").assertDoesNotExist()
             rule.onAllNodesWithTag("hsSignedTalk.image").assertCountEquals(if (path == "a") 1 else 0)
-            rule.onAllNodesWithText("Signature not loaded").assertCountEquals(if (path == "c") 1 else 0)
+            rule.onAllNodesWithText("Signature not loaded. Tap to try again.").assertCountEquals(if (path == "c") 1 else 0)
         }
+        // A tap reads it again, without closing the page.
+        rule.runOnIdle { answers.clear() }
+        rule.onNodeWithText("Signature not loaded. Tap to try again.").performClick()
+        rule.onNodeWithText("Loading signature…").assertExists()
+        rule.runOnIdle { answers.getValue("c").complete(SignaturePictureRead.Read(ink)) }
+        rule.onNodeWithTag("hsSignedTalk.image").assertExists()
+        rule.onNodeWithText("Signature not loaded. Tap to try again.").assertDoesNotExist()
     }
 
     @Test fun nothingSentYet() {
