@@ -131,7 +131,7 @@ object MaterialRequestEmailPayload {
     /**
      * What the email says (its recipients and data, never the request id): two presses with the same signature, for
      * the same lines, are the same email, so the second reuses the first's request id (iOS `MaterialRequestEmailPayload.contentSignature`).
-     * The names do not count, as for the function: a typed name put right after a send that was not confirmed is the same order.
+     * The names do not count: a typed name put right after a send that was not confirmed is still that order.
      */
     fun contentSignature(request: MaterialEmailRequest): String =
         JsonObject(mapOf("to" to JsonArray(request.to.map(::JsonPrimitive)), "data" to data(request.copy(names = emptyMap())))).toString()
