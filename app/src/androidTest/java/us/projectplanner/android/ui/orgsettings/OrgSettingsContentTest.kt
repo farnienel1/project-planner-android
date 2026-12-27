@@ -151,11 +151,25 @@ class OrgSettingsContentTest {
         rule.onNodeWithText("7.25h").assertIsDisplayed()
     }
 
+    /** The app deletes no company: the button says who to write to, and OK leaves everything as it was. */
     @Test fun deleteOnlyExplains() {
-        rule.setContent { OrgSettingsHubContent(AccountLoad.Ready(settings), onBack = {}, onOpen = { _, _ -> }) }
+        val explanation = "To delete the organisation entirely, email info@projectplanner.us."
+        val opened = mutableListOf<String>()
+        var left = 0
+        rule.setContent { OrgSettingsHubContent(AccountLoad.Ready(settings), onBack = { left++ }, onOpen = { route, _ -> opened += route }) }
         rule.onNodeWithTag("organisationSettingsHub.page").performScrollToNode(hasTestTag("organisationSettingsHub.delete"))
+        rule.onNodeWithText(explanation).assertDoesNotExist()
         rule.onNodeWithTag("organisationSettingsHub.delete").performClick()
-        rule.onNodeWithTag("organisationSettingsHub.ok").performClick()
+        rule.onNodeWithText(explanation).assertIsDisplayed()
+        rule.onNodeWithTag("organisationSettingsHub.ok").assertIsDisplayed().performClick()
+        rule.onNodeWithText(explanation).assertDoesNotExist()
+        rule.onNodeWithTag("organisationSettingsHub.ok").assertDoesNotExist()
+        // Nothing was deleted: the company's settings are still there, and the button too; no page was opened or left.
+        rule.onNodeWithTag("organisationSettingsHub.delete").assertIsDisplayed()
+        rule.onNodeWithTag("organisationSettingsHub.page").performScrollToNode(hasTestTag("organisationSettingsHub.companyDetails"))
+        rule.onNodeWithTag("organisationSettingsHub.companyDetails").assertIsDisplayed()
+        assertEquals(emptyList<String>(), opened)
+        assertEquals(0, left)
     }
 
     @Test fun workingHoursShowTheRulebooksPreviews() {
