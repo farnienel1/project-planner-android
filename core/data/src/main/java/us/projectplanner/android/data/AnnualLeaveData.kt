@@ -490,7 +490,7 @@ class AnnualLeaveData(
             ownDetails,
         )
         return combine(sources) { it.toList() }
-            .mapLatestAgain(org.asked, { it == AnnualLeaveState.RulesUnavailable || (it is AnnualLeaveState.Ready && it.request == null) }) { values -> build(monthOffset, teamMonthOffset, values) }
+            .mapLatestAgain(org.asked, { it == AnnualLeaveState.RulesUnavailable || (it is AnnualLeaveState.Ready && it.request?.slotCheck.let { check -> check == null || check == SlotCheckBasis.RulesUnavailable }) }) { values -> build(monthOffset, teamMonthOffset, values) }
             .distinctUntilChanged()
     }
 
