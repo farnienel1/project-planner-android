@@ -298,7 +298,7 @@ fun interface CompanyActivityNotices {
 sealed interface AddUserResult {
     /**
      * Saved. [emailProblem]: why the set-up email was not sent (iOS `lastInviteEmailProblem`); null when sent or a ghost.
-     * [notSaved]: the person was added, but their pay details or tax ids were not saved (the save's own words).
+     * [notSaved]: the person was added, but their pay details or tax ids were not saved: a sentence for each ([UserAdder.PAY_NOT_SAVED_NOTE]).
      * [unsent]: the invitation whose set-up email was not sent, for [UserAdding.resendSetupEmail].
      * [notLinked]: their old records were to be linked and were not, for [UserAdding.linkOldRecords].
      * [savedAs]: the ghost was stored by an earlier press, under this name and not the one on the form now.
@@ -566,14 +566,14 @@ class UserAdder(
             failure(writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION), partly = false)?.let { return@withContext it }
             // From here the person is added: a failed pay or tax write is reported with the success, never instead of it,
             // and the set-up email is still sent.
-            var notSaved: String? = null
+            val notSaved = mutableListOf<String>()
             if (payPath != null) {
                 val op = BatchWrite.SetDocument(payPath, payFields!!.value!!, withMetadata = true, merge = true)
-                notSaved = (failure(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), partly = true) as? AddUserResult.Failed)?.message
+                notSaved += listOfNotNull(notSavedNote(writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION), PAY_NOT_SAVED_NOTE))
             }
             if (tax != null) {
                 val result = writer.setDocument(tax.first, tax.second, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = listOf(UPDATED_AT))
-                notSaved = notSaved ?: (failure(result, partly = true) as? AddUserResult.Failed)?.message
+                notSaved += listOfNotNull(notSavedNote(result, TAX_IDS_NOT_SAVED_NOTE))
             }
             val notLinked = linking?.let { link(session, userId, it) }
 
@@ -590,7 +590,7 @@ class UserAdder(
                     "email" to JsonPrimitive(emailLower),
                 )))
             }
-            AddUserResult.Created(emailProblem, notSaved, if (emailProblem == null) null else setupEmail, notLinked)
+            AddUserResult.Created(emailProblem, notSaved.distinct().joinToString(" ").ifEmpty { null }, if (emailProblem == null) null else setupEmail, notLinked)
         }
     }
 
@@ -843,7 +843,7 @@ class UserAdder(
         private var told = false
 
         /**
-         * Why the pay was not saved, null when it was. It is written once for each change of it, and once more after a failure
+         * What to say when the pay was not saved, null when it was. It is written once for each change of it, and once more after a failure
          * when the button is pressed again ([NewRecordSave.Answer.kept]).
          */
         suspend fun finish(saved: NewRecordSave.Answer): String? = turn.withLock {
@@ -851,7 +851,7 @@ class UserAdder(
             if (wanted != null && (wanted != tried || saved.kept && problem != null)) {
                 tried = wanted
                 val result = writer.setDocument(wanted.path, wanted.fields, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = false, serverTimeFields = wanted.serverTimeFields)
-                problem = (failure(result, partly = true) as? AddUserResult.Failed)?.message
+                problem = notSavedNote(result, PAY_NOT_SAVED_NOTE)
             }
             if (!told) {
                 told = true
@@ -927,6 +927,13 @@ class UserAdder(
     private suspend fun answer(rows: Flow<PlannedRows>): PlannedRows? =
         withTimeoutOrNull(readWaitMillis) { rows.first { !it.fromCache || it.failedSources > 0 } }
 
+    /** What is said of a later step of somebody who is added: null when it was saved, [refused] when it was not. */
+    private fun notSavedNote(result: WriteResult, refused: String): String? = when (result) {
+        WriteResult.Saved, WriteResult.NothingToWrite -> null
+        WriteResult.PendingSync -> DETAILS_UNCONFIRMED_NOTE
+        else -> refused
+    }
+
     private fun failure(result: WriteResult, partly: Boolean): AddUserResult? = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite -> null
         // Online only: a write left waiting for the server did not reach it.
@@ -970,8 +977,14 @@ class UserAdder(
         const val GHOST_UNCONFIRMED_LEFT_MESSAGE = "The connection dropped before this was confirmed, so they may already be added. Look for them under Operatives before you add them again."
         const val GHOST_NOT_ADDED_MESSAGE = "The server did not take this, so they were not added. Check your connection and try again."
 
-        /** After "<name> was added, but:". */
-        const val GHOST_EARLIER_SAVED_MESSAGE = "what you changed after your first try may not be saved. Check their details in Edit user."
+        /** After "<name> was added.", as the two below. */
+        const val GHOST_EARLIER_SAVED_MESSAGE = "What you changed after your first try may not be saved. Check their details in Edit user."
+        /** The website's words (`INVITE_PAY_NOT_SAVED_NOTE`). Without a pay profile a PAYE person reads as self-employed. */
+        const val PAY_NOT_SAVED_NOTE = "Their pay details (PAYE or self-employed, and the rate) were not saved. Open their profile and set them."
+        /** The website's words (`INVITE_TAX_IDS_NOT_SAVED_NOTE`). */
+        const val TAX_IDS_NOT_SAVED_NOTE = "Their VAT and UTR numbers were not saved. Open their profile and add them."
+        /** The same for either when no answer came: the save may still arrive. */
+        const val DETAILS_UNCONFIRMED_NOTE = "The connection dropped before all their details were confirmed. Check their pay and VAT and UTR numbers in their profile."
         const val NOT_ALLOWED_MESSAGE = "You don't have permission to add this person."
         const val RULES_MESSAGE = "Couldn't load the rules — try again"
 
