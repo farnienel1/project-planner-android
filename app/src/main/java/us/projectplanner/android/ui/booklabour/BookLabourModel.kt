@@ -66,6 +66,7 @@ import us.projectplanner.android.rulebook.bookingConflictsHeading
 import us.projectplanner.android.rulebook.bookingReplaceChosenText
 import us.projectplanner.android.rulebook.bookingReplaceHelp
 import us.projectplanner.android.rulebook.bookingReplaceLabel
+import us.projectplanner.android.rulebook.bookingSaveOutcome
 import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.multiPersonAlreadyBookedRemoveLabel
 import us.projectplanner.android.rulebook.namedSlotKind
@@ -347,7 +348,9 @@ class BookLabourModel(
         val planned: PlannedOn? = null,
         /** This save's unpaid-break prompt already played `warningShown` ([WizardHoursSheet.warnedThisSave], [confirmBreak]). */
         val warned: Boolean = false,
-    )
+    ) {
+        fun isFor(people: List<BookLabourCandidate>) = party.mapTo(HashSet()) { it.userId } == people.mapTo(HashSet()) { it.userId }
+    }
 
     /** A plan and the bookings it was made on: the list asks again once they have changed. */
     private class PlannedOn(val snapshot: BookLabourSnapshot, val existing: List<BookingSaveExisting>, val plan: BookingSavePlan)
@@ -1061,8 +1064,9 @@ class BookLabourModel(
                 false -> return@launchSave stop(BookLabourAlert.StillLoading)
                 true -> Unit
             }
-            // What was answered for this same booking before it was refused stays; an answer that no longer holds is asked again.
-            val answered = lastAsked?.takeIf { it.place == place && it.hours == hours }?.decisions.orEmpty()
+            // What was answered for this same booking (the same people too) before it was refused stays; an answer that no longer
+            // holds is asked again.
+            val answered = lastAsked?.takeIf { it.place == place && it.hours == hours && it.isFor(party) }?.decisions.orEmpty()
             val input = inputOf(snap, party, place, hours, answered) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
             val plan = saver.plan(input, session.timeZone) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
             if (plan.blocks.isNotEmpty()) return@launchSave stop(BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
@@ -1155,6 +1159,8 @@ class BookLabourModel(
         val plan = planned.plan
         // Somebody of several is booked that day by now: the list has no row for it, so it is said as Save says it.
         if (plan.blocks.isNotEmpty()) return closeCheck(p, BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
+        // A colleague has made this very booking by now: nothing to ask and nothing to book, so it is said as Save says it.
+        if (plan.rows.isEmpty() && !plan.canBook) return closeCheck(p, nothingLeft(plan))
         // Whoever is booked by now has left the list of the unbooked, never this one.
         val names = (snap.candidates + partyOf(snap, p)).associate { it.userId to it.name }
         // The working hours the orange row's times are read in (as Schedule booking passes them to `bookingClashRowText`).
@@ -1176,9 +1182,16 @@ class BookLabourModel(
     private fun closeCheck(p: Pending, why: BookLabourAlert): BookLabourCheckUi? {
         if (pending.compareAndSet(p, null)) {
             lastAsked = p
+            if ((why as? BookLabourAlert.Outcome)?.report?.outcome?.clearsSelection == true) booked = true
             post(why)
         }
         return null
+    }
+
+    /** What a save of [plan], which books nothing, comes to: the rulebook's `bookingSaveOutcome`, as [BookingSaver] asks it. Nothing is written. */
+    private suspend fun nothingLeft(plan: BookingSavePlan): BookLabourAlert {
+        val text = engine.bookingSaveOutcome(emptyList(), plan.everyClashingDayDropped)?.value ?: return BookLabourAlert.RulesUnavailable
+        return BookLabourAlert.Outcome(BookingSaveReport(BookingSaveOutcome.Finished(text)))
     }
 
     /**

@@ -115,6 +115,27 @@ class BookingSaveSheetsContentTest {
         )
     }
 
+    /** ✓ on a day of leave was given for no booking: a clash that comes in opens the row again, now with Replace. */
+    @Test fun leaveThatWasAcceptedIsAskedAboutAgainOnceABookingComesIn() {
+        val given = mutableListOf<BookingConflictAnswer>()
+        var row by mutableStateOf(leave)
+        rule.setContent {
+            CheckDaysContent(ui().copy(rows = listOf(row), canBook = row.decision != null), onDecide = { _, answer ->
+                given += answer
+                row = row.copy(decision = answer.value)
+            }, onBook = {}, onCancel = {})
+        }
+        rule.onNodeWithTag("checkDays.row.r2.replace").assertDoesNotExist()
+        rule.onNodeWithTag("checkDays.row.r2.confirm").performClick().assertIsSelected()
+        rule.onNodeWithTag("checkDays.book").assertIsEnabled()
+        rule.runOnIdle { row = clash.copy(id = "r2") }
+        rule.onNodeWithTag("checkDays.row.r2.confirm").assertIsNotSelected()
+        rule.onNodeWithTag("checkDays.row.r2.replace").assertIsNotSelected()
+        rule.onNodeWithTag("checkDays.book").assertIsNotEnabled()
+        rule.onNodeWithTag("checkDays.row.r2.confirm").performClick().assertIsSelected()
+        assertEquals(listOf(BookingConflictAnswer(BookingConflictDecision.CONFIRM, emptyList()), BookingConflictAnswer(BookingConflictDecision.CONFIRM, listOf("B-9"))), given)
+    }
+
     @Test fun replaceIsNamedAndOffOnlyWhenTheRulebookSaysSo() {
         rule.setContent { CheckDaysContent(ui(replaceEnabled = false), onDecide = { _, _ -> }, onBook = {}, onCancel = {}) }
         rule.onNodeWithContentDescription("Replace the existing booking with this one: Mon 14 Dec for Ollie Op").assertExists()
