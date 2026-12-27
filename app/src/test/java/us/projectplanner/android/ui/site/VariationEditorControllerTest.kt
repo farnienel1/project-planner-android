@@ -122,6 +122,10 @@ class VariationEditorControllerTest {
                     (o["cost"] as JsonPrimitive).content.isEmpty() -> text("Enter a cost.")
                     else -> JsonNull
                 }
+                // Every open line, where the rulebook names the first: "+" for something typed but the name, "*" for one being changed.
+                "variationOpenLineMessage" -> (first as JsonArray).map { it as JsonObject }.filter { it.text("name")!!.isNotBlank() || it["typed"] == JsonPrimitive(true) }.joinToString { line ->
+                    listOf(line.text("kind"), line.text("name"), num(line["hours"]).takeIf { it > 0 }).filterNotNull().joinToString(" ") + (if (line["typed"] == JsonPrimitive(true)) "+" else "") + if (line["editing"] == JsonPrimitive(true)) "*" else ""
+                }.let { if (it.isEmpty()) JsonNull else text(it) }
                 "moneyFieldValue" -> if ((first as JsonPrimitive).content.trim() == (args[1] as JsonPrimitive).content) args[1] else first
                 "variationCustomLineFields", "variationSubcontractorLineFields" -> JsonObject(o + ("quantity" to JsonPrimitive(num(o["quantity"]))) + ("cost" to JsonPrimitive(Math.round(num(o["cost"]) * 100) / 100.0)))
                 else -> return RuleAnswer.NoAnswer("not expected: $function")
@@ -1246,6 +1250,152 @@ class VariationEditorControllerTest {
         assertEquals(listOf("Cable"), saving.added.single().form.materials.map { it.text("name") })
     }
 
+    // MARK: - A line typed but not added (rulebook 1.201.0, row 1786)
+
+    private fun open(words: String) = VariationEditorError.OpenLine(words)
+
+    /** Failed before: the variation was saved without those lines, and nothing said so. */
+    @Test fun aLineTypedButNotAddedStopsSaveUntilItIsAddedOrCleared() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.openLabour(); c.chooseTrade("Electrician"); c.setOperatives("2")
+        c.setMaterial(MaterialComposer("Cable", "0", "m"))
+        c.setCustom(VariationCostInput(name = "Skip"))
+        c.setSubcontractor(VariationCostInput(name = "Acme", quoteNumber = "Q-9"))
+        assertNull("only once Save is pressed", c.ui.error)
+        c.save()
+        assertEquals("in the page's order", open("labour Electrician 16.0, material Cable+, custom Skip, subcontractor Acme+"), c.ui.error)
+        assertTrue("nothing saved, and Save can be pressed again", saving.added.isEmpty() && c.ui.canSave)
+        assertEquals("what was typed stays", listOf("Electrician", "Cable", "Skip", "Acme"), c.ui.run { listOf(labourComposer.trade, materialComposer.name, customComposer.name, subcontractorComposer.name) })
+        c.commitLabour()
+        assertEquals("added: the next one is named", open("material Cable+, custom Skip, subcontractor Acme+"), c.ui.error)
+        c.commitMaterial()
+        assertEquals("why it was not added", VariationEditorError.Words("Too small."), c.ui.error)
+        c.setMaterial(c.ui.materialComposer.copy(quantity = "5"))
+        c.commitMaterial()
+        assertEquals(open("custom Skip, subcontractor Acme+"), c.ui.error)
+        c.setCustom(VariationCostInput())
+        c.setSubcontractor(VariationCostInput())
+        assertNull("cleared", c.ui.error)
+        c.setMaterial(MaterialComposer("Clips", "", "no"))
+        assertNull("not named before Save is pressed again", c.ui.error)
+        c.save()
+        assertEquals(open("material Clips"), c.ui.error)
+        assertTrue(saving.added.isEmpty())
+        c.setMaterial(MaterialComposer(unit = "no"))
+        c.save()
+        assertNull(c.editor.value)
+        assertEquals(listOf("Electrician") to listOf("Cable"), saving.added.single().form.let { form -> form.labour.map { it.text("trade") } to form.materials.map { it.text("name") } })
+    }
+
+    /** A cost, a quantity or a description without a name; the quantity a new box opens with is not one, nor is a card that is not shown. */
+    @Test fun whatWasTypedWithoutANameCountsToo() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        for (box in listOf(VariationCostInput(cost = "5"), VariationCostInput(quantity = "2"), VariationCostInput(description = "Eight yard"))) {
+            c.setCustom(box)
+            c.save()
+            assertEquals("$box", open("custom +"), c.ui.error)
+        }
+        c.cancelCustom()
+        c.setSubcontractor(VariationCostInput(quoteNumber = "Q-9"))
+        c.setMaterial(MaterialComposer(quantity = "3", unit = "no"))
+        c.save()
+        assertEquals(open("material +, subcontractor +"), c.ui.error)
+        c.cancelMaterial()
+        c.setPage(page.copy(canSeeCosts = false))
+        assertNull("that card is not shown any more", c.ui.error)
+        c.setPage(page)
+        c.cancelSubcontractor()
+        c.openLabour()
+        c.save()
+        assertNull("an empty labour box holds no line", c.editor.value)
+        assertEquals(1, saving.added.size)
+    }
+
+    @Test fun aLineOpenedToChangeIsNamedOnlyOnceItIsChanged() = test {
+        val row = json(
+            """{"id":"v1","voNumber":"VO-001","heading":"Wall","labour":[{"id":"L1","trade":"Plumber","hours":3}],"materials":[{"id":"M1","name":"Cable","quantity":"3m"}],
+            "customLines":[{"id":"C1","name":"Skip","quantity":2,"cost":150}],"subcontractorLines":[{"id":"S1","name":"Acme","quantity":1,"cost":99.5}]}""",
+        )
+        saving.opens = VariationOpened.Ready(row)
+        val c = controller()
+        fun opened() {
+            c.openEdit("v1")
+            c.editLabour("L1"); c.editMaterial("M1"); c.editCustom("C1"); c.editSubcontractor("S1")
+        }
+        opened()
+        c.save()
+        assertNull("opened and left as they were", c.editor.value)
+        assertEquals(1, saving.edited.size)
+        opened()
+        c.setHours("4")
+        c.setMaterial(c.ui.materialComposer.copy(unit = "kg"))
+        c.setCustom(c.ui.customComposer.copy(cost = "160"))
+        c.setSubcontractor(c.ui.subcontractorComposer.copy(name = "Bolt"))
+        c.save()
+        assertEquals(open("labour Plumber 4.0*, material Cable+*, custom Skip+*, subcontractor Bolt+*"), c.ui.error)
+        // The line that is open is removed: its box is emptied.
+        c.removeLabour("L1"); c.removeMaterial("M1"); c.removeCustom("C1")
+        assertEquals(open("subcontractor Bolt+*"), c.ui.error)
+        c.removeSubcontractor("S1")
+        assertNull(c.ui.error)
+        assertEquals("nothing saved meanwhile", 1, saving.edited.size)
+        c.save()
+        assertEquals(emptyList<JsonObject>(), saving.edited.last().second.run { labour + materials + customLines + subcontractorLines })
+    }
+
+    @Test fun noAnswerForALineNotAddedSavesNothing() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        rules.silent = setOf("variationOpenLineMessage")
+        c.save()
+        assertEquals(VariationEditorError.Rules, c.ui.error)
+        rules.silent = setOf("variationLabourLineFields")
+        c.chooseTrade("Electrician")
+        c.save()
+        assertEquals("its hours are not known", VariationEditorError.Rules, c.ui.error)
+        assertTrue(saving.added.isEmpty() && c.ui.canSave)
+        rules.silent = emptySet()
+        c.cancelLabour()
+        c.save()
+        assertEquals(1, saving.added.size)
+    }
+
+    /** Closed while the rulebook answered: what was not saved is said over the page. */
+    @Test fun aSaveStoppedAfterTheFormClosedIsStillSaid() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.setMaterial(MaterialComposer("Cable", "1", "m"))
+        val hold = CompletableDeferred<Unit>()
+        rules.hold = hold
+        c.save()
+        c.cancel()
+        rules.hold = null
+        hold.complete(Unit)
+        assertEquals(VariationAlert(VariationAlert.About.SAVE, open("material Cable+")), c.alert.value)
+        assertTrue(saving.added.isEmpty())
+    }
+
+    /** Rulebook 1.201.0: somebody removed the variation while it was being edited here (`VariationEditorTest` has the save itself). */
+    @Test fun anEditOfAVariationRemovedMeanwhileStaysOpenWithWhatWasTyped() = test {
+        saving.opens = VariationOpened.Ready(json("""{"id":"v1","voNumber":"VO-001","heading":"Wall","description":"d","materials":[{"id":"M1","name":"Cable","quantity":"3m"}]}"""))
+        val c = controller()
+        c.openEdit("v1")
+        c.setHeading("Wall and roof")
+        c.openLabour(); c.chooseTrade("Electrician"); c.commitLabour()
+        saving.answer = VariationSave.Refused("It is gone.")
+        c.save()
+        assertEquals(1, saving.edited.size)
+        assertEquals(VariationEditorError.Words("It is gone."), c.ui.error)
+        assertEquals(listOf("v1", "Wall and roof", 1, 1, false), c.ui.run { listOf(editingId, heading, labour.size, materials.size, busy) })
+        assertTrue("never as a new one", saving.added.isEmpty())
+    }
+
     /** The number is the one the form had at Save, also when the rulebook has none to give once the line added just before is there. */
     @Test fun theNumberOfThePressIsSavedWithALineAddedJustBefore() = test {
         val c = controller()
@@ -1492,6 +1642,9 @@ class VariationEditorControllerTest {
         val without = again(c)
         assertEquals(listOf("wall.jpg" to true), without.names)
         assertEquals(VariationEditorError.Words("This file could not be read."), without.ui.error)
+        back.save()
+        assertEquals("the lines not added yet", open("labour Plumber 8.0, material Clips, custom Skip+"), back.ui.error)
+        back.cancelLabour(); back.cancelMaterial(); back.cancelCustom()
         back.save()
         assertEquals("the id it had, so a save whose reply was lost is not made twice", "NEW-1", saving.added.single().id)
         assertEquals("the trade typed before Android closed the app", listOf("Scaffolder"), saving.savedNow)
