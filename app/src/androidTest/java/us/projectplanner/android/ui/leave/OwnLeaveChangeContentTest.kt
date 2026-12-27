@@ -102,6 +102,12 @@ class OwnLeaveChangeContentTest {
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
     }
 
+    /** The iPhone's words while the figures are on their way: the rules are not to blame. */
+    @Test fun figuresStillLoadingAreSaid() {
+        show(ready(), LeaveChangesUi(message = OwnLeaveChanges.errorFor(LeaveChangeResult.FiguresLoading)))
+        rule.onNodeWithText("Your annual leave figures are still loading. Try again in a moment.").assertIsDisplayed()
+    }
+
     @Test fun aSavedSlotSaysLeaveUpdated() {
         show(ready(), LeaveChangesUi(message = LeaveChangeMessage.Updated))
         rule.onNodeWithTag("leave.change.toast").assertIsDisplayed()

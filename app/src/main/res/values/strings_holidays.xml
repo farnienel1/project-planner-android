@@ -16,6 +16,6 @@
     <string name="leave_balance_carried">Includes %1$s carried forward</string>
     <string name="leave_balance_adjusted">Includes %1$s adjusted this leave year</string>
     <string name="leave_sync_failed">Some annual leave data could not be synced.</string>
-    <string name="leave_sync_failed_note">What this phone already has may still be shown.</string>
+    <string name="leave_sync_failed_note">Annual leave could not be read. What is shown may be out of date.</string>
     <string name="leave_sync_failed_retry">Retry</string>
 </resources>

@@ -145,7 +145,7 @@ class WeeklyReportViewModel @Inject constructor(
             val logo = WeeklyReportLogo(engine, SiteAuditReportImages(engine, fetcher)) {
                 organizationLogoUrl(engine, shared.listener, session.organizationId, SiteAuditReportController.LOGO_TIMEOUT_MS)
             }
-            val files = CacheWeeklyReportFiles(brand = { logo.brand(it.organizationName) }) { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
+            val files = CacheWeeklyReportFiles(brand = { logo.brand() }) { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
             generation.value = ReportGeneration(scope, generator(session, shared, sources)::generate, files)
             gate.value = Gate.Open
             // The iPhone loads the logo at the first Generate, to spare memory; here it comes as soon as the page is open.

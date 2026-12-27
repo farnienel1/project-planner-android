@@ -655,7 +655,7 @@ class AnnualLeaveData(
         } ?: return unavailable
 
         // Book time off: the person, the roster and their leave, with the balance's input once it is shown.
-        val shownAdjustments = (adjustments as? LeaveAdjustments.Rows)?.takeIf { !it.failed }?.rows
+        val readAdjustments = adjustments as? LeaveAdjustments.Rows
         val request = LeaveRequestBasis.of(
             engine = engine,
             session = session,
@@ -666,8 +666,9 @@ class AnnualLeaveData(
             records = mineRecords,
             nonWorkingDayKeys = nonWorking,
             balanceBase = balanceBase,
-            adjustments = shownAdjustments,
+            adjustments = readAdjustments?.takeIf { !it.failed }?.rows,
             leaveUnread = leaveUnread,
+            knownAdjustments = readAdjustments?.rows,
         ) // Null: only Book time off says the rules had no answer; the balance and the lists still show.
 
         val rows = listOf(orgDoc, users, operatives, leave)

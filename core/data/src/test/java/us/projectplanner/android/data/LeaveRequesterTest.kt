@@ -36,6 +36,7 @@ import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.cannedWriteRules
 import us.projectplanner.android.rulebook.LeavePick
+import us.projectplanner.android.rulebook.MemberDetailsRead
 
 /**
  * Book time off with a stand-in engine. The canned answers copy web lib/canonical (leaveRequestCheck.ts,
@@ -476,6 +477,27 @@ class LeaveRequesterTest {
         assertEquals(annAccount, asked["user"])
         assertEquals(JsonArray(listOf(annOperative)), asked["operatives"])
         assertEquals(JsonArray(listOf(annAccount)), asked["roster"])
+    }
+
+    /** What a longer day is checked with: waits for a figure on its way, never for one that could not be read (web "Save change", iOS `leaveFiguresWaitMessage`). */
+    @Test fun aLongerDayIsCheckedWithWhatIsKnown() = runTest {
+        val base = mapOf<String, JsonElement>("onDayKey" to JsonPrimitive("2026-12-14"), "daysPerYear" to JsonPrimitive(25))
+        val row = JsonObject(mapOf("days" to JsonPrimitive(2), "yearKey" to JsonPrimitive("2026-01-01"), "reason" to JsonPrimitive("Extra")))
+        suspend fun of(person: JsonObject = annAccount, base: Map<String, JsonElement>?, read: List<JsonObject>?, known: List<JsonObject>?, unread: NotRead? = null) = LeaveRequestBasis.of(
+            engine = engine, session = session, todayKey = "2026-12-14", person = person, roster = listOf(annAccount), operatives = emptyList(), records = emptyList(),
+            nonWorkingDayKeys = listOf("2026-12-25"), balanceBase = base, adjustments = read, leaveUnread = unread, knownAdjustments = known,
+        )!!
+        val read = of(base = base, read = listOf(row), known = listOf(row))
+        assertEquals(SlotCheckBasis.Known(read.balance!!), read.slotCheck)
+        assertEquals("the pay record or the settings", SlotCheckBasis.Loading, of(base = null, read = listOf(row), known = listOf(row)).slotCheck)
+        assertEquals("the adjustments", SlotCheckBasis.Loading, of(base = base, read = null, known = null).slotCheck)
+        assertEquals("the leave", SlotCheckBasis.Loading, of(base = base, read = listOf(row), known = listOf(row), unread = NotRead.WAITING).slotCheck)
+        val failed = of(base = base, read = null, known = emptyList())
+        assertNull("no figure is shown", failed.balance)
+        assertEquals(SlotCheckBasis.Known(JsonObject(read.balance!! + ("adjustments" to JsonArray(emptyList())))), failed.slotCheck)
+        fun visitor(read: MemberDetailsRead) = withDetailsRead(annAccount, read)
+        assertEquals(SlotCheckBasis.SettingsNotRead, of(visitor(MemberDetailsRead.Failed), base = null, read = emptyList(), known = emptyList()).slotCheck)
+        assertEquals(SlotCheckBasis.Loading, of(visitor(MemberDetailsRead.Loading), base = null, read = emptyList(), known = emptyList()).slotCheck)
     }
 
     /**

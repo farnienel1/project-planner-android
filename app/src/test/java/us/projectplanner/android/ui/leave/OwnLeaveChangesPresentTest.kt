@@ -53,6 +53,7 @@ class OwnLeaveChangesPresentTest {
         assertEquals(LeaveChangeMessage.Error("Connect to the internet to change this"), OwnLeaveChanges.errorFor(LeaveChangeResult.OnlineOnly("Connect to the internet to change this")))
         assertEquals(LeaveChangeMessage.Error("refused: permission-denied"), OwnLeaveChanges.errorFor(LeaveChangeResult.Failed("refused: permission-denied")))
         assertEquals(LeaveChangeMessage.Error(null), OwnLeaveChanges.errorFor(LeaveChangeResult.RulesUnavailable))
+        assertEquals(LeaveChangeMessage.Error(null, R.string.leave_figures_loading), OwnLeaveChanges.errorFor(LeaveChangeResult.FiguresLoading))
     }
 
     @Test fun anOutcomePlaysAsTheIPhones() {

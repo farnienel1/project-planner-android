@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.leave
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -87,8 +88,8 @@ sealed interface LeaveChangeMessage {
     /** iOS `successMessage` after a removal: `ownLeaveRemoveOutcomeText`'s words, in the same toast; also those for one that failed ([removed] false). */
     data class Removal(val text: String, val removed: Boolean = true) : LeaveChangeMessage
 
-    /** The "Error" alert: [text] the rulebook's or the server's words; null for "Couldn't load the rules — try again". */
-    data class Error(val text: String?) : LeaveChangeMessage
+    /** The "Error" alert: [text] the rulebook's or the server's words; null for [words], by default "Couldn't load the rules — try again". */
+    data class Error(val text: String?, @param:StringRes val words: Int = R.string.engine_failed) : LeaveChangeMessage
 
     /** As [BookMessage.forNextVisit]: "Leave updated." goes with its page; an error, or that leave was not removed, is still told. */
     fun forNextVisit(): LeaveChangeMessage? = takeIf { it is Error || (it is Removal && !it.removed) }
@@ -139,7 +140,7 @@ class OwnLeaveChanges(
     /** Why the last change was not saved, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
     val failed: Flow<LateReason?> = message.map { said ->
         when (said) {
-            is LeaveChangeMessage.Error -> said.text?.let { LateReason.Words(it) } ?: LateReason.NoRules()
+            is LeaveChangeMessage.Error -> said.text?.let { LateReason.Words(it) } ?: if (said.words == R.string.engine_failed) LateReason.NoRules() else LateReason.Own(said.words)
             is LeaveChangeMessage.Removal -> if (said.removed) null else LateReason.Words(said.text)
             LeaveChangeMessage.Updated, null -> null
         }
@@ -303,6 +304,7 @@ class OwnLeaveChanges(
             is LeaveChangeResult.Refused -> LeaveChangeMessage.Error(result.message)
             is LeaveChangeResult.OnlineOnly -> LeaveChangeMessage.Error(result.message)
             is LeaveChangeResult.Failed -> LeaveChangeMessage.Error(result.message)
+            LeaveChangeResult.FiguresLoading -> LeaveChangeMessage.Error(null, R.string.leave_figures_loading)
             is LeaveChangeResult.Saved, LeaveChangeResult.NothingToChange, LeaveChangeResult.RulesUnavailable -> LeaveChangeMessage.Error(null)
         }
 
@@ -343,7 +345,7 @@ internal fun OwnLeaveChangeOverlays(ui: LeaveChangesUi, actions: LeaveChangeActi
         is LeaveChangeMessage.Error -> if (!LocalAppLockCovering.current) AlertDialog(
             onDismissRequest = actions.onMessageShown,
             title = { Text(stringResource(R.string.leave_book_error_title)) },
-            text = { Text(message.text ?: stringResource(R.string.engine_failed), modifier = Modifier.testTag("leave.change.error.text")) },
+            text = { Text(message.text ?: stringResource(message.words), modifier = Modifier.testTag("leave.change.error.text")) },
             confirmButton = {
                 TextButton(onClick = actions.onMessageShown, modifier = Modifier.testTag("leave.change.ok")) { Text(stringResource(R.string.ok)) }
             },
