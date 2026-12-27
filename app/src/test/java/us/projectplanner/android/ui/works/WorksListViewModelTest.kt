@@ -207,6 +207,21 @@ class WorksListViewModelTest {
         assertNull(h.model.sheet.value)
     }
 
+    /** No answer to the tick Save waits for: the sheet stays, says so, and Save can be tapped again. */
+    @Test fun aTickWithoutAnAnswerIsNotSavedWithoutAWord() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        val answer = CompletableDeferred<Unit>()
+        h.engine.holdToggles = answer
+        h.model.togglePick("j2", picked = true)
+        h.model.savePicker()
+        h.engine.silent += "myWorksPicksAfterToggle"
+        answer.complete(Unit)
+        assertTrue(h.sink.sets.isEmpty())
+        assertNull(h.model.sheet.value!!.shown)
+        assertFalse(h.model.sheet.value!!.saving)
+    }
+
     /** iOS `catch { errorMessage = … }`: nothing could be handed over, so the sheet stays with the ticks and says why. */
     @Test fun aSaveNobodyTookKeepsTheSheetOpenWithItsTicks() = runTest(UnconfinedTestDispatcher()) {
         val h = harness()

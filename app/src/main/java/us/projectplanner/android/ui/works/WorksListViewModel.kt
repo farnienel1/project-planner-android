@@ -320,6 +320,11 @@ class WorksListViewModel @Inject constructor(
             // A tick the rulebook has not answered yet is part of the list that is saved. Cancelled meanwhile, nothing is.
             lastTick?.join()
             val picked = sheetState.value?.takeIf { it.saving } ?: return@launch
+            // The rulebook gave no answer to that tick: the sheet says so, and nothing is saved without it.
+            if (open.shown != null && picked.shown == null) {
+                sheetState.update { it?.copy(saving = false) }
+                return@launch
+            }
             var generation: Int? = null
             // Online behind a queued My list, this waits for the queue to send it, as iOS waits for Firestore's answer
             // ([OwnAccountWriter.saveMyWorksPicks]); the haptic plays once, when it settles.
