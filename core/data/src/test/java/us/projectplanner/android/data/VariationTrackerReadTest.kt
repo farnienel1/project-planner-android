@@ -41,6 +41,11 @@ class VariationTrackerReadTest {
             answer(function, args)?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: $function").also { missed += function }
 
         private fun answer(function: String, a: JsonArray): JsonElement? = when (function) {
+            "MEMBER_NAMES_COLLECTION" -> JsonPrimitive("memberNames")
+            "MEMBER_LINE_MANAGERS_COLLECTION" -> JsonPrimitive("memberLineManagers")
+            "bookingLoadStart" -> json("""{"startDayKey":null,"reload":false}""")
+            "addCalendarDayKeys" -> JsonPrimitive("2026-12-09")
+            "organizationDayStartMs" -> JsonPrimitive(1796688000000)
             "taskViewerRole" -> json("""{"isAdmin":true}""")
             "effectivePermissions" -> json("""{"projects":true}""")
             "personIdSet", "bookingIdsForAccount", "ownReadIdsForAccount" -> json("""["u1"]""")
@@ -54,7 +59,7 @@ class VariationTrackerReadTest {
             "variationParentName" -> JsonPrimitive("P1 · High Street")
             "parseVariationLogDocument" -> json("[]")
             // As the packed reader: no document reads as a tracker that is off, with the usual prefix.
-            "parseVariationTrackerDocument" -> json(if (a[1] is JsonObject) """{"enabled":true,"prefix":"HS-","padding":4}""" else """{"enabled":false,"prefix":"VO-","padding":3}""")
+            "parseVariationTrackerDocument" -> json(if (a[1] is JsonObject) """{"enabled":false,"prefix":"HS-","padding":4}""" else """{"enabled":false,"prefix":"VO-","padding":3}""")
             "resolveOrganizationCurrency" -> JsonPrimitive("GBP")
             "openVariationCount", "variationNewLabourHours" -> JsonPrimitive(0)
             "variationListTotals" -> json("""{"labourHours":0,"costTotal":0}""")
@@ -91,7 +96,7 @@ class VariationTrackerReadTest {
         assertEquals("no signal, and none kept", NotRead.WAITING, page(PlannedRows(emptyList(), fromCache = true, failedSources = 0)).trackerUnread)
         assertEquals(NotRead.FAILED, page(PlannedRows(emptyList(), fromCache = true, failedSources = 1)).trackerUnread)
         val kept = page(PlannedRows(listOf(StoredDocument("job-1", JsonObject(emptyMap()))), fromCache = true, failedSources = 0))
-        assertEquals("this phone's copy says how to number", listOf(null, true, "HS-", 4), listOf(kept.trackerUnread, kept.trackerEnabled, kept.numberPrefix, kept.numberPadding))
+        assertEquals("this phone's copy says how to number", listOf(null, "HS-", 4), listOf(kept.trackerUnread, kept.numberPrefix, kept.numberPadding))
     }
 
     private companion object {

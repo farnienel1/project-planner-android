@@ -335,10 +335,12 @@ class VariationEditorControllerTest {
 
     /** One that has its number already is saved whatever the tracker says. */
     @Test fun anEditDoesNotWaitForTheTracker() = test {
+        saving.opens = VariationOpened.Ready(json("""{"id":"v1","voNumber":"VO-001","heading":"Wall","description":"","parentName":"J-1"}"""))
         val c = controller(page.copy(trackerUnread = NotRead.FAILED))
         c.openEdit("v1")
         assertNull(c.ui.trackerUnread)
         assertEquals("VO-001", c.ui.number)
+        assertTrue(c.ui.canSave)
     }
 
     @Test fun withoutTheRulesNothingCanBeSavedUntilTryAgain() = test {
