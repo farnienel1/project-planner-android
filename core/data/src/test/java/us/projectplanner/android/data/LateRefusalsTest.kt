@@ -54,7 +54,7 @@ class LateRefusalsTest {
     /** Refused while one company closes and the next one opens: not said in the next one. */
     @Test fun whatWaitedWhileNoCompanyWasOpenIsNotSaidInAnotherOne() {
         val refusals = LateRefusals(signedInUid = { "u1" }, openOrganizationId = { null })
-        refusals.refused()
+        refusals.refusedFor(session)
         refusals.refusedFor(session, noAccess)
         refusals.opened("orgA")
         assertEquals("its own company", listOf(LateReason.Booking, noAccess), refusals.pending.value)
@@ -113,9 +113,9 @@ class LateRefusalsTest {
 
     @Test fun eachReasonIsSaidOnceAndOneAtATime() {
         val refusals = LateRefusals()
-        refusals.refused()
+        refusals.refusedFor(session)
         refusals.refusedFor(session, noAccess)
-        refusals.refused()
+        refusals.refusedFor(session)
         assertEquals("two bookings refused late are one message, as before", listOf(LateReason.Booking, noAccess), refusals.pending.value)
         refusals.told(LateReason.Booking)
         assertEquals("the one that was not read yet stays", listOf(noAccess), refusals.pending.value)

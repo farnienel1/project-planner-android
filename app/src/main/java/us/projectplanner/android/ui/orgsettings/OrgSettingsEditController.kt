@@ -204,12 +204,12 @@ class OrgSettingsEditController(
     private val saves: OrgSettingsSaves,
     private val scope: CoroutineScope,
     /** A photo logo's redraw; without one every photo is refused (never uploaded as picked). */
-    private val logoRedraw: LogoRedraw = LogoRedraw { _, _, _ -> LogoRedrawResult.Failed },
+    private val logoRedraw: LogoRedraw,
     /**
      * Where a save runs, the logo's upload included: it goes on to its end when the pages' model goes with the person's access or
      * their company ([us.projectplanner.android.ui.session.PageSends]; known issue #1695).
      */
-    private val sendScope: CoroutineScope = scope,
+    private val sendScope: CoroutineScope,
     /** The server's answer for a page whose model has gone, so that there is no next visit to say it on: the app says a refusal then. */
     private val late: (Session, OrgSettingsSave, OrgNote) -> Unit = { _, _, _ -> },
 ) {
@@ -1091,8 +1091,8 @@ class OrgSettingsEditController(
             try {
                 answered(page, generation, keepDraft, quietOnceLeft, asker, save)
             } finally {
-                // The view model has gone meanwhile ([release]): no page has the picked logo any more.
-                if (!scope.isActive) dropLogo()
+                // The view model has gone meanwhile ([release]): no page has the picked logo any more. Not while a later save has it.
+                if (!scope.isActive && (companySave?.isActive != true || companySave === coroutineContext.job)) dropLogo()
             }
         }
         if (page == OrgSettingsSave.Company) companySave = sent

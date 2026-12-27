@@ -140,7 +140,7 @@ class PersonalSiteAuditCreateViewModel @Inject constructor(
             engine, editor, session, viewModelScope,
             redraw = { file, spec, stamp -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec, stamp) } },
             unreadable = context.getString(R.string.pay_claims_file_unreadable),
-            sendScope = sends,
+            sends = sends.turn(session, "personalAudit"),
             late = { lateRefusals.refusedFor(session, it) },
         ).also { form = it }
     }
@@ -199,7 +199,8 @@ private fun PersonalAuditForm(viewModel: PersonalSiteAuditCreateViewModel, form:
     val ui by form.ui.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     LaunchedEffect(online) { form.refreshGate() }
-    LaunchedEffect(ui?.savedId) { if (ui?.savedId != null) onClose() }
+    val saved = ui?.savedId != null || ui?.earlierSaved == true
+    LaunchedEffect(saved) { if (saved) onClose() }
     val context = LocalContext.current
     val unreadable = stringResource(R.string.pay_claims_file_unreadable)
     val noCamera = stringResource(R.string.pay_claims_no_camera)
@@ -279,6 +280,11 @@ internal fun PersonalSiteAuditCreateContent(
         if (ui == null) return@PPPage
         if (words == null) {
             item { AuditNotice(ui.notice) }
+            return@PPPage
+        }
+        // The audit this page was left with is still on its way: the form comes, or closes, once it is over.
+        if (ui.waitsForEarlier) {
+            item { AuditLine(stringResource(R.string.personal_audit_saving), "personalAuditCreate.waits", PPInk.Ink2) }
             return@PPPage
         }
         val enabled = ui.canEdit

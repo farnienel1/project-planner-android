@@ -42,6 +42,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimFormUi
 import us.projectplanner.android.ui.pay.claims.ClaimFormWork
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.pay.claims.PreparedEvidence
+import us.projectplanner.android.ui.session.SendTurn
 
 /**
  * Known issue #810: a price work or expense form brought back after Android closed the app. It is lost only when the person gives it
@@ -63,6 +64,8 @@ class OwnEntryFormsTest {
 
     /** The form's rules, all answered. */
     private object Work : ClaimFormWork {
+        override val sendKind = "timesheet/t1"
+        override fun sends(editing: JsonObject?): String? = null
         override suspend fun start(editing: JsonObject?) = ClaimFormUi(editing, ClaimFields(title = "Stored"), emptyList(), emptyList(), approvers = emptyList(), evidenceMax = 20)
         override suspend fun gate() = ActionGate.Enabled
         override suspend fun check(fields: ClaimFields, evidenceCount: Int) = ClaimFormCheck(error = null)
@@ -91,7 +94,7 @@ class OwnEntryFormsTest {
 
     private fun TestScope.forms(engine: Engine = Engine(), rules: () -> Boolean = { true }, session: () -> Boolean = { true }, load: suspend () -> EntryFormWords? = { words }) = OwnEntryForms(
         this, engine = { engine.takeIf { rules() } }, noAnswer = { "no rules" }, work = { _, _, _ -> Work.takeIf { session() } },
-        controller = { ClaimFormController(it, this, { source, _ -> PreparedEvidence.Ready(source, redrawn = false) }, { n -> "Photo $n" }, "not checked") },
+        controller = { ClaimFormController(it, this, { source, _ -> PreparedEvidence.Ready(source, redrawn = false) }, { n -> "Photo $n" }, "not checked", SendTurn(this)) },
         load = { _, _, _ -> load() }, files = this,
     )
 

@@ -323,7 +323,7 @@ class OrgSettingsEditControllerTest {
     )
 
     private fun TestScope.controller(saves: FakeSaves = FakeSaves(), edit: OrgSettingsEditBase = base()): Pair<OrgSettingsEditController, FakeSaves> {
-        val c = OrgSettingsEditController(saves, backgroundScope, redraw)
+        val c = OrgSettingsEditController(saves, backgroundScope, redraw, backgroundScope)
         c.open(session)
         c.baseChanged(edit)
         return c to saves
@@ -1703,7 +1703,7 @@ class OrgSettingsEditControllerTest {
 
     /** A new page's controller, given what [before] held before its own settings are read, as the page does. */
     private fun TestScope.again(before: OrgSettingsEditController, edit: OrgSettingsEditBase, saves: FakeSaves = FakeSaves()): Pair<OrgSettingsEditController, FakeSaves> {
-        val c = OrgSettingsEditController(saves, backgroundScope, redraw)
+        val c = OrgSettingsEditController(saves, backgroundScope, redraw, backgroundScope)
         before.filledCompany()?.let(c::reopenCompany)
         c.open(session)
         c.baseChanged(edit)
@@ -2020,7 +2020,7 @@ class OrgSettingsEditControllerTest {
         val late = CompletableDeferred<SettingsSave>()
         val model = CoroutineScope(coroutineContext + Job())
         val told = mutableListOf<Triple<String, OrgSettingsSave, OrgNote>>()
-        val c = OrgSettingsEditController(saves, model, redraw) { asker, page, note -> told += Triple(asker.organizationId, page, note) }
+        val c = OrgSettingsEditController(saves, model, redraw, model) { asker, page, note -> told += Triple(asker.organizationId, page, note) }
         c.open(session)
         c.baseChanged(base())
         saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
@@ -2091,6 +2091,25 @@ class OrgSettingsEditControllerTest {
             assertEquals(case, OrgSettingsSave.Company to (if (failed) OrgNote.Failed("No") else OrgNote.Saved), l.told.single())
             assertFalse("$case: its copy goes with it", logo.file.exists())
         }
+    }
+
+    /** Another page's save that ends first, the pages having gone, leaves the logo that is still going up alone. Failed before: it stopped it. */
+    @Test fun anotherSaveThatEndsFirstLeavesTheLogoAlone() = scope {
+        val l = Leaving(this)
+        l.saves.hold = CompletableDeferred()
+        l.c.currency("EUR")
+        l.c.save(OrgSettingsSave.Currency)
+        l.c.discard()
+        l.saves.logoHold = CompletableDeferred()
+        val logo = pdf()
+        l.c.pick(logo)
+        l.c.save(OrgSettingsSave.Company)
+        l.pagesGo()
+        l.saves.hold!!.complete(Unit)
+        assertTrue("still going up", logo.file.exists())
+        l.saves.logoHold!!.complete(Unit)
+        assertEquals(1, l.saves.logoWritten.size)
+        assertFalse(logo.file.exists())
     }
 
     /** Signing out stops it as before: no logo goes up for somebody signed out, whether it was on its way or waited for the details. */

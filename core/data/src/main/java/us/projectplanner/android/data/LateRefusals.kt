@@ -33,10 +33,11 @@ sealed interface LateReason {
 
     /**
      * The change did go through, with a warning to read (a signed timesheet's day), or part of it can have (a catalogue
-     * upload): its page's own title, the string [title], in place of "Change not saved" (iOS `OfflineStatusBanner`'s
-     * app-wide "Booking deleted").
+     * upload), or its page went before it had, and another form of it may be open by now: its page's own title, the string
+     * [title], in place of "Change not saved" (iOS `OfflineStatusBanner`'s app-wide "Booking deleted"). [note]: a string to say
+     * under [text].
      */
-    data class Warning(val title: Int, val text: String) : LateReason
+    data class Warning(val title: Int, val text: String, val note: Int? = null) : LateReason
 }
 
 /**
@@ -65,9 +66,6 @@ class LateRefusals(
 
     /** What has not been said yet, oldest first. */
     val pending: StateFlow<List<LateReason>> = unseen.asStateFlow()
-
-    /** A late refusal of a booking was heard. */
-    fun refused() = add(LateReason.Booking)
 
     /**
      * A save made in [session] did not go through once its page had been left. Not told to another account that has signed in

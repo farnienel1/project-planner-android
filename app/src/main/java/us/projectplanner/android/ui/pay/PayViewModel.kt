@@ -334,7 +334,7 @@ class PayViewModel @Inject constructor(
             prepare = photos::prepare,
             photoName = { context.getString(R.string.pay_claims_photo_name, it) },
             fileNotChecked = context.getString(R.string.pay_claims_file_not_checked),
-            sendScope = sends,
+            sends = sends.turn(session, work.sendKind),
             late = { lateRefusals.refusedFor(session, it) },
         )
     }
