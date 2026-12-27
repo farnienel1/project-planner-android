@@ -1179,10 +1179,10 @@ class VariationEditorControllerTest {
         val c = controller()
         c.openNew()
         c.setHeading("Extra lighting")
-        fun addThenSave() {
+        fun addThenSave(add: () -> Unit = c::commitMaterial) {
             val hold = CompletableDeferred<Unit>()
             rules.hold = hold
-            c.commitMaterial()
+            add()
             c.save()
             assertTrue(saving.added.isEmpty())
             rules.hold = null
@@ -1195,6 +1195,11 @@ class VariationEditorControllerTest {
         assertEquals("what was typed stays", "Cable" to "0", c.ui.materialComposer.let { it.name to it.quantity })
         assertTrue(saving.added.isEmpty())
         c.setMaterial(MaterialComposer("Cable", "1", "m"))
+        c.openLabour(); c.chooseTrade("Electrician"); c.commitLabour()
+        c.chooseTrade("Electrician")
+        addThenSave(c::commitLabour)
+        assertTrue("Add separate or Merge is asked first", c.ui.sameTradeLine != null && !c.ui.busy && saving.added.isEmpty())
+        c.chooseTrade("")
         addThenSave()
         assertNull(c.editor.value)
         assertEquals(listOf("Cable"), saving.added.single().form.materials.map { it.text("name") })

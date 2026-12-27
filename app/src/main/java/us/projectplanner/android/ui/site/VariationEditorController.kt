@@ -1128,8 +1128,8 @@ class VariationEditorController(
                 adding.join()
                 _editor.value?.takeIf { sheet == mine } ?: ui
             }
-            // It was refused: said on the form, which stays open with what was typed.
-            if (adding != null && now.error != null) return@launch _editor.update { it?.copy(busy = false) }
+            // It was refused, or its trade is there already: the form says so and stays open with what was typed.
+            if (now !== ui && (now.error != null || (now.sameTradeLine != null && ui.sameTradeLine == null))) return@launch _editor.update { it?.copy(busy = false) }
             if (now !== ui) trades = typedTrades(now.labour)
             val form = VariationFormInput(now.number.orEmpty(), now.heading, now.description, now.labour, now.materials, now.customLines, now.subcontractorLines)
             // To its end even when the page is left (iOS).
