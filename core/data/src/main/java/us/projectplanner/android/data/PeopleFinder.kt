@@ -127,13 +127,14 @@ internal class PeopleFinder(
 
     /**
      * `startDateText` and `qualificationNames` of each of [people], from their own `operatives` rows (`operativeRowsForPerson`,
-     * `personQualifications`). Of several rows the start date is `preferredOperativeRow`'s, an active one first.
+     * `personQualifications`). Of several rows the start date is `preferredOperativeRow`'s, an active one first. [claims]: the
+     * company's email claims ([CompanyClaims.byEmail]), null while they are not read.
      */
-    suspend fun staffRecords(people: List<JsonObject>, users: Live, operatives: Live): FilterFacts {
+    suspend fun staffRecords(people: List<JsonObject>, users: Live, operatives: Live, claims: Map<String, String>?): FilterFacts {
         if (users !is Live.Rows || operatives !is Live.Rows) return FilterFacts.RulesUnavailable
         val input = StaffRecordInput.of(engine, users.items, operatives.items) ?: return FilterFacts.RulesUnavailable
         val byId = operatives.items.associateBy { it.text("id") }
-        val own = (engine.operativeRowsForPeople(people.map { StaffRecordInput.person(it) }, input.operatives, input.roster) ?: return FilterFacts.RulesUnavailable)
+        val own = (engine.operativeRowsForPeople(people.map { StaffRecordInput.person(it) }, input.operatives, input.roster, claims) ?: return FilterFacts.RulesUnavailable)
             .map { rows -> rows.mapNotNull { byId[it.text("id")] } }
         val dated = own.map { rows -> if (rows.size < 2) rows else listOf(engine.preferredOperativeRow(rows) ?: return FilterFacts.RulesUnavailable) + rows }
         val qualifications = engine.peoplesQualifications(own) ?: return FilterFacts.RulesUnavailable
@@ -236,6 +237,9 @@ internal class StaffRecordInput private constructor(val operatives: List<JsonObj
                         "formerUserIds" to (row["formerUserIds"] ?: JsonArray(emptyList())),
                         "sameEmailUserIds" to (sameEmail[row.text("id")] ?: JsonArray(emptyList())),
                         "ghost" to (row["ghost"] ?: JsonPrimitive(false)),
+                        // An invitation nobody accepted does not keep an email this company gave somebody else (1.199.0).
+                        "passwordSet" to (row["passwordSet"] ?: JsonNull),
+                        "status" to (row["status"] ?: JsonNull),
                     ))
                 },
             )

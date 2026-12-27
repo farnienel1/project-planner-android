@@ -165,7 +165,7 @@ class PeopleFinderTest {
         )
         val ann = rows.take(1).map { it.person }
         suspend fun facts(answers: Map<String, (JsonArray) -> JsonElement>, vararg staff: JsonObject) =
-            finder(answers).staffRecords(ann, Live.Rows(ann, fromCache = false, failedSources = 0), Live.Rows(staff.toList(), fromCache = false, failedSources = 0))
+            finder(answers).staffRecords(ann, Live.Rows(ann, fromCache = false, failedSources = 0), Live.Rows(staff.toList(), fromCache = false, failedSources = 0), claims = null)
         fun FilterFacts.day() = (this as FilterFacts.Read).byPerson.getValue("ann")["startDateText"]
         val gone = staff("gone", "2020-01-12")
         assertEquals(s("3 Feb 2025"), facts(rules, gone, staff("now", "2025-02-03")).day())

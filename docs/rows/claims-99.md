@@ -1,0 +1,8 @@
+# Rows from branch claims-99
+
+One Operatives entry for somebody whose own company is another one (rulebook 1.199.0, §11).
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 1635 | ~~**Somebody whose own company is another one, and whose Operatives entry is on the email this company gave them, got a second entry with their first qualifications save, and their profile showed no qualifications**~~ (rulebook 1.199.0, 26 Dec 2026). [Certain, the rule was run] | **Fixed** (branch `sync-1.199.0`): `qualificationRowPlan`, `operativeRowDuplicateOf` and `operativeRowsForPerson` are given the open company's email claims, so the qualifications page (their own and Edit user's), the profile and the Operatives list's filter find that entry. A colleague's own entry is never opened for them. No page waits for the claims, but a new entry is offered only once they are read or could not be read. An operative's phone does not read them: the rule sends an operative without an entry on their own email to an admin, as before. Tests: `CompanyClaimsTest`, `PersonQualificationsRowTest`, on the emulator `QualificationsRulesTest`, `PeopleDataTest`, `MaterialsDataTest` | — |
+| 1636 | **No reminder on the phone when a qualification on such an entry (#1635) is about to expire.** [Certain, from the rule's source] `qualificationExpiryReminders` finds a person's entries itself and takes no email claims, unlike the three rules above | Their line manager's phone is not reminded; the date still shows on the profile and on the qualifications page | Web: `qualificationExpiryReminders` takes `emailClaims` as `operativeRowsForPerson` does. Android then passes what it already reads |

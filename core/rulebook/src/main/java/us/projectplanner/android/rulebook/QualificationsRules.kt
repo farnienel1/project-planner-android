@@ -40,21 +40,28 @@ suspend fun RulebookEngine.rankQualificationRecords(query: String, records: List
         ?.map { (it["index"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return null }
 
 /**
- * `operativeRowsForPerson({ person, operatives, roster })`: the person's `operatives` rows (placeholders left out).
- * [person] is `{ id, email }`; [roster] rows are `{ id, email, formerUserIds, sameEmailUserIds, ghost }`.
- * iOS: `CanonicalBusinessEngine.operativeRowsForPerson`.
+ * `operativeRowsForPerson({ person, operatives, roster, emailClaims })`: the person's `operatives` rows (placeholders left
+ * out). [person] is `{ id, email }`; [roster] rows are `{ id, email, formerUserIds, sameEmailUserIds, ghost }`, with
+ * `passwordSet` and `status` beside [emailClaims]. [emailClaims] (1.199.0): the open company's `userEmails` as email (trimmed,
+ * lower case) to users id; with them the rows on an email this company gave the person are theirs too. Null: not read, the
+ * answer is the one without them. iOS: `CanonicalBusinessEngine.operativeRowsForPerson`.
  */
-suspend fun RulebookEngine.operativeRowsForPerson(person: JsonObject, operatives: List<JsonObject>, roster: List<JsonObject>): List<JsonObject>? =
-    call(
-        "operativeRowsForPerson",
-        args(JsonObject(mapOf("person" to person, "operatives" to JsonArray(operatives), "roster" to JsonArray(roster)))),
-    ).valueOrNull().objects()
+suspend fun RulebookEngine.operativeRowsForPerson(
+    person: JsonObject, operatives: List<JsonObject>, roster: List<JsonObject>, emailClaims: Map<String, String>? = null,
+): List<JsonObject>? = call("operativeRowsForPerson", rowsForPerson(person, operatives, roster, emailClaims)).valueOrNull().objects()
+
+private fun rowsForPerson(person: JsonObject, operatives: List<JsonObject>, roster: List<JsonObject>, emailClaims: Map<String, String>?) =
+    args(JsonObject(mapOf("person" to person, "operatives" to JsonArray(operatives), "roster" to JsonArray(roster), "emailClaims" to claimsObject(emailClaims))))
+
+/** A company's email claims as a plain object; JSON null while they were not read. */
+private fun claimsObject(claims: Map<String, String>?): JsonElement = claims?.let { read -> JsonObject(read.mapValues { JsonPrimitive(it.value) }) } ?: JsonNull
 
 /** [operativeRowsForPerson] for each of [people], in order, in trips ([batchInTrips]); null when any had no answer. */
-suspend fun RulebookEngine.operativeRowsForPeople(people: List<JsonObject>, operatives: List<JsonObject>, roster: List<JsonObject>): List<List<JsonObject>>? =
-    batchInTrips(people.map {
-        RuleCall("operativeRowsForPerson", args(JsonObject(mapOf("person" to it, "operatives" to JsonArray(operatives), "roster" to JsonArray(roster)))))
-    }).map { it.valueOrNull().objects() ?: return null }
+suspend fun RulebookEngine.operativeRowsForPeople(
+    people: List<JsonObject>, operatives: List<JsonObject>, roster: List<JsonObject>, emailClaims: Map<String, String>? = null,
+): List<List<JsonObject>>? =
+    batchInTrips(people.map { RuleCall("operativeRowsForPerson", rowsForPerson(it, operatives, roster, emailClaims)) })
+        .map { it.valueOrNull().objects() ?: return null }
 
 /**
  * `personQualifications({ rows, preferredRowId })`: one entry per qualification id (without case) across the person's
@@ -342,11 +349,12 @@ data class QualificationRowPlan(val decision: String, val rowId: String?, val vi
 }
 
 /**
- * `qualificationRowPlan({ person, viewerLevel, operatives, users, listLoaded })`: [person] is `{ id, email, formerUserIds }`,
+ * `qualificationRowPlan({ person, viewerLevel, operatives, users, emailClaims, listLoaded })`: [person] is `{ id, email, formerUserIds }`,
  * [viewerLevel] the viewer's `permissionLevelOf`, [operatives] the rows as `parseOperativeDocument` reads them, [users] every
  * users document of the company as stored with its `id`, never folded by email (1.184.0, #658): with them it also finds the
  * row stored under an old login, linked to them or on another email of theirs, and never opens a colleague's
- * (`QUALIFICATION_ROW_OF_COLLEAGUE_MESSAGE`). Null: no answer. iOS: not yet (`OperativeProfileLinkPolicy.existingRow` and
+ * (`QUALIFICATION_ROW_OF_COLLEAGUE_MESSAGE`). [emailClaims] (1.199.0): as [operativeRowsForPerson] takes them; with them the
+ * row of somebody of another company is found on the email this company gave them. Null: no answer. iOS: not yet (`OperativeProfileLinkPolicy.existingRow` and
  * `decide`, in Swift).
  */
 suspend fun RulebookEngine.qualificationRowPlan(
@@ -355,10 +363,11 @@ suspend fun RulebookEngine.qualificationRowPlan(
     operatives: List<JsonObject>,
     users: List<JsonObject>,
     listLoaded: Boolean,
+    emailClaims: Map<String, String>? = null,
 ): QualificationRowPlan? {
     val input = JsonObject(mapOf(
         "person" to person, "viewerLevel" to JsonPrimitive(viewerLevel), "operatives" to JsonArray(operatives.map(::ruleRow)),
-        "users" to JsonArray(users), "listLoaded" to JsonPrimitive(listLoaded),
+        "users" to JsonArray(users), "emailClaims" to claimsObject(emailClaims), "listLoaded" to JsonPrimitive(listLoaded),
     ))
     val answer = call("qualificationRowPlan", args(input)).valueOrNull() as? JsonObject ?: return null
     val plan = QualificationRowPlan(
@@ -375,13 +384,16 @@ suspend fun RulebookEngine.qualificationRowPlan(
 }
 
 /**
- * `operativeRowDuplicateOf({ ...context, draft: { id, email } })` (§11): the row that already is the person a new row [id]
+ * `operativeRowDuplicateOf({ ...context, draft: { id, email }, companyEmailClaims })` (§11): the row that already is the person a new row [id]
  * with [email] would be for; an answered null when there is none. [context] is `bookingPersonIdForWrite`'s, its `users` every
- * account of the company as stored: their `formerUserIds` are read there (1.184.0). Null: no answer, so no row is made.
+ * account of the company as stored: their `formerUserIds` are read there (1.184.0). [companyEmailClaims] (1.199.0): what
+ * [qualificationRowPlan] takes as `emailClaims`; an `emailClaims` of the [context] would be something else, the accounts' own
+ * emails. Null: no answer, so no row is made.
  */
-suspend fun RulebookEngine.operativeRowDuplicateOf(context: JsonObject, id: String, email: String): Answered<String>? {
+suspend fun RulebookEngine.operativeRowDuplicateOf(context: JsonObject, id: String, email: String, companyEmailClaims: Map<String, String>? = null): Answered<String>? {
     val draft = JsonObject(mapOf("id" to JsonPrimitive(id), "email" to JsonPrimitive(email)))
-    return when (val answer = call("operativeRowDuplicateOf", args(JsonObject(context + ("draft" to draft)))).valueOrNull()) {
+    val claims = companyEmailClaims?.let { mapOf("companyEmailClaims" to claimsObject(it)) }.orEmpty()
+    return when (val answer = call("operativeRowDuplicateOf", args(JsonObject(context + claims + ("draft" to draft)))).valueOrNull()) {
         JsonNull -> Answered(null)
         is JsonObject -> answer["existingRowId"].textOrNull()?.let { Answered(it) }
         else -> null
