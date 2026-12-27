@@ -31,6 +31,7 @@ import us.projectplanner.android.data.SuperAdminChange
 import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.rulebook.SuperAdminQuestion
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.assertIsSaidAsItAppears
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
@@ -286,6 +287,17 @@ class DeleteMyAccountContentTest {
         rule.setContent { DeleteMyAccountContent(form, blocked = null, onBack = {}) }
         scrollTo("deleteMyAccount.message")
         rule.onNodeWithText("That password was not accepted.").assertIsDisplayed()
+    }
+
+    /** Row 1881: "Deleting…" went back to the button, and why nothing was deleted stood there in silence for somebody who hears the page. */
+    @Test fun talkBackSaysWhatDeleteCameTo() {
+        var form by mutableStateOf(ready.after(DeletionOutcome.Refused("That password was not accepted.")))
+        rule.setContent { DeleteMyAccountContent(form, blocked = null, onBack = {}) }
+        scrollTo("deleteMyAccount.message")
+        rule.onNodeWithTag("deleteMyAccount.message").assertIsSaidAsItAppears()
+        rule.runOnIdle { form = ready.copy(passing = PassingOn(note = PassingOn.Note.PassedOn("Mia Manager", checked = true))) }
+        scrollTo("deleteMyAccount.handoverNote")
+        rule.onNodeWithTag("deleteMyAccount.handoverNote").assertIsSaidAsItAppears()
     }
 
     @Test fun whileDeletingTheButtonSaysSo() {
