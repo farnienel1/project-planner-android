@@ -142,6 +142,7 @@ class PayDataTest {
         assertEquals(false, landing.seesEvery)
         // Mia is PAYE: no My Timesheets (`showsMyTimesheets`), but the Overtime button for her team and herself.
         assertEquals(false, landing.showsMine)
+        assertEquals("opened from an old notification", true, list(data("mia")).noneThisRun)
         assertEquals(true, landing.overtimeButton)
         assertEquals(1, landing.awaiting)
         assertEquals(0, landing.signed)

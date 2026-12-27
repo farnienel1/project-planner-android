@@ -95,6 +95,14 @@ class MyTimesheetsContentTest {
         rule.onNodeWithText("View breakdown, signatures, and generate the timesheet again.").assertExists()
     }
 
+    /** On PAYE for the whole pay run, opened from an old notification: why there is nothing to sign, not a card that opens an empty sheet. The runs they have stay. */
+    @Test fun somebodyOnPayeIsToldWhyThereIsNoTimesheet() {
+        rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(noneThisRun = true)), {}) { _, _, _ -> } }
+        rule.onNodeWithText("Timesheets follow employment type").assertIsDisplayed()
+        rule.onNodeWithTag("pay.mine.current").assertDoesNotExist()
+        to("pay.mine.past.${mine.past.first().key}").assertIsDisplayed()
+    }
+
     /**
      * iOS `hubCard` and `SignedTimesheetChangedTriangle` (known issue #837): a sheet whose bookings changed says so in both
      * lists, and its yellow triangle, not the card under it, says why. Fails without the fix: the row read "Signed off".

@@ -3,8 +3,10 @@ package us.projectplanner.android.data
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -23,9 +25,10 @@ class PlatformConfigRepository(private val db: FirebaseFirestore) {
     fun config(path: String): Flow<JsonObject?> = callbackFlow {
         val registration = db.document(path).addSnapshotListener { snapshot, error ->
             trySend(if (error != null || snapshot == null || !snapshot.exists()) null else FirestoreJson.document(snapshot.data))
+            if (error != null) close(error)
         }
         awaitClose { registration.remove() }
-    }
+    }.askedAgain()
 
     /**
      * Like [config], but says whether the answer came from the server, the phone's cache or an error, and includes the
@@ -44,7 +47,17 @@ class PlatformConfigRepository(private val db: FirebaseFirestore) {
                     )
                 },
             )
+            if (error != null) close(error)
         }
         awaitClose { registration.remove() }
-    }
+    }.askedAgain()
+}
+
+/**
+ * A listener ends for good once Firestore answers it with an error; it is attached again after 2, 4, 8 … 60 seconds, as every
+ * other list is ([FirestorePlannedListener]). What came before the error is still handed on.
+ */
+internal fun <T> Flow<T>.askedAgain(): Flow<T> = retryWhen { _, tries ->
+    delay((2_000L shl tries.coerceAtMost(5).toInt()).coerceAtMost(60_000))
+    true
 }

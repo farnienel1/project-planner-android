@@ -516,16 +516,7 @@ internal fun TimesheetsLandingContent(
                 return@stateItems
             }
             if (nothing) item {
-                PPCard(tag = "pay.landing.disabled") {
-                    Column(Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconTile(Icons.Rounded.TimerOff, PPFamily.Trade, size = 38.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text(stringResource(R.string.pay_disabled_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
-                        }
-                        Text(stringResource(R.string.pay_disabled_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 10.dp))
-                    }
-                }
+                FollowsEmploymentType("pay.landing.disabled")
             }
             item {
                 PPCard(tag = "pay.landing.tiles") {
@@ -660,6 +651,21 @@ private fun OwnPayWaitCard(wait: OwnPayWait, tag: String = "pay.landing.ownPay")
 
 // MARK: - A65 My Timesheets
 
+/** Why somebody on PAYE has no timesheets of their own (iOS `InvoicingView`): on Timesheets, and on My Timesheets opened from an old notification. */
+@Composable
+private fun FollowsEmploymentType(tag: String) {
+    PPCard(tag = tag) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Icons.Rounded.TimerOff, PPFamily.Trade, size = 38.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(stringResource(R.string.pay_disabled_title), fontWeight = FontWeight.Bold, color = PPInk.Ink)
+            }
+            Text(stringResource(R.string.pay_disabled_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(top = 10.dp))
+        }
+    }
+}
+
 @Composable
 internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> Unit, onOpen: (doc: String, start: String, end: String) -> Unit) {
     val ready = (state as? PageState.Ready)?.value
@@ -689,7 +695,8 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                 return@stateItems
             }
             item {
-                HubCard(
+                if (mine.noneThisRun) FollowsEmploymentType("pay.mine.disabled")
+                else HubCard(
                     stringResource(R.string.pay_current_pay_run_period), mine.run.label, stringResource(R.string.pay_current_period_detail),
                     Icons.Rounded.CalendarMonth, PPFamily.Plan, "pay.mine.current", mine.current,
                 ) { onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) }
