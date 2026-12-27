@@ -279,6 +279,8 @@ class VariationTrackerContentTest {
         assertTrue(dropped.isEmpty())
         rule.mainClock.autoAdvance = false
         press(nudge = down)
+        // The page hears of the drag first, then the clock runs.
+        rule.waitForIdle()
         rule.mainClock.advanceTimeBy(1_500)
         assertTrue("it scrolled", top("n3") < before - down)
         rule.onNodeWithTag("variationTracker.row.$low").performTouchInput {
