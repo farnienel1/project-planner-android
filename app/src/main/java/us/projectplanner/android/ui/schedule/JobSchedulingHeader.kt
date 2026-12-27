@@ -105,7 +105,7 @@ internal fun DayHeader(r: JobSchedulingUi.Ready) {
             val spoken = if (today) stringResource(R.string.jobgrid_day_today, booked) else booked
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                    .background(if (today) PPInk.Blue else if (weekend) PPInk.Page.copy(alpha = 0.5f) else PPInk.Page)
+                    .background(if (today) PPInk.BlueFill else if (weekend) PPInk.Page.copy(alpha = 0.5f) else PPInk.Page)
                     .padding(vertical = 7.dp, horizontal = 2.dp).testTag("jobgrid.day.$day").clearAndSetSemantics { contentDescription = spoken },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
@@ -145,7 +145,7 @@ internal fun GridSection(title: String, count: String?) {
 /** The person's initials in their role's colour. TalkBack reads the name beside it. */
 @Composable
 internal fun GridInitials(row: GridRowUi) {
-    val colour = row.role?.let { roleFill(it) } ?: PPInk.Slate
+    val colour = row.role?.let { roleFill(it) } ?: PPInk.SlateFill
     Box(Modifier.size(26.dp).clip(CircleShape).background(colour).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         Text(MyScheduleEditing.initials(row.name), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, autoSize = IosLineLimitShrink(MaterialTheme.typography.labelSmall.fontSize, minScale = 0.4f), modifier = Modifier.padding(horizontal = 3.dp))
     }

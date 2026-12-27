@@ -463,7 +463,7 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
                                 }
                                 Box(
                                     Modifier.fillMaxSize().padding(2.dp).clip(CircleShape)
-                                        .background(if (selected) PPInk.Blue else Color.Transparent)
+                                        .background(if (selected) PPInk.BlueFill else Color.Transparent)
                                         .then(if (today && !selected) Modifier.border(1.5.dp, PPInk.Blue, CircleShape) else Modifier)
                                         .clickable(role = Role.Button) { actions.onDay(day.key) }
                                         .semantics(mergeDescendants = true) { contentDescription = spoken; this.selected = selected }
@@ -492,8 +492,8 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
                     option.label,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (on) Color.White else PPInk.Blue,
-                    modifier = Modifier.alpha(if (chipsOn) 1f else 0.4f).clip(CircleShape).background(if (on) PPInk.Blue else PPInk.BlueTint)
+                    color = if (on) Color.White else PPInk.BlueText,
+                    modifier = Modifier.alpha(if (chipsOn) 1f else 0.4f).clip(CircleShape).background(if (on) PPInk.BlueFill else PPInk.BlueTint)
                         .clickable(enabled = chipsOn, role = Role.Button) { actions.onQuick(option.days) }
                         .semantics { selected = on }
                         .padding(horizontal = 12.dp, vertical = 7.dp).testTag("scheduleOperative.quick.${option.id}"),

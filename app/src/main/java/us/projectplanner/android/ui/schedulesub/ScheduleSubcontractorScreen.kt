@@ -431,7 +431,7 @@ private fun CalendarSection(r: ScheduleSubcontractorUi.Ready, actions: ScheduleS
                                 val spoken = if (selected) stringResource(R.string.schedule_booking_day_selected, day.spoken) else day.spoken
                                 Box(
                                     Modifier.fillMaxSize().clip(CircleShape)
-                                        .background(if (selected) PPInk.Blue else Color.Transparent)
+                                        .background(if (selected) PPInk.BlueFill else Color.Transparent)
                                         .then(if (today && !selected) Modifier.border(1.5.dp, PPInk.Blue, CircleShape) else Modifier)
                                         .clickable(role = Role.Button) { actions.onDay(day.key) }
                                         .semantics(mergeDescendants = true) { contentDescription = spoken; this.selected = selected }
@@ -605,11 +605,11 @@ private fun Pill(text: String, on: Boolean, tag: String, enabled: Boolean = true
         text,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
-        color = if (on) Color.White else if (brand) PPInk.Blue else PPInk.Ink,
+        color = if (on) Color.White else if (brand) PPInk.BlueText else PPInk.Ink,
         modifier = Modifier
             .alpha(if (enabled) 1f else 0.4f)
             .clip(CircleShape)
-            .background(if (on) PPInk.Blue else PPInk.Card)
+            .background(if (on) PPInk.BlueFill else PPInk.Card)
             .then(if (on) Modifier else Modifier.border(0.5.dp, PPInk.Line, CircleShape))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { selected = on }

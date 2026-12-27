@@ -279,8 +279,11 @@ def step_52(wrong, blocked):
     how = "fingerprint" if known else "screen lock"
     start_the_app()
     row, on = the_lock_switch()
-    if known and "fingerprint" not in row.text + row.said:
-        wrong.append(f"The phone knows a finger, but the switch says {row.text or row.said}")
+    # A phone made for a face too (Android 14's emulator says so of itself) has "biometrics" for the two (AndroidDeviceLock.kt).
+    face_too = "android.hardware.biometrics.face" in shell("pm list features")
+    name = "biometrics" if face_too else "fingerprint"
+    if known and name not in row.text + row.said:
+        wrong.append(f"The phone knows a finger{' and can know a face' if face_too else ''}, but the switch says {row.text or row.said}")
     if on:
         wrong.append("The lock was on to begin with")
     press(row)

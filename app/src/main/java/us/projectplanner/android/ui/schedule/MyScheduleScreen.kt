@@ -569,7 +569,7 @@ private fun AddToCalendarButton(ui: MyScheduleUi.Ready, modifier: Modifier, onCl
         return
     }
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (ui.bookingsLoading) PPInk.Card else PPColor.Brand)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (ui.bookingsLoading) PPInk.Card else PPInk.BrandFill)
             .clickable(enabled = !ui.bookingsLoading, role = Role.Button) { onClick(ui.weekStartKey) }
             .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 14.dp).testTag("schedule.addToCalendar"),
         horizontalArrangement = Arrangement.Center,
@@ -822,7 +822,7 @@ private val MarkerSide = 36.dp
 @Composable
 private fun OvertimeChip(overtime: String, bookingId: String, modifier: Modifier) = Text(
     stringResource(R.string.schedule_ot_chip, overtime),
-    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPFamily.Trade.bottom,
+    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.AmberText,
     modifier = modifier.testTag("schedule.booking.$bookingId.ot").background(PPFamily.Trade.top.copy(alpha = 0.16f), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
 )
 

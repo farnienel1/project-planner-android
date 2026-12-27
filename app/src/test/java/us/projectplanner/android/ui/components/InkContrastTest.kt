@@ -9,7 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.ui.booking.LeaveTones
 import us.projectplanner.android.ui.booking.RevampColors
+import us.projectplanner.android.ui.deadlines.deadlineHeroColours
 import us.projectplanner.android.ui.leave.LeavePalette
+import us.projectplanner.android.ui.materials.MaterialsTheme
 import us.projectplanner.android.ui.offline.ListTint
 import us.projectplanner.android.ui.settings.ThemeChoice
 import us.projectplanner.android.ui.site.HS
@@ -18,6 +20,7 @@ import us.projectplanner.android.ui.theme.PPAppearance
 import us.projectplanner.android.ui.theme.DarkColors
 import us.projectplanner.android.ui.theme.LightColors
 import us.projectplanner.android.ui.theme.PPColor
+import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.theme.PPSystem
 import us.projectplanner.android.ui.warnings.WarningsChosenChipFill
 import kotlin.math.max
@@ -169,6 +172,7 @@ class InkContrastTest {
         Triple("white on PPInk.GreenFill", { Color.White }, { PPInk.GreenFill }),
         Triple("white on PPInk.RedFill", { Color.White }, { PPInk.RedFill }),
         Triple("white on PPInk.VioletFill", { Color.White }, { PPInk.VioletFill }),
+        Triple("white on PPInk.SlateFill", { Color.White }, { PPInk.SlateFill }),
         Triple("white on PPSystem.BlueFill", { Color.White }, { PPSystem.BlueFill }),
         Triple("white on LeavePalette.ApprovedFill", { Color.White }, { LeavePalette.ApprovedFill }),
         Triple("white on LeavePalette.ManyAway", { Color.White }, { LeavePalette.ManyAway }),
@@ -180,6 +184,37 @@ class InkContrastTest {
         Triple("OnAmberFill on LeavePalette.Amber", { PPInk.OnAmberFill }, { LeavePalette.Amber }),
         Triple("OnAmberFill on PPColor.WarningAmber", { PPInk.OnAmberFill }, { PPColor.WarningAmber }),
     )
+
+    /** Small words in a colour of their own on the tint, chip or page they stand on. */
+    private val wordsOnTints: List<Triple<String, () -> Color, () -> Color>> = listOf(
+        Triple("My Schedule's OT chip", { PPInk.AmberText }, { over(PPFamily.Trade.top.copy(alpha = 0.16f), PPInk.Card) }),
+        Triple("Materials' blue words on their tint", { MaterialsTheme.PrimaryText }, { MaterialsTheme.PrimaryTint }),
+        Triple("Materials' blue words on a card", { MaterialsTheme.PrimaryText }, { PPInk.Card }),
+        Triple("Materials' green words on their tint", { MaterialsTheme.SuccessText }, { PPInk.GreenTint }),
+        Triple("Materials' green words on a card", { MaterialsTheme.SuccessText }, { PPInk.Card }),
+        Triple("muted words on the grouped grey", { RevampColors.Muted }, { if (PPAppearance.isDark) Color.Black else Color(0xFFF2F2F7) }),
+        Triple("muted words on the works canvas", { RevampColors.Muted }, { RevampColors.Canvas }),
+        Triple("a quick day choice", { PPInk.BlueText }, { PPInk.BlueTint }),
+    )
+
+    /** A deadline page's card: its name, due line and moved note are white anywhere on the gradient, "Critical path" on its darker chip. */
+    @Test fun aDeadlinesCardCarriesWhiteWords() {
+        for (mode in modes) inMode(mode) {
+            for (tone in listOf("red", "amber", "green", "grey", "primary")) deadlineHeroColours(tone).forEachIndexed { stop, colour ->
+                val ratio = contrast(Color.White, colour)
+                assertTrue("white on a $tone deadline's card, colour ${stop + 1}, in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
+        }
+    }
+
+    @Test fun wordsOnTintsReachFourAndAHalfToOne() {
+        for (mode in modes) inMode(mode) {
+            for ((name, text, ground) in wordsOnTints) {
+                val ratio = contrast(text(), ground())
+                assertTrue("$name in $mode: ${"%.2f".format(ratio)}:1 < 4.5:1", ratio >= 4.5)
+            }
+        }
+    }
 
     @Test fun wordsOnFillsReachFourAndAHalfToOne() {
         for (mode in modes) inMode(mode) {

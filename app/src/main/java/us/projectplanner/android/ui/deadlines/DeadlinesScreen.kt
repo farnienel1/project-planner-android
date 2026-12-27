@@ -613,14 +613,14 @@ private fun historyMark(type: String): Pair<ImageVector, Color> = when (type) {
 private fun DeadlineHero(card: DeadlineCardUi, criticalPath: String) {
     val words: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (card.critical) CriticalFlag(criticalPath, "deadline.critical", ink = Color.White, ground = Color.White.copy(alpha = 0.22f))
+            if (card.critical) CriticalFlag(criticalPath, "deadline.critical", ink = Color.White, ground = Color.Black.copy(alpha = 0.18f))
             Text(card.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.testTag("deadline.name"))
             Text(
                 listOf(card.dueText, card.dueDay).filter(String::isNotBlank).joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.88f), modifier = Modifier.testTag("deadline.dueLine"),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.testTag("deadline.dueLine"),
             )
             if (card.movedNote.isNotEmpty()) {
-                Text(card.movedNote, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.testTag("deadline.moved"))
+                Text(card.movedNote, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.testTag("deadline.moved"))
             }
         }
     }

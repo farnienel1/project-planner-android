@@ -832,7 +832,7 @@ private fun EvidenceRow(file: VariationEvidenceRow, tag: String, enabled: Boolea
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            badge.ifEmpty { stringResource(R.string.variation_evidence_file) }, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = PPInk.Blue,
+            badge.ifEmpty { stringResource(R.string.variation_evidence_file) }, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = PPInk.BlueText,
             modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(PPInk.BlueTint).padding(horizontal = 6.dp, vertical = 8.dp),
         )
         Text(

@@ -247,7 +247,7 @@ private fun MatchedCard(item: MaterialSuggestion, editing: Boolean, onToggleDeta
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = PPInk.Green, modifier = Modifier.size(14.dp))
                     }
                     Text(item.brandText, fontSize = 11.sp, color = PPInk.Ink2)
-                    item.productCode?.let { Text(stringResource(R.string.material_line_code, it), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialsTheme.Primary) }
+                    item.productCode?.let { Text(stringResource(R.string.material_line_code, it), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialsTheme.PrimaryText) }
                     item.sizeText.ifEmpty { null }?.let { Text(it, fontSize = 11.sp, color = PPInk.Ink2) }
                 }
                 RoundButton(Icons.Rounded.Settings, stringResource(R.string.material_line_edit_details), MaterialsTheme.Primary, MaterialsTheme.PrimaryTint, "materialLine.matched.details", onToggleDetails)
@@ -296,7 +296,7 @@ private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, un
             }
             Spacer(Modifier.width(10.dp))
             Column {
-                Text(stringResource(R.string.material_line_use_custom, query), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary)
+                Text(stringResource(R.string.material_line_use_custom, query), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.PrimaryText)
                 Text(stringResource(R.string.material_line_use_custom_detail), fontSize = 11.sp, color = PPInk.Ink2)
             }
         }
@@ -322,7 +322,7 @@ private fun SuggestionRow(s: MaterialSuggestion, query: String, onPick: (Materia
         Spacer(Modifier.width(8.dp))
         Text(
             stringResource(if (s.fromCatalogue) R.string.material_line_in_catalogue else R.string.material_line_previously_used),
-            fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary,
+            fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.PrimaryText,
         )
     }
 }
@@ -358,7 +358,7 @@ private fun Hint() {
     ) {
         Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(7.dp))
-        Text(stringResource(R.string.material_line_hint), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary)
+        Text(stringResource(R.string.material_line_hint), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.PrimaryText)
     }
 }
 
@@ -440,7 +440,7 @@ private fun Menu(value: String, options: List<Pair<String, String>>, tag: String
                 .clickable(role = Role.DropdownList) { open = true }.padding(horizontal = 12.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(value, color = MaterialsTheme.Primary, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("$tag.value"))
+            Text(value, color = MaterialsTheme.PrimaryText, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("$tag.value"))
             Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = MaterialsTheme.Primary)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

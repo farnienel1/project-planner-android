@@ -1040,7 +1040,7 @@ private fun DocumentRow(
                             stringResource(R.string.hs_view),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = HS.Blue,
+                            color = PPInk.textFor(HS.Blue),
                             modifier = Modifier.clip(shape).background(HS.BlueBg).reportableClickable(menu) { onOpenFile(FileViewerRequest(url, title, noun)) }
                                 .padding(horizontal = 12.dp, vertical = 7.dp).testTag("$tag.view"),
                         )

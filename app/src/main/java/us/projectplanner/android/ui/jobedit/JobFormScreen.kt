@@ -628,7 +628,7 @@ private fun EditDurationBanner(ui: JobFormUi.Ready) {
     ) {
         Icon(Icons.Rounded.Schedule, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.job_form_project_duration, ui.durationText), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.Blue)
+        Text(stringResource(R.string.job_form_project_duration, ui.durationText), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = PPInk.BlueText)
     }
 }
 

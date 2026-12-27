@@ -40,7 +40,14 @@ import org.junit.Rule
 import us.projectplanner.android.MainActivity
 import us.projectplanner.android.ProjectPlannerApp
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.ui.aControl
+import us.projectplanner.android.ui.badlyNamed
+import us.projectplanner.android.ui.andAbove
+import us.projectplanner.android.ui.hardToRead
 import us.projectplanner.android.ui.legal.LegalPack
+import us.projectplanner.android.ui.settings.AppearancePreference
+import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
+import us.projectplanner.android.ui.settings.ThemeChoice
 import java.io.File
 
 /**
@@ -64,6 +71,9 @@ abstract class WalkRig {
     private val found = mutableListOf<String>()
     private val shut = linkedSetOf<String>()
     private val remarks = linkedSetOf<String>()
+
+    /** How many texts [canBeRead] measured in this step. */
+    private var measured = 0
 
     @Before
     fun onlyAgainstTheEmulators() {
@@ -105,6 +115,7 @@ abstract class WalkRig {
         found.clear()
         shut.clear()
         remarks.clear()
+        measured = 0
         book.start(id, person, did)
         var broken = false
         val saw = try {
@@ -118,7 +129,7 @@ abstract class WalkRig {
             runCatching { "on the page: ${seen().texts.take(12)}" }.getOrDefault("")
         }
         val result = when { broken -> WalkBook.CRASH; found.isNotEmpty() -> WalkBook.FAULT; shut.isNotEmpty() -> WalkBook.BLOCKED; else -> WalkBook.OK }
-        book.finish(WalkBook.Line(id, person, did, (found + shut.map { "blocked here: $it" } + remarks.map { "note: $it" } + saw).filter { it.isNotBlank() }.joinToString(" / ").take(2_000), result))
+        book.finish(WalkBook.Line(id, person, did, (found + shut.map { "blocked here: $it" } + remarks.take(12).map { "note: $it" } + (if (remarks.size > 12) "note: and ${remarks.size - 12} more" else "") + "$measured texts measured" + saw).filter { it.isNotBlank() }.joinToString(" / ").take(2_000), result))
         // An exception out of the app's own drawing leaves nothing to go on with: the script starts the app again after this step.
         if (broken && runCatching { seen() }.isFailure) throw IllegalStateException("The app cannot go on after step $id")
     }
@@ -161,6 +172,7 @@ abstract class WalkRig {
 
     internal fun launch() {
         scenario?.close()
+        if (DARK) AppearancePreference(SharedPreferencesAppearanceStore(app)).save(ThemeChoice.Dark)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         await(60) { "signIn.email" in it.tags || "tab.bar" in it.tags }
     }
@@ -284,6 +296,7 @@ abstract class WalkRig {
         while (ends < 2 && looks++ < 16) {
             if (pageDown()) { down = true; ends = 0 } else { ends++; pass(500) }
             all += seen()
+            if (name != null && ends == 0) canBeRead()
             eachScreen()
         }
         if (name != null) {
@@ -334,8 +347,19 @@ abstract class WalkRig {
         rule.waitForIdle()
         Thread.sleep(250)
         val picture = instrumentation.uiAutomation.takeScreenshot() ?: return
+        canBeRead(picture)
         val small = Bitmap.createScaledBitmap(picture, picture.width / 2, picture.height / 2, true)
         File(book.folder, "%03d-%s.jpg".format(book.pictures + 1, fileName(name))).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }
+    }
+
+    /** Every word on the screen, against what is behind it in the picture ([hardToRead]), and every button's name ([badlyNamed]). */
+    private fun canBeRead(picture: Bitmap? = instrumentation.uiAutomation.takeScreenshot()) {
+        val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return
+        val all = nodes()
+        val top = all.lastOrNull { it.isRoot } ?: return
+        fun onTop(node: SemanticsNode) = node.andAbove().last().let { it.id == top.id && it.root === top.root }
+        hardToRead(plain, all.filter(::onTop), { it.positionOnScreen - it.positionInRoot }) { measured++ }.forEach { remark("hard to read: $it") }
+        badlyNamed(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false).filter(::onTop)).forEach { remark(it.take(240)) }
     }
 
     internal fun fileName(name: String) = name.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)
@@ -602,6 +626,9 @@ abstract class WalkRig {
     }
 
     private companion object {
+        /** The whole walk in the app's dark mode (scripts/whole-app-walk.sh, its last word). */
+        val DARK = InstrumentationRegistry.getArguments().getString("look") == "dark"
+
         /** Only these steps, when the run names any (`-e only "31;33"`); else all. */
         val ONLY: Set<String> = InstrumentationRegistry.getArguments().getString("only").orEmpty().split(';').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val WRONG = Regex("couldn['’]t|could not|can['’]t be (shown|opened|read|loaded)|something went wrong|try again|may be offline|permission.denied|not opened|failed to|no answer", RegexOption.IGNORE_CASE)

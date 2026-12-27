@@ -76,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.IosLineLimitShrink
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
@@ -120,12 +121,18 @@ import us.projectplanner.android.ui.theme.ppDynamic
 /** iOS `MaterialsOrderingTheme`, light and dark (Settings → Appearance). */
 internal object MaterialsTheme {
     val Primary: Color get() = PPColor.Brand
+
+    /** [Primary] as small text: the same in light mode; in dark mode lighter, as [PPInk.BlueText] (on [PrimaryTint] [Primary] is 4.44:1). */
+    val PrimaryText: Color get() = ppDynamic(PPColor.BrandLight, PPInk.BlueText)
     val PrimaryTint: Color get() = ppDynamic(Color(0xFFE3F2FE), Color(0xFF1C2C3F))
     val Success: Color get() = PPInk.Green
+
+    /** [Success] as small text ([Success] is 3.0:1 on a white card, 2.7:1 on its own tint). */
+    val SuccessText: Color get() = PPInk.GreenText
     val Well: Color get() = PPInk.SlateTint
 
-    /** iOS `MaterialsOrderingTheme.muted` (`ProjectWorksRevampColors.muted`, ProjectSmallWorksRevampTokens.swift:25–28). */
-    val Muted: Color get() = ppDynamic(Color(0xFF6B7280), Color(0xFF9EA7B5))
+    /** iOS `MaterialsOrderingTheme.muted` (`ProjectWorksRevampColors.muted`). */
+    val Muted: Color get() = RevampColors.Muted
 }
 
 // MARK: - A job's materials
@@ -242,7 +249,7 @@ internal fun JobMaterialsContent(
                         // iOS "Quote/Order History" (AdminManagerMaterialsView.swift:124–131, MaterialsProjectListUI.swift:
                         // 254–261): `.footnote.weight(.semibold)` (13 pt), `.buttonStyle(.bordered)` in a capsule tinted
                         // `MaterialsOrderingTheme.muted`: the muted grey at 15 % behind the words. The words are Ink2 in
-                        // light mode, as muted #6B7280 is 3.7:1 on that capsule (under 4.5:1, known issue #23); in dark mode
+                        // light mode, as muted (#666D7A) is about 4:1 on that capsule (under 4.5:1, known issue #23); in dark mode
                         // muted itself (6.1:1).
                         Text(
                             stringResource(R.string.materials_history_button),
@@ -624,7 +631,7 @@ private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) 
                     Column(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialsTheme.Well).padding(10.dp)) {
                         Text(r.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                         Text(r.email, fontSize = 12.sp, color = PPInk.Ink2)
-                        r.firm?.let { Text(it, fontSize = 11.sp, color = MaterialsTheme.Primary) }
+                        r.firm?.let { Text(it, fontSize = 11.sp, color = MaterialsTheme.PrimaryText) }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -635,7 +642,7 @@ private fun SendCard(send: MaterialSendUi, open: Boolean, onToggle: () -> Unit) 
                 send.lines.forEachIndexed { i, line ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("materialsHistory.send.${send.id}.line.$i"), verticalAlignment = Alignment.CenterVertically) {
                         Text(line.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, modifier = Modifier.weight(1f))
-                        Text(line.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialsTheme.Primary)
+                        Text(line.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialsTheme.PrimaryText)
                     }
                 }
             }
@@ -946,7 +953,7 @@ internal fun CatalogueItemContent(
                     Column(Modifier.padding(14.dp)) {
                         Text(row.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                         Text(row.brand, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2)
-                        row.code?.let { Text(stringResource(R.string.catalogue_code, it), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialsTheme.Primary) }
+                        row.code?.let { Text(stringResource(R.string.catalogue_code, it), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialsTheme.PrimaryText) }
                     }
                 }
             }
