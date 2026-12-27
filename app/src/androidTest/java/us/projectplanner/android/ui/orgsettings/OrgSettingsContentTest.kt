@@ -13,7 +13,9 @@ import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.runtime.Composable
@@ -1059,6 +1061,38 @@ class OrgSettingsContentTest {
         scrollLeave("orgSettings.leave.carryMax")
         rule.onNodeWithTag("orgSettings.leave.carryMax").performClick()
         rule.onNodeWithText("5", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /**
+     * The limit was blank, 5 is typed, somebody else saves 3 and the 5 is deleted: the box stays blank for the next key, and shows
+     * the 3 once it is left.
+     */
+    @Test fun aBoxTypedBackTakesNoOtherWordsWhileItIsTypedIn() {
+        val opened = leaveBase.leave!!.draft
+        var stored by mutableStateOf(opened)
+        var draft by mutableStateOf<LeaveDefaultsDraft?>(null)
+        val limits = mutableListOf<String>()
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Leave, settings.copy(edit = leaveBase.copy(leave = leaveBase.leave!!.copy(draft = stored))), OrgEditState(mayEdit = true, leave = draft),
+                // As the editor does: back to what it was opened with, there is no draft and the page has what is stored.
+                OrgEditActions(leave = { limits += it.maxCarry; draft = it.takeIf { typed -> typed.maxCarry != opened.maxCarry } }), onBack = {},
+            )
+        }
+        scrollLeave("orgSettings.leave.carryMax")
+        val box = rule.onNodeWithTag("orgSettings.leave.carryMax")
+        box.requestFocus()
+        box.performTextInput("5")
+        rule.runOnIdle { stored = opened.copy(maxCarry = "3") }
+        box.performTextReplacement("")
+        rule.waitForIdle()
+        box.performTextInput("7")
+        assertEquals(listOf("5", "", "7"), limits)
+        box.performTextReplacement("")
+        scrollLeave("orgSettings.leave.days")
+        rule.onNodeWithTag("orgSettings.leave.days").requestFocus()
+        scrollLeave("orgSettings.leave.carryMax")
+        box.assertTextContains("3")
     }
 
     /** The rulebook's sentence for days it refuses (P678), whole on every phone, with what was typed still in the box. */

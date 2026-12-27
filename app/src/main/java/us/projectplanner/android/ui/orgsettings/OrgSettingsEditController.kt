@@ -122,6 +122,10 @@ data class OrgEditState(
     val companyChoices: CompanyChoices? = null,
     /** How many times more was typed in the abbreviation than it keeps: each shows iOS's message for a moment. */
     val abbreviationLimits: Int = 0,
+    /** The abbreviation as last typed, and as the rulebook writes it: its box shows that at once, the only words it takes while typed in. */
+    val abbreviationShown: Pair<String, String>? = null,
+    /** The same for the office postcode. */
+    val postcodeShown: Pair<String, String>? = null,
     /** The logo as changed and not yet saved (iOS `selectedLogoImage` / `selectedLogoPDFData` / `logoRemoved`). */
     val logo: CompanyLogoChange? = null,
     /** True while a picked logo is copied, redrawn and checked: Save waits for it. */
@@ -292,10 +296,10 @@ class OrgSettingsEditController(
 
     private fun clearNote(page: OrgSettingsSave) = mutable.update { it.copy(notes = it.notes - page) }
 
-    /** [page]'s draft [changed] by hand; back to what the page was opened with, it is no change ([DraftFollower.putBack]). */
+    /** [page]'s draft [changed] by hand, or put back to what the page was opened with ([DraftFollower.edited]). */
     private fun edited(page: OrgSettingsSave, changed: OrgEditState.() -> OrgEditState) {
-        mutable.update { it.changed().copy(notes = it.notes - page) }
-        followers.first { it.page == page }.let { mutable.value = it.putBack(mutable.value, base) }
+        val before = mutable.value
+        mutable.value = followers.first { it.page == page }.edited(before, before.changed().copy(notes = before.notes - page), base)
     }
 
     // MARK: Company details
@@ -315,7 +319,9 @@ class OrgSettingsEditController(
         scope.launch {
             val shown = saves.postcodeInput(text) ?: return@launch
             val now = currentCompany() ?: return@launch
-            if (now.postcode == text && shown != text) company(now.copy(postcode = shown))
+            if (now.postcode != text || shown == text) return@launch
+            mutable.update { it.copy(postcodeShown = text to shown) }
+            company(now.copy(postcode = shown))
         }
     }
 
@@ -330,6 +336,7 @@ class OrgSettingsEditController(
             val input = saves.abbreviationInput(text) ?: return@launch
             val now = currentCompany() ?: return@launch
             if (now.abbreviation != text || input.shown == text) return@launch
+            mutable.update { it.copy(abbreviationShown = text to input.shown) }
             company(now.copy(abbreviation = input.shown))
             if (input.cutShort) mutable.update { it.copy(abbreviationLimits = it.abbreviationLimits + 1) }
         }

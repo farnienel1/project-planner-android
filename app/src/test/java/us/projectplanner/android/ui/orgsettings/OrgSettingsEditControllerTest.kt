@@ -1002,31 +1002,24 @@ class OrgSettingsEditControllerTest {
         assertEquals(now.policy, c.currentHours())
     }
 
-    /** Somebody else saved the very thing changed here, and it is typed back: nothing is unsaved, and the page shows theirs. */
-    @Test fun aChangePutBackByHandIsNotUnsavedThoughSomebodyElseSavedMeanwhile() = scope {
+    /** Somebody else saved the very thing changed here, and it is typed back: nothing is unsaved, and the page has theirs. */
+    @Test fun aBoxTypedBackIsNotUnsavedThoughSomebodyElseSavedMeanwhile() = scope {
         val (c, saves) = controller()
         val start = base()
         c.company(start.company.copy(name = "x"))
-        c.currency("USD")
         c.schedule(start.scheduleOptions.copy(customItems = listOf("Yard")))
-        c.cutOff(start.cutOff.copy(minutes = 600))
         c.leave(start.leave!!.draft.copy(days = "28"))
         c.payRuns(start.payRuns!!.copy(note = "x"))
-        c.warnings(start.warnings!!.copy(days = 8))
         val now = start.copy(
-            company = start.company.copy(name = "New"), currencyCode = "EUR",
-            scheduleOptions = ScheduleOptionsDraft(customItems = listOf("Shed")), cutOff = CutOffDraft(minutes = 570),
-            leave = start.leave!!.copy(draft = start.leave!!.draft.copy(days = "30")), payRuns = start.payRuns!!.copy(note = "Theirs"), warnings = start.warnings!!.copy(days = 9),
+            company = start.company.copy(name = "New"), scheduleOptions = ScheduleOptionsDraft(customItems = listOf("Shed")),
+            leave = start.leave!!.copy(draft = start.leave!!.draft.copy(days = "30")), payRuns = start.payRuns!!.copy(note = "Theirs"),
         )
         c.baseChanged(now)
         assertTrue(c.unsaved(OrgSettingsSave.Company))
         c.company(c.currentCompany()!!.copy(name = "Acme"))
-        c.currency("GBP")
         c.schedule(c.currentSchedule()!!.copy(customItems = emptyList()))
-        c.cutOff(c.currentCutOff()!!.copy(minutes = null))
         c.leave(c.currentLeave()!!.copy(days = "25"))
         c.payRuns(c.currentPayRuns()!!.copy(note = ""))
-        c.warnings(c.currentWarnings()!!.copy(days = 7))
         for (page in OrgSettingsSave.entries) assertFalse("$page", c.unsaved(page))
         assertEquals(now.company, c.currentCompany())
         assertEquals(now.payRuns, c.currentPayRuns())
@@ -1034,6 +1027,57 @@ class OrgSettingsEditControllerTest {
         c.company(now.company.copy(name = "Newer"))
         c.save(OrgSettingsSave.Company)
         assertEquals("New", (saves.opened[OrgSettingsSave.Company] as CompanyDraft).name)
+    }
+
+    /**
+     * A choice put back on purpose, with another one saved meanwhile: it stays, unsaved, as a change of what is saved now. A part
+     * of the page nobody chose follows the server.
+     */
+    @Test fun aChoicePutBackStaysAgainstWhatSomebodyElseSaved() = scope {
+        val (c, saves) = controller()
+        val start = base()
+        c.currency("USD")
+        c.company(start.company.copy(countryCode = "IE", regionId = "IE"))
+        c.schedule(start.scheduleOptions.copy(showOffice = false, showSiteSurvey = false))
+        c.cutOff(start.cutOff.copy(minutes = 600))
+        c.leave(start.leave!!.draft.copy(regionId = "GB-SCT"))
+        c.payRuns(start.payRuns!!.copy(paymentDates = listOf("22", "5")))
+        c.warnings(start.warnings!!.copy(mode = "endOfWorkingWeek", days = 8))
+        val now = start.copy(
+            currencyCode = "EUR", company = start.company.copy(countryCode = "FR", regionId = "FR"), scheduleOptions = ScheduleOptionsDraft(showOffice = false),
+            cutOff = CutOffDraft(minutes = 570), leave = start.leave!!.copy(draft = start.leave!!.draft.copy(regionId = "GB-NIR")),
+            payRuns = start.payRuns!!.copy(paymentDates = listOf("25", "7")), warnings = start.warnings!!.copy(days = 9),
+        )
+        c.baseChanged(now)
+        c.currency("GBP")
+        c.company(c.currentCompany()!!.copy(countryCode = "GB", regionId = "GB-ENG-WLS"))
+        c.schedule(c.currentSchedule()!!.copy(showOffice = true))
+        c.cutOff(c.currentCutOff()!!.copy(minutes = null))
+        c.leave(c.currentLeave()!!.copy(regionId = "GB-ENG-WLS"))
+        c.payRuns(c.currentPayRuns()!!.copy(paymentDates = listOf("20", "5")))
+        c.warnings(c.currentWarnings()!!.copy(days = 7))
+        val pages = OrgSettingsSave.entries - OrgSettingsSave.Hours
+        for (page in pages) assertTrue("$page", c.unsaved(page))
+        assertEquals("GBP", c.state.value.currency)
+        for (page in pages) c.save(page)
+        assertTrue("currency:GBP" in saves.calls)
+        fun <T> change(page: OrgSettingsSave, draft: Any?, part: (T) -> Any?) = @Suppress("UNCHECKED_CAST") (part(saves.opened[page] as T) to part(draft as T))
+        assertEquals("FR" to "GB", change<CompanyDraft>(OrgSettingsSave.Company, saves.written[OrgSettingsSave.Company]) { it.countryCode })
+        assertEquals(false to true, change<ScheduleOptionsDraft>(OrgSettingsSave.Schedule, saves.written[OrgSettingsSave.Schedule]) { it.showOffice })
+        assertEquals(570 to null, change<CutOffDraft>(OrgSettingsSave.CutOff, saves.written[OrgSettingsSave.CutOff]) { it.minutes })
+        assertEquals("GB-NIR" to "GB-ENG-WLS", change<LeaveDefaultsDraft>(OrgSettingsSave.Leave, saves.written[OrgSettingsSave.Leave]) { it.regionId })
+        // The second run's date was never touched here: it is no change, so the save leaves theirs.
+        assertEquals(listOf("25", "5") to listOf("20", "5"), change<PayRunsDraft>(OrgSettingsSave.PayRuns, saves.payRunsCall!!.first) { it.paymentDates })
+        assertEquals(9 to 7, change<WarningsDraft>(OrgSettingsSave.Warnings, saves.warningsCall) { it.days })
+    }
+
+    /** What the rulebook makes of the words typed goes to their own box, which takes no other words while it is typed in. */
+    @Test fun theRulebooksWritingOfWhatWasTypedIsToldToItsBox() = scope {
+        val (c, _) = controller()
+        c.companyAbbreviation("race")
+        assertEquals("race" to "RAC", c.state.value.abbreviationShown)
+        c.companyPostcode("ls1 1aa")
+        assertEquals("ls1 1aa" to c.currentCompany()!!.postcode, c.state.value.postcodeShown)
     }
 
     /** Unticked and ticked again, a person stands last in the list: that is no change. */

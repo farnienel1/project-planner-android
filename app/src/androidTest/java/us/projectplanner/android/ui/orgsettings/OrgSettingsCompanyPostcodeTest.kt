@@ -23,6 +23,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
@@ -105,6 +108,25 @@ class OrgSettingsCompanyPostcodeTest {
         rule.onNodeWithTag("orgSettings.company.abbreviation").performTextInput("a")
         assertEquals(listOf("a"), typed)
         assertEquals(emptyList<CompanyDraft>(), drafts)
+    }
+
+    /** What the rulebook makes of the words shows while the box is typed in, each time the same is typed. */
+    @Test fun theAbbreviationIsShownAsTheRulebookWritesIt() {
+        val start = base.company.copy(abbreviation = "ACM")
+        var edit by mutableStateOf(OrgEditState(mayEdit = true))
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Company, settings.copy(edit = base.copy(company = start)), edit,
+                OrgEditActions(companyAbbreviation = { edit = edit.copy(company = start, abbreviationShown = it to it.take(3).uppercase()) }), onBack = {},
+            )
+        }
+        val box = rule.onNodeWithTag("orgSettings.company.abbreviation")
+        box.requestFocus()
+        for (typed in listOf("ACMe", "ACMe", "rac")) {
+            box.performTextReplacement(typed)
+            rule.waitForIdle()
+            box.assertTextContains(typed.take(3).uppercase())
+        }
     }
 
     /** iOS `showAbbreviationLimitToast`: the message shows when more is typed than is kept, then goes. */
