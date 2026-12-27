@@ -108,8 +108,8 @@ class SessionAccessWatchTest {
     private var engineAnswers = true
     private val engine = CannedEngine(rules + detailKeys)
 
-    private fun session(person: JsonObject, organizationId: String = "orgA", level: String? = null, creator: String? = null) = Session(
-        uid = "u1", email = user.email, organizationId = organizationId, organizationName = "Acme Build", timeZone = "Europe/London",
+    private fun session(person: JsonObject, organizationId: String = "orgA", level: String? = null, creator: String? = null, name: String = "Acme Build", zone: String = "Europe/London") = Session(
+        uid = "u1", email = user.email, organizationId = organizationId, organizationName = name, timeZone = zone,
         permissionLevel = level ?: (person["role"] as JsonPrimitive).content, user = person, userDocument = person, organizationCreatorUserId = creator,
     )
 
@@ -135,7 +135,12 @@ class SessionAccessWatchTest {
         if ((organisation["deletion"] as? Map<*, *>)?.get("status") == "scheduled") return SessionGate.OrganizationDeleted("Acme Build", "deleted", id)
         if ((organisation["billing"] as? Map<*, *>)?.get("status") == "canceled") return SessionGate.SubscriptionLapsed("lapsed", id)
         val seen = (member?.get("role") as? String)?.let { JsonObject(person + ("role" to JsonPrimitive(it))) } ?: person
-        return SessionGate.Open(session(seen, id, creator = organisation["creatorUserId"] as? String))
+        return SessionGate.Open(
+            session(
+                seen, id, creator = organisation["creatorUserId"] as? String, name = organisation["name"] as? String ?: "Acme Build",
+                zone = if (organisation["countryCode"] == "IE") "Europe/Dublin" else "Europe/London",
+            ),
+        )
     }
 
     private fun TestScope.follow(opened: SessionGate, engine: CannedEngine = this@SessionAccessWatchTest.engine): List<SessionGate> {
@@ -401,6 +406,28 @@ class SessionAccessWatchTest {
         runCurrent()
         assertEquals(2, seen.size)
         assertEquals("manager", opened.session.permissionLevel)
+    }
+
+    /** What is printed and sent next carries the company's new name; the pages stay as they are. */
+    @Test fun aRenamedCompanyReachesTheOpenSession() = runTest {
+        val opened = SessionGate.Open(session(manager))
+        val seen = follow(opened)
+        serverHas()
+        runCurrent()
+        answer(company, JsonObject(open + ("name" to JsonPrimitive("Acme Build Ltd"))))
+        runCurrent()
+        assertSame("the session that is open, once", opened, seen.single())
+        assertEquals("Acme Build Ltd", opened.session.organizationName)
+    }
+
+    /** Every page works its days out in the company's zone, so another one starts them all again. */
+    @Test fun aCompanyMovedToAnotherCountryGetsItsTimeZoneAtOnce() = runTest {
+        val seen = follow(SessionGate.Open(session(manager)))
+        serverHas()
+        runCurrent()
+        answer(company, JsonObject(open + ("countryCode" to JsonPrimitive("IE"))))
+        runCurrent()
+        assertEquals(listOf("Europe/London", "Europe/Dublin"), seen.map { (it as SessionGate.Open).session.timeZone })
     }
 
     /** No answer for which fields those are: the session keeps the name it has, and takes the new one with the next change. */

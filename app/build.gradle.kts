@@ -44,6 +44,9 @@ val hasUploadKey = missingUploadKey.isEmpty()
 // this property, and only in the debug build: its own test runner (WalkRunner) and plain HTTP to 10.0.2.2. No other build
 // changes, and no release build reads it.
 val wholeAppWalk = providers.gradleProperty("wholeAppWalk").isPresent
+// With `-PwalkShrunk` too, the walk's app is shrunk by R8 with the release build's own rules, as the one from Google Play:
+// a class that was wrongly taken out or renamed shows only when a page needs it, and no other test signs in to such a build.
+val shrunkWalk = wholeAppWalk && providers.gradleProperty("walkShrunk").isPresent
 val uploadStoreFile: File? = uploadKey["PP_UPLOAD_STORE_FILE"]?.let { path ->
     val expanded = if (path.startsWith("~/")) System.getProperty("user.home") + path.substring(1) else path
     File(expanded).also {
@@ -98,6 +101,14 @@ android {
             // The shrinking map goes to Crashlytics only from a signed (uploadable) build, so CI and unsigned local
             // builds send nothing anywhere.
             configure<CrashlyticsExtension> { mappingFileUploadEnabled = hasUploadKey }
+        }
+        if (shrunkWalk) debug {
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // The last file keeps what the walk itself calls (scripts/whole-app-walk-keeps.sh), which the app alone may not.
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "src/walk/kept-for-the-walk.pro")
+            testProguardFiles("src/walk/walk-tests.pro")
         }
         // The shrunk release build signed with the debug key, only for the owner's emulator check (Q116). Never
         // uploaded: Play refuses a debug-signed build. Same application id as debug, so it replaces a debug install.
@@ -238,4 +249,15 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso.core)
     // The whole-app walk points the app's own Storage at the Firebase emulator (WalkRunner).
     androidTestImplementation(libs.firebase.storage)
+}
+
+// For scripts/whole-app-walk-keeps.sh: every library in the walk's app, one jar on a line.
+if (wholeAppWalk) tasks.register("walkAppClasspath") {
+    val jars = configurations.named("debugRuntimeClasspath").map {
+        it.incoming.artifactView { attributes { attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "android-classes-jar") } }.files
+    }
+    val list = layout.buildDirectory.file("walk-keeps/app-classpath.txt")
+    inputs.files(jars)
+    outputs.file(list)
+    doLast { list.get().asFile.writeText(jars.get().joinToString("\n", postfix = "\n")) }
 }
