@@ -88,6 +88,8 @@ data class BookingHours(
     val start: String,
     val end: String,
     val breakRemoved: Boolean,
+    /** False for a stored Evening or Overtime: with no times of its own the sheet opens it on the Full day's. */
+    val slotKnown: Boolean,
     /** The booking's own overtime rate; null: the organisation's. */
     val rate: Double?,
     /** The `BOOKING_TIME_SLOTS` word custom hours are stored as. */
@@ -110,7 +112,7 @@ data class BookingHours(
 
 /**
  * The booking as the Edit Hours sheet would leave it: "Revised amount (this booking)", and its [hours] (`timeSlot`,
- * `workStartTime`, `workEndTime`, `isBreakRemoved`) for the sheet's figures.
+ * `workStartTime`, `workEndTime`, `isBreakRemoved`) for the sheet's figures: a slot kept without times has the ones on the sheet.
  */
 data class RevisedBooking(val amount: String, val hours: JsonObject)
 
@@ -221,6 +223,7 @@ class ManagerBookingEditor(
             start = opened.openedStart ?: return unavailable,
             end = opened.openedEnd ?: return unavailable,
             breakRemoved = now.flag("isBreakRemoved") == true,
+            slotKnown = opened.storedSlotKnown,
             rate = now.number("otMultiplierOverride"),
             customSlot = engine.constantStrings("BOOKING_TIME_SLOTS")?.firstOrNull { engine.namedSlotKind(it) == "CUSTOM" } ?: return unavailable,
             organizationRate = control.number("organizationMultiplier") ?: return unavailable,
@@ -269,7 +272,11 @@ class ManagerBookingEditor(
         ))) ?: return null
         return Answered(RevisedBooking(
             engine.formatMoneyEach(listOf(totals.number("labour") ?: return null), hours.currency)?.single() ?: return null,
-            JsonObject(HOURS_FIELDS.associateWith { row[it] ?: JsonNull }),
+            JsonObject(HOURS_FIELDS.associateWith { row[it] ?: JsonNull } + (
+                if (hours.slotKnown && row.text("workStartTime").isNullOrBlank() && row.text("workEndTime").isNullOrBlank())
+                    mapOf("workStartTime" to JsonPrimitive(typed.start), "workEndTime" to JsonPrimitive(typed.end))
+                else emptyMap()
+            )),
         ))
     }
 

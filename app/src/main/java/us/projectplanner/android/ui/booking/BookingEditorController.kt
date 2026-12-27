@@ -216,6 +216,8 @@ class BookingEditorController(
         val rate: Double?,
         /** `editSlotChoices`' chips. */
         val chips: List<EditSlotChip>,
+        /** False for a stored Evening or Overtime, which no chip stands for. */
+        val slotKnown: Boolean,
         /** The times each named chip shows, by its value (none for Custom: the person's own times). */
         val namedTimes: Map<String, Wheels>,
         /** The opened named slot's own times that day, shown once times were typed: its stored ones then go (§4.3). */
@@ -454,6 +456,7 @@ class BookingEditorController(
             stored = stored,
             rate = row.dbl("otMultiplierOverride"),
             chips = choices.chips,
+            slotKnown = choices.storedSlotKnown,
             namedTimes = namedTimes,
             dayTimes = dayTimes,
             openWheels = openWheels,
@@ -491,10 +494,16 @@ class BookingEditorController(
     private fun custom(i: Inputs, breakRemoved: Boolean = !i.breakOn) = EditSlotFields(CUSTOM_HOURS, i.startTime, i.endTime, breakRemoved)
 
     /**
-     * The hours the figures are for: what this save would leave on the booking. A Morning or an Afternoon is paid by its slot
-     * (4h, where 07:30 to 12:00 as custom hours is 4.5h), and so is a firm's half day while its times are not changed.
+     * The hours the figures are for: what this save would leave on the booking, so a Morning or an Afternoon is paid by its slot
+     * (4h, where 07:30 to 12:00 as custom hours is 4.5h). A slot saved without times is asked for with its own times that day,
+     * the ones on screen; an Evening or Overtime without times shows the Full day's, so it is asked for as it is stored.
      */
-    private suspend fun hours(f: Fixed, i: Inputs): EditSlotFields? = if (!firm && i.slot == CUSTOM) custom(i) else saved(f, i)?.fields
+    private suspend fun hours(f: Fixed, i: Inputs): EditSlotFields? {
+        if (i.slot == CUSTOM) return custom(i)
+        val saved = saved(f, i)?.fields ?: return null
+        val shown = saved.workStartTime == null && saved.workEndTime == null && (f.slotKnown || saved.timeSlot != f.stored.timeSlot)
+        return if (shown) saved.copy(workStartTime = i.startTime, workEndTime = i.endTime) else saved
+    }
 
     private fun probe(hours: EditSlotFields, rate: Double?) = JsonObject(mapOf(
         "timeSlot" to str(hours.timeSlot),
@@ -507,15 +516,15 @@ class BookingEditorController(
     private fun str(value: String?) = value?.let(::JsonPrimitive) ?: JsonNull
 
     /** `OvertimeBookingInput` as the iOS sheet passes it (`overtimeRateControl`). */
-    private fun rateInput(i: Inputs, hours: EditSlotFields) = JsonObject(mapOf(
+    private fun rateInput(i: Inputs) = JsonObject(mapOf(
         "id" to JsonPrimitive("edit"),
         "collection" to JsonPrimitive(BookingCollection.LABOUR),
         "personId" to JsonPrimitive(""),
         "dayKey" to JsonPrimitive(target.dayKey),
-        "timeSlot" to str(hours.timeSlot),
-        "workStartTime" to str(hours.workStartTime),
-        "workEndTime" to str(hours.workEndTime),
-        "isBreakRemoved" to JsonPrimitive(hours.isBreakRemoved),
+        "timeSlot" to JsonPrimitive(CUSTOM_HOURS),
+        "workStartTime" to JsonPrimitive(i.startTime),
+        "workEndTime" to JsonPrimitive(i.endTime),
+        "isBreakRemoved" to JsonPrimitive(!i.breakOn),
         "otMultiplierOverride" to (i.rate?.let(::JsonPrimitive) ?: JsonNull),
         "status" to JsonNull,
         "jobId" to JsonNull,
@@ -535,7 +544,7 @@ class BookingEditorController(
         val showsGlance = options.showsBreakdown && !f.weekend && valid
 
         // The rate control first: its steps say which rates get figures, so every figure is asked in one trip.
-        val control = if (options.showsRate) engine.overtimeRateControl(rateInput(i, hours), target.organization, timeZone) else null
+        val control = if (options.showsRate) engine.overtimeRateControl(rateInput(i), target.organization, timeZone) else null
         val choices: List<Double>? = control?.takeIf { it.bool("show") == true || i.rate != null }?.let { c ->
             val steps = (c["steps"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
             val list = steps.toMutableList()
@@ -604,7 +613,7 @@ class BookingEditorController(
 
         val breakCard = if (f.breakApplies) {
             val caption = if (i.breakOn) {
-                val deduction = engine.bookingBreakDeductionText(policy, day, probe(custom(i), i.rate), timeZone) ?: return null
+                val deduction = engine.bookingBreakDeductionText(policy, day, probe, timeZone) ?: return null
                 deduction.value ?: f.breakText?.text("label")
             } else null
             BreakCard(on = i.breakOn, caption = caption.orEmpty(), removedNote = !i.breakOn)

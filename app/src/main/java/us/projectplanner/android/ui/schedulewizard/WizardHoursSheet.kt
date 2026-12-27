@@ -271,12 +271,12 @@ class WizardHoursSheet(
     ))
 
     /** `OvertimeBookingInput` as the iOS sheet passes it (`overtimeRateControl`). */
-    private fun rateInput(f: Fixed, i: Inputs, hours: JsonObject) = JsonObject(mapOf(
+    private fun rateInput(f: Fixed, i: Inputs) = JsonObject(mapOf(
         "id" to JsonPrimitive("edit"),
         "collection" to JsonPrimitive(BookingCollection.LABOUR),
         "personId" to JsonPrimitive(""),
         "dayKey" to JsonPrimitive(f.day),
-    ) + hours + mapOf(
+    ) + custom(i) + mapOf(
         "otMultiplierOverride" to (i.rate?.let(::JsonPrimitive) ?: JsonNull),
         "status" to JsonNull,
         "jobId" to JsonNull,
@@ -299,7 +299,7 @@ class WizardHoursSheet(
         val showsGlance = !f.weekend && (review == null || i.endsAfterStart)
 
         // The rate control (iOS `overtimeRateControl`); a create sheet always shows the card (`createRateControl`).
-        val control = engine.overtimeRateControl(rateInput(f, i, hours), input.organization, timeZone)
+        val control = engine.overtimeRateControl(rateInput(f, i), input.organization, timeZone)
         val choices: List<Double>? = control?.let { c ->
             val list = (c["steps"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }.toMutableList()
             input.initial?.rate?.let { opened -> if (list.none { abs(it - opened) < 0.0001 }) list.add(opened) }
@@ -359,7 +359,7 @@ class WizardHoursSheet(
 
         val breakCard = if (f.breakApplies && review?.overtimeLine != true) {
             val caption = if (i.breakOn) {
-                val deduction = engine.bookingBreakDeductionText(policy, day, probe(custom(i), i.rate), timeZone) ?: return null
+                val deduction = engine.bookingBreakDeductionText(policy, day, probe, timeZone) ?: return null
                 deduction.value ?: f.breakText?.text("label")
             } else null
             BreakCard(on = i.breakOn, caption = caption.orEmpty(), removedNote = !i.breakOn)

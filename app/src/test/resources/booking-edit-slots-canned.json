@@ -235,7 +235,6 @@
     "15:00-24:00-false": null
   },
   "hoursOnly": {
-    "FULL DAY|-|-|true|07:30|16:00|07:30|16:00": {"timeSlot": "FULL DAY", "workStartTime": null, "workEndTime": null, "isBreakRemoved": true, "hoursChanged": false},
     "FULL DAY|-|-|false|07:30|16:00|07:30|16:00": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":false},
     "FULL DAY|-|-|false|07:30|16:00|07:30|17:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":true,"hoursChanged":true},
     "FULL DAY|-|-|true|07:30|16:00|07:30|17:00": {"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"17:00","isBreakRemoved":true,"hoursChanged":true}

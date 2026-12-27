@@ -333,6 +333,20 @@ class ManagerBookingEditorTest {
         assertEquals(null, noRules.remover.preview(session, open, typed))
     }
 
+    /** A Morning nobody changed is counted as a Morning, with the times on the sheet; an Evening without times as it is stored. */
+    @Test fun aSlotKeptWithoutTimesIsCountedByItsSlot() = runTest {
+        suspend fun hours(slot: String, known: Boolean): JsonObject {
+            val stored = JsonObject(booking - "workStartTime" - "workEndTime" + ("timeSlot" to JsonPrimitive(slot)))
+            val r = rig(answers(
+                "editSlotChoices" to json("""{"chips":[],"selected":"AM","storedSlotKnown":$known,"openedTimes":{"start":"07:30","end":"12:00"}}"""),
+                "timesheetReviewBookingEditWrites" to json("""{"ok":true,"changed":false,"set":{},"remove":[]}"""),
+            ), stored = stored)
+            return r.remover.preview(session, r.opens(standard), HoursTyped("07:30", "12:00", breakRemoved = false, rate = null))!!.value!!.hours
+        }
+        assertEquals(json("""{"timeSlot":"AM","workStartTime":"07:30","workEndTime":"12:00","isBreakRemoved":null}"""), hours("AM", known = true))
+        assertEquals(json("""{"timeSlot":"Evening","workStartTime":null,"workEndTime":null,"isBreakRemoved":null}"""), hours("Evening", known = false))
+    }
+
     @Test fun hoursThatCannotBeChangedSayWhyAndWriteNothing() = runTest {
         assertEquals(ManagerSaveOutcome.Offline("Connect to the internet to change this"), rig(online = false).opensNot(standard))
         assertEquals(ManagerSaveOutcome.Refused("This booking was deleted on another device."), rig(stored = null).opensNot(standard))
