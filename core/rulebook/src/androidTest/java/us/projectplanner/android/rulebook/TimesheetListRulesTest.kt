@@ -91,7 +91,10 @@ class TimesheetListRulesTest {
         assertEquals(runs.sortedWith(compareByDescending<Pair<String, String>> { it.first }.thenByDescending { it.second }), runs)
     }
 
-    /** My Timesheets lists a run nobody opened (iOS `selectablePayPeriods(settings:)`): 120 back, and those of a schedule the organisation used before. */
+    /**
+     * My Timesheets lists a run nobody opened (iOS `selectablePayPeriods(settings:)`): 120 back. A schedule the organisation used
+     * before lists the runs of its own time (1.201.0): half months until 5 October, whole weeks from the one that holds it.
+     */
     @Test fun runsWithNoSheetAreGivenForThisScheduleAndTheOneBefore() = runTest {
         val weekly = """"paymentRunMode":"recurring_timeframe","recurringRunStartDay":"monday","recurringRunEndDay":"sunday""""
         suspend fun runs(more: String) = engine.selectableTimesheetPaymentRunPeriods(engine.parseInvoicing(json("{$weekly$more}"))!!, emptyList(), "2026-12-08", zone)!!
@@ -100,7 +103,11 @@ class TimesheetListRulesTest {
         assertEquals(121, alone.size)
         assertEquals("2026-12-07" to "2026-12-13", alone.first())
         val before = runs(""","paymentRunHistory":[{"paymentRunMode":"date_ranges","paymentRunDateRanges":[{"startDay":1,"endDay":15},{"startDay":16,"endDay":31}],"recordedAtDayKey":"2026-10-05"}]""")
-        assertTrue("the schedule before", before.containsAll(alone + ("2026-09-01" to "2026-09-15")))
+        val weeks = before.takeWhile { it in alone }
+        assertEquals("this schedule's weeks", alone.take(weeks.size), weeks)
+        assertEquals("the week that holds what is left of September", "2026-09-28" to "2026-10-04", weeks.last())
+        assertEquals("the schedule before", listOf("2026-09-16" to "2026-09-30", "2026-09-01" to "2026-09-15", "2026-08-16" to "2026-08-31"), before.drop(weeks.size).take(3))
+        assertTrue("no week of the time before this schedule", before.drop(weeks.size).none { it in alone })
     }
 
     private suspend fun step(sheet: String, more: String = ""): JsonObject = engine.timesheetNextStep(

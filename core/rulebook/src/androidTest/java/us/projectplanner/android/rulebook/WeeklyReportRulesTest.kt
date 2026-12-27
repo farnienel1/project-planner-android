@@ -302,7 +302,8 @@ class WeeklyReportRulesTest {
         for (c in calls) {
             val input = c.getValue("input").jsonObject
             val want = c.getValue("expected").jsonArray.map { range(it.jsonObject) }
-            val answer = engine.payRunsOverlapping(range(input.getValue("range").jsonObject), input.getValue("invoicing").jsonObject, input.text("timeZone"))
+            val stored = (input["storedRuns"] as? JsonArray).orEmpty().map { range(it.jsonObject) }
+            val answer = engine.payRunsOverlapping(range(input.getValue("range").jsonObject), input.getValue("invoicing").jsonObject, input.text("timeZone"), stored)
             assertEquals(c.text("name"), want, answer)
         }
     }
