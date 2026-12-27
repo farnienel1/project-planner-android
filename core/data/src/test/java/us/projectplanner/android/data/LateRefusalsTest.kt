@@ -82,6 +82,23 @@ class LateRefusalsTest {
         assertEquals(emptyList<LateReason>(), refusals.pending.value)
     }
 
+    /** A sign-out nobody heard ([LateRefusals.shown] not called): the next person of the same company is told nothing of the first one's. */
+    @Test fun whatWaitsIsSaidOnlyToThePersonWhoAskedForIt() {
+        var signedIn = "u1"
+        var open: String? = "orgB"
+        val refusals = LateRefusals(signedInUid = { signedIn }, openOrganizationId = { open })
+        fun openNow(uid: String, id: String) { signedIn = uid; open = id; refusals.opened(id) }
+        val waiting = LateReason.Words("No signal", about = "Site A")
+        refusals.refusedFor(session, noAccess)
+        open = null
+        refusals.refusedFor(session, waiting)
+        assertEquals(listOf(waiting), refusals.pending.value)
+        openNow("u2", "orgA")
+        assertEquals(emptyList<LateReason>(), refusals.pending.value)
+        openNow("u1", "orgA")
+        assertEquals(listOf(noAccess, waiting), refusals.pending.value)
+    }
+
     @Test fun eachReasonIsSaidOnceAndOneAtATime() {
         val refusals = LateRefusals()
         refusals.refused()
