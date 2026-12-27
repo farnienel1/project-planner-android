@@ -1988,7 +1988,7 @@ class OrgSettingsEditControllerTest {
         val users = MutableStateFlow<Live>(Live.Rows(emptyList(), fromCache = true, failedSources = 0))
         val seen = mutableListOf<AccountLoad<List<ExcludablePerson>>>()
         backgroundScope.launch { exclusionList(users, null) { _, _ -> emptyList() }.collect { seen += it } }
-        assertEquals(AccountLoad.Ready(emptyList<ExcludablePerson>(), unread = NotRead.WAITING), seen.last())
+        assertEquals(AccountLoad.Ready(emptyList<ExcludablePerson>(), unread = NotRead.WAITING, missing = NotRead.WAITING), seen.last())
         users.value = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
         assertEquals("the server says there is nobody", AccountLoad.Ready(emptyList<ExcludablePerson>()), seen.last())
     }
@@ -1998,6 +1998,14 @@ class OrgSettingsEditControllerTest {
         var told: Set<String>? = null
         exclusionList(users, null) { _, hidden -> told = hidden; emptyList() }.first { it is AccountLoad.Ready }
         assertEquals(setOf("away1"), told)
+    }
+
+    /** While one colleague has not been read, the list says so: a stored id that is not on it may be theirs. */
+    @Test fun theListSaysThatNotEverybodyWasRead() = runTest(UnconfinedTestDispatcher()) {
+        suspend fun missing(more: Boolean) = (exclusionList(flowOf(Live.Rows(emptyList(), fromCache = false, failedSources = 0, moreToCome = more)), null) { _, _ -> emptyList() }
+            .first { it is AccountLoad.Ready } as AccountLoad.Ready).missing
+        assertEquals(NotRead.WAITING, missing(more = true))
+        assertNull(missing(more = false))
     }
 }
 

@@ -91,6 +91,7 @@ import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.OrganisationSettingsData
 import us.projectplanner.android.data.OrgSettingsSaves
 import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.data.missingNotRead
 import us.projectplanner.android.data.notRead
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.claimedEmailsOf
@@ -148,7 +149,7 @@ internal fun exclusionList(
 ): Flow<AccountLoad<List<ExcludablePerson>>> = users.map<Live, AccountLoad<List<ExcludablePerson>>> { live ->
     when (live) {
         Live.RulesUnavailable -> AccountLoad.RulesUnavailable
-        is Live.Rows -> people(live.items, live.hiddenIds)?.let { AccountLoad.Ready(it, unread = live.notRead()) } ?: AccountLoad.RulesUnavailable
+        is Live.Rows -> people(live.items, live.hiddenIds)?.let { AccountLoad.Ready(it, unread = live.notRead(), missing = live.missingNotRead()) } ?: AccountLoad.RulesUnavailable
     }
 }.startedAgain(asked) { it == AccountLoad.RulesUnavailable }
 

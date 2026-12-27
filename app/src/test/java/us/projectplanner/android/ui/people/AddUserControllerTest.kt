@@ -452,7 +452,7 @@ class AddUserControllerTest {
         val ghost = "Gus Ghost"
         val cases = listOf(
             AddUserResult.Unconfirmed("again is safe") { null } to LateReason.Words(UserAdder.GHOST_UNCONFIRMED_LEFT_MESSAGE, ghost),
-            AddUserResult.Failed("NOT TAKEN", partly = false) to LateReason.Words("NOT TAKEN", ghost),
+            AddUserResult.Failed("NOT TAKEN") to LateReason.Words("NOT TAKEN", ghost),
             AddUserResult.Refused("REFUSED") to LateReason.Words("REFUSED", ghost),
             AddUserResult.Offline to LateReason.Words("Connect to the internet to change this", ghost),
             AddUserResult.RulesUnavailable to LateReason.NoRules(ghost),
@@ -494,7 +494,7 @@ class AddUserControllerTest {
             s.controller.create()
             runCurrent()
             open = !closed
-            late.complete(AddUserResult.Failed("NOT TAKEN", partly = false))
+            late.complete(AddUserResult.Failed("NOT TAKEN"))
             runCurrent()
             assertEquals("$closed", if (closed) listOf(LateReason.Words("NOT TAKEN", "Gus Ghost")) else emptyList(), told)
         }
@@ -517,7 +517,7 @@ class AddUserControllerTest {
             repeat(3) { s.controller.next() }
             runCurrent()
             s.adding.result = when (case) {
-                "failed" -> AddUserResult.Failed("NOT TAKEN", partly = false)
+                "failed" -> AddUserResult.Failed("NOT TAKEN")
                 "asked" -> AddUserResult.FormerPerson(FormerPersonOffer(emptyList(), "T", "M", "L", "S"))
                 else -> AddUserResult.Created("NO MAIL", unsent = unsent)
             }

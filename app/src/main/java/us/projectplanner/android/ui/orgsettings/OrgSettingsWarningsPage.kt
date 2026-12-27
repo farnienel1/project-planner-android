@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.ExcludablePerson
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.OrgSettingsEditBase
 import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.WarningsDraft
@@ -128,6 +129,9 @@ internal fun removedDetail(people: List<ExcludablePerson>, id: String): String =
 
 /** The colleague a stored [id] names whose account this person may not see; null: anybody else. */
 internal fun hiddenPerson(people: List<ExcludablePerson>, id: String): ExcludablePerson? = people.firstOrNull { it.hidden && idKey(id) in it.ids }
+
+/** Whether nobody can say who a stored [id] is: it is not among [people], and not everybody was read ([missing]). */
+internal fun personNotRead(people: List<ExcludablePerson>, missing: NotRead?, id: String): Boolean = missing != null && people.none { idKey(id) in it.ids }
 
 /** iOS `filteredUsers`: name or email contains the search, without case. */
 internal fun filterPeople(people: List<ExcludablePerson>, query: String): List<ExcludablePerson> {
@@ -496,7 +500,7 @@ private fun SeverityRow(title: String, detail: String, dot: Color, text: Color, 
 
 /**
  * iOS `excludedUsersPreview`: the excluded people the page knows, someone who has left included, each with a remove
- * button; "No users excluded" when none is known. An id nobody on the list has is only in the full list ("Removed user").
+ * button; "No users excluded" when none is known, and "Not loaded yet" while not everybody was read. An id nobody on the list has is only in the full list ("Removed user").
  */
 @Composable
 private fun ExcludedPreview(d: WarningsDraft, people: AccountLoad<List<ExcludablePerson>>, enabled: Boolean, actions: OrgEditActions, tag: String) {
@@ -509,8 +513,9 @@ private fun ExcludedPreview(d: WarningsDraft, people: AccountLoad<List<Excludabl
     val known = (people as? AccountLoad.Ready)?.value.orEmpty()
     val listed = d.excluded.mapNotNull { id -> known.firstOrNull { it.id == id } }
     if (listed.isEmpty()) {
+        val notRead = d.excluded.isNotEmpty() && (people as? AccountLoad.Ready)?.missing != null
         Text(
-            stringResource(R.string.org_warn_none_excluded), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center,
+            stringResource(if (notRead) R.string.list_not_read else R.string.org_warn_none_excluded), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("$tag.noneExcluded"),
         )
         return
@@ -570,6 +575,7 @@ internal fun ExcludedUsersPicker(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).spokenHint(stringResource(R.string.org_warn_picker_search), query).testTag("$tag.search"),
             )
         }
+        val missing = (people as? AccountLoad.Ready)?.missing
         stateItems(people.asPageState(), tag) { list ->
             val removed = removedIds(list, excluded)
             val current = list.filter { it.current }
@@ -580,14 +586,14 @@ internal fun ExcludedUsersPicker(
                             if (index > 0) CardDivider()
                             val hidden = hiddenPerson(list, id)
                             PickRow(
-                                hidden?.name ?: stringResource(R.string.org_warn_picker_removed),
+                                hidden?.name ?: stringResource(if (personNotRead(list, missing, id)) R.string.list_not_read else R.string.org_warn_picker_removed),
                                 if (hidden != null) stringResource(R.string.org_warn_picker_hidden) else removedDetail(list, id),
                                 true, "$tag.removed.$id", enabled,
                             ) { onChange(excluded.filterNot { it == id }) }
                         }
                     }
                 }
-                if (removed.any { hiddenPerson(list, it) == null }) item { SettingsFooter(stringResource(R.string.org_warn_picker_removed_footer)) }
+                if (removed.any { hiddenPerson(list, it) == null && !personNotRead(list, missing, it) }) item { SettingsFooter(stringResource(R.string.org_warn_picker_removed_footer)) }
             }
             if (current.isEmpty()) {
                 item { SettingsCard { Text(stringResource(R.string.org_warn_picker_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp).testTag("$tag.empty")) } }

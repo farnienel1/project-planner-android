@@ -936,7 +936,7 @@ class UserAdderTest {
             assertEquals(case, if (case == "signed out") 1 else 2, s.sink.looked.size)
             val late = when (case) {
                 "there" -> AddUserResult.Created(null)
-                "not there" -> AddUserResult.Failed(UserAdder.GHOST_NOT_ADDED_MESSAGE, partly = false)
+                "not there" -> AddUserResult.Failed(UserAdder.GHOST_NOT_ADDED_MESSAGE)
                 else -> null
             }
             assertEquals(case, late, waiting.later())
@@ -955,7 +955,7 @@ class UserAdderTest {
         adding.cancel()
         s.sink.heldTransaction!!()
         runCurrent()
-        assertEquals(AddUserResult.Failed(UserAdder.GHOST_NOT_ADDED_MESSAGE, partly = false), result)
+        assertEquals(AddUserResult.Failed(UserAdder.GHOST_NOT_ADDED_MESSAGE), result)
     }
 
     /** The answer comes after the wait: the pay and the word to the admins follow by themselves, and the form hears of it. */
@@ -1048,7 +1048,7 @@ class UserAdderTest {
     fun aGhostTheServerDoesNotHaveIsNotAddedAndTheNextTryIsTheSameOne() = runTest {
         val s = privateSetup()
         s.sink.transactionErrors += Refusal("permission-denied")
-        assertEquals(AddUserResult.Failed(UserAdder.GHOST_NOT_ADDED_MESSAGE, partly = false), s.addGhost(privatePay = true))
+        assertEquals(AddUserResult.Failed(UserAdder.GHOST_NOT_ADDED_MESSAGE), s.addGhost(privatePay = true))
         assertTrue(s.notices.rows.isEmpty())
         assertEquals(AddUserResult.Created(null), s.addGhost(privatePay = true))
         assertEquals(listOf("users/id1", pay), s.paths())
@@ -1060,9 +1060,17 @@ class UserAdderTest {
         val s = privateSetup()
         s.sink.onUpdate = { path -> if (path == pay) s.sink.answerAtOnce = Result.failure(Refusal("permission-denied")) }
         val result = s.addGhost(privatePay = true) as AddUserResult.Created
-        assertTrue(result.notSaved != null)
+        assertEquals(UserAdder.PAY_NOT_SAVED_NOTE, result.notSaved)
         assertEquals(listOf("users/id1", pay), s.paths())
         assertEquals(1, s.notices.rows.size)
+    }
+
+    /** A ghost has no VAT or UTR number to check: only the pay is named. */
+    @Test
+    fun aGhostsPayWithoutAnAnswerIsNotCalledRefused() = runTest {
+        val s = privateSetup()
+        s.sink.onUpdate = { path -> if (path == pay) s.sink.answerAtOnce = null }
+        assertEquals(AddUserResult.Created(null, UserAdder.PAY_UNCONFIRMED_NOTE), s.addGhost(privatePay = true))
     }
 
     @Test
@@ -1096,8 +1104,35 @@ class UserAdderTest {
         val s = setup()
         s.sink.onUpdate = { path -> if ("/payProfiles/" in path) s.sink.answerAtOnce = Result.failure(Refusal("permission-denied")) }
         val result = s.adder.invite(session(), context(privatePay = true), invite(), nameConfirmed = false)
-        assertTrue(s.engine.missed.toString(), result is AddUserResult.Created && result.emailProblem == null && result.notSaved != null)
+        assertEquals(s.engine.missed.toString(), AddUserResult.Created(null, UserAdder.PAY_NOT_SAVED_NOTE), result)
         assertEquals(1, s.emails.sent.size)
+    }
+
+    /** The website's two sentences, one for each thing that was not saved; the person is there and their email goes out. */
+    @Test
+    fun refusedPayAndRefusedTaxNumbersAreEachSaidAndTheEmailStillGoes() = runTest {
+        val fine = Result.success(Unit)
+        val refused = Result.failure<Unit>(Refusal("permission-denied"))
+        suspend fun result(answer: (String) -> Result<Unit>?): AddUserResult {
+            val s = setup(first = listOf(
+                json("""{"function":"sensitiveProfileDocPath","args":["id1"],"answer":"users/id1/sensitive/private"}"""),
+                json("""{"function":"sensitiveProfileWriteFields","args":[{"utrNumber":"","vatNumber":"GB1","updatedByUserId":"a1"}],"answer":{"ok":true,"fields":{"vatNumber":"GB1"}}}"""),
+            ))
+            s.sink.onUpdate = { path -> s.sink.answerAtOnce = answer(path) }
+            return s.adder.invite(session(), context(privatePay = true), invite(vat = "GB1"), nameConfirmed = false).also { assertEquals(s.engine.missed.toString(), 1, s.emails.sent.size) }
+        }
+        assertEquals(AddUserResult.Created(null, UserAdder.TAX_IDS_NOT_SAVED_NOTE), result { if ("/sensitive/" in it) refused else fine })
+        assertEquals(
+            AddUserResult.Created(null, "${UserAdder.PAY_NOT_SAVED_NOTE} ${UserAdder.TAX_IDS_NOT_SAVED_NOTE}"),
+            result { if ("/sensitive/" in it || "/payProfiles/" in it) refused else fine },
+        )
+        assertEquals(AddUserResult.Created(null), result { fine })
+        assertEquals("no answer is not a refusal", AddUserResult.Created(null, UserAdder.PAY_UNCONFIRMED_NOTE), result { if ("/payProfiles/" in it) null else fine })
+        assertEquals(AddUserResult.Created(null, UserAdder.TAX_IDS_UNCONFIRMED_NOTE), result { if ("/sensitive/" in it) null else fine })
+        assertEquals(
+            AddUserResult.Created(null, "${UserAdder.PAY_UNCONFIRMED_NOTE} ${UserAdder.TAX_IDS_NOT_SAVED_NOTE}"),
+            result { if ("/payProfiles/" in it) null else if ("/sensitive/" in it) refused else fine },
+        )
     }
 
     @Test
