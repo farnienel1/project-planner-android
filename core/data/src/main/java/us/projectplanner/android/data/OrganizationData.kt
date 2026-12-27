@@ -103,7 +103,7 @@ sealed interface Live {
         /**
          * [PlannedRows.serverAnswered]: every source has had a server answer since it attached, or failed. False: these
          * are only the rows this phone has saved. Unlike [fromCache], this phone's own unsent change does not turn it off.
-         * Carried by the lists made by `read` (the booking lists among them); a list built by hand (`users`, `jobs`)
+         * Carried by the lists made by `read` (the booking lists among them), the people and the jobs; a list built by hand
          * only has the default, which that unsent change does turn off.
          */
         val serverAnswered: Boolean = !fromCache,
@@ -634,7 +634,7 @@ class OrganizationData(
                         }?.also { last = input to it }
                     },
                 ) { input, items ->
-                    Live.Rows(items, input.rows?.fromCache ?: true, input.rows?.failedSources ?: 0, moreToCome = !input.whole)
+                    Live.Rows(items, input.rows?.fromCache ?: true, input.rows?.failedSources ?: 0, serverAnswered = input.rows?.serverAnswered ?: false, moreToCome = !input.whole)
                 }
             }
             .distinctUntilChanged()
@@ -1060,6 +1060,7 @@ class OrganizationData(
                         once.jobs,
                         fromCache = a.fromCache || b.fromCache || plan == null || plan.fromCache,
                         failedSources = a.failedSources + b.failedSources + (plan?.failedSources ?: 0),
+                        serverAnswered = a.serverAnswered && b.serverAnswered && plan != null && !plan.fromCache,
                         stored = a.stored + b.stored,
                         twinSmallWorks = once.twins,
                         // A job's document gives a list as it comes, so the first one is a list without the others.

@@ -160,9 +160,10 @@ class SiteMapData(
         }
 
     val page: Flow<SiteState<SiteMapPage>> = combine(built, online.distinctUntilChanged(), waitedFor) { state, isOnline, waited ->
-        val page = (state as? SiteState.Ready)?.value
+        val ready = state as? SiteState.Ready
+        val page = ready?.value
         if (page != null && page.bookings == WeekBookings.Loading && (!isOnline || waited == page.dayKey)) {
-            SiteState.Ready(page.copy(bookings = WeekBookings.MayBeMissing), offline = true)
+            ready.copy(value = page.copy(bookings = WeekBookings.MayBeMissing), offline = true)
         } else {
             state
         }

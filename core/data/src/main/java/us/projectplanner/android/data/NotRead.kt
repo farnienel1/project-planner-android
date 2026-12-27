@@ -47,5 +47,8 @@ private fun notRead(empty: Boolean, failedSources: Int, serverAnswered: Boolean)
 /** A list made from several [reads], with nothing in it: one of them not read is enough not to know. A failed one is said first. */
 internal fun notReadAmong(vararg reads: PlannedRows): NotRead? = reads.mapNotNull { it.notRead() }.maxOrNull()
 
+/** As [missingNotRead], for a record that may stand in any of these [reads]. */
+internal fun missingNotReadAmong(vararg reads: PlannedRows): NotRead? = reads.mapNotNull { it.missingNotRead() }.maxOrNull()
+
 /** As the other [notReadAmong], where the reads are one list to the person: null as soon as one of them has something in it. */
 internal fun notReadAmong(vararg reads: Live.Rows): NotRead? = if (reads.any { it.items.isNotEmpty() }) null else reads.mapNotNull { it.notRead() }.maxOrNull()

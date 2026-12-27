@@ -635,7 +635,7 @@ class PeopleData(
             lineManager = engine.lineManagerSummaryLabel(person, users.items) ?: return unavailable,
             pay = pay,
             qualifications = qualifications(person, users.items, operatives.items, claims, zone),
-            qualificationsUnread = operatives.missingNotRead(),
+            qualificationsUnread = operatives.notRead(),
             fromCache = lists.any { (it as Live.Rows).fromCache },
             failedSources = lists.sumOf { (it as Live.Rows).failedSources },
             offline = lists.any { (it as Live.Rows).failedSources > 0 } ||

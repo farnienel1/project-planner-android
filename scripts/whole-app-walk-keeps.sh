@@ -26,8 +26,15 @@ rm -f "$work/walk.jar"
 args=(--keep-rules --output "$rules" --map-diagnostics error warning --lib "$platform/android.jar")
 for jar in "$platform"/optional/android.test.*.jar; do args+=(--lib "$jar"); done
 args+=(--source "$work/walk.jar" --source "$(one '*/dex/debugAndroidTest/mergeExtDex*/classes.dex')")
-args+=(--target "$(one '*/runtime_app_classes_jar/debug/*/classes.jar')")
+# The app's classes as they were compiled: a jar of them is made only by other tasks, so on GitHub it was not there and nothing of the app was kept.
+rm -f "$work/app.jar"
+for classes in "$(one '*/built_in_kotlinc/debug/*/classes')" "$(one '*/javac/debug/*/classes')"; do
+  [ -d "$classes" ] || { echo "::error::The app's compiled classes are not there"; exit 1; }
+  (cd "$classes" && zip -q -r "$OLDPWD/$work/app.jar" .)
+done
+args+=(--target "$work/app.jar" --target "$(one '*/compile_r_class_jar/debug/*/R.jar')")
 while read -r jar; do [ -n "$jar" ] && args+=(--target "$jar"); done < "$work/app-classpath.txt"
 java -cp "$r8" com.android.tools.r8.tracereferences.TraceReferences "${args[@]}" > "$work/trace.txt" 2>&1 || true
 grep -q '^-keep' "$rules" || { echo "::error::No keep rules were made"; tail -5 "$work/trace.txt"; exit 1; }
+if grep -E '^Missing (class|method|field) ([^ ]+ )?us\.projectplanner\.' "$work/trace.txt" | head -5 | grep .; then echo "::error::The walk's tests call what is not among the app's classes"; exit 1; fi
 echo "$(grep -c '^-keep' "$rules") rules, $(grep -c 'us.projectplanner' "$rules") for the app's own classes; not found: $(grep -c '^Missing class' "$work/trace.txt" || true)"

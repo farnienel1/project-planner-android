@@ -174,7 +174,7 @@ class MyQualificationsData(
                 if (wait.holds(mine, lists.accounts, lists.waits)) ReadState.Loading
                 else ReadState.Ready(
                     mine, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources,
-                    unread = if ((mine as? MyQualifications.Listed)?.items?.isEmpty() == true) operatives.missingNotRead() else null,
+                    unread = if ((mine as? MyQualifications.Listed)?.items?.isEmpty() == true) operatives.notRead() else null,
                 )
             }
             .startedAgain(org.asked) { it == ReadState.RulesUnavailable }

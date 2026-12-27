@@ -43,6 +43,16 @@ class NotReadTest {
         assertNull(PlannedRows(one, fromCache = false, failedSources = 0).missingNotRead())
     }
 
+    /** A variation may stand in any of three reads: one that has said nothing is enough not to know. */
+    @Test fun aRecordOfSeveralReadsIsMissedOnlyWhenAllOfThemAnswered() {
+        val answered = PlannedRows(emptyList(), fromCache = false, failedSources = 0)
+        val silent = PlannedRows(emptyList(), fromCache = true, failedSources = 0)
+        val failed = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
+        assertNull(missingNotReadAmong(answered, answered, answered))
+        assertEquals(NotRead.WAITING, missingNotReadAmong(answered, silent, answered))
+        assertEquals("a failed one is said first", NotRead.FAILED, missingNotReadAmong(silent, failed, answered))
+    }
+
     /** Leave is read by several queries: one of them silent, the days taken were counted from the others. */
     @Test fun aFigureWaitsForEveryReadOfItsList() {
         val rows = listOf(JsonObject(emptyMap()))

@@ -193,8 +193,12 @@ class SiteDataTest {
         for ((stored, said) in listOf(emptyMap<String, List<StoredDocument>>() to NotRead.FAILED, variations to null)) {
             val w = world(stored)
             w.listener.notRead = { source -> 1.takeIf { source.endsWith("/settings/variations_p-now") } }
-            assertEquals(said, unread(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page))
+            val page = VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page.first { it !is SiteState.Loading } as SiteState.Ready
+            assertEquals(said, page.unread)
+            assertEquals("a variation that is not among them may be in the place nobody read", NotRead.FAILED, page.missing)
         }
+        val read = world(variations)
+        assertNull((VariationsData(engine, read.org, read.listener, read.session, "p-now", "projects", read.scope).page.first { it !is SiteState.Loading } as SiteState.Ready).missing)
     }
 
     /** The Site audit hub's projects on the test's day (the picker's Active / Upcoming / Completed). */

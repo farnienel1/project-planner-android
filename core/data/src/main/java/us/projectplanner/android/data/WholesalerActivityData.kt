@@ -203,7 +203,7 @@ class WholesalerActivityData(
         )
         // Nothing sent to them among the records this phone has: "none" only if the records were read.
         return ReadState.Ready(
-            WholesalerSendsAccess.Allowed(sends), records.fromCache, records.failedSources, unread = if (history.isEmpty()) records.missingNotRead() else null,
+            WholesalerSendsAccess.Allowed(sends), records.fromCache, records.failedSources, unread = if (history.isEmpty()) records.notRead() else null,
         )
     }
 

@@ -109,6 +109,8 @@ android {
             // The last file keeps what the walk itself calls (scripts/whole-app-walk-keeps.sh), which the app alone may not.
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "src/walk/kept-for-the-walk.pro")
             testProguardFiles("src/walk/walk-tests.pro")
+            // A shrunk build sends its map to Crashlytics unless told not to: the walk sends nothing anywhere.
+            configure<CrashlyticsExtension> { mappingFileUploadEnabled = false }
         }
         // The shrunk release build signed with the debug key, only for the owner's emulator check (Q116). Never
         // uploaded: Play refuses a debug-signed build. Same application id as debug, so it replaces a debug install.
