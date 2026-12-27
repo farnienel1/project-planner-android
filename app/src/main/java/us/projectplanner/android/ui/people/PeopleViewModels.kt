@@ -23,6 +23,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.AccountTypeSyncNotice
 import us.projectplanner.android.data.AddUserData
 import us.projectplanner.android.data.EditUserData
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.PayRateNotice
 import us.projectplanner.android.data.PeopleAnswer
 import us.projectplanner.android.data.PeopleData
@@ -181,6 +182,8 @@ sealed interface PersonUi {
         val pay: ProfilePay,
         val lineManager: String,
         val qualifications: List<QualificationUi>?,
+        /** The list they come from was not read: nobody without any is said to have none. */
+        val qualificationsUnread: NotRead? = null,
         /** The photo link (`safeExternalUrl`), null for the initials (iOS `ProfilePhotoAvatar`). */
         val photoUrl: String? = null,
     ) : PersonUi
@@ -467,6 +470,7 @@ class PersonViewModel @Inject constructor(private val config: PlatformConfigRepo
                 PersonState.Loading -> PageState.Loading
                 PersonState.RulesUnavailable -> PageState.RulesUnavailable
                 is PersonState.NotFound -> PageState.Ready(PersonUi.NotFound, state.offline)
+                is PersonState.Unread -> PageState.RecordUnread(state.why)
                 is PersonState.Ready -> PageState.Ready(present(state, zone), state.offline)
             }
         }
@@ -506,6 +510,7 @@ class PersonViewModel @Inject constructor(private val config: PlatformConfigRepo
             pay = state.pay,
             lineManager = state.lineManager,
             qualifications = state.qualifications?.map(::qualificationUi)?.sortedBy { it.name.lowercase(Locale.UK) },
+            qualificationsUnread = state.qualificationsUnread,
             photoUrl = state.photoUrl,
         )
     }

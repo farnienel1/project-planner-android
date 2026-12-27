@@ -80,6 +80,7 @@
     <string name="wholesalers_contact_one">Contact</string>
     <string name="wholesalers_contact_many">Contacts</string>
     <string name="wholesalers_empty_title">No wholesalers yet</string>
+    <string name="wholesalers_search_none">No wholesalers match your search.</string>
     <string name="wholesalers_empty_detail">Add your first wholesaler to send material orders and quote requests from your projects.</string>
     <string name="wholesalers_contacts_one">1 contact</string>
     <string name="wholesalers_contacts_many">%1$d contacts</string>

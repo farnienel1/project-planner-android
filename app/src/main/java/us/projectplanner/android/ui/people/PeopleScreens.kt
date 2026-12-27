@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -108,6 +109,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.StartTitleStyle
+import us.projectplanner.android.ui.components.notReadLine
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.Page
@@ -1056,7 +1058,7 @@ internal fun PersonContent(
                     item { CardTitle(stringResource(R.string.person_details)) }
                     item { DetailsCard(value, tag) }
                     item { CardTitle(stringResource(R.string.person_qualifications)) }
-                    item { QualificationsCard(value.qualifications, tag, onOpenCertificate) }
+                    item { QualificationsCard(value.qualifications, value.qualificationsUnread, tag, onOpenCertificate) }
                 }
             }
         }
@@ -1193,11 +1195,15 @@ private fun DetailsCard(p: PersonUi.Ready, tag: String) {
 }
 
 @Composable
-private fun QualificationsCard(rows: List<QualificationUi>?, tag: String, onOpen: (String) -> Unit) {
+private fun QualificationsCard(rows: List<QualificationUi>?, unread: NotRead?, tag: String, onOpen: (String) -> Unit) {
     ProfileCard {
         if (rows.isNullOrEmpty()) {
             Text(
-                stringResource(if (rows == null) R.string.person_qualifications_unavailable else R.string.person_no_qualifications),
+                when {
+                    rows == null -> stringResource(R.string.person_qualifications_unavailable)
+                    unread != null -> notReadLine(unread)
+                    else -> stringResource(R.string.person_no_qualifications)
+                },
                 fontSize = 13.sp,
                 color = PPInk.Ink2,
                 modifier = Modifier.fillMaxWidth().padding(14.dp).testTag("$tag.noQualifications"),

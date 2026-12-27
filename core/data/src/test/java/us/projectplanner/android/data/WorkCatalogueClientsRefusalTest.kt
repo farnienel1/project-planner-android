@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -57,6 +58,24 @@ class WorkCatalogueClientsRefusalTest {
 
     private fun server(vararg ids: String) =
         PlannedRows(ids.map { StoredDocument(it, JsonObject(emptyMap())) }, fromCache = false, failedSources = 0)
+
+    /** The page of one client (or firm) that is not listed: gone only when the server said so. */
+    @Test fun aClientNobodyCouldReadIsNotGone() = runTest {
+        val listener = ClientsListener()
+        val session = Session("ann", "ann@test.example", "org-1", "TEST", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val org = OrganizationData(ClientEngine, listener, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1_800_000_000_000 })
+        val catalogue = WorkCatalogueData(ClientEngine, org, listener, session, backgroundScope)
+        val list = MutableStateFlow<CatalogueState<List<String>>>(CatalogueState.Ready(listOf("c1"), fromCache = true, failedSources = 0, missing = NotRead.WAITING))
+        val seen = mutableListOf<CatalogueState<String?>>()
+        backgroundScope.launch { catalogue.item(list) { all -> all.firstOrNull { it == "c2" } }.collect { seen += it } }
+        runCurrent()
+        assertEquals("the server may still answer", listOf<CatalogueState<String?>>(CatalogueState.Loading), seen)
+        advanceTimeBy(60_000)
+        assertEquals("nobody answered, and the page has waited", NotRead.FAILED, (seen.last() as CatalogueState.Ready).missing)
+        list.value = CatalogueState.Ready(listOf("c1"), fromCache = false, failedSources = 0)
+        runCurrent()
+        assertEquals("the server did", CatalogueState.Ready(null, fromCache = false, failedSources = 0), seen.last())
+    }
 
     @Test fun unreadClientsSnapshotKeepsTheClientsHeld() = runTest {
         val listener = ClientsListener()

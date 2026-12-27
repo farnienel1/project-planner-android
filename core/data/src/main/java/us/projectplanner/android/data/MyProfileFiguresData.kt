@@ -613,7 +613,7 @@ class MyProfileFiguresData(
             mondayAsked = (values[13] as Pair<*, *>).second != null,
             // Their hours are one figure over both lists: one of them unread and the other empty is not "0 hours".
             unread = MyProfileFiguresState.Unread(
-                leave = rows[4].notRead(),
+                leave = rows[4].wholeNotRead(),
                 hours = if (rows[6].items.isEmpty() && rows[7].items.isEmpty()) rows[6].notRead() ?: rows[7].notRead() else null,
                 tasks = rows[5].notRead(),
             ),

@@ -86,6 +86,8 @@ sealed interface HomeOverviewState {
         /** The Maintenance teaser: not in operative mode (`taskViewerRole`; iOS `canViewProjects()` is always true). */
         val maintenanceTeaser: Boolean,
         val fromCache: Boolean,
+        /** This phone holds no booking at all and none was read: with no [upNext] nobody can say there are none. */
+        val upNextUnread: NotRead? = null,
     ) : HomeOverviewState
 }
 
@@ -110,6 +112,8 @@ class HomeOverviewInputs(
     val policy: JsonElement,
     val nowMs: Long,
     val fromCache: Boolean = false,
+    /** [bookings] and [managerBookings] are empty because they were not read. */
+    val bookingsUnread: NotRead? = null,
 )
 
 /**
@@ -134,6 +138,7 @@ class HomeOverviewBuilder(private val engine: RulebookEngine, private val sessio
             siteMapCard = admin,
             maintenanceTeaser = !operativeMode(who),
             fromCache = inputs.fromCache,
+            upNextUnread = inputs.bookingsUnread,
         )
     }
 
@@ -456,6 +461,7 @@ class HomeOverviewData(
             policy = policy,
             nowMs = now,
             fromCache = rows.any { it.fromCache } || taskRows?.fromCache == true || deadlineRows?.fromCache == true,
+            bookingsUnread = notReadAmong(rows[4], rows[5]),
         ))
     }
 }

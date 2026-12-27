@@ -90,7 +90,9 @@ import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.notReadLine
 import us.projectplanner.android.ui.components.spokenAsChosen
 import us.projectplanner.android.ui.components.spokenFor
 import us.projectplanner.android.ui.home.CalendarStub
@@ -521,7 +523,8 @@ private fun LazyListScope.managerDay(ui: MyScheduleUi.Ready, actions: RowActions
         item { LeaveRow(day, onOpenLeave) }
     }
     item { SectionTitle(stringResource(R.string.schedule_bookings_section)) }
-    if (!day.hasBookings) {
+    if (!day.hasBookings && ui.bookingsUnread != null) item { NotReadCard(ui.bookingsUnread, "schedule") }
+    else if (!day.hasBookings) {
         // iOS: the grey calendar tile, then the words.
         item {
             PPCard(radius = 20.dp, tag = "schedule.empty") {
@@ -692,7 +695,8 @@ private fun LazyListScope.operativeWeek(ui: MyScheduleUi.Ready, onMarker: (Clash
         }
         if (!day.hasBookings && day.leaveSlot == null) {
             item(key = "none-${day.dayKey}") {
-                if (ui.noBookings != null) EmptyCard(ui.noBookings, "schedule.none.${day.dayKey}", radius = 20.dp) else RulesUnavailableRow("schedule.none.${day.dayKey}")
+                if (ui.bookingsUnread != null) EmptyCard(notReadLine(ui.bookingsUnread), "schedule.unread.${day.dayKey}", radius = 20.dp)
+                else if (ui.noBookings != null) EmptyCard(ui.noBookings, "schedule.none.${day.dayKey}", radius = 20.dp) else RulesUnavailableRow("schedule.none.${day.dayKey}")
             }
         }
         // iOS shows the hours only on a day with bookings (:3189).

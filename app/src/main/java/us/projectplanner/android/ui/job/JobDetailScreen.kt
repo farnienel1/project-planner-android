@@ -152,6 +152,7 @@ internal fun statusLabel(status: String): Int? = when (status) {
 internal fun JobUi.pageState(): PageState<JobUi.Ready> = when (this) {
     JobUi.Loading -> PageState.Loading
     JobUi.RulesUnavailable, JobUi.NotFound -> PageState.RulesUnavailable
+    is JobUi.Unread -> PageState.RecordUnread(why)
     is JobUi.Ready -> PageState.Ready(this, offline)
 }
 

@@ -228,7 +228,7 @@ class QuickAddController(
     private suspend fun build(state: ScheduleBookingState, d: Draft, online: Boolean): QuickAddUi? {
         val snap = when (state) {
             ScheduleBookingState.Loading -> return QuickAddUi.Loading
-            ScheduleBookingState.RulesUnavailable, ScheduleBookingState.NotFound -> return null
+            ScheduleBookingState.RulesUnavailable, ScheduleBookingState.NotFound, is ScheduleBookingState.Unread -> return null
             is ScheduleBookingState.Ready -> state.snapshot
         }
         snapshot = snap

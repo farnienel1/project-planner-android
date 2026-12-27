@@ -433,6 +433,8 @@ sealed interface JobTasksUi {
 
     /** The job isn't among the loaded jobs: "Project unavailable", as the job's own page (known issue #19). */
     data object NotFound : JobTasksUi
+    /** It could not be read, so nobody can say that it is not there. */
+    data class Unread(val why: NotRead) : JobTasksUi
     data class Ready(
         /** `taskTabCounts` over the job's tasks, with `TASK_TABS` labels. */
         val counts: List<Triple<String, String, Int>>,
@@ -623,6 +625,7 @@ class JobTasksViewModel @Inject constructor(
             JobTasksState.Loading -> JobTasksUi.Loading
             JobTasksState.RulesUnavailable -> JobTasksUi.RulesUnavailable
             JobTasksState.NotFound -> JobTasksUi.NotFound
+            is JobTasksState.Unread -> JobTasksUi.Unread(state.why)
             is JobTasksState.Ready -> {
                 val slice = filtered?.slice ?: state.slice
                 // iOS "Assigned to me": the filtered Active tasks assigned to the viewer, in the Active order chosen.
@@ -656,6 +659,8 @@ sealed interface TaskDetailUi {
     data object Loading : TaskDetailUi
     data object RulesUnavailable : TaskDetailUi
     data object NotFound : TaskDetailUi
+    /** It could not be read, so nobody can say that it is not there. */
+    data class Unread(val why: NotRead) : TaskDetailUi
     data class Ready(
         val card: TaskCardUi,
         val createdDay: String?,
@@ -804,6 +809,7 @@ class TaskDetailViewModel @Inject constructor(
             TaskDetailState.Loading -> TaskDetailUi.Loading
             TaskDetailState.RulesUnavailable -> TaskDetailUi.RulesUnavailable
             TaskDetailState.NotFound -> TaskDetailUi.NotFound
+            is TaskDetailState.Unread -> TaskDetailUi.Unread(state.why)
             is TaskDetailState.Ready -> {
                 val task = state.task
                 val card = TaskCardUi.from(state.board, task)

@@ -122,6 +122,9 @@ sealed interface JobFormState {
     /** The job is not among this person's jobs (edited away or deleted on another device). */
     data object NotFound : JobFormState
 
+    /** Not among the rows this phone has, and nobody can say that it is not there ([missingNotRead]). */
+    data class Unread(val why: NotRead) : JobFormState
+
     /** `canCreateJob` / `canEditJob` said no: the screen is not offered (a stale link). */
     data object NotAllowed : JobFormState
     data class Ready(val context: JobFormContext) : JobFormState
@@ -239,7 +242,8 @@ class JobFormData(
         val no = JobFormState.RulesUnavailable
         val who = viewer.viewer.viewer
         val catalogueRows = managers.items.map(::idEmail)
-        val job = jobId?.let { id -> jobs.jobsOfKind(collection).firstOrNull { it.text("id") == id } ?: return JobFormState.NotFound }
+        val job = jobId?.let { id -> jobs.jobsOfKind(collection).firstOrNull { it.text("id") == id }
+            ?: return jobs.missingNotRead()?.let { JobFormState.Unread(it) } ?: JobFormState.NotFound }
         val allowed = if (job == null) engine.canCreateJob(who, collection) else engine.canEditJob(who, job, collection, catalogueRows)
         if (allowed == null) return no
         if (!allowed) return JobFormState.NotAllowed

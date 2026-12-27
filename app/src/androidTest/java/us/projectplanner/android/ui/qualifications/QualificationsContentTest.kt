@@ -519,6 +519,13 @@ class QualificationsContentTest {
     }
 
     /** Whoever keeps the library is told where to fill it, on the form and in the picker, not whom to ask (iOS's words). */
+    /** Known issue #1678: qualifications nobody had read were "You have not added any". What is added here still shows. */
+    @Test fun theirQualificationsThatWereNotReadAreNotNone() {
+        rule.setContent { WithSignal(online = false) { MyQualificationsContent(listed(form().copy(unread = NotRead.WAITING)), onBack = {}) } }
+        rule.onNodeWithTag("myQualifications.notRead").assertExists()
+        rule.onNodeWithTag("myQualifications.empty").assertDoesNotExist()
+    }
+
     @Test fun aKeeperWithAnEmptyLibraryIsToldWhereToFillIt() {
         val words = "No qualification templates yet. Tap Add qualifications, then Add, to create one for the organisation."
         var mine by mutableStateOf(true)

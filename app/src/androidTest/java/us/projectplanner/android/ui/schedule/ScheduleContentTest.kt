@@ -1,6 +1,8 @@
 package us.projectplanner.android.ui.schedule
 
 import androidx.compose.ui.unit.DpSize
+import us.projectplanner.android.data.NotRead
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.offline.assertSaysLastUpdatedOffline
 import us.projectplanner.android.ui.OnPhone
 import androidx.compose.ui.test.assert
@@ -146,6 +148,21 @@ class ScheduleContentTest {
     @Test fun anEmptyDaySaysSo() {
         show(ready(operative = false, selected = "2026-12-09"))
         rule.onNodeWithText("No bookings for this day.").assertIsDisplayed()
+    }
+
+    /** Known issue #1678: bookings nobody had read were "No bookings", on a manager's day and in an operative's week. */
+    @Test fun bookingsThatWereNotReadAreNotNone() {
+        var ui by mutableStateOf(ready(operative = false, selected = "2026-12-09").copy(bookingsUnread = NotRead.WAITING))
+        rule.setContent { WithSignal(online = false) { MyScheduleContent(ui, onClose = {}, onShift = {}, onSelect = {}, onOpenWarnings = {}) } }
+        val page = rule.onNodeWithTag("schedule.page")
+        page.performScrollToNode(hasTestTag("schedule.notRead"))
+        rule.onNodeWithTag("schedule.empty").assertDoesNotExist()
+        rule.runOnIdle { ui = ready(operative = true).copy(bookingsUnread = NotRead.FAILED) }
+        page.performScrollToNode(hasTestTag("schedule.unread.2026-12-07"))
+        rule.onNodeWithTag("schedule.unread.2026-12-07").assertTextEquals("Could not load this list")
+        rule.onNodeWithTag("schedule.none.2026-12-07").assertDoesNotExist()
+        // The days with a booking stand.
+        page.performScrollToNode(hasTestTag("schedule.booking.m1"))
     }
 
     /** An empty day of the operative week says the rulebook's words; without them, that the rules could not be loaded, with Try again. */
@@ -500,6 +517,9 @@ class ScheduleContentTest {
         rule.waitForIdle()
         rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.empty"))
         rule.onNode(hasTestTag("jobgrid.empty") and hasAnyAncestor(hasTestTag("jobgrid.grid"))).assertTextEquals("No operatives or managers booked this week")
+        ui = grid().copy(people = emptyList(), peopleUnread = NotRead.FAILED)
+        rule.waitForIdle()
+        rule.onNode(hasTestTag("jobgrid.empty") and hasAnyAncestor(hasTestTag("jobgrid.grid"))).assertTextEquals("Could not load this list")
     }
 
     /** Known issue #797: a booking this person may not make has no card, where iOS fades it with no word of why. */

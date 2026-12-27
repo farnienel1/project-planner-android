@@ -409,7 +409,7 @@ class PersonLeaveData(
 
         // Never a figure before the pay record has answered or could not be read, nor without the balance years' bank
         // holidays or (when read) the adjustments.
-        val balance = LeaveBalanceInputs.decide(engine, account, leave.notRead(), balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
+        val balance = LeaveBalanceInputs.decide(engine, account, leave.wholeNotRead(), balanceBase, rangeYears?.let { holidays.status(it) }, adjustments) { adjustmentRows ->
             // The adjustments card (iOS `AnnualLeaveAdjustmentsCard(showAuthor: true)`, shown when
             // `canViewAnnualLeaveAdjustments` allows): the rows read under the person's id, kept by every id they go by
             // (`personIdSet`, iOS `rows(for: ownerIds)`), each with who made it.
@@ -432,7 +432,7 @@ class PersonLeaveData(
             bankHolidayStatus = holidays.status(neededYears),
             fromCache = read.any { it.fromCache },
             failedSources = read.sumOf { it.failedSources },
-            leaveUnread = leave.notRead(),
+            leaveUnread = leave.wholeNotRead(),
             weekendDayKeys = weekend,
             balance = balance,
             adjust = adjust.value,

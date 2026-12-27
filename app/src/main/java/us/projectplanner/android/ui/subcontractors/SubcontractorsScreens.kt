@@ -97,6 +97,7 @@ import us.projectplanner.android.rulebook.subcontractorDocumentExpiryDateText
 import us.projectplanner.android.rulebook.subcontractorFirmsPage
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.tidyUkPostcodesInText
+import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.NavyEyebrow
@@ -110,6 +111,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.figure
+import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.copyPicked
@@ -417,7 +419,7 @@ class SubcontractorsViewModel @Inject constructor(
     private fun <T, R> CatalogueState<T>.toPage(map: (T) -> R): PageState<R> = when (this) {
         CatalogueState.Loading -> PageState.Loading
         CatalogueState.RulesUnavailable -> PageState.RulesUnavailable
-        is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline, unread)
+        is CatalogueState.Ready -> PageState.Ready(map(value), failedSources > 0 || offline, unread, missing)
     }
 }
 
@@ -530,7 +532,8 @@ internal fun SubcontractorsContent(
     ) {
         stateItems(ui, tag) { value ->
             item { GroupTitle(stringResource(R.string.subcontractors_group)) }
-            if (value.shown.isEmpty()) item {
+            if (value.shown.isEmpty() && value.firms.isNotEmpty()) item { EmptyCard(stringResource(R.string.subcontractors_search_none), "$tag.noMatch") }
+            else if (value.shown.isEmpty()) item {
                 PPCard(tag = "$tag.empty") {
                     Column(Modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         IconTile(Icons.Rounded.Engineering, PPFamily.Trade, size = 58.dp, lifted = true)
@@ -691,7 +694,7 @@ internal fun FirmContent(
             }
         },
     ) {
-        stateItems(ui, tag) { value ->
+        stateItems(ui.record { it != null }, tag) { value ->
             if (value == null) {
                 item { UnavailableNotice(Icons.Rounded.WarningAmber, stringResource(R.string.firm_not_found), "$tag.notFound", Modifier.padding(top = 48.dp)) }
                 return@stateItems

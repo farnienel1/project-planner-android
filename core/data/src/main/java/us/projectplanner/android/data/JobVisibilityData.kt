@@ -80,6 +80,7 @@ class JobVisibilityData(
                     job = ofKind.firstOrNull { it.text("id") == jobId },
                     siteJob = SiteJob.find(ofKind, jobId, kind),
                     failedSources = jobs.failedSources,
+                    missing = jobs.missingNotRead(),
                 )
             }
         }
@@ -88,7 +89,7 @@ class JobVisibilityData(
     private sealed interface JobSlice {
         data object Loading : JobSlice
         data object RulesUnavailable : JobSlice
-        data class Rows(val job: JsonObject?, val siteJob: SiteJob, val failedSources: Int) : JobSlice
+        data class Rows(val job: JsonObject?, val siteJob: SiteJob, val failedSources: Int, val missing: NotRead?) : JobSlice
     }
 
     val page: Flow<SiteState<JobVisibilityPage>> = combine(org.viewer, thisJob, org.users, claimedEmails.distinctUntilChanged(), ::Inputs)
@@ -107,7 +108,7 @@ class JobVisibilityData(
         val siteJob = slice.siteJob
         val allowed = engine.canCreateJob(viewer.viewer.viewer, kind) ?: return no
         val offline = slice.failedSources > 0 || users.failedSources > 0
-        if (!allowed || job == null) return SiteState.Ready(JobVisibilityPage(siteJob, found = job != null, allowed, emptyList()), offline)
+        if (!allowed || job == null) return SiteState.Ready(JobVisibilityPage(siteJob, found = job != null, allowed, emptyList()), offline, missing = slice.missing)
         val operatives = users.items.filter { (it["permissions"] as? JsonObject)?.flag("operativeMode") == true }
         val listed = engine.listedRosterUsers(operatives, claimedEmails) ?: return no
         val segments = engine.userRosterSegments(listed) ?: return no

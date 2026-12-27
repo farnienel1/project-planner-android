@@ -201,7 +201,10 @@ class WholesalerActivityData(
             jobs = jobRows.map(::jobLabel).distinct().sorted(),
             senders = (sent.mapNotNull { it.text("sentBy")?.takeIf(String::isNotBlank) } + orderers).distinct().sorted(),
         )
-        return ReadState.Ready(WholesalerSendsAccess.Allowed(sends), records.fromCache, records.failedSources)
+        // Nothing sent to them among the records this phone has: "none" only if the records were read.
+        return ReadState.Ready(
+            WholesalerSendsAccess.Allowed(sends), records.fromCache, records.failedSources, unread = if (history.isEmpty()) records.missingNotRead() else null,
+        )
     }
 
     private suspend fun moments(times: List<Long>, today: String): List<SentMoment>? {

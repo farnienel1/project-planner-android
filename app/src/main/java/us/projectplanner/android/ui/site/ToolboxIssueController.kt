@@ -294,6 +294,7 @@ class ToolboxIssueController(
         when (state) {
             PageState.Loading -> PageState.Loading
             PageState.RulesUnavailable -> PageState.RulesUnavailable
+            is PageState.RecordUnread -> state
             is PageState.Ready -> if (state.value.issueId == form?.issueId) PageState.Ready(state.value.page, state.offline) else PageState.Loading
         }
     }.stateIn(scope, sharing, PageState.Loading)

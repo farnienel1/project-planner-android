@@ -31,6 +31,37 @@ class NotReadTest {
         assertEquals(NotRead.FAILED, notReadAmong(waiting, failed, read))
     }
 
+    /** A page of one record said "not found" from the phone's own copy of the list: only the server can say so. */
+    @Test fun whatIsNotAmongRowsIsOnlyGoneOnceTheServerSaidSo() {
+        val rows = listOf(JsonObject(emptyMap()))
+        assertNull("the server answered without it", Live.Rows(rows, fromCache = false, failedSources = 0).missingNotRead())
+        assertNull("and the signal went after that", Live.Rows(rows, fromCache = true, failedSources = 0, serverAnswered = true).missingNotRead())
+        assertEquals("the phone's copy", NotRead.WAITING, Live.Rows(rows, fromCache = true, failedSources = 0).missingNotRead())
+        assertEquals("some are still to come", NotRead.WAITING, Live.Rows(rows, fromCache = false, failedSources = 0, moreToCome = true).missingNotRead())
+        assertEquals(NotRead.FAILED, Live.Rows(rows, fromCache = true, failedSources = 1).missingNotRead())
+        assertEquals("a deadline or a task, the same", NotRead.WAITING, PlannedRows(one, fromCache = true, failedSources = 0).missingNotRead())
+        assertNull(PlannedRows(one, fromCache = false, failedSources = 0).missingNotRead())
+    }
+
+    /** Leave is read by several queries: one of them silent, the days taken were counted from the others. */
+    @Test fun aFigureWaitsForEveryReadOfItsList() {
+        val rows = listOf(JsonObject(emptyMap()))
+        assertNull(Live.Rows(rows, fromCache = false, failedSources = 0).wholeNotRead())
+        assertEquals(NotRead.WAITING, Live.Rows(rows, fromCache = true, failedSources = 0, serverAnswered = false, everySourceSpoke = false).wholeNotRead())
+        assertNull("a list still shows what it has", Live.Rows(rows, fromCache = true, failedSources = 0, serverAnswered = false, everySourceSpoke = false).notRead())
+        assertNull("the phone's whole copy", Live.Rows(rows, fromCache = true, failedSources = 0).wholeNotRead())
+        assertEquals(NotRead.FAILED, Live.Rows(emptyList(), fromCache = true, failedSources = 1).wholeNotRead())
+    }
+
+    /** Bookings: labour and the managers' own are one week to the person. */
+    @Test fun twoListsShownAsOneAreNotReadOnlyWhenBothAreEmpty() {
+        val read = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
+        val waiting = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
+        assertNull(notReadAmong(read, read))
+        assertEquals(NotRead.WAITING, notReadAmong(read, waiting))
+        assertNull(notReadAmong(waiting, Live.Rows(listOf(JsonObject(emptyMap())), fromCache = true, failedSources = 0)))
+    }
+
     /** The job's page showed "0 open tasks" and a 0 on its tiles for lists nobody had read. */
     @Test fun aJobsPageShowsNoNoughtForAListThatWasNotRead() {
         val noughts = mapOf("tentativeBookings" to 0, "openTasks" to 0, "activeUsers" to 0)

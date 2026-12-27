@@ -59,6 +59,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.session.SessionDataViewModel
@@ -151,7 +152,7 @@ internal fun JobActiveUsersContent(state: PageState<JobActiveUsersPage>, onBack:
             }
         },
     ) {
-        stateItems(state, "projectActiveOperatives") { page ->
+        stateItems(state.record { it.found }, "projectActiveOperatives") { page ->
             if (page.users == null) {
                 item { EmptyCard(page.refusal().orEmpty(), "projectActiveOperatives.unavailable") }
                 return@stateItems
@@ -225,7 +226,7 @@ internal fun JobActiveUserContent(state: PageState<JobActiveUsersPage>, personId
         plainBar = true,
         inlineTitle = true,
     ) {
-        stateItems(state, "projectActiveOperative") { page ->
+        stateItems(state.record { it.found }, "projectActiveOperative") { page ->
             if (page.users == null) {
                 item { EmptyCard(page.refusal().orEmpty(), "projectActiveOperative.unavailable") }
                 return@stateItems

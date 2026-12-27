@@ -515,6 +515,13 @@ class PeopleContentTest {
         rule.onNodeWithTag("userProfile.detail.rate").assertDoesNotExist()
     }
 
+    /** Known issue #1678: their qualifications come from the Operatives list; not read, they were "No qualifications yet". */
+    @Test fun qualificationsThatWereNotReadAreNotNone() {
+        rule.setContent { WithSignal(online = false) { PersonContent(PageState.Ready(profile(ProfilePay.Hidden).copy(qualificationsUnread = NotRead.WAITING)), {}) } }
+        rule.onNodeWithTag("userProfile.page").performScrollToNode(hasTestTag("userProfile.noQualifications"))
+        rule.onNodeWithTag("userProfile.noQualifications").assertTextEquals("Not loaded yet")
+    }
+
     @Test fun aRemovedPersonIsNotFound() {
         rule.setContent { PersonContent(PageState.Ready(PersonUi.NotFound), {}) }
         rule.onNodeWithText("User not found").assertIsDisplayed()

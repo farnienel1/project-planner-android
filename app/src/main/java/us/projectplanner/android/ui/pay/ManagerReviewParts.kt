@@ -91,6 +91,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.notReadLine
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.site.SignaturePng
 import us.projectplanner.android.ui.site.rememberSignaturePad
@@ -610,6 +611,7 @@ private fun GreenButton(label: String, enabled: Boolean, tag: String, onClick: (
 internal fun PageState<SheetDetail>.heldWords(): String? = when (this) {
     PageState.Loading -> stringResource(R.string.loading)
     PageState.RulesUnavailable -> stringResource(R.string.engine_failed)
+    is PageState.RecordUnread -> notReadLine(why)
     is PageState.Ready -> value.manager?.wait?.message
 }
 

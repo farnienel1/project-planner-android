@@ -68,6 +68,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
@@ -265,7 +266,7 @@ private fun VisibilityPage(
             }
         },
     ) {
-        stateItems(state, "projectVisibilitySettings") { page ->
+        stateItems(state.record { it.found }, "projectVisibilitySettings") { page ->
             if (!page.found) {
                 item { EmptyCard(stringResource(R.string.job_view_not_found), "projectVisibilitySettings.notFound") }
                 return@stateItems

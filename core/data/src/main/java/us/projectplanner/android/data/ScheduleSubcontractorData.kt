@@ -49,6 +49,10 @@ sealed interface ScheduleSubcontractorState {
     data object Loading : ScheduleSubcontractorState
     data object RulesUnavailable : ScheduleSubcontractorState
     data object NotFound : ScheduleSubcontractorState
+
+    /** Not among the rows this phone has, and nobody can say that it is not there ([missingNotRead]). */
+    data class Unread(val why: NotRead) : ScheduleSubcontractorState
+
     data class Ready(val snapshot: ScheduleSubcontractorSnapshot) : ScheduleSubcontractorState
 }
 
@@ -112,7 +116,8 @@ class ScheduleSubcontractorData(
         val orgDoc = rows[0]; val managers = rows[1]; val firms = rows[2]; val jobs = rows[3]
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else ScheduleSubcontractorState.Loading
-        val job = jobs.jobsKindFirst(jobCollection).firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return ScheduleSubcontractorState.NotFound
+        val job = jobs.jobsKindFirst(jobCollection).firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable }
+            ?: return jobs.missingNotRead()?.let { ScheduleSubcontractorState.Unread(it) } ?: ScheduleSubcontractorState.NotFound
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         // This year's and next year's bank holidays: the chips can run past the new year.
         val year = today.take(4).toIntOrNull() ?: return unavailable

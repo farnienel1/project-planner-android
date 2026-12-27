@@ -132,6 +132,17 @@ class SiteMapBookingsArriveTest {
         override fun listenDocument(path: String): Flow<PlannedRows> = flowOf(server())
     }
 
+    /** Known issue #1678: "No jobs to show" of jobs nobody had read. */
+    @Test fun jobsThatWereNotReadAreNotNone() = runTest {
+        fun page(projects: PlannedRows): SiteState.Ready<SiteMapPage> = Rig(this).run {
+            listener.projects = projects
+            show("2026-12-24")
+            shown as SiteState.Ready
+        }
+        assertEquals(NotRead.WAITING, page(PlannedRows(emptyList(), fromCache = true, failedSources = 0)).unread)
+        assertEquals("the server says there are none", null, page(server()).unread)
+    }
+
     private inner class Rig(private val test: TestScope) {
         val engine = Engine()
         val listener = Listener()

@@ -53,5 +53,6 @@ internal fun BookingJobPicker(jobs: PageState<BookingMoveChoices>, onClose: () -
 private fun PageState<BookingMoveChoices>.list(of: (BookingMoveChoices) -> SiteAuditJobChoice): PageState<SiteAuditJobChoice> = when (this) {
     PageState.Loading -> PageState.Loading
     PageState.RulesUnavailable -> PageState.RulesUnavailable
+    is PageState.RecordUnread -> this
     is PageState.Ready -> PageState.Ready(of(value), offline, unread)
 }
