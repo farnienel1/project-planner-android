@@ -17,6 +17,10 @@
 #   4. Turned on its side and back, then put in the background and opened again, it still shows the page.
 #   5. The phone's log has no crash and no "not responding" for the app.
 #
+# On a phone whose Android System WebView is older than 104 (the emulators of Android 10 to 13; a real phone gets a newer
+# one from the Play Store) the engine can't run: there 1 is the page "This phone needs an update", 2 and 3 are left out,
+# and 4 and 5 are as above.
+#
 # Everything goes to app/build/release-smoke (the phone's log, the last screen read, a picture of it).
 set -euo pipefail
 
@@ -31,6 +35,10 @@ offline_words="Connect to the internet to change this"
 out=app/build/release-smoke
 phone_xml=/data/local/tmp/release-smoke.xml
 runner_port=8765
+# The app's own words (unsupported_title) and the oldest WebView the rule engine runs in.
+update_words="This phone needs an update"
+oldest_webview=104
+old_webview=""
 # Every call to the phone has a time limit, so a phone that stops answering can't hang the job.
 call_seconds=60
 
@@ -145,7 +153,7 @@ on_screen() { cut -d' ' -f3- "$out/screen.txt" | paste -sd'|' - | cut -c1-600; }
 # The app's own pages for an engine that did not start or did not answer: no use waiting any longer.
 check_rules_loaded() {
   if shows "Couldn't load the rules"; then fail "the rule engine does not work in the shrunk app: it shows \"Couldn't load the rules\""; fi
-  if shows "This phone needs an update"; then fail "the rule engine can't start on this emulator (its WebView is too old)"; fi
+  if [ -z "$old_webview" ] && shows "$update_words"; then fail "the rule engine can't start on this emulator (its WebView is too old)"; fi
 }
 
 # wait_for SECONDS WHAT WORDS...: waits until the app shows all the words.
@@ -265,22 +273,36 @@ rotate 0
 timeout 180 adb install -r "$apk" || fail "the shrunk APK could not be installed"
 timeout "$call_seconds" adb logcat -G 16M || true
 timeout "$call_seconds" adb logcat -c || true
+# "Current WebView package (name, version): (com.google.android.webview, 113.0.5672.136)"
+webview="$(on_phone dumpsys webviewupdate | tr -d '\r' | sed -nE 's/.*Current WebView package[^(]*\([^)]*\): \([^,]+, ([0-9]+)[^)]*\).*/\1/p' | head -n 1)"
+[ -n "$webview" ] || fail "the phone doesn't say which WebView it has"
+echo "Android $(on_phone getprop ro.build.version.release | tr -d '\r'), WebView $webview"
+[ "$webview" -ge "$oldest_webview" ] || old_webview=yes
 open_app
 app_pid="$(running_pid)"
 [ -n "$app_pid" ] || fail "the app ended as it started"
-wait_for 180 "the sign-in page shows, with the rulebook's offline sentence" "Sign In" "Forgot password?" "$offline_words"
+if [ -n "$old_webview" ]; then
+  first_page=("$update_words")
+  on_its_side=("$update_words")
+  wait_for 180 "the app says that this phone needs an update" "${first_page[@]}"
+else
+  first_page=("Sign In" "$offline_words")
+  # On its side only the top of the page fits, so its words are the ones above the form.
+  on_its_side=("BUILT FOR CONSTRUCTION TEAMS")
+  wait_for 180 "the sign-in page shows, with the rulebook's offline sentence" "Forgot password?" "${first_page[@]}"
 
-# 3. The engine answers a rule.
-tap_until 60 "the reset page opens" "Forgot password?" "Send Reset Link"
-tap_until 60 "the rule engine answered signInEmailMessage(\"\"): $empty_email_words" "Send Reset Link" "$empty_email_words"
-tap_until 60 "back to the sign-in page" "Cancel" "Forgot password?"
+  # 3. The engine answers a rule.
+  tap_until 60 "the reset page opens" "Forgot password?" "Send Reset Link"
+  tap_until 60 "the rule engine answered signInEmailMessage(\"\"): $empty_email_words" "Send Reset Link" "$empty_email_words"
+  tap_until 60 "back to the sign-in page" "Cancel" "Forgot password?"
+fi
 check_no_crash "on the signed-out pages"
 
-# 4. On its side only the top of the page fits, so its words are the ones above the form.
+# 4. Turned, and turned back.
 rotate 1
-wait_for 60 "turned on its side" "[rotation 1]" "BUILT FOR CONSTRUCTION TEAMS"
+wait_for 60 "turned on its side" "[rotation 1]" "${on_its_side[@]}"
 rotate 0
-wait_for 60 "turned back" "[rotation 0]" "Sign In" "$offline_words"
+wait_for 60 "turned back" "[rotation 0]" "${first_page[@]}"
 
 app_in_front || fail "the phone doesn't say the app is in front, so the background check would prove nothing"
 on_phone input keyevent KEYCODE_HOME
@@ -297,8 +319,12 @@ was="$app_pid"
 app_pid="$(running_pid)"
 [ -n "$app_pid" ] || fail "the app ended as it was opened again"
 [ "$was" = "$app_pid" ] || echo "Note: the phone had ended the app in the background (process $was, now $app_pid)."
-wait_for 120 "opened again from the background" "Sign In" "$offline_words"
+wait_for 120 "opened again from the background" "${first_page[@]}"
 
 # 5. The whole log once more.
 check_no_crash "by the end"
-echo "The shrunk release build starts, its rule engine answers, and nothing crashed."
+if [ -n "$old_webview" ]; then
+  echo "The shrunk release build starts, says that this phone needs an update, and nothing crashed."
+else
+  echo "The shrunk release build starts, its rule engine answers, and nothing crashed."
+fi
