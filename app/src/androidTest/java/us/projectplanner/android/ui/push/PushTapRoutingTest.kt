@@ -233,6 +233,26 @@ class PushTapRoutingTest {
         assertEquals("nothing of the other company is opened here", emptyList<String>(), tabs)
     }
 
+    /** Known issue #1190 (4) and (5): nobody can tell whether the notice's company is theirs. The same alert says so, over Home when their companies could not be read. */
+    @Test fun aNoticeOfACompanyNobodyCanTellAboutSaysSo() {
+        var why: SwitchCheck = SwitchCheck.Unreadable
+        val inbox = PushTapInbox()
+        val model = PushTapViewModel(inbox, resolve = { _, _ -> PushTapResolver.Outcome.CompanyNotKnown(why) }, request = { _, _ -> error("no company to ask") })
+        val session = Session("u1", null, "orgA", "Acme", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        rule.setContent {
+            PageHost(selectTab = { tabs += it }, tabs = { Text("Home", modifier = Modifier.testTag("tabs.home")) }, page = {}, always = { PushTapRouting(session, model) })
+        }
+        for ((check, words) in listOf(SwitchCheck.Unreadable to "Couldn't load your account — try again", SwitchCheck.RulesUnavailable to "Couldn't load the rules — try again")) {
+            why = check
+            rule.runOnIdle { inbox.offer(mapOf("type" to "task_assigned", "organizationId" to "orgB")) }
+            rule.onNodeWithText("Couldn't switch organisation").assertIsDisplayed()
+            rule.onNodeWithTag("pushTap.notOpened").assertTextEquals(words)
+            rule.onNodeWithTag("projectPlannerRoot.ok").performClick()
+            rule.onNodeWithTag("pushTap.notOpened").assertDoesNotExist()
+            assertEquals("$check", listOf("Home"), tabs)
+        }
+    }
+
     /** Known issue #1191: a company chosen on a page that was left does not open. Said over the app to whoever chose it, once. */
     @Test fun aRefusalOfAPageThatWasLeftIsSaidToWhoeverChoseIt() {
         val unread = UnreadSwitchRefusal()
