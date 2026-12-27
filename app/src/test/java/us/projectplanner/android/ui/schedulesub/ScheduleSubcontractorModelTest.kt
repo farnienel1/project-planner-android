@@ -720,7 +720,10 @@ class ScheduleSubcontractorModelTest {
     /** RULEBOOK §37, 1.199.0: one day refused keeps the page and what was picked; the saver leaves the day it has saved out at the next press. */
     @Test
     fun aPartlyRefusedSaveKeepsThePageForTheRest() = runTest(UnconfinedTestDispatcher()) {
-        val problem = finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Missing or insufficient permissions.", clears = true)
+        val problem = finished(
+            BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved",
+            "Acme Roofing — Tue 15 Dec: Missing or insufficient permissions. Already saved: Acme Roofing — Mon 14 Dec. The rest were not saved.", clears = false,
+        )
         var saves = 0
         val h = backgroundScope.harness(saver = { _, request ->
             SubcontractorSaveReport(if (saves++ == 0) problem else CONFIRMED, request.days.map { it.dayKey })
@@ -737,6 +740,23 @@ class ScheduleSubcontractorModelTest {
         h.model.confirm()
         advanceUntilIdle()
         assertEquals(listOf(listOf(MONDAY)), h.closed)
+    }
+
+    /** What closes the page is the rulebook's answer: this page has no exception of its own for a partly saved booking (1.200.0). */
+    @Test
+    fun aPartlySavedBookingClosesOnlyWhenTheRulebookSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        for (does in listOf(true, false)) {
+            val h = backgroundScope.harness(saver = { _, request ->
+                SubcontractorSaveReport(finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "T", "M", clears = does), request.days.map { it.dayKey })
+            })
+            h.model.ready()
+            h.model.selectFirm("F1")
+            advanceUntilIdle()
+            h.model.confirm()
+            advanceUntilIdle()
+            h.model.alertDone()
+            assertEquals(if (does) listOf(listOf(MONDAY)) else emptyList<List<String>>(), h.closed)
+        }
     }
 
     /** RULEBOOK §37, 1.192.0: "It is not known yet …, confirm it again": everything picked stays, and Confirm works again. */

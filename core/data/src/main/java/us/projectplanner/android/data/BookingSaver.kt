@@ -74,6 +74,7 @@ import us.projectplanner.android.rulebook.organizationDayStartMs
 import us.projectplanner.android.rulebook.parseBookings
 import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.textConstant
+import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 import us.projectplanner.android.rulebook.writeTimedOutMessage
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -311,17 +312,13 @@ sealed interface BookingSaveOutcome {
      */
     data object Unworded : BookingSaveOutcome
 
-    /**
-     * Whether the screen's choices are cleared: the rulebook's for a finished save; kept when nothing ran, and when anybody was
-     * refused (RULEBOOK §37, 1.199.0: the page stays open with what was chosen; `bookingSaveOutcome` still answers that a partly
-     * saved one closes, known issue 1630).
-     */
+    /** Whether the screen's choices are cleared: the rulebook's for a finished save; kept when nothing ran. */
     val clearsSelection: Boolean
-        get() = kind != BookingSaveOutcomeText.SAVED_WITH_PROBLEM && (this as? Finished)?.text?.clearsSelection ?: false
+        get() = (this as? Finished)?.text?.clearsSelection ?: false
 
-    /** Whether closing the outcome closes the screen: the rulebook's for a finished save, never when anybody was refused. */
+    /** Whether closing the outcome closes the screen: the rulebook's for a finished save; never when nothing ran. */
     val closesScreen: Boolean
-        get() = kind != BookingSaveOutcomeText.SAVED_WITH_PROBLEM && (this as? Finished)?.text?.closesScreen ?: false
+        get() = (this as? Finished)?.text?.closesScreen ?: false
 
     /** The rulebook's kind of a finished save (`BookingSaveOutcomeText.CONFIRMED` …), else null. */
     val kind: String?
@@ -341,28 +338,44 @@ sealed interface BookingSaveOutcome {
 /**
  * `bookingSaveOutcome` (1.125.0, P187) for [results], in the order they ran, with the plan's [everyClashingDayDropped]
  * (false where there is no plan, as for a firm booking): saved, queued (Pending sync, with the timed-out words when the
- * server did not answer) or refused with its own words. No words: [BookingSaveOutcome.Unworded] when something ran,
- * else [BookingSaveOutcome.RulesUnavailable]. Used by [BookingSaver] and [SubcontractorBookingSaver]; iOS
- * `ScheduleBookingSaveOutcome.decide` until it syncs 1.125.0.
+ * server did not answer) or refused with its own words, each under its own of [labels] ([bookingSaveLabels]; in the same order).
+ * No words: [BookingSaveOutcome.Unworded] when something ran, else [BookingSaveOutcome.RulesUnavailable]. Used by [BookingSaver]
+ * and [SubcontractorBookingSaver]; iOS `ScheduleBookingSaveOutcome.decide` until it syncs 1.125.0.
  */
 internal suspend fun bookingSaveOutcomeOf(
     engine: RulebookEngine,
     results: Collection<BookingRequestResult>,
     everyClashingDayDropped: Boolean,
+    labels: List<String?> = emptyList(),
 ): BookingSaveOutcome {
-    val inputs = results.map { r ->
+    val inputs = results.mapIndexed { at, r ->
+        val label = labels.getOrNull(at)
         when (r) {
-            BookingRequestResult.Saved -> BookingSaveResultInput(BookingSaveResultStatus.SAVED)
-            is BookingRequestResult.Pending -> BookingSaveResultInput(BookingSaveResultStatus.QUEUED, r.message)
-            is BookingRequestResult.NotSaved -> BookingSaveResultInput(BookingSaveResultStatus.REFUSED, r.message)
+            BookingRequestResult.Saved -> BookingSaveResultInput(BookingSaveResultStatus.SAVED, label = label)
+            is BookingRequestResult.Pending -> BookingSaveResultInput(BookingSaveResultStatus.QUEUED, r.message, label)
+            is BookingRequestResult.NotSaved -> BookingSaveResultInput(BookingSaveResultStatus.REFUSED, r.message, label)
         }
     }
     val text = engine.bookingSaveOutcome(inputs, everyClashingDayDropped)?.value
         ?: return if (results.isEmpty()) BookingSaveOutcome.RulesUnavailable else BookingSaveOutcome.Unworded
-    // The refusal the rule takes its words from is the first; with none of its own because the rulebook did not
-    // answer, the screen says so rather than a generic "could not be saved".
+    // The first refusal has no words of its own because the rulebook did not answer: the screen says so rather than a
+    // generic "could not be saved".
     val first = results.filterIsInstance<BookingRequestResult.NotSaved>().firstOrNull()
     return BookingSaveOutcome.Finished(text, rulesUnavailable = first != null && first.message.isNullOrBlank() && first.rulesUnavailable)
+}
+
+/**
+ * `bookingSaveOutcome`'s `label` for each booking of one [press] (RULEBOOK §37, 1.200.0): whose it is as the screen names it, with
+ * several days also the day ("Ann Admin — Mon 17 Nov", its words `timesheetChangeDayLabel`'s). None when the press is not for
+ * [several]; none at all when the rulebook has no words for a day, as a name alone would say the wrong thing of that person.
+ */
+internal suspend fun RulebookEngine.bookingSaveLabels(press: List<AskedBooking>, several: Boolean = press.size > 1): Map<AskedBooking, String> {
+    if (!several) return emptyMap()
+    val days = press.map { it.dayKey }.distinct()
+    val words = if (days.size < 2) emptyMap() else days.associateWith { timesheetChangeDayLabel(it) ?: return emptyMap() }
+    return press.distinct()
+        .associateWith { asked -> listOfNotNull(asked.who?.trim(), words[asked.dayKey]).filter { it.isNotEmpty() }.joinToString(" — ") }
+        .filterValues { it.isNotEmpty() }
 }
 
 /** What a booking screen asks of [BookingSaver] (a fake in the screens' tests). */
@@ -405,8 +418,8 @@ data class BookingSaveReport(
     val notSaved: List<AskedBooking> = emptyList(),
 )
 
-/** One booking a save was asked for: [who] (a person or a firm) and its day. */
-data class AskedBooking(val who: String?, val dayKey: String)
+/** One booking a save was asked for: [who] (a person or a firm) and its day; [label]: as the save's outcome names it ([bookingSaveLabels]). */
+data class AskedBooking(val who: String?, val dayKey: String, val label: String? = null)
 
 /**
  * Saves a booking request (S4; RULEBOOK §5 "The booking save plan", 1.123.0, and §2 "Offline Replace"). The data layer
@@ -447,7 +460,8 @@ data class AskedBooking(val who: String?, val dayKey: String)
  *   with the booking made of it, which blocks nobody then ([rest]). A changed one is planned and asked about as any other. The
  *   press is still for everybody it names, so one person left over is asked about as one of several ([planned]).
  *
- * - **Words** (1.125.0): the outcome is `bookingSaveOutcome`; a refusal's words are the rulebook's
+ * - **Words** (1.125.0): the outcome is `bookingSaveOutcome`, each result with whose booking it is ([bookingSaveLabels], 1.200.0), so
+ *   its message names who was refused and who is saved; a refusal's words are the rulebook's
  *   (`BOOKING_REPLACE_*_MESSAGE`, `BOOKING_ORGANIZATION_CHANGED_MESSAGE`, `BOOKING_PERSON_UNRESOLVED_MESSAGE`), read
  *   before anything is written.
  *
@@ -593,8 +607,16 @@ class BookingSaver(
     override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport = oneSave.withLock {
         val input = read(justKept(session))
         val report = input?.let { saveNow(session, it) } ?: BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
-        report.copy(accountChanged = accountChanged(session), notSaved = input?.notSavedIn(report).orEmpty())
+        val notSaved = input?.notSavedIn(report).orEmpty()
+        val labels = if (notSaved.isEmpty()) emptyMap() else input?.labels().orEmpty()
+        report.copy(accountChanged = accountChanged(session), notSaved = notSaved.map { it.copy(label = labels[it]) })
     }
+
+    /** [bookingSaveLabels] for everybody the press names, also whom the page has saved before, and with somebody who left the list. */
+    private suspend fun BookingSaveInput.labels(): Map<AskedBooking, String> =
+        engine.bookingSaveLabels(requests.map { it.asked() }, several = requests.size > 1 || notListed != null)
+
+    private fun BookingSaveRequest.asked() = AskedBooking(personName, dayKey)
 
     /**
      * The refused ones; when it ended before any was written, the one it was asked for (of several, some may be booked already,
@@ -603,7 +625,7 @@ class BookingSaver(
     private fun BookingSaveInput.notSavedIn(report: BookingSaveReport): List<AskedBooking> = when {
         report.results.isEmpty() -> listOfNotNull(requests.singleOrNull().takeIf { notListed == null })
         else -> requests.filter { report.results[it.requestId] is BookingRequestResult.NotSaved }
-    }.map { AskedBooking(it.personName, it.dayKey) }
+    }.map { it.asked() }
 
     private suspend fun saveNow(session: Session, asked: BookingSaveInput): BookingSaveReport {
         val zone = session.timeZone
@@ -692,14 +714,15 @@ class BookingSaver(
 
         val savedNow = results.filterValues { it !is BookingRequestResult.NotSaved }.keys
             .mapNotNull { id -> documents.getValue(id).let { built -> built.document?.let { SavedHere.Booking(built.request, it.documentId, built.queuedAs) } } }
+        val labels = asked.labels()
         return BookingSaveReport(
-            outcome(results.values + notListed, plan), results, tellBooked(session, input, results, byId, documents),
+            outcome(results.values + notListed, plan, results.keys.map { labels[byId.getValue(it).asked()] }), results, tellBooked(session, input, results, byId, documents),
             savedHere = asked.savedHereWith(savedNow, plan.bookingGroupId),
         )
     }
 
-    private suspend fun outcome(results: Collection<BookingRequestResult>, plan: BookingSavePlan): BookingSaveOutcome =
-        bookingSaveOutcomeOf(engine, results, plan.everyClashingDayDropped)
+    private suspend fun outcome(results: Collection<BookingRequestResult>, plan: BookingSavePlan, labels: List<String?> = emptyList()): BookingSaveOutcome =
+        bookingSaveOutcomeOf(engine, results, plan.everyClashingDayDropped, labels)
 
     // MARK: - Build
 

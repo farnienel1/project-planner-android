@@ -116,7 +116,7 @@ sealed interface SubAlert {
 
     /**
      * A save's outcome, in the shared booking save alert's words (`BookingSaveOutcomeAlert`, as Schedule booking). OK
-     * closes the screen when [BookingSaveOutcome.closesScreen] (RULEBOOK §37 P187: not for a save that kept nothing).
+     * closes the screen when [BookingSaveOutcome.closesScreen] (RULEBOOK §37, 1.200.0: not when a day was refused).
      */
     data class Outcome(val outcome: BookingSaveOutcome) : SubAlert
 
@@ -549,7 +549,7 @@ class ScheduleSubcontractorModel(
      * What a save's outcome does: the rulebook's `bookingSaveOutcome` (RULEBOOK §37, 1.125.0 P187) through
      * [BookingSaveOutcome.clearsSelection] / [BookingSaveOutcome.closesScreen]. Its `confirmed` kind closes at once
      * (iOS's sound only); any other outcome shows its alert first. A save that kept nothing (not saved, online only, no
-     * rulebook answer) keeps the screen and the picks.
+     * rulebook answer) or had a day refused (1.200.0) keeps the screen and the picks.
      */
     private fun finished(report: SubcontractorSaveReport) {
         val outcome = report.outcome

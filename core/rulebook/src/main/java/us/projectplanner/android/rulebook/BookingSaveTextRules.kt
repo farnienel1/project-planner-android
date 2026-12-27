@@ -81,14 +81,17 @@ object BookingSaveResultStatus {
     const val ALREADY_SAVING = "alreadySaving"
 }
 
-/** One booking's own result: [status] one of [BookingSaveResultStatus], [message] its own words, if any. */
-data class BookingSaveResultInput(val status: String, val message: String? = null)
+/**
+ * One booking's own result: [status] one of [BookingSaveResultStatus], [message] its own words, if any. [label] (1.200.0): whose
+ * booking it is as the screen names it ("Ann Admin", with several days "Ann Admin — Mon 17 Nov"); null for one person on one day.
+ */
+data class BookingSaveResultInput(val status: String, val message: String? = null, val label: String? = null)
 
 /**
  * `bookingSaveOutcome`' answer (`BookingSaveOutcome`, 1.125.0 P187).
  *
  * @property kind `confirmed`, `pendingSync`, `savedWithProblem`, `notSaved` or `nothingToSave`.
- * @property clearsSelection the screen's choices are cleared (kept only for `notSaved`).
+ * @property clearsSelection the screen's choices are cleared (kept for `notSaved` and, 1.200.0, a new booking's `savedWithProblem`).
  * @property closesScreen OK on the message closes the screen.
  */
 data class BookingSaveOutcomeText(
@@ -122,8 +125,8 @@ internal fun readBookingSaveOutcome(answer: JsonElement?): Answered<BookingSaveO
 
 /**
  * `bookingSaveOutcome({ results, everyClashingDayDropped, edit })` (1.125.0, P187): what the screen says once a save
- * has finished, from each booking's own result. [everyClashingDayDropped] is the plan's field; [edit] changing one
- * booking. A null value: the only results were `alreadySaving` (the running save reports itself). Outer null: no answer.
+ * has finished, from each booking's own result; with their labels it names who was refused and who is saved
+ * (`partialSaveMessage`, 1.200.0). [everyClashingDayDropped] is the plan's field; [edit] changing one booking. A null value: the only results were `alreadySaving` (the running save reports itself). Outer null: no answer.
  */
 suspend fun RulebookEngine.bookingSaveOutcome(
     results: List<BookingSaveResultInput>,
@@ -134,6 +137,7 @@ suspend fun RulebookEngine.bookingSaveOutcome(
         JsonObject(buildMap {
             put("status", JsonPrimitive(r.status))
             r.message?.let { put("message", JsonPrimitive(it)) }
+            r.label?.let { put("label", JsonPrimitive(it)) }
         })
     })
     val input = JsonObject(mapOf(

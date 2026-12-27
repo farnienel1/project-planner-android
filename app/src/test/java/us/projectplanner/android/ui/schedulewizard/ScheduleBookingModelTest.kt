@@ -1105,9 +1105,12 @@ open class ScheduleBookingModelTest {
         assertEquals(listOf(ann), source.inputs.last().first.people)
     }
 
-    /** `bookingSaveOutcome` of a partly refused save: it still answers that the screen closes (known issue 1630). */
+    /** `bookingSaveOutcome` of a partly refused save (1.200.0): the screen stays, and its words name who was refused and who is saved. */
     private val someRefused = BookingSaveOutcome.Finished(
-        BookingSaveOutcomeText(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Refused", clearsSelection = true, closesScreen = true),
+        BookingSaveOutcomeText(
+            BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved",
+            "Max Mo: Refused. Already saved: Ann Ay. The rest were not saved.", clearsSelection = false, closesScreen = false,
+        ),
     )
 
     private fun savedHere(input: BookingSaveInput) = SavedHere(listOf(SavedHere.Booking(input.requests.first(), "B-1")), input.requests.map { it.personId }.toSet(), "G-1")
@@ -1137,6 +1140,21 @@ open class ScheduleBookingModelTest {
         assertEquals(listOf(null, listOf("B-1")), saver.saved.map { it.savedHere?.bookings?.map { b -> b.documentId } })
         h.model.confirmationClosed()
         assertEquals(listOf(listOf(MONDAY)), h.closed)
+    }
+
+    /** What closes the page and clears it is the rulebook's answer: this page has no exception of its own for a partly saved booking. */
+    @Test
+    fun aPartlySavedBookingClosesOnlyWhenTheRulebookSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        for (does in listOf(true, false)) {
+            val outcome = BookingSaveOutcome.Finished(someRefused.text.copy(clearsSelection = does, closesScreen = does))
+            val h = backgroundScope.harness(Source(), Saver(plan = { plan(it) }, report = { BookingSaveReport(outcome) }))
+            choose(h, listOf(MONDAY), listOf(ann, max))
+            h.model.confirm()
+            advanceUntilIdle()
+            h.model.alertDone(closes = (h.model.alert.value as ScheduleAlert.Outcome).report.outcome.closesScreen)
+            advanceUntilIdle()
+            assertEquals(if (does) listOf(listOf(MONDAY)) else emptyList<List<String>>(), h.closed)
+        }
     }
 
     /** Somebody ticked had left the people list while the others were saved: said once, and not again at the next press. */

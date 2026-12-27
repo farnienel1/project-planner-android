@@ -90,7 +90,7 @@ class SubcontractorBookingSaverTest {
     )
 
     private fun engine(vararg overrides: Pair<String, (JsonArray) -> JsonElement>): CannedEngine {
-        val calls = SUB_RULE_CALLS + SAVER_RULE_CALLS.filter { it.first == "bookingWriteWaitSeconds" || it.first == "bookingSaveOutcome" }
+        val calls = SUB_RULE_CALLS + SAVER_RULE_CALLS.filter { it.first in setOf("bookingWriteWaitSeconds", "bookingSaveOutcome", "timesheetChangeDayLabel") }
         val byCall = calls.groupBy({ it.first }, { canonical(Json.parseToJsonElement(it.second)) to Json.parseToJsonElement(it.third) })
         val answers = HashMap<String, (JsonArray) -> JsonElement>(cannedBookingRules + cannedWriteRules)
         for ((function, entries) in byCall) {
@@ -287,10 +287,31 @@ class SubcontractorBookingSaverTest {
         sink.onUpdate = { path ->
             sink.answerAtOnce = if (path.endsWith("ID-2")) Result.failure(Refusal("permission-denied")) else Result.success(Unit)
         }
-        val report = saver(engine()).save(session, request(fullDay, custom))
-        assertEquals(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, report.outcome.kind)
+        val report = saver(engine()).save(session, request(fullDay, custom, firm = acme))
+        assertOutcome(
+            BookingSaveOutcomeText.SAVED_WITH_PROBLEM,
+            "Acme Roofing — Thu 17 Dec: refused: permission-denied. Already saved: Acme Roofing — Wed 16 Dec. The rest were not saved.", report.outcome,
+        )
+        assertFalse("the page stays open for the rest (RULEBOOK §37, 1.200.0)", report.outcome.closesScreen || report.outcome.clearsSelection)
         assertEquals(listOf("2026-12-16"), report.keptDays)
-        assertEquals("the refused day is named", listOf("2026-12-17"), report.notSaved.map { it.dayKey })
+        assertEquals("the refused day is named", listOf(AskedBooking("Acme Roofing", "2026-12-17", label = "Acme Roofing — Thu 17 Dec")), report.notSaved)
+    }
+
+    /** Beside a refused day the outcome names what is saved: a day without an answer is given the rulebook's words for that, never called saved. */
+    @Test fun aDayWithoutAnAnswerBesideARefusedOneIsNotCalledSaved() = runTest {
+        sink.onUpdate = { path -> sink.answerAtOnce = if (path.endsWith("ID-2")) Result.failure(Refusal("permission-denied")) else null }
+        var said: List<JsonObject> = emptyList()
+        val engine = engine(*pressed, "bookingSaveOutcome" to { a -> said = (a[0].jsonObject.getValue("results") as JsonArray).map { it.jsonObject }; wording(a) })
+        val report = saver(engine).save(session, request(fullDay, custom, firm = acme))
+        assertEquals(
+            listOf(
+                listOf("refused", "NOT KNOWN", "Acme Roofing — Wed 16 Dec"),
+                listOf("refused", "refused: permission-denied", "Acme Roofing — Thu 17 Dec"),
+            ),
+            said.map { result -> listOf("status", "message", "label").map { result.getValue(it).jsonPrimitive.content } },
+        )
+        assertEquals("NOT KNOWN" to listOf("2026-12-16"), report.notKnown to report.keptDays)
+        assertEquals(listOf("2026-12-17"), report.notSaved.map { it.dayKey })
     }
 
     /** The outcome's kind from the results, with the first refusal's or wait's words. */
@@ -298,8 +319,8 @@ class SubcontractorBookingSaverTest {
         val results = (a[0].jsonObject.getValue("results") as JsonArray).map { it.jsonObject }
         fun of(status: String) = results.firstOrNull { it["status"] == JsonPrimitive(status) }
         val refused = of("refused")
-        val kind = if (refused != null) { if (results.size > 1) "savedWithProblem" else "notSaved" } else if (of("queued") != null) "pendingSync" else "confirmed"
-        val kept = JsonPrimitive(kind != "notSaved")
+        val kind = if (refused != null) { if ((of("saved") ?: of("queued")) != null) "savedWithProblem" else "notSaved" } else if (of("queued") != null) "pendingSync" else "confirmed"
+        val kept = JsonPrimitive(refused == null)
         JsonObject(mapOf(
             "kind" to JsonPrimitive(kind), "title" to JsonPrimitive("T"), "message" to JsonPrimitive(((refused ?: of("queued"))?.get("message") as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "M"),
             "clearsSelection" to kept, "closesScreen" to kept,

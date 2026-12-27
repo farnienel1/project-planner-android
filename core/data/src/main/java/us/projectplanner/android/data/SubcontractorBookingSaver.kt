@@ -107,7 +107,7 @@ fun interface SubcontractorBookingSaving {
  *   each wait `bookingWriteWaitSeconds` of `WRITE_TIMINGS.bookingFirstWaitSeconds` (iOS `BookingWriteSession`). Days not
  *   answered by then are waited for together, `WRITE_TIMINGS.ackSeconds` in all, before anything is called not known (web).
  * - **The outcome**: the rulebook's `bookingSaveOutcome` (RULEBOOK §37, 1.125.0 P187/P188; [bookingSaveOutcomeOf]) over
- *   the days' results, as Schedule booking. A save stopped before writing (no viewer, not allowed, the builder refused)
+ *   the days' results, as Schedule booking: with several days each under the firm and its day ([bookingSaveLabels], 1.200.0). A save stopped before writing (no viewer, not allowed, the builder refused)
  *   is one refusal with no words of its own, so the rulebook's "could not be saved" message (iOS `Feedback.play(results:)`).
  *
  * Dates go to the rulebook in the session's organisation zone ([Session.timeZone]), never the phone's.
@@ -315,12 +315,20 @@ class SubcontractorBookingSaver(
         day.open.left(unknown).also { if (it !is BookingRequestResult.Pending) openDays.remove(day.key, day.open) }
 
     /** [left]: days that repeat a booking that is there, so they are booked too. */
-    private suspend fun report(results: List<Pair<PressDay, BookingRequestResult>>, unknown: String, left: List<PressDay> = emptyList()) = SubcontractorSaveReport(
-        outcome(results.map { it.second }),
-        (results.filter { it.second !is BookingRequestResult.NotSaved }.map { it.first.dayKey } + left.map { it.dayKey }).sorted(),
-        notKnown = unknown.takeIf { results.any { it.second is BookingRequestResult.Pending } },
-        notSaved = results.filter { it.second is BookingRequestResult.NotSaved }.map { AskedBooking(it.first.firmName, it.first.dayKey) },
-    )
+    private suspend fun report(results: List<Pair<PressDay, BookingRequestResult>>, unknown: String, left: List<PressDay> = emptyList()): SubcontractorSaveReport {
+        fun PressDay.asked() = AskedBooking(firmName, dayKey)
+        val labels = engine.bookingSaveLabels((results.map { it.first } + left).map { it.asked() })
+        // Beside a refused day the outcome names the days that are saved: one without an answer is not said to be, but gives the
+        // rulebook's words for it, and `partialSaveMessage` then does not call it not saved either.
+        val refused = results.any { it.second is BookingRequestResult.NotSaved }
+        val said = results.map { (_, result) -> if (refused && result is BookingRequestResult.Pending) BookingRequestResult.NotSaved(unknown) else result }
+        return SubcontractorSaveReport(
+            outcome(said, results.map { (day, _) -> labels[day.asked()] }),
+            (results.filter { it.second !is BookingRequestResult.NotSaved }.map { it.first.dayKey } + left.map { it.dayKey }).sorted(),
+            notKnown = unknown.takeIf { results.any { it.second is BookingRequestResult.Pending } },
+            notSaved = results.filter { it.second is BookingRequestResult.NotSaved }.map { (day, _) -> day.asked().let { it.copy(label = labels[it]) } },
+        )
+    }
 
     /** Writes [day]. Null: no answer in time, and the day stays open. */
     private suspend fun write(session: Session, day: PressDay, document: CreateDocument, waitMillis: Long): BookingRequestResult? {
@@ -351,8 +359,8 @@ class SubcontractorBookingSaver(
     }
 
     /** `bookingSaveOutcome` for [results]; a firm booking has no plan, so no clashing day was dropped. */
-    private suspend fun outcome(results: List<BookingRequestResult>): BookingSaveOutcome =
-        bookingSaveOutcomeOf(engine, results, everyClashingDayDropped = false)
+    private suspend fun outcome(results: List<BookingRequestResult>, labels: List<String?> = emptyList()): BookingSaveOutcome =
+        bookingSaveOutcomeOf(engine, results, everyClashingDayDropped = false, labels)
 
     companion object {
         /** The rulebook's offline action for a new firm booking (`OFFLINE_ACTIONS`: `onlineOnly` in 1.125.0). */

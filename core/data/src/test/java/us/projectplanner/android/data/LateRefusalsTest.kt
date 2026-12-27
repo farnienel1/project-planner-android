@@ -194,6 +194,23 @@ class LateRefusalsTest {
         assertEquals("a firm's", LateReason.Words("Ann is on leave", "Sam Lee, Wed 9 Dec"), SubcontractorSaveReport(notSaved, notSaved = listOf(sam)).lateReason(engine))
     }
 
+    /** The rulebook's words name the bookings themselves (1.200.0): only what they leave out, the day, is said over them. */
+    @Test fun wordsThatNameTheBookingsAreNotNamedTwice() = runTest {
+        val engine = CannedEngine(mapOf("timesheetChangeDayLabel" to { _ -> JsonPrimitive("Thu 10 Dec") }))
+        fun said(kind: String, message: String, label: String, noRules: Boolean = false) = BookingSaveReport(
+            BookingSaveOutcome.Finished(BookingSaveOutcomeText(kind, "Some bookings not saved", message, clearsSelection = false, closesScreen = false), noRules),
+            notSaved = listOf(AskedBooking("Ann Roe", "2026-12-10", label)),
+        )
+        val (partly, day) = BookingSaveOutcomeText.SAVED_WITH_PROBLEM to "Ann Roe — Thu 10 Dec"
+        val several = "Ann Roe — Thu 10 Dec: On leave. Already saved: Sam Lee — Wed 9 Dec. The rest were not saved."
+        assertEquals(LateReason.Words(several, "Some bookings not saved"), said(partly, several, day).lateReason(engine))
+        val one = "Ann Roe: On leave. Already saved: Sam Lee. The rest were not saved."
+        assertEquals("the day they leave out", LateReason.Words(one, "Some bookings not saved\nThu 10 Dec"), said(partly, one, "Ann Roe").lateReason(engine))
+        // The last one of several: the reason alone, which names nobody.
+        assertEquals(LateReason.Words("On leave", "Ann Roe, Thu 10 Dec"), said(BookingSaveOutcomeText.NOT_SAVED, "On leave", "Ann Roe").lateReason(engine))
+        assertEquals("the words are not said", LateReason.NoRules("Ann Roe, Thu 10 Dec"), said(partly, one, "Ann Roe", noRules = true).lateReason(engine))
+    }
+
     /** The page's own work is stopped by the time the save has ended: the name is still asked for. */
     @Test fun aBookingIsNamedEvenOnceItsPagesWorkIsStopped() = runTest {
         val engine = CannedEngine(mapOf("timesheetChangeDayLabel" to { _ -> JsonPrimitive("Wed 9 Dec") }))
