@@ -1054,6 +1054,22 @@ class VariationEditorControllerTest {
         assertEquals(1, saving.finished)
     }
 
+    /** Somebody's changed access takes the page with the form open while Save is on its way, and the save is refused: it is said over the app. Before, on a form that was gone. */
+    @Test fun aSaveRefusedAfterThePageHasGoneIsStillSaid() = test {
+        saving.answer = VariationSave.Refused("No permission.")
+        val hold = CompletableDeferred<Unit>()
+        saving.hold = hold
+        val pageScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = controller(scope = pageScope)
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.save()
+        pageScope.cancel()
+        assertNull(c.alert.value)
+        hold.complete(Unit)
+        assertEquals(VariationAlert(VariationAlert.About.SAVE, VariationEditorError.Words("No permission.")), c.alert.value)
+    }
+
     @Test fun aRefusedSaveStaysOpenWithTheReason() = test {
         val c = controller()
         c.openNew()
