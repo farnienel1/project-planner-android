@@ -149,9 +149,10 @@ jobs:
     # hand). It also runs on every pull request (owner's request of 23 Dec 2026), reading web's public manifest with no
     # token, so each PR is told when the mirror is behind web main. There it warns and stays green: a newer web
     # rulebook is taken only in its own "Sync rulebook" PR once the owner says so, so it must not turn unrelated PRs red.
-    # The same when web's manifest cannot be fetched after six tries in about a minute: a warning on a pull request, red
-    # elsewhere, since an alarm that could not look has not found the two alike.
+    # The same when web's manifest cannot be fetched after six tries (a minute when GitHub refuses at once, a few when it
+    # hangs): a warning on a pull request, red elsewhere, since an alarm that could not look has not found the two alike.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Android runs the pack web published
@@ -160,7 +161,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           url="https://raw.githubusercontent.com/farnienel1/project-planner-web/$WEB_BRANCH/lib/canonical/dist/canonical-manifest.json"
-          if ! curl -fsSL --retry 5 --retry-delay 12 --retry-all-errors --connect-timeout 20 --max-time 60 "$url" -o web-manifest.json; then
+          if ! curl -fsSL --retry 5 --retry-delay 12 --retry-max-time 420 --retry-all-errors --connect-timeout 20 --max-time 60 "$url" -o web-manifest.json; then
             message="Web $WEB_BRANCH's canonical-manifest.json could not be fetched ($url), so nothing was compared."
             if [ "$EVENT" = pull_request ]; then
               echo "::warning::$message"
