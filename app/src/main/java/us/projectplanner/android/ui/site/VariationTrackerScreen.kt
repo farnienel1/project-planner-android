@@ -346,6 +346,8 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
     // Where the finger holds the row, from its middle; the rows' own place on the page and the part of it in sight.
     var grip by remember { mutableFloatStateOf(0f) }
     var pulled by remember { mutableStateOf(false) }
+    // How far the finger is from where it went down: the list scrolls only that way, so a row taken up from the bottom goes up at once.
+    var moved by remember { mutableStateOf(Offset.Zero) }
     var whole by remember { mutableStateOf(Rect.Zero) }
     var inSight by remember { mutableStateOf(Rect.Zero) }
     val edge = with(LocalDensity.current) { SCROLL_EDGE.toPx() }
@@ -353,8 +355,8 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
     fun near(): Float {
         val finger = dragging?.takeIf { pulled }?.let { centres[it] }?.plus(grip + offset) ?: return 0f
         return when {
-            whole.bottom > inSight.bottom + 1f && finger > inSight.bottom - edge -> (finger - inSight.bottom + edge) / edge
-            whole.top < inSight.top - 1f && finger < inSight.top + edge -> (finger - inSight.top - edge) / edge
+            whole.bottom > inSight.bottom + 1f && finger > inSight.bottom - edge && moved.y > 0f -> (finger - inSight.bottom + edge) / edge
+            whole.top < inSight.top - 1f && finger < inSight.top + edge && moved.y < 0f -> (finger - inSight.top - edge) / edge
             else -> 0f
         }.coerceIn(-1f, 1f)
     }
@@ -378,7 +380,6 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
         rows.forEachIndexed { index, row ->
             val movable = canMove && !row.pinned
             val drag = if (!movable || busy) Modifier else Modifier.pointerInput(row.id, open) {
-                var moved = Offset.Zero
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
                         dragging = row.id
@@ -397,7 +398,7 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
                         val at = centres[row.id]?.plus(offset)
                         dragging = null
                         // iOS `.contextMenu` beside `.onDrag`: a long press that never moved offers Change number.
-                        if (moved.getDistance() < viewConfiguration.touchSlop) held = row.id
+                        if (!pulled) held = row.id
                         else if (at != null) drop(row.id, open.count { it != row.id && (centres[it] ?: Float.MAX_VALUE) < at })
                     },
                     onDragCancel = { dragging = null },

@@ -253,6 +253,46 @@ class VariationTrackerContentTest {
         assertEquals(listOf("n3" to 1), dropped)
     }
 
+    /** A long press that stays still near the edge offers Change number and scrolls nothing; one that scrolled is a drag, also with the finger back where it went down. */
+    @Test fun aDragThatScrolledIsNeverTakenForAHold() {
+        val many = (1..30).map { VariationTrackerRow("n$it", "VO-0" + "$it".padStart(2, '0'), pinned = false, status = "open", heading = "Work $it", pinnedText = null) }
+        rule.setContent(content(page(movable.copy(rows = many, count = 30))))
+        reach("variationTracker.row.n3")
+        val page = rule.onNodeWithTag("variationTracker.page").fetchSemanticsNode().boundsInRoot
+        fun top(id: String) = rule.onNodeWithTag("variationTracker.row.$id").fetchSemanticsNode().positionInRoot.y
+        val low = many.map { it.id }.last { id -> rule.onNodeWithTag("variationTracker.row.$id").fetchSemanticsNode().let { it.positionInRoot.y + it.size.height <= page.bottom } }
+        val before = top("n3")
+        rule.mainClock.autoAdvance = false
+        fun press(nudge: Float) {
+            rule.onNodeWithTag("variationTracker.row.$low").performTouchInput {
+                down(Offset(width / 4f, height / 2f))
+                advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+                moveBy(Offset(0f, 1f))
+                if (nudge > 0f) moveBy(Offset(0f, nudge))
+            }
+            rule.mainClock.advanceTimeBy(500)
+        }
+        press(nudge = 0f)
+        assertEquals("a finger that stays still scrolls nothing", before, top("n3"), 1f)
+        rule.onNodeWithTag("variationTracker.row.$low").performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithTag("variationTracker.changeNumber.$low").assertExists()
+        assertTrue(dropped.isEmpty())
+        rule.onNodeWithTag("variationTracker.changeNumber.$low").performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        press(nudge = 40f)
+        assertTrue("it scrolled", top("n3") < before - 40f)
+        rule.onNodeWithTag("variationTracker.row.$low").performTouchInput {
+            moveBy(Offset(0f, -40f))
+            up()
+        }
+        rule.mainClock.advanceTimeBy(500)
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithTag("variationTracker.changeNumber.$low").assertDoesNotExist()
+        assertEquals(low, dropped.single().first)
+        assertTrue("further down than it was", dropped.single().second > many.indexOfFirst { it.id == low })
+    }
+
     /** Known issue #1103: held near the bottom the list scrolls on, and the row can be dropped on a place that was not on the screen; back up the same way. */
     @Test fun aRowHeldNearTheEdgeScrollsTheList() {
         val many = (1..30).map { VariationTrackerRow("n$it", "VO-0" + "$it".padStart(2, '0'), pinned = false, status = "open", heading = "Work $it", pinnedText = null) }
