@@ -22,8 +22,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -40,6 +38,7 @@ import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.theme.PPColor
@@ -201,7 +200,7 @@ internal fun LibraryEntryNotSaved(problem: LibraryEntryProblem?, onDismiss: () -
 @Composable
 internal fun LibraryEntryDialog(ui: LibraryEntryUi?, actions: LibraryEntryActions) {
     if (ui == null) return
-    Dialog(onDismissRequest = actions::cancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    WholePageDialog(onDismissRequest = actions::cancel) {
         // Its own window: the room for the keyboard is made here, not by the shell.
         Box(Modifier.fillMaxSize().background(PPInk.Page).imePadding()) { LibraryEntryContent(ui, actions) }
     }

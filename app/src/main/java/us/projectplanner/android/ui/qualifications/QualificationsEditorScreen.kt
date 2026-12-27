@@ -8,8 +8,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.LocalFileReports
 import us.projectplanner.android.ui.nav.ReportUnsaved
@@ -237,7 +236,7 @@ private fun EditorScreen(
     }
     if (picking) {
         val picker by viewModel.picker.collectAsStateWithLifecycle()
-        Dialog(onDismissRequest = { picking = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        WholePageDialog(onDismissRequest = { picking = false }) {
             Box(Modifier.fillMaxSize().background(PPInk.Page)) {
                 QualificationPickerContent(picker, viewModel::search, viewModel::choose, viewModel::toggle, onDone = { picking = false }, onAdd = viewModel.entry::add)
             }

@@ -107,8 +107,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
@@ -120,6 +118,7 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.components.more
 import us.projectplanner.android.ui.components.scrollBar
 import us.projectplanner.android.ui.components.PPPage
@@ -897,7 +896,7 @@ private fun EditUserDialogs(ui: EditUserUi, actions: EditUserActions, tag: Strin
 @Composable
 internal fun ChangeUserTypeSheet(sheet: TypeSheet, name: String, actions: EditUserActions) {
     val tag = "changeUserType"
-    Dialog(onDismissRequest = actions::closeTypeSheet, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    WholePageDialog(onDismissRequest = actions::closeTypeSheet) {
         Box(Modifier.fillMaxSize().background(PPInk.Page)) {
             PPPage(
                 plainBar = true, inlineTitle = true, title = stringResource(R.string.change_type_title), tag = tag, onBack = null,
@@ -1010,7 +1009,7 @@ internal fun LineManagersSheet(
     var noManager by rememberSaveable { mutableStateOf(none) }
     var alert by rememberSaveable { mutableStateOf(false) }
     val valid = noManager || ids.isNotEmpty() || !options.required
-    Dialog(onDismissRequest = { if (valid) onDone(ids, noManager) else alert = true }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    WholePageDialog(onDismissRequest = { if (valid) onDone(ids, noManager) else alert = true }) {
         Box(Modifier.fillMaxSize().background(PPInk.Page)) {
             PPPage(
                 plainBar = true, inlineTitle = true, title = stringResource(R.string.line_managers_title), tag = tag, onBack = null, barStays = true,

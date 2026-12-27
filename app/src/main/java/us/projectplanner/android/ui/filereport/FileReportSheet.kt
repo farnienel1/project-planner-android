@@ -64,14 +64,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.theme.PPSystem
@@ -196,10 +195,7 @@ fun FileReportDialog(controller: FileReportController, onClose: () -> Unit) {
     LaunchedEffect(closed) { if (closed) onClose() }
     val phase by controller.phase.collectAsStateWithLifecycle()
     val sending = (phase as? FileReportPhase.Form)?.sending == true
-    Dialog(
-        onDismissRequest = { if (!controller.sending) onClose() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false, dismissOnBackPress = !sending),
-    ) {
+    WholePageDialog(onDismissRequest = { if (!controller.sending) onClose() }, dismissOnBackPress = !sending, dismissOnClickOutside = false) {
         FileReportContent(
             phase,
             FileReportActions(

@@ -5,8 +5,6 @@ import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,6 +20,7 @@ import us.projectplanner.android.data.FetchOutcome
 import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import java.io.File
 import java.util.UUID
+import us.projectplanner.android.ui.components.WholePageDialog
 
 /** A stored file to hand to another app. [name] is the file name its record holds, or the iPhone's stand-in for it. */
 data class FileShareRequest(val file: FileViewerRequest, val name: String)
@@ -153,7 +152,7 @@ fun FileShareOutcome(shares: FileShares, share: (Context, File, String) -> Unit 
             shares.done()
             share(context, asked.file, asked.mimeType)
         }
-        is FileShare.Waiting -> Dialog(onDismissRequest = shares::done, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        is FileShare.Waiting -> WholePageDialog(onDismissRequest = shares::done) {
             FileViewerContent(asked.request.file, asked.phase, onClose = shares::done, onRetry = { shares.start(asked.request) }, onShare = { _, _ -> })
         }
     }
