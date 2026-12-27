@@ -3,18 +3,30 @@ package us.projectplanner.android.ui.startup
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AppForegrounds
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import javax.inject.Inject
 
 @HiltViewModel
-class StartupViewModel @Inject constructor(private val engine: RulebookEngine, foregrounds: AppForegrounds) : ViewModel() {
-    val engineState: StateFlow<EngineState> = engine.state
+class StartupViewModel @Inject constructor(private val engine: RulebookEngine, foregrounds: AppForegrounds, retries: ReadRetries) : ViewModel() {
+    private val shown = MutableStateFlow(AppRules.of(engine.state.value))
+    val rules: StateFlow<AppRules> = shown.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            engine.state.collect { now ->
+                val before = shown.value
+                shown.value = before.after(now)
+                // The rules are back under an app that stayed open: whatever they were asked meanwhile, and could not answer, is asked again.
+                if (before.appOpen && now is EngineState.Ready && now != before.engine) retries.ask()
+            }
+        }
         // The app opened again while it was still running (Back closes its page on Android 10 and 11, not the app): the
         // phone's WebView may have been updated since the engine last looked, or be back after an update.
         if (engine.state.value is EngineState.Unsupported || engine.state.value is EngineState.Failed) retry()
