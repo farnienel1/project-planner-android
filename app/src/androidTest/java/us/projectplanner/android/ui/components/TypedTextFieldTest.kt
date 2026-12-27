@@ -7,11 +7,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.requestFocus
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -98,5 +100,20 @@ class TypedTextFieldTest {
         rule.onNodeWithTag("field").assertTextEquals("Ri")
         rule.mainClock.advanceTimeBy(TYPED_TEXT_NO_ANSWER_MS + 500)
         rule.onNodeWithTag("field").assertTextEquals("Rig")
+    }
+
+    /** Typed back to what it had while a colleague saved another: theirs shows once nothing is typed, though the box is not left. */
+    @Test fun aBoxTypedBackShowsWhatAColleagueSaved() {
+        var page by mutableStateOf("20")
+        rule.setContent {
+            val typed = rememberFollowingText(page, enabled = true)
+            BasicTextField(value = typed.text, onValueChange = typed::type, modifier = Modifier.onFocusChanged { typed.focused(it.isFocused) }.testTag("field"))
+        }
+        rule.onNodeWithTag("field").requestFocus()
+        for (typed in listOf("2", "20")) rule.onNodeWithTag("field").performTextReplacement(typed)
+        rule.runOnIdle { page = "25" }
+        rule.onNodeWithTag("field").assertTextEquals("20")
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_NO_ANSWER_MS + 500)
+        rule.onNodeWithTag("field").assertTextEquals("25")
     }
 }

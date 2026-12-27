@@ -75,8 +75,8 @@ internal fun rememberTypedText(value: String): TypedText {
 
 /**
  * What stands in a box that follows what is stored until it is changed, and again once it is typed back to what it had: a page that
- * puts its own words in then, a key late, would take a letter away. As typed from the first key until the box is left ([focused])
- * or a save closes it; otherwise the page's words.
+ * puts its own words in then, a key late, would take a letter away. As typed from the first key until the box is left ([focused]),
+ * a save closes it or nothing has been typed for [TYPED_TEXT_NO_ANSWER_MS]; otherwise the page's words.
  */
 @Stable
 internal class FollowingText(value: String) {
@@ -107,5 +107,11 @@ internal class FollowingText(value: String) {
 internal fun rememberFollowingText(value: String, enabled: Boolean): FollowingText {
     val box = remember { FollowingText(value) }
     LaunchedEffect(value, enabled, box.typing) { if (!box.typing || !enabled) box.follow(value) }
+    LaunchedEffect(value, box.text) {
+        // Typed back to what it had, the page follows what is stored again: what somebody else saved meanwhile must not stay
+        // hidden for as long as the box is not left.
+        delay(TYPED_TEXT_NO_ANSWER_MS)
+        box.follow(value)
+    }
     return box
 }
