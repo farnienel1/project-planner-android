@@ -246,6 +246,27 @@ class ClaimsControllerTest {
         assertEquals(SharedFile(file, "application/pdf"), c.ui.value.share)
     }
 
+    /** Another page opened while a saved report is drawn, or as it is ready: no share sheet by itself on the way back; the page stays as it was. */
+    @Test
+    fun aSavedReportStillBeingDrawnIsNotSharedOnTheWayBack() = runTest {
+        val file = File.createTempFile("report", ".pdf").apply { deleteOnExit() }
+        val gate = CompletableDeferred<Unit>()
+        val c = claimsController(Engine(answers(mapOf("payeClaimReportNotice" to { _ -> s("ready") }))), Sink(), ClaimPdfMaker { _, _, _ -> gate.await(); ClaimPdf(file) })
+        val row = ClaimReportRow("r7", "1 Dec – 24 Dec · £10.00", 1, "saving…", obj("id" to s("r7")), null)
+        c.share(row, words)
+        advanceUntilIdle()
+        c.stopSharing()
+        assertEquals("its Share can be pressed again", ClaimsUi(), c.ui.value)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(ClaimsUi(), c.ui.value)
+        c.share(row, words)
+        advanceUntilIdle()
+        assertEquals(SharedFile(file, "application/pdf"), c.ui.value.share)
+        c.stopSharing()
+        assertEquals("ready, not opened yet", null, c.ui.value.share)
+    }
+
     /**
      * RULEBOOK §1 "A save whose answer was lost" (1.186.0): not known is said in the rulebook's words, and no PDF is made;
      * Generate for the same report, after the page was closed and its answer came, makes the PDF of the one saved.

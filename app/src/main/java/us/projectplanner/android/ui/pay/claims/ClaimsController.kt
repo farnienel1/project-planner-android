@@ -299,9 +299,15 @@ class ClaimsController(
      */
     fun startAgain() {
         visits++
+        stopSharing()
+        _ui.update { if (it.busy) it.copy(confirmDelete = null, share = null) else ClaimsUi(blocked = it.blocked) }
+    }
+
+    /** Another page was opened over this one, or it has closed: no share sheet comes up by itself on the way back. */
+    fun stopSharing() {
         // Nothing is saved by it: the PDF is drawn anew when it is asked for again.
         sharing?.takeIf { it.isActive }?.let { drawing -> drawing.cancel(); _ui.update { it.copy(busy = false, sharing = null) } }
-        _ui.update { if (it.busy) it.copy(confirmDelete = null, share = null) else ClaimsUi(blocked = it.blocked) }
+        shared()
     }
 
     /** What was asked for on the visit [visit] is saved: the other marks go with that page if it has closed meanwhile. */
