@@ -8,6 +8,8 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.DailyOverviewState
+import us.projectplanner.android.data.NotRead
+import us.projectplanner.android.data.notRead
 import us.projectplanner.android.rulebook.OverviewDayWords
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.booking.PendingChangeUi
@@ -47,6 +49,11 @@ data class OverviewView(
     val empty: Boolean,
     val fromCache: Boolean,
     val offline: Boolean,
+    /**
+     * Nothing on the day in the bookings that have come, while a booking list has not come or could not be read
+     * ([DailyOverviewState.Ready.mayPublish]): said in place of "No bookings".
+     */
+    val bookingsUnread: NotRead? = null,
     /**
      * The region's bank holidays could not be loaded: the day was worked out without them. The page says nothing of it, as
      * the website and the iPhone (Q149, known issue #9).
@@ -150,6 +157,7 @@ data class OverviewView(
                 empty = d.bool("empty"),
                 fromCache = state.fromCache,
                 offline = state.failedSources > 0,
+                bookingsUnread = if (d.bool("empty") && !state.mayPublish) state.bookingReads.mapNotNull { it.notRead() }.maxOrNull() ?: NotRead.WAITING else null,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 editableRowIds = editableRowIds,
                 pendingRowIds = if (pendingLabel == null) emptySet() else pendingRowIds,

@@ -78,7 +78,7 @@ fun MyProfileFiguresCard(state: MyProfileFiguresState, onFigure: (FigureDestinat
                     "myProfileFigures.tasks",
                 ) { onFigure(FigureDestination.Tasks) }
                 CardDivider()
-                FigureRow(stringResource(R.string.figures_qualifications), qualificationsValue(s), null, "myProfileFigures.qualifications") {
+                FigureRow(stringResource(R.string.figures_qualifications), figure(qualificationsValue(s), state.unread.qualifications), null, "myProfileFigures.qualifications") {
                     onFigure(FigureDestination.Qualifications)
                 }
                 CardDivider()

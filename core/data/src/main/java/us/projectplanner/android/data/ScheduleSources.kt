@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
@@ -138,6 +139,8 @@ class ScheduleSources(
      * report).
      */
     private val queue: Flow<List<OutboxEntry>>? = null,
+    /** Whether this phone has a signal (`Connectivity.isOnline`), for the pages that check a booking for clashes ([bookingsWait]). */
+    private val online: Flow<Boolean> = flowOf(true),
 ) {
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     val zone: String get() = session.timeZone
@@ -153,6 +156,9 @@ class ScheduleSources(
      */
     val bookings: Flow<Live?> = withQueue(org.bookings, BookingCollection.LABOUR) { engine.parseBookings(it, zone) }
     val managerBookings: Flow<Live?> = withQueue(org.managerBookings, BookingCollection.MANAGER_SCHEDULE) { engine.parseManagerSiteBookings(it, zone) }
+
+    /** Whether the bookings above are still waited for before somebody is said to be free ([BookingsWait]). */
+    internal val stillAwaited: Flow<BookingsWait> get() = bookingsWait(online, listOf(bookings, managerBookings))
 
     private fun withQueue(server: Flow<Live?>, collection: String, parse: suspend (List<StoredDocument>) -> List<JsonObject>?): Flow<Live?> {
         val waiting = queue?.map { it.bookingChanges() }?.distinctUntilChanged() ?: return server

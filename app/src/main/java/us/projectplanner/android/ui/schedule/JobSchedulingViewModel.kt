@@ -297,7 +297,7 @@ class JobSchedulingViewModel @Inject constructor(
                 gate.value = Gate.Locked
                 return@launch
             }
-            val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries)
+            val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries, online = connectivity.isOnline)
             data.value = Sources(
                 grid = JobScheduleData(engine, sources, shared.bankHolidays, buildsOn = Dispatchers.Default),
                 quick = ScheduleQuickAddData(engine, sources, ScheduleBookingData(engine, sources, shared.bankHolidays, jobId, collection)),

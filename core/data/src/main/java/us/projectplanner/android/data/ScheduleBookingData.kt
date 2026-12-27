@@ -122,6 +122,8 @@ data class ScheduleBookingSnapshot(
     val peopleUnread: NotRead? = null,
     /** A new booking may be made on [job] ([jobIsBookable]); null while the [viewer] loads. */
     val bookable: Boolean? = null,
+    /** The server has not said yet what is booked on the days asked for ([BookingsWait]): somebody without a clash here may have one. */
+    val awaitingServer: Boolean = false,
 )
 
 sealed interface ScheduleBookingState {
@@ -230,7 +232,8 @@ interface ScheduleBookingSource {
 
     /**
      * Whether both booking downloads hold every one of [dayKeys] and the day before each (an overnight booking from
-     * the day before reaches into the first): true, ready; false, still loading (the download is moving back); null,
+     * the day before reaches into the first): true, ready; false, still loading (the download is moving back, or the
+     * server has not answered it yet, [ScheduleBookingSnapshot.awaitingServer]); null,
      * no answer (the rulebook could not say where the download starts, or whether it covers the days).
      */
     suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean?
@@ -282,6 +285,7 @@ class ScheduleBookingData(
         val inputs: List<Flow<Any?>> = listOf(
             sources.organizationDocument, org.users, org.operatives, org.managers, sources.bookings, sources.managerBookings,
             org.leave, org.jobs, sources.midnight, holidays, org.viewer, storedUsers, org.downloadStartUnanswered,
+            sources.stillAwaited,
         )
         return combine(inputs) { it.toList() }
             .mapLatest { values -> build(jobId, jobCollection, values) }
@@ -342,6 +346,7 @@ class ScheduleBookingData(
             twinSmallWorks = jobs.twinSmallWorks,
             peopleUnread = storedRows.notRead().takeIf { people.isEmpty() },
             bookable = bookable,
+            awaitingServer = (values[13] as BookingsWait).awaits(labour, schedule),
         ))
     }
 
@@ -401,7 +406,7 @@ class ScheduleBookingData(
     }
 
     override suspend fun covered(snapshot: ScheduleBookingSnapshot, dayKeys: List<String>): Boolean? =
-        bookingsCover(engine, listOf(snapshot.labour.window, snapshot.schedule.window), dayKeys, snapshot.downloadUnanswered, zone)
+        bookingsCover(engine, listOf(snapshot.labour.window, snapshot.schedule.window), dayKeys, snapshot.downloadUnanswered, zone)?.let { it && !snapshot.awaitingServer }
 
     /**
      * The save plan's input for [selection] ([buildScheduleRequests]: one request per person and day on this job, an

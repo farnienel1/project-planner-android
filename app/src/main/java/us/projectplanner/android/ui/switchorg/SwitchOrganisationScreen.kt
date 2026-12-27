@@ -117,7 +117,7 @@ fun SwitchOrganisationContent(
                     Text(stringResource(R.string.switch_org_loading), color = PPInk.Ink2)
                 }
             }
-            rows.isEmpty() -> item { EmptyState(onRefresh) }
+            rows.isEmpty() -> item { EmptyState(ui.notRead, onRefresh) }
             else -> {
                 item { GroupTitle(stringResource(R.string.switch_org_section)) }
                 item {
@@ -170,13 +170,13 @@ private fun IntroCard() {
 }
 
 @Composable
-private fun EmptyState(onRefresh: () -> Unit) {
+private fun EmptyState(notRead: Boolean, onRefresh: () -> Unit) {
     // iOS refreshes by pulling down (the page has that too); a tap on the card also reloads, as before.
     SettingsCard(modifier = Modifier.padding(top = 16.dp), tag = "switchOrganisation.empty") {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onRefresh).padding(14.dp)) {
-            Text(stringResource(R.string.switch_org_empty_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+            Text(stringResource(if (notRead) R.string.list_not_read_failed else R.string.switch_org_empty_title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
             Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.switch_org_empty_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+            Text(stringResource(if (notRead) R.string.list_not_read_failed_message else R.string.switch_org_empty_body), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
 }

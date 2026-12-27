@@ -79,7 +79,7 @@ class BookLabourViewModel @Inject constructor(
         val scope = visits.scope
         val stillOpen = pageOpen.stateIn(scope, SharingStarted.Eagerly, true)
         val org = shared.organization(session)
-        val sources = ScheduleSources(engine, org, shared.listener, session, scope, queue = outbox.entries)
+        val sources = ScheduleSources(engine, org, shared.listener, session, scope, queue = outbox.entries, online = connectivity.isOnline)
         val overview = DailyOverviewData(engine, org, shared.listener, session, shared.bankHolidays, scope, buildsOn = Dispatchers.Default)
         val days = if (selfBooking) (dayKeys + dayKey).distinct().sorted() else listOf(dayKey)
         val data = BookLabourData(engine, sources, overview, days.first(), selfBooking = selfBooking, bookDayKeys = days, focusedUserIds = focusedUserIds)

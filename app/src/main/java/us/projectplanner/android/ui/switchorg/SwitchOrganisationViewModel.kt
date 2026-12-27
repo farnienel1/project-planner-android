@@ -41,6 +41,8 @@ data class SwitchOrganisationUi(
     val offlineMessage: String? = null,
     /** A pull to refresh is reading the list again (the pull indicator). */
     val refreshing: Boolean = false,
+    /** The server did not say which companies the person belongs to ([MembershipList.Ready.complete]): no [rows] is then not "none". */
+    val notRead: Boolean = false,
 )
 
 /**
@@ -145,7 +147,7 @@ class SwitchOrganisationViewModel internal constructor(
             val list = memberships.load(uid, active, openName)
             listUnanswered = list is MembershipList.RulesUnavailable
             state.value = when (list) {
-                is MembershipList.Ready -> state.value.copy(rows = excluding(list.rows), text = list.text, rulesUnavailable = gateUnanswered, refreshing = false)
+                is MembershipList.Ready -> state.value.copy(rows = excluding(list.rows), text = list.text, rulesUnavailable = gateUnanswered, refreshing = false, notRead = !list.complete)
                 MembershipList.RulesUnavailable -> state.value.copy(rulesUnavailable = true, refreshing = false)
             }
         }
