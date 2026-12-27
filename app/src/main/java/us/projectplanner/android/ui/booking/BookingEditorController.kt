@@ -181,6 +181,12 @@ class BookingEditorController(
      * screen deletes (iOS's labour and manager sheets).
      */
     private val deleteInPlace: (suspend () -> BookingEditResult)? = null,
+    /**
+     * Set for a firm's booking (iOS `SubcontractorBookingEditSheet.saveBooking`): Save runs while the editor stays open, which
+     * closes once the booking is saved or waits on this phone; a refused save says why ([BookingEditorUi.notSaved]) with the
+     * times and the people as they were picked. Null: Save closes the editor first and the screen saves.
+     */
+    private val saveInPlace: (suspend (BookingEditRequest.Save) -> BookingEditResult)? = null,
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
     private val asked: Flow<Unit>? = null,
     /** The booking each time the page behind has read it again while the editor is open, made as [BookingEditTarget.booking] ([follow]). */
@@ -265,6 +271,10 @@ class BookingEditorController(
         val warning: BreakWarning? = null,
         val confirmDelete: Boolean = false,
         val busy: Boolean = false,
+        /** [saveInPlace] is on its way. */
+        val saving: Boolean = false,
+        /** Why [saveInPlace] was refused, until its OK. */
+        val notSaved: BookingEditRouting.Outcome.Message? = null,
         /** The people ticked, as ids to save (iOS `selectedContactIds`). */
         val people: List<String> = emptyList(),
     ) {
@@ -340,8 +350,8 @@ class BookingEditorController(
     /** The booking's job as it will be saved, over the header and on the row that opens the picker. */
     private fun BookingEditorUi.withJob(move: JobPick): BookingEditorUi {
         val jobs = move.jobs ?: return this
-        val picked = move.picked ?: return copy(job = EditorJob(target.place, moved = false, jobs))
-        return copy(job = EditorJob(picked.place, moved = true, jobs), subtitle = listOf(target.dayLabel, picked.place).filter { it.isNotEmpty() }.joinToString(" · "))
+        val picked = move.picked ?: return copy(job = EditorJob(target.place, jobs))
+        return copy(job = EditorJob(picked.place, jobs, movedFrom = target.place.ifBlank { null }), subtitle = listOf(target.dayLabel, picked.place).filter { it.isNotEmpty() }.joinToString(" · "))
     }
 
     /** The jobs this booking may be moved to ([followMoveJobs]); null: none is offered. */
@@ -706,6 +716,8 @@ class BookingEditorController(
             breakWarning = i.warning,
             confirmDelete = i.confirmDelete,
             error = i.error,
+            saving = i.saving,
+            notSaved = i.notSaved,
             inlineWheels = options.inlineWheels,
             solidTimeline = options.solidTimeline,
         )
@@ -880,16 +892,42 @@ class BookingEditorController(
             } finally {
                 inputs.update { it.copy(busy = false) }
             }
-            if (request != null) finish(request)
+            when {
+                request == null -> Unit
+                saveInPlace == null -> finish(request)
+                else -> saveHere(request, saveInPlace)
+            }
         }
     }
 
-    private fun fail(message: EditorMessage): BookingEditRequest? {
+    /** [saveInPlace], with the editor open until the booking is saved. */
+    private suspend fun saveHere(request: BookingEditRequest.Save, save: suspend (BookingEditRequest.Save) -> BookingEditResult) {
+        inputs.update { it.copy(busy = true, saving = true) }
+        val result = try {
+            save(request)
+        } finally {
+            inputs.update { it.copy(busy = false, saving = false) }
+        }
+        when (result) {
+            BookingEditResult.Confirmed, BookingEditResult.DroppedLocal, BookingEditResult.PendingSync,
+            BookingEditResult.Queued, BookingEditResult.NothingToSave -> finish(null)
+            // No rulebook answer: "Couldn't load the rules — try again" in the editor (AGENTS.md rule 3).
+            BookingEditResult.RulesUnavailable -> inputs.update { it.copy(error = EditorMessage.RulesUnavailable) }
+            // Nobody to tell: another account is signed in now.
+            BookingEditResult.AccountChanged -> Unit
+            else -> inputs.update { it.copy(notSaved = (BookingEditRouting.editOutcome(result, target) as? BookingEditRouting.Outcome.NotSaved)?.why) }
+        }
+    }
+
+    /** OK on "Booking not saved": back to the hours as they were typed. */
+    fun closeNotSaved() = inputs.update { it.copy(notSaved = null) }
+
+    private fun fail(message: EditorMessage): BookingEditRequest.Save? {
         inputs.update { it.copy(error = message) }
         return null
     }
 
-    private suspend fun saveRequest(breakWarningConfirmed: Boolean): BookingEditRequest? {
+    private suspend fun saveRequest(breakWarningConfirmed: Boolean): BookingEditRequest.Save? {
         val f = ready() ?: return fail(EditorMessage.RulesUnavailable)
         val i = inputs.value
         val stored = f.stored

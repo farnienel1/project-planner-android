@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booking
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.statusBars
@@ -46,7 +47,6 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FreeBreakfast
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -92,7 +92,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.SiteAuditJob
-import us.projectplanner.android.ui.components.MenuRow
 import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSegmentedPillsSelected
@@ -135,6 +134,7 @@ data class BookingEditorActions(
     val onPayFullDay: () -> Unit = {},
     val onGoBack: () -> Unit = {},
     val onCloseRefusal: () -> Unit = {},
+    val onCloseNotSaved: () -> Unit = {},
     val onJob: (SiteAuditJob) -> Unit = {},
 )
 
@@ -165,6 +165,7 @@ fun BookingHoursEditor(controller: BookingEditorController) {
             onKeepBreak = controller::keepBreak,
             onPayFullDay = controller::payFullDay,
             onGoBack = controller::goBack,
+            onCloseNotSaved = controller::closeNotSaved,
             onJob = controller::pickJob,
         ),
         booking = controller.target.booking.run { "$collection/$id" },
@@ -242,10 +243,14 @@ private fun EditorPage(ui: BookingEditorUi, actions: BookingEditorActions, onCha
                         ui.review?.let { Text(it.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("bookingEditor.review.note")) }
                         Button(
                             onClick = actions.onSave,
-                            enabled = ui.review?.saving != true,
+                            enabled = ui.review?.saving != true && !ui.saving,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("bookingEditor.save"),
                             shape = RoundedCornerShape(15.dp), // iOS `PPBottomActionBar`
                         ) {
+                            if (ui.saving) {
+                                CircularProgressIndicator(Modifier.size(20.dp).testTag("bookingEditor.saving"), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
                             Text(ui.saveLabel ?: stringResource(if (ui.review != null) R.string.booking_review_save else R.string.booking_edit_save), fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -277,6 +282,17 @@ private fun EditorPage(ui: BookingEditorUi, actions: BookingEditorActions, onCha
             text = { Text(refusal, modifier = Modifier.testTag("bookingEditor.review.refusal")) },
             confirmButton = {
                 TextButton(onClick = actions.onCloseRefusal, modifier = Modifier.testTag("bookingEditor.review.refusal.ok")) { Text(stringResource(R.string.booking_review_ok)) }
+            },
+        )
+    }
+    // Waits while the app lock is over the app, as the pages' own alerts (`BookingEditNotice`).
+    ui.notSaved?.takeIf { !LocalAppLockCovering.current }?.let { why ->
+        AlertDialog(
+            onDismissRequest = actions.onCloseNotSaved,
+            title = { Text(stringResource(R.string.booking_not_saved_title)) },
+            text = { Text(bookingEditMessageText(why), modifier = Modifier.testTag("bookingEditor.notSaved")) },
+            confirmButton = {
+                TextButton(onClick = actions.onCloseNotSaved, modifier = Modifier.testTag("bookingEditor.notSaved.ok")) { Text(stringResource(R.string.ok)) }
             },
         )
     }
@@ -325,7 +341,7 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
                 ui.canDelete -> IconButton(
                     onClick = actions.onDelete,
                     // Offline and online only: greyed out, with the rulebook's message in the sheet (iOS 50 %).
-                    enabled = ui.deleteDisabledReason == null,
+                    enabled = ui.deleteDisabledReason == null && !ui.saving,
                     modifier = Modifier
                         .size(48.dp)
                         .alpha(if (ui.deleteDisabledReason == null) 1f else 0.5f)
@@ -336,7 +352,7 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
                     Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.booking_edit_delete_a11y), tint = Color(0xFFFF6B70))
                 }
                 ui.review != null -> NavyPill(stringResource(R.string.booking_review_save), "bookingEditor.saveTop", actions.onSave)
-                else -> NavyPill(stringResource(R.string.booking_edit_save), "bookingEditor.saveTop", actions.onSave)
+                else -> NavyPill(stringResource(R.string.booking_edit_save), "bookingEditor.saveTop", actions.onSave, enabled = !ui.saving)
             }
         }
         // A create sheet and a timesheet line's have no person row: only the subtitle (iOS `headerSection` without `headerName`).
@@ -365,16 +381,16 @@ private fun NavyHeader(ui: BookingEditorUi, actions: BookingEditorActions) {
 }
 
 @Composable
-private fun NavyPill(text: String, tag: String, onClick: () -> Unit) {
+private fun NavyPill(text: String, tag: String, onClick: () -> Unit, enabled: Boolean = true) {
     Text(
         text,
-        color = Color.White,
+        color = if (enabled) Color.White else PPColor.OnNavySecondary,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .background(PPColor.OnNavyFill)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
             .testTag(tag),
     )
@@ -514,12 +530,8 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions, onC
                     }
                 }
                 ui.job?.let { job ->
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)) {
-                        MenuRow(
-                            stringResource(R.string.booking_edit_change_job), Icons.Rounded.Folder, "bookingEditor.changeJob", onClick = onChangeJob,
-                            subtitle = job.place.ifBlank { null }, family = PPFamily.Sites, titleWeight = FontWeight.Medium,
-                        )
-                    }
+                    Text(stringResource(R.string.booking_edit_job), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    JobMoveCard(job, onChangeJob)
                 }
                 Text(stringResource(R.string.booking_edit_hours), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (ui.slotChips.isNotEmpty()) SlotChips(ui, actions)
@@ -539,6 +551,20 @@ private fun SheetContent(ui: BookingEditorUi, actions: BookingEditorActions, onC
                 }
             }
         }
+    }
+}
+
+/** iOS `BookingJobMoveCard`: where the booking is or will be, where it moves from once another job was picked, and "Move to another job". */
+@Composable
+private fun JobMoveCard(job: EditorJob, onChange: () -> Unit) = EditorCard {
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("bookingEditor.job"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (job.place.isNotBlank()) Text(job.place, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        job.movedFrom?.let {
+            Text(stringResource(R.string.booking_edit_moves_from, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    TextButton(onClick = onChange, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("bookingEditor.changeJob")) {
+        Text(stringResource(R.string.booking_edit_move_job), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 

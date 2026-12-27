@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.dates
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -9,6 +12,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -151,6 +155,19 @@ class DayPickerDialogsTest {
         rule.onNode(decemberDay(10)).assertIsEnabled().performClick()
         rule.waitForIdle()
         assertEquals(listOf("picked:${PickedDay.utcMillis("2026-12-10")}"), events)
+    }
+
+    /** Left open over midnight: the day shown underneath moves on, and the calendar with it, to its month. */
+    @Test fun dateOverviewsCalendarFollowsTheDayShownUnderneath() {
+        var day by mutableStateOf("2026-12-31")
+        val bounds = DayPickerBounds("2026-12-31", "2025-12-31", "2027-12-31")
+        rule.setContent { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }, dayKey = day) } }
+        rule.waitForDayGrid("December 2026")
+        rule.onNode(decemberDay(31) and isSelected()).assertExists()
+        rule.runOnIdle { day = "2027-01-01" }
+        rule.waitForDayGrid("January 2027")
+        rule.onNodeWithTag("dateOverview.calendar.day.2027-01-01").assertIsSelected()
+        assertEquals("moved on by itself, not picked", emptyList<String>(), events)
     }
 
     @Test fun atTwiceTheFontSizeTheCalendarsDaysCanStillBeReachedAndPicked() {

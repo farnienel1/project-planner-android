@@ -273,6 +273,16 @@ class ChangeAfterLeavingTest {
         }
     }
 
+    /** The same for its save: the open editor says why, a closed one leaves it to the grid, and a page that was left to the app. */
+    @Test fun aFirmsBookingNotSavedOnTheGridIsSaidWhereItCanBeRead() = runTest {
+        for (then in Then.entries) for (editorOpen in listOf(true, false)) {
+            val rig = onTheGrid(then) { backgroundScope.launch(Dispatchers.Main) { saveFirmBooking(session, target(BookingCollection.SUBCONTRACTOR), save) { editorOpen } } }
+            val here = then == Then.STAYS
+            assertEquals("$then, $editorOpen", if (here) emptyList() else listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec")), rig.said)
+            assertEquals("$then, $editorOpen", if (here && !editorOpen) "Booking not saved" else null, rig.grid.notice.value?.words?.title)
+        }
+    }
+
     /** Cancel pressed while it was on its way: the editor cannot say it any more, so the page does. */
     @Test fun aFirmsBookingNotDeletedIsSaidOnTheGridOnceItsEditorIsClosed() = runTest {
         val rig = onTheGrid(Then.STAYS) { backgroundScope.launch(Dispatchers.Main) { deleteFirmBooking(session, target(BookingCollection.SUBCONTRACTOR)) { false } } }
@@ -378,6 +388,26 @@ class ChangeAfterLeavingTest {
                 assertEquals("a firm's booking, $then", onPage, rig.overview.notice.value?.outcome)
             }
         }
+    }
+
+    /** A firm's booking not saved on Daily Overview: said by its open editor, else by the page, else over the app. */
+    @Test fun aFirmsBookingNotSavedOnDailyOverviewIsSaidWhereItCanBeRead() = runTest {
+        for (then in Then.entries) {
+            val rig = Rig(this)
+            val late = if (then.isLate) listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec")) else emptyList()
+            assertEquals("$then", late, said(rig, rig.overview, Routes.DAILY_OVERVIEW, then) {
+                backgroundScope.launch(Dispatchers.Main) { rig.overview.saveFirmBooking(session, target(BookingCollection.SUBCONTRACTOR), save, historic = false) { then != Then.OPENS_AGAIN } }
+            })
+            val why = Outcome.Message(MessageKind.TEXT, NOT_MANAGED)
+            val onPage = when (then) {
+                Then.STAYS -> Outcome.NotSavedInEditor(why)
+                Then.OPENS_AGAIN -> Outcome.NotSaved("Sam Lee, Wed 9 Dec", why)
+                else -> null
+            }
+            assertEquals("$then", onPage, rig.overview.notice.value?.outcome)
+        }
+        // With no words of its own: "This change couldn't be saved.", not the words of a delete.
+        assertEquals(LateReason.Own(R.string.booking_not_saved, "Sam Lee"), Outcome.NotSavedInEditor(Outcome.Message(MessageKind.NOT_SAVED)).lateReason("Sam Lee"))
     }
 
     /** Two alerts on a page that a notification then closed: both are said, not the first one alone at the next opening. */

@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -66,22 +68,32 @@ internal fun ChooseDayCard(selectedKey: String, onPicked: (Long) -> Unit, onDism
  * today to a year after, in the organisation's zone). It opens on [bounds]' today and only offers the days in [bounds]
  * (the rulebook's, [PickedDay.dateOverviewBounds]). It stays open: the day picked shows underneath, as iOS. [onPicked]
  * gets the picked day's UTC-midnight millis, read by the view model through [PickedDay.pick] as before; the day already
- * picked is not a pick again.
+ * picked is not a pick again. [dayKey] is the day shown underneath: when that moves on by itself (midnight) the calendar goes
+ * with it, to its month.
  */
 @Composable
-fun DateOverviewCalendar(bounds: DayPickerBounds, onPicked: (Long) -> Unit, modifier: Modifier = Modifier) {
+fun DateOverviewCalendar(bounds: DayPickerBounds, onPicked: (Long) -> Unit, modifier: Modifier = Modifier, dayKey: String? = null) {
     var shown by rememberSaveable { mutableStateOf(bounds.todayKey) }
-    OrganizationDayPicker(
-        selectedKey = shown,
-        onPick = { key ->
-            if (key != shown && bounds.contains(key)) {
-                shown = key
-                PickedDay.utcMillis(key)?.let(onPicked)
-            }
-        },
-        modifier = modifier,
-        firstKey = bounds.firstKey,
-        lastKey = bounds.lastKey,
-        tag = "dateOverview.calendar",
-    )
+    var opened by rememberSaveable { mutableStateOf(shown) }
+    LaunchedEffect(dayKey) {
+        if (dayKey != null && dayKey != shown) {
+            shown = dayKey
+            opened = dayKey
+        }
+    }
+    key(opened) {
+        OrganizationDayPicker(
+            selectedKey = shown,
+            onPick = { picked ->
+                if (picked != shown && bounds.contains(picked)) {
+                    shown = picked
+                    PickedDay.utcMillis(picked)?.let(onPicked)
+                }
+            },
+            modifier = modifier,
+            firstKey = bounds.firstKey,
+            lastKey = bounds.lastKey,
+            tag = "dateOverview.calendar",
+        )
+    }
 }

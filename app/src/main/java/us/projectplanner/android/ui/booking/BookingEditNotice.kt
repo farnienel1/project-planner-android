@@ -35,7 +35,8 @@ fun BookingEditNotice(posted: BookingEditRouting.Notice?, onShownId: (Long) -> U
     LaunchedEffect(posted) {
         when {
             notice == null -> Unit
-            notice is BookingEditRouting.Outcome.Silent || notice is BookingEditRouting.Outcome.NotDeletedInEditor -> onShown()
+            notice is BookingEditRouting.Outcome.Silent || notice is BookingEditRouting.Outcome.NotDeletedInEditor ||
+                notice is BookingEditRouting.Outcome.NotSavedInEditor -> onShown()
             // iOS: the sound and haptic only (already played); nothing to show.
             notice is BookingEditRouting.Outcome.Message && message == null -> onShown()
             // Shown first, then cleared: clearing it first would change this effect's key and cancel the snackbar.
