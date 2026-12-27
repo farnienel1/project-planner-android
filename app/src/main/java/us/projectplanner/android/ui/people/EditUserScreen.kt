@@ -216,7 +216,7 @@ internal fun EditUserContent(
     val tag = "editUser"
     val ready = (ui as? PageState.Ready)?.value
     // A new reason starts at its first line.
-    val reasonScroll = remember(ready?.blockingMessage ?: ready?.rowNotice) { ScrollState(0) }
+    val reasonScroll = remember(ready?.footSays) { ScrollState(0) }
     val reasonCut by remember(reasonScroll) { derivedStateOf { reasonScroll.more > 0 } }
     BoxWithConstraints(Modifier.fillMaxSize().background(PPInk.Page)) {
         // What the bar may take of the page: with the keyboard open on a small phone, large text would leave no room to type.
@@ -251,11 +251,10 @@ private fun SaveBar(ui: EditUserUi, actions: EditUserActions, tag: String, atMos
     Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().imePadding().testTag("$tag.saveBar")) {
         RowDivider(start = 0.dp)
         Column(Modifier.fillMaxWidth().heightIn(max = atMost).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Saved but for their own roster row is said here too: at the end of the page it is out of sight from Save.
-            (ui.blockingMessage ?: ui.rowNotice)?.let {
+            ui.footSays?.let {
                 Text(
                     it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
-                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth().scrollBar(reasonScroll, PPInk.Ink3).verticalScroll(reasonScroll).testTag("$tag.saveBlockingMessage"),
+                    modifier = Modifier.weight(1f, fill = false).spokenWhenItAppears().fillMaxWidth().scrollBar(reasonScroll, PPInk.Ink3).verticalScroll(reasonScroll).testTag("$tag.saveBlockingMessage"),
                 )
             }
             Box(
@@ -268,6 +267,9 @@ private fun SaveBar(ui: EditUserUi, actions: EditUserActions, tag: String, atMos
         }
     }
 }
+
+/** Over Save: why it will not go through, and (RULEBOOK §11) that they were saved but their own roster row was not; Save stays on to copy it again. */
+private val EditUserUi.footSays: String? get() = listOfNotNull(blockingMessage, rowNotice).joinToString("\n").ifEmpty { null }
 
 @Composable
 private fun EditUserPage(
@@ -434,10 +436,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     if (loaded.canEdit) ui.lineManagerMessage?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).spokenWhenItAppears().testTag("$tag.lineManagerMessage")) }
     }
-    // A refused save's own message, where the foot has no room for the whole of it (a phone on its side with the keyboard open).
-    // RULEBOOK §11: also when they were saved but their own roster row was not; Save stays on to copy it again.
-    if (reasonCut && loaded.canEdit) (ui.blockingMessage ?: ui.rowNotice)?.takeIf { it != ui.lineManagerMessage }?.let { message ->
-        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).spokenWhenItAppears().testTag("$tag.refusedMessage")) }
+    // What the foot says, where it has no room for the whole of it (a phone on its side with the keyboard open). Spoken there.
+    if (reasonCut && loaded.canEdit) ui.footSays?.takeIf { it != ui.lineManagerMessage }?.let { message ->
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.refusedMessage")) }
     }
     // `editUserAccess(...).sections` (1.128.0, P226): Change user type and Deactivate / Reactivate.
     val changeType = loaded.sections.changeUserType

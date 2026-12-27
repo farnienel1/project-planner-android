@@ -23,7 +23,6 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import us.projectplanner.android.R
-import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.BookingPersonPay
@@ -260,7 +259,8 @@ class ChangeAfterLeavingTest {
     @Test fun aFirmsBookingNotDeletedIsSaidOnTheGridOnceItsEditorIsClosed() = runTest {
         val rig = onTheGrid(Then.STAYS) { backgroundScope.launch(Dispatchers.Main) { deleteFirmBooking(session, target(BookingCollection.SUBCONTRACTOR)) { false } } }
         assertEquals(emptyList<LateReason>(), rig.said)
-        assertEquals(GridEditRouting.deleteOutcome(BookingEditResult.NotAllowed(NOT_MANAGED), BookingCollection.SUBCONTRACTOR), rig.grid.notice.value?.outcome)
+        // The kind the page shows as "Booking not deleted" (`GridNoticeHost`); a plain message it would pass over.
+        assertEquals(GridEditRouting.Outcome.Deleted(Outcome.NotDeleted(NOT_MANAGED)), rig.grid.notice.value?.outcome)
     }
 
     /** A notification opened over the grid's alert closes its page, or opens it afresh: nobody had read it. */

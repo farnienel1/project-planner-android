@@ -742,7 +742,9 @@ class JobSchedulingViewModel @Inject constructor(
             bookingEditor.delete(session, target.access, target.booking, deleteSummary(target)).withFeedback(FeedbackEvent.BOOKING_DELETED).also { result ->
                 val outcome = GridEditRouting.deleteOutcome(result, target.booking.collection)
                 GridEditRouting.lateReason(outcome, null, target.about)?.let { late ->
-                    if (!here()) lateRefusals.refusedFor(session, late) else if (!editorOpen()) post(outcome, null, late)
+                    if (!here()) lateRefusals.refusedFor(session, late)
+                    // As a booking of their own: "Booking not deleted" and why. The plain message is the editor's, which the page does not show.
+                    else if (!editorOpen()) post(GridEditRouting.deleteOutcome(result, BookingCollection.LABOUR), null, late)
                 }
             }
         }.await()

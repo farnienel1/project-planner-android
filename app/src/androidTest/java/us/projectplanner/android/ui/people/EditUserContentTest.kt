@@ -282,11 +282,24 @@ class EditUserContentTest {
         val notice = "Sam Lee's profile was saved, but updating their Operatives record failed: Missing or insufficient permissions. Open their profile and check it."
         rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(hasChanges = true, rowNotice = notice)), actions, onCancel = {}) }) { _ ->
             // Beside Save, wherever the page is scrolled to.
-            rule.onNodeWithTag("editUser.saveBlockingMessage").assertIsDisplayed().assertTextContains(notice)
+            val foot = rule.onNodeWithTag("editUser.saveBlockingMessage").assertIsDisplayed().assertTextContains(notice)
+            // Whole there, or else in the page too.
+            if (foot.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue() > 0f) {
+                rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.refusedMessage"))
+                rule.textOf("editUser.refusedMessage").assertTextNotCut()
+            } else {
+                rule.textOf("editUser.saveBlockingMessage").assertTextNotCut()
+            }
             rule.onNodeWithTag("editUser.saveFooter").assertUsable()
         }
         rule.onNodeWithTag("editUser.saveFooter").performClick()
         assertEquals(listOf("save"), actions.calls.takeLast(1))
+    }
+
+    /** Saved but for their own roster row, and then a second Save refused: the foot says both. */
+    @Test fun aRefusalAndTheRowLeftBehindAreBothSaid() {
+        rule.setContent { EditUserContent(PageState.Ready(ui(hasChanges = true, rowNotice = "Their row was not updated.").copy(blockingMessage = "Enter a first name.")), Recorder(), onCancel = {}) }
+        rule.onNodeWithTag("editUser.saveBlockingMessage").assertIsDisplayed().assertTextEquals("Enter a first name.\nTheir row was not updated.")
     }
 
     /** 1.195.0: what was typed when somebody of another company was invited is filled in; the page says so, and Save keeps it. */

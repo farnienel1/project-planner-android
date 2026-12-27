@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.WindowInsets
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -254,11 +256,15 @@ class KeyboardRoomTest {
             }
         }
         rule.onNodeWithTag("said").assertIsDisplayed()
+        val room = rule.onNodeWithTag("said.room")
+        assertEquals(64f, room.getUnclippedBoundsInRoot().height.value, 1f)
+        // The rest is read by scrolling: the words are longer than their room.
+        assertTrue(room.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue() > 0f)
         val page = rule.onNodeWithTag("said.page").getUnclippedBoundsInRoot()
         assertTrue("the page keeps ${page.bottom - page.top}", page.bottom - page.top >= 180.dp)
     }
 
-    /** A claim, an insurance document and a personal site audit are windows of their own ([FormWindow]): they make the room themselves. */
+    /** A claim, an insurance document and a personal site audit are windows of their own ([FormWindow]): this is what makes the room in them. */
     @Test fun aFormInItsOwnWindowEndsWhereTheKeyboardStarts() {
         showWithTheKeyboardUp { AboveTheKeyboard { Box(Modifier.fillMaxSize().testTag("window.form")) } }
         assertEquals(keyboardTop.value, bottomOf("window.form").value, 1f)
