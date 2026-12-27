@@ -42,6 +42,8 @@ internal data class MemberDetailsHeld(
     val failed: Boolean = false,
     /** Nothing was heard from the server for some seconds. */
     val waited: Boolean = false,
+    /** [failed], because the rulebook did not say where the records are. */
+    val noRules: Boolean = false,
 ) {
     /** A record the phone holds counts as read, as every other document does; that there is none only the server says. */
     fun of(userId: String): MemberDetailsHere {
@@ -69,14 +71,13 @@ internal class MemberDetailsSource(
 ) {
     val all: Flow<MemberDetailsHeld> = asked({ engine.memberDetailsCollection() }) { listener.listen(organizationId, listOf(PlannedQuery.All(it))) }
 
-    fun one(userId: String): Flow<MemberDetailsHere> =
-        asked({ engine.memberDetailsPath(organizationId, userId)?.value }) { listener.listenDocument(it) }.map { it.of(userId) }.distinctUntilChanged()
+    fun one(userId: String): Flow<MemberDetailsHeld> = asked({ engine.memberDetailsPath(organizationId, userId)?.value }) { listener.listenDocument(it) }
 
     private fun asked(place: suspend () -> String?, read: (String) -> Flow<PlannedRows>): Flow<MemberDetailsHeld> =
         flowOf(Unit).mapLatestAgain(listener.retryAsks, { it == null }) { place() }
             // Without the rulebook's word for where they are nothing is read, and nothing is said of them.
             .flatMapLatest { at ->
-                if (at == null) flowOf(MemberDetailsHeld(failed = true))
+                if (at == null) flowOf(MemberDetailsHeld(failed = true, noRules = true))
                 else combine(read(at), flow { emit(false); delay(waitMs); emit(true) }) { rows, waited ->
                     val answered = rows.serverAnswered && rows.failedSources == 0
                     MemberDetailsHeld(
@@ -153,11 +154,26 @@ internal fun ownDocument(engine: RulebookEngine, listener: PlannedListener, sess
  * What this company keeps of the signed-in person, live; null, and nothing is read, while their details are on their account.
  * Until it answers, what the session read when it opened.
  */
-internal fun ownDetails(engine: RulebookEngine, listener: PlannedListener, session: Session): Flow<MemberDetailsHere?> {
+internal fun ownDetails(engine: RulebookEngine, listener: PlannedListener, session: Session): Flow<MemberDetailsHere?> =
+    ownDetailsRead(engine, listener, session).map { it?.here }.distinctUntilChanged()
+
+/**
+ * [here]: what every page shows ([ownDetails]). [toCheck]: the same for the check of a change of the person's own leave, which is
+ * never made with less than is known: what the session read when it opened stands whenever the live answer is not there, and a read
+ * that has only taken long is still loading; [MemberDetailsRead.Failed] is one the server refused, or that failed. [noRules]: the
+ * rulebook did not say where the record is.
+ */
+internal data class OwnDetailsRead(val here: MemberDetailsHere, val toCheck: MemberDetailsHere = here, val noRules: Boolean = false)
+
+/** [ownDetails], with what a change of the person's own leave is checked with. */
+internal fun ownDetailsRead(engine: RulebookEngine, listener: PlannedListener, session: Session): Flow<OwnDetailsRead?> {
     val opened = session.otherCompany?.details ?: return flowOf(null)
-    return MemberDetailsSource(engine, listener, session.organizationId).one(session.uid)
-        .map { if (it.read == MemberDetailsRead.Loading && opened.read == MemberDetailsRead.Loaded) opened else it }
-        .distinctUntilChanged()
+    val known = opened.takeIf { it.read == MemberDetailsRead.Loaded }
+    return MemberDetailsSource(engine, listener, session.organizationId).one(session.uid).map { held ->
+        val live = held.of(session.uid)
+        val toCheck = if (live.read == MemberDetailsRead.Loaded) live else known ?: if (held.failed) MemberDetailsHere.Failed else MemberDetailsHere.Loading
+        OwnDetailsRead(if (live.read == MemberDetailsRead.Loading && known != null) known else live, toCheck, held.noRules)
+    }.distinctUntilChanged()
 }
 
 /** The session's own copy, with how far the read of the details was when it opened. */

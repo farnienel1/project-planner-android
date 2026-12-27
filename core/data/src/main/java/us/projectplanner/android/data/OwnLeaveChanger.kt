@@ -127,15 +127,16 @@ class OwnLeaveChanger(
     /**
      * Changes [record]'s slot to [newTimeSlot] (`FULL DAY`, `AM`, `PM`): iOS `HalfDayHolidayBookingEditorSheet`'s Save.
      * The check has the person's figures ([LeaveRequestBasis.slotCheck]). While they load nothing is written
-     * ([LeaveChangeResult.FiguresLoading]); one that could not be read is not waited for, as on the website and the iPhone:
-     * without the adjustments the rulebook is asked with what is known, and without the person's leave settings nothing says
-     * what fits, so it is not asked.
+     * ([LeaveChangeResult.FiguresLoading]), however long that takes; one that the server refused, or whose read failed, is not
+     * waited for, as on the website and the iPhone: without the adjustments the rulebook is asked with what is known, and
+     * without the person's leave settings nothing says what fits, so it is not asked.
      */
     suspend fun changeSlot(basis: LeaveRequestBasis, record: JsonObject, newTimeSlot: String): LeaveChangeResult {
         blocked(OwnLeaveChangeAction.CHANGE_SLOT)?.let { return it }
         val path = path(basis, record) ?: return LeaveChangeResult.RulesUnavailable
         when (val figures = basis.slotCheck) {
             SlotCheckBasis.Loading -> return LeaveChangeResult.FiguresLoading
+            SlotCheckBasis.RulesUnavailable -> return LeaveChangeResult.RulesUnavailable
             SlotCheckBasis.SettingsNotRead -> Unit
             is SlotCheckBasis.Known -> {
                 val check = engine.leaveSlotIncreaseCheck(record, newTimeSlot, basis.records, figures.balance) ?: return LeaveChangeResult.RulesUnavailable
