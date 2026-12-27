@@ -43,7 +43,10 @@
     <!-- Material catalogue (iOS MaterialCatalogueRootView, MaterialCatalogueDetailView). -->
     <string name="catalogue_title">Material catalogue</string>
     <string name="catalogue_eyebrow">Catalogue</string>
-    <string name="catalogue_items">items</string>
+    <plurals name="catalogue_items">
+        <item quantity="one">item</item>
+        <item quantity="other">items</item>
+    </plurals>
     <string name="catalogue_brands">Brands</string>
     <string name="catalogue_categories">Categories</string>
     <string name="catalogue_added_today">Added today</string>

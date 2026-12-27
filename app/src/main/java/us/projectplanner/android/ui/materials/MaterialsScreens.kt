@@ -717,7 +717,7 @@ internal fun MaterialCatalogueContent(
                 val unread = (ui as? PageState.Ready)?.unread
                 // iOS `heroCard` (MaterialsCatalogueFlow.swift:259–283).
                 OverviewTitle(
-                    stringResource(R.string.catalogue_eyebrow), figure("${ready.total}", unread), stringResource(R.string.catalogue_items), "catalogue", Modifier.padding(top = 12.dp),
+                    stringResource(R.string.catalogue_eyebrow), figure("${ready.total}", unread), pluralStringResource(R.plurals.catalogue_items, ready.total), "catalogue", Modifier.padding(top = 12.dp),
                     tile = TitleTileIcon(Icons.Rounded.Inventory2, PPFamily.Trade, 36.dp),
                 )
                 if (unread == null) ready.counts?.let { CatalogueFigures(it.value) }
