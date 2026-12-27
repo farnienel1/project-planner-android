@@ -57,6 +57,9 @@ class BookingSavePlanRulesTest {
         val a = obj("""{"personId":"U-1","dayKey":"2026-12-14","timeSlot":"CUSTOM_HOURS","workStartTime":"07:00","workEndTime":"16:00","locationId":"job-1"}""")
         assertEquals(true, engine.isSameBookingRequest(a, JsonObject(a + obj("""{"workStartTime":"7:00","locationId":"JOB-1"}"""))))
         assertEquals(false, engine.isSameBookingRequest(a, JsonObject(a + obj("""{"workEndTime":"15:00"}"""))))
+        // Saved, then only the break or the overtime rate changed: another booking, so the person is asked about it.
+        assertEquals(false, engine.isSameBookingRequest(a, JsonObject(a + obj("""{"isBreakRemoved":true}"""))))
+        assertEquals(false, engine.isSameBookingRequest(a, JsonObject(a + obj("""{"otMultiplierOverride":1.5}"""))))
         assertEquals("u-1|2026-12-14|CUSTOM||job-1||420|960|", engine.bookingRequestIdentity(a))
     }
 

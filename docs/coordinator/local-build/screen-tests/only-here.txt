@@ -111,3 +111,5 @@ MainTabsTest.theBarIsIosBarAtEveryPhoneAndTextSize
 FileShareOutcomeTest.aFileThatComesWhileLockedWaitsForTheUnlock
 DeadlineChangeScreensTest.reschedulesCalendarIsWholeOnEveryPhone
 DeadlineChangeScreensTest.rescheduleHasItsCalendarOnThePage
+# One more that fails here and passed on GitHub's emulator (commit af25895f, 26 Dec 2026):
+MaterialLineEditContentTest.anotherLinesCalendarIsItsOwnAfterAndroidEndedTheApp
