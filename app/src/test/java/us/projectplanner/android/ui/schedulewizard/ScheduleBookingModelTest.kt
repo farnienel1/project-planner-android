@@ -1702,7 +1702,8 @@ open class ScheduleBookingModelTest {
         choose(h, listOf(MONDAY), listOf(ann))
         h.model.selectSlot(WizardSlot.CUSTOM)
         advanceUntilIdle()
-        h.model.openSheet().first.apply { setBreak(false); save() }
+        // Double time and no break: hours whose figures are recorded.
+        h.model.openSheet().first.apply { pickRate(2.0); advanceUntilIdle(); setBreak(false); save() }
         advanceUntilIdle()
         assertEquals(WizardSlot.CUSTOM, h.model.ready().slot)
         rules.holds()
