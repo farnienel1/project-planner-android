@@ -589,7 +589,7 @@ private fun ramsSignatureWords(issuing: ToolboxIssueController?): RamsSignatureC
  * [mayIssue]: Health & Safety offers this person to issue one; until then a form kept from before does not come back.
  */
 @Composable
-private fun ToolboxIssuing(issuing: ToolboxIssueController, mayIssue: Boolean, onAlreadySent: (issueId: String) -> Unit) {
+internal fun ToolboxIssuing(issuing: ToolboxIssueController, mayIssue: Boolean, onAlreadySent: (issueId: String) -> Unit) {
     if (rememberOnceTrue(mayIssue)) KeepFilledForm(now = issuing::filled, reopen = issuing::reopen)
     val form by issuing.form.collectAsStateWithLifecycle()
     form?.let { open ->

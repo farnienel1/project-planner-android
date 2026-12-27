@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -202,7 +201,6 @@ data class HsYourTalks(
  * of [uploadedAtMs] in the organisation zone (null when there is no upload moment); its own page says the time too
  * ([uploadedTimeText], `savedReportTimeText`) and the [reviewText] day, when it has one.
  */
-@Serializable
 data class HsRamsView(
     val id: String, val title: String, val trade: String, val version: String, val status: String, val uploadedAtMs: Long?, val uploadedText: String?, val fileName: String?, val url: String?,
     val uploadedTimeText: String? = null, val reviewText: String? = null,
