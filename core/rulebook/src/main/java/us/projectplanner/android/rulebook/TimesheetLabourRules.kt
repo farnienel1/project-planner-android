@@ -22,7 +22,7 @@ private fun args(vararg values: JsonElement) = JsonArray(values.toList())
 private fun JsonElement?.textAnswer(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 /** One answer per call, in order; null when any call had no answer. */
-private suspend fun RulebookEngine.eachAnswer(function: String, rows: List<JsonArray>, perTrip: Int = READ_EACH_PER_TRIP): List<JsonElement>? {
+private suspend fun RulebookEngine.eachAnswer(function: String, rows: List<JsonArray>, perTrip: TripSize = TripSize.MOST): List<JsonElement>? {
     if (rows.isEmpty()) return emptyList()
     val answers = batchInTrips(rows.map { RuleCall(function, it) }, perTrip)
     if (answers.size != rows.size) return null
@@ -115,7 +115,7 @@ suspend fun RulebookEngine.timesheetLineDisplayOrder(lines: List<JsonObject>, hi
  * named slot read as its window on that day ("Full day 07:30–16:00"). iOS: `CanonicalBusinessEngine.timesheetLineDisplay`.
  */
 suspend fun RulebookEngine.timesheetLineDisplays(lines: List<JsonObject>, policyState: JsonObject): List<JsonObject>? =
-    eachAnswer("timesheetLineDisplay", lines.map { args(it, policyState) }, tripSizeCarrying(policyState))
+    eachAnswer("timesheetLineDisplay", lines.map { args(it, policyState) }, TripSize.carrying(policyState))
         ?.map { it as? JsonObject ?: return null }
 
 /**
@@ -202,7 +202,7 @@ suspend fun RulebookEngine.payrollLineReviews(reviews: JsonObject, lines: List<J
     return eachAnswer(
         "payrollLineReview",
         lines.map { args(sheet, JsonPrimitive(it.text("id").orEmpty()), it) },
-        tripSizeCarrying(sheet),
+        TripSize.carrying(sheet),
     )?.map { it as? JsonObject ?: JsonNull }
 }
 
@@ -243,6 +243,6 @@ suspend fun RulebookEngine.parsePayrollTimePolicyState(organization: JsonObject,
 suspend fun RulebookEngine.timesheetLineIsEmptyStandardParts(asked: List<Int>, lines: List<JsonObject>): List<Boolean>? {
     if (asked.isEmpty()) return emptyList()
     val all = JsonArray(lines)
-    return eachAnswer("timesheetLineIsEmptyStandardPart", asked.map { args(lines[it], all) }, tripSizeCarrying(all))
+    return eachAnswer("timesheetLineIsEmptyStandardPart", asked.map { args(lines[it], all) }, TripSize.carrying(all))
         ?.map { (it as? JsonPrimitive)?.booleanOrNull ?: return null }
 }

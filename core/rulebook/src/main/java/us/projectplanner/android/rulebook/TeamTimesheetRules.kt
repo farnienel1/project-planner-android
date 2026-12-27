@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 // and returns answers; null means the engine had no answer.
 
 /** One answer per row, in order. Null when any row had no answer. */
-private suspend fun RulebookEngine.answersOf(function: String, rows: List<JsonArray>, perTrip: Int = READ_EACH_PER_TRIP): List<JsonElement>? {
+private suspend fun RulebookEngine.answersOf(function: String, rows: List<JsonArray>, perTrip: TripSize = TripSize.MOST): List<JsonElement>? {
     if (rows.isEmpty()) return emptyList()
     val answers = batchInTrips(rows.map { RuleCall(function, it) }, perTrip)
     return answers.map { (it as? RuleAnswer.Value)?.json ?: return null }
@@ -24,7 +24,7 @@ private suspend fun RulebookEngine.answersOf(function: String, rows: List<JsonAr
  */
 suspend fun RulebookEngine.timesheetPayrollLinesEach(inputs: List<JsonObject>): List<JsonObject>? {
     if (inputs.isEmpty()) return emptyList()
-    return answersOf("timesheetPayrollLines", inputs.map { JsonArray(listOf(it)) }, tripSizeCarrying(inputs.maxOf { it.toString().length }))
+    return answersOf("timesheetPayrollLines", inputs.map { JsonArray(listOf(it)) }, TripSize.carryingLongestOf(inputs))
         ?.map { it as? JsonObject ?: return null }
 }
 

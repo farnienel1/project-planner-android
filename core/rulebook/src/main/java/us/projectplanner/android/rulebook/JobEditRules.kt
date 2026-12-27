@@ -41,7 +41,7 @@ suspend fun RulebookEngine.canEditJob(viewer: JsonObject, job: JsonObject, kind:
 /** [canEditJob] for each of [jobs] (with its kind), in order, in trips sized by the managers each call carries; null when any had no answer. */
 suspend fun RulebookEngine.canEditJobEach(viewer: JsonObject, jobs: List<Pair<JsonObject, String>>, managers: List<JsonObject>): List<Boolean>? {
     val all = JsonArray(managers)
-    return batchInTrips(jobs.map { (job, kind) -> RuleCall("canEditJob", args(viewer, job, JsonPrimitive(kind), all)) }, tripSizeCarrying(all))
+    return batchInTrips(jobs.map { (job, kind) -> RuleCall("canEditJob", args(viewer, job, JsonPrimitive(kind), all)) }, TripSize.carrying(all))
         .map { it.valueOrNull().asBool() ?: return null }
 }
 

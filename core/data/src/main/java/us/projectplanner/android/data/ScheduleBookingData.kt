@@ -26,7 +26,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.bookingBreakDeductionText
 import us.projectplanner.android.rulebook.bookingLoadStart
-import us.projectplanner.android.rulebook.canDeleteBooking
+import us.projectplanner.android.rulebook.canDeleteBookings
 import us.projectplanner.android.rulebook.customHoursPrefillForDays
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.schedulablePeople
@@ -496,15 +496,32 @@ internal suspend fun RulebookEngine.storedCreateRate(organization: JsonObject, r
 }
 
 /** A stored booking of the chosen people near the chosen days, before the plan's reader reads it. */
-internal data class ExistingCandidate(val collection: String, val id: String, val stored: JsonObject, val mayDelete: Boolean)
+data class ExistingCandidate(val collection: String, val id: String, val stored: JsonObject, val mayDelete: Boolean)
 
 /**
- * [candidates] as the save plan reads them ([BookingSaving.existing]). A booking the reader rejects is left out, as
+ * [candidates] as the save plan reads them ([BookingSaving.existingEach]). A booking the reader rejects is left out, as
  * every list leaves it out; no answer for any of them is no list (null), so the screen says "Couldn't load the rules —
  * try again" and nothing is planned without a booking that may clash.
  */
 internal suspend fun readExistingBookings(saver: BookingSaving, candidates: List<ExistingCandidate>, timeZone: String): List<BookingSaveExisting>? =
-    candidates.mapNotNull { c -> (saver.existing(c.collection, c.id, c.stored, c.mayDelete, timeZone) ?: return null).value }
+    saver.existingEach(candidates, timeZone)?.mapNotNull { it.value }
+
+/** A booking of the chosen people near the chosen days: as [stored], and the reader's [row]. */
+private class NearBooking(val collection: String, val id: String, val stored: JsonObject, val row: JsonObject)
+
+/**
+ * `canDeleteBooking` for [viewer] of each of [near], in order, about the job it is on ([jobsOfBookings]). One whose job had no answer, or that has none,
+ * is asked about without a job (admins only). Null: no answer to the rest.
+ */
+private suspend fun mayDeleteEach(
+    engine: RulebookEngine, sources: ScheduleSources, near: List<NearBooking>, viewer: JsonObject, jobs: List<JsonObject>, twinSmallWorks: List<JsonObject>, managers: List<JsonObject>,
+): List<Boolean>? {
+    val jobIds = sources.jobIdOfEach(near.map { it.row to it.collection }).map { it?.value?.takeIf(String::isNotBlank) }
+    val onJobs = near.zip(jobIds).mapNotNull { (booking, jobId) -> jobId?.let { booking to it } }
+    val found = engine.jobsOfBookings(onJobs.map { (booking, jobId) -> booking.stored to jobId }, jobs, twinSmallWorks) ?: return null
+    val jobOf = onJobs.map { it.first }.zip(found).toMap()
+    return engine.canDeleteBookings(viewer, near.map { JsonObject(it.row + ("collection" to JsonPrimitive(it.collection))) to jobOf[it] }, managers)
+}
 
 /** What every booking save plan takes besides its requests: the stored bookings near the days and the people context. */
 internal data class BookingPlanContext(
@@ -517,9 +534,10 @@ internal data class BookingPlanContext(
 /**
  * The save plan's context for the people [ids] on [days] (shared by Schedule booking and Book labour): their stored
  * labour and manager schedule bookings from the day before the first day to the day after the last (overnight
- * bookings), each with `canDeleteBooking` for [viewer] and its own job ([jobOfBooking], [readExistingBookings]); the
+ * bookings), each with `canDeleteBooking` for [viewer] and its own job ([jobsOfBookings], [readExistingBookings]); the
  * roster `bookingSavePlan` reads; and `bookingPersonIdForWrite`'s context (`{ organizationId, operatives, users,
- * matchUsersByEmail: true }`, iOS `BookingPersonIdContext`). Null: no rulebook answer.
+ * matchUsersByEmail: true }`, iOS `BookingPersonIdContext`). Each question is asked for all the bookings at once (known issue
+ * #1720). Null: no rulebook answer.
  */
 internal suspend fun bookingPlanContext(
     engine: RulebookEngine,
@@ -541,24 +559,19 @@ internal suspend fun bookingPlanContext(
 ): BookingPlanContext? {
     val from = engine.addCalendarDayKeys(days.first(), -1) ?: return null
     val to = engine.addCalendarDayKeys(days.last(), 1) ?: return null
-    val candidates = ArrayList<ExistingCandidate>()
+    val near = ArrayList<NearBooking>()
     for ((collection, live, personField) in listOf(
         Triple(BookingCollection.LABOUR, labour, "operativeId"),
         Triple(BookingCollection.MANAGER_SCHEDULE, schedule, "userId"),
     )) {
         val storedById = live.stored.associate { it.id to it.data }
-        for (row in sources.onDays(live.items, from, to) ?: return null) {
-            if (!(sources.idIn(row.text(personField), ids) ?: return null)) continue
+        for (row in sources.rowsOf(sources.onDays(live.items, from, to) ?: return null, personField, ids) ?: return null) {
             val id = row.text("id") ?: continue
-            val stored = storedById[id] ?: continue
-            val mayDelete = viewer?.let { v ->
-                val bookingJob = sources.jobIdOf(row, collection)?.value
-                val job = bookingJob?.takeIf { it.isNotBlank() }?.let { b -> (engine.jobOfBooking(stored, b, jobs, twinSmallWorks) ?: return null).value }
-                engine.canDeleteBooking(v, JsonObject(row + ("collection" to JsonPrimitive(collection))), job, managers) ?: return null
-            } ?: false
-            candidates += ExistingCandidate(collection, id, stored, mayDelete)
+            near += NearBooking(collection, id, storedById[id] ?: continue, row)
         }
     }
+    val mayDelete = if (viewer == null) near.map { false } else mayDeleteEach(engine, sources, near, viewer, jobs, twinSmallWorks, managers) ?: return null
+    val candidates = near.zip(mayDelete) { booking, may -> ExistingCandidate(booking.collection, booking.id, booking.stored, may) }
     val existing = readExistingBookings(saver, candidates, sources.zone) ?: return null
     val roster = users.map { u ->
         JsonObject(mapOf(

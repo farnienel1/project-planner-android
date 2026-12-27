@@ -31,7 +31,7 @@ private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pai
  * One answer per call, in order, in trips of [perTrip] ([batchInTrips]; [READ_EACH_PER_TRIP] unless every call carries a
  * large shared argument, [tripSizeCarrying]). Null when any call had no answer.
  */
-private suspend fun RulebookEngine.answers(function: String, rows: List<JsonArray>, perTrip: Int = READ_EACH_PER_TRIP): List<JsonElement>? {
+private suspend fun RulebookEngine.answers(function: String, rows: List<JsonArray>, perTrip: TripSize = TripSize.MOST): List<JsonElement>? {
     if (rows.isEmpty()) return emptyList()
     val answers = batchInTrips(rows.map { RuleCall(function, it) }, perTrip)
     if (answers.size != rows.size) return null
@@ -85,7 +85,7 @@ suspend fun RulebookEngine.hasActiveLineManager(person: JsonObject, roster: List
  * cancelled). iOS: `CanonicalBusinessEngine.overtimeLineChoice`.
  */
 suspend fun RulebookEngine.overtimeLineChoices(lines: List<JsonObject>, choices: JsonObject): List<JsonElement>? =
-    answers("overtimeLineChoice", lines.map { args(it, choices) }, tripSizeCarrying(choices))
+    answers("overtimeLineChoice", lines.map { args(it, choices) }, TripSize.carrying(choices))
 
 /**
  * `overtimeLineDetailText(line, slotText)` for every line: "Fri 6 Nov · overtime 06:15–07:00 + 16:00–20:00 · booked 06:15–20:00
@@ -114,7 +114,7 @@ suspend fun RulebookEngine.overtimePartLines(figures: List<JsonElement?>): List<
 suspend fun RulebookEngine.overtimeRequestPartLines(lines: List<Pair<JsonObject, JsonObject?>>, organization: JsonObject, timeZone: String): List<List<String>>? =
     answers("overtimeRequestPartLines", lines.map { (line, booking) ->
         args(obj("line" to line, "booking" to (booking ?: JsonNull), "organization" to organization, "timeZone" to JsonPrimitive(timeZone)))
-    }, tripSizeCarrying(organization))?.map { it.texts() ?: return null }
+    }, TripSize.carrying(organization))?.map { it.texts() ?: return null }
 
 /**
  * `bookingShiftLabel(timeSlot)` for every stored shift: "Morning (AM)", "Full day", "Custom hours"; none is a full day.
@@ -162,7 +162,7 @@ suspend fun RulebookEngine.overtimeLinesStale(pairs: List<Pair<String, JsonObjec
 /** `overtimeBookingIsTheirs(booking, personIds)` for every booking. iOS: `CanonicalBusinessEngine.overtimeBookingIsTheirs`. */
 suspend fun RulebookEngine.overtimeBookingsAreTheirs(bookings: List<JsonObject>, personIds: List<String>): List<Boolean>? {
     val ids = JsonArray(personIds.map(::JsonPrimitive))
-    return answers("overtimeBookingIsTheirs", bookings.map { args(it, ids) }, tripSizeCarrying(ids))?.map { it.boolOf() ?: return null }
+    return answers("overtimeBookingIsTheirs", bookings.map { args(it, ids) }, TripSize.carrying(ids))?.map { it.boolOf() ?: return null }
 }
 
 /**
@@ -336,7 +336,7 @@ suspend fun RulebookEngine.overtimeReportSnapshot(input: JsonObject): JsonObject
  */
 suspend fun RulebookEngine.overtimeReportsOutOfDate(reports: List<JsonObject>, lines: List<JsonObject>): List<Boolean>? {
     val all = JsonArray(lines)
-    return answers("overtimeReportOutOfDate", reports.map { args(obj("report" to it, "lines" to all)) }, tripSizeCarrying(all))?.map { it.boolOf() ?: return null }
+    return answers("overtimeReportOutOfDate", reports.map { args(obj("report" to it, "lines" to all)) }, TripSize.carrying(all))?.map { it.boolOf() ?: return null }
 }
 
 /** `OvertimeReadState`: how far one of the lists behind a saved report's check has come. */
@@ -403,7 +403,7 @@ suspend fun RulebookEngine.overtimeReportChecks(
         "reads" to reads.json(), "personIds" to JsonArray(personIds.map(::JsonPrimitive)), "bookings" to JsonArray(bookings), "reviews" to JsonArray(reviews),
         "requests" to JsonArray(requests), "organization" to (organization ?: JsonNull), "timeZone" to JsonPrimitive(timeZone),
     )
-    return answers("overtimeReportCheck", reports.map { args(JsonObject(mapOf<String, JsonElement>("report" to it) + lists)) }, tripSizeCarrying(lists))
+    return answers("overtimeReportCheck", reports.map { args(JsonObject(mapOf<String, JsonElement>("report" to it) + lists)) }, TripSize.carrying(lists))
         ?.map { answer -> OvertimeReportCheck.entries.firstOrNull { it.id == answer.textOf() } ?: return null }
 }
 

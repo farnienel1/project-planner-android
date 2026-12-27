@@ -228,11 +228,24 @@ internal fun jobSiteAudits(engine: RulebookEngine, listener: PlannedListener, se
  * The job with [id] among [jobs], whichever case it is written in (`normalizeDocumentId`); [Answered.value] null when the
  * list does not hold it. Null without an answer.
  */
-suspend fun RulebookEngine.jobWithId(jobs: List<JsonObject>, id: String): Answered<JsonObject>? {
-    if (jobs.isEmpty()) return Answered(null)
-    jobs.firstOrNull { it.text("id") == id }?.let { return Answered(it) }
-    val keys = normalizeDocumentIds(jobs.map { it.text("id").orEmpty() } + id) ?: return null
-    return Answered(jobs.getOrNull(keys.dropLast(1).indexOf(keys.last())))
+suspend fun RulebookEngine.jobWithId(jobs: List<JsonObject>, id: String): Answered<JsonObject>? = jobsWithIds(jobs, listOf(id))?.let { Answered(it.single()) }
+
+/**
+ * [jobWithId] for each of [ids], in order; null in the place of one the list does not hold. The jobs' own ids are asked for once, and only for an id
+ * no job has letter for letter. Null as a whole without an answer.
+ */
+private suspend fun RulebookEngine.jobsWithIds(jobs: List<JsonObject>, ids: List<String>): List<JsonObject?>? {
+    if (jobs.isEmpty() || ids.isEmpty()) return ids.map { null }
+    val written = HashMap<String, JsonObject>()
+    for (job in jobs) job.text("id")?.let { written.putIfAbsent(it, job) }
+    val others = ids.filter { it !in written }.distinct()
+    if (others.isNotEmpty()) {
+        val keys = normalizeDocumentIds(jobs.map { it.text("id").orEmpty() } + others) ?: return null
+        val byKey = HashMap<String, JsonObject>()
+        jobs.forEachIndexed { at, job -> byKey.putIfAbsent(keys[at], job) }
+        others.forEachIndexed { at, id -> byKey[keys[jobs.size + at]]?.let { written[id] = it } }
+    }
+    return ids.map { written[it] }
 }
 
 /**
@@ -241,9 +254,20 @@ suspend fun RulebookEngine.jobWithId(jobs: List<JsonObject>, id: String): Answer
  * `Live.Rows.twinSmallWorks`) when the booking says it is a small work's (`jobCollection`, as web's `firestore.rules`
  * `callerManagesJobIn`). [Answered.value] null when it is not loaded; null without an answer.
  */
-suspend fun RulebookEngine.jobOfBooking(booking: JsonObject, jobId: String, jobs: List<JsonObject>, twinSmallWorks: List<JsonObject>): Answered<JsonObject>? {
-    if (booking.text("jobCollection") == "smallWorks") (jobWithId(twinSmallWorks, jobId) ?: return null).value?.let { return Answered(it) }
-    return jobWithId(jobs, jobId)
+suspend fun RulebookEngine.jobOfBooking(booking: JsonObject, jobId: String, jobs: List<JsonObject>, twinSmallWorks: List<JsonObject>): Answered<JsonObject>? =
+    jobsOfBookings(listOf(booking to jobId), jobs, twinSmallWorks)?.let { Answered(it.single()) }
+
+/**
+ * [jobOfBooking] for each of [bookings] (a stored booking and its job's id), in order, the jobs' ids asked for once. Null in the
+ * place of one whose job is not loaded; null as a whole without an answer.
+ */
+suspend fun RulebookEngine.jobsOfBookings(bookings: List<Pair<JsonObject, String>>, jobs: List<JsonObject>, twinSmallWorks: List<JsonObject>): List<JsonObject?>? {
+    val small = bookings.filter { (booking, _) -> booking.text("jobCollection") == "smallWorks" }.map { it.second }.distinct()
+    val twins = small.zip(jobsWithIds(twinSmallWorks, small) ?: return null).toMap()
+    val found = bookings.map { (booking, id) -> if (booking.text("jobCollection") == "smallWorks") twins[id] else null }
+    val rest = bookings.filterIndexed { at, _ -> found[at] == null }.map { it.second }.distinct()
+    val others = rest.zip(jobsWithIds(jobs, rest) ?: return null).toMap()
+    return bookings.mapIndexed { at, (_, id) -> found[at] ?: others[id] }
 }
 
 /** Operative mode as the session's role has it (`taskViewerRole`); null when it does not say. */

@@ -290,7 +290,14 @@ class BookLabourModelTest {
                 smallWorksCountText = "${kept(snapshot.smallWorks).size} active",
             )
         }
-        override suspend fun locality(job: JsonObject) = "Leeds"
+        /** The jobs each trip asked the place line of, by id; [placeless]: those without an answer. */
+        val placeLineAsks = mutableListOf<List<String>>()
+        var placeless = emptySet<String>()
+        override suspend fun localities(jobs: List<JsonObject>): List<String?> {
+            val ids = jobs.map { (it.getValue("id") as JsonPrimitive).content }
+            placeLineAsks += ids
+            return ids.map { id -> "Leeds".takeIf { id !in placeless } }
+        }
         override suspend fun input(
             snapshot: BookLabourSnapshot,
             session: Session,
@@ -568,6 +575,34 @@ class BookLabourModelTest {
         ui = h.model.ready()
         assertEquals(emptyList<BookLabourJobUi>(), ui.jobs)
         assertEquals(1, ui.jobsTotal)
+    }
+
+    /** Known issue #1720. Failed before: each job was asked about by itself, and all of them again at each letter. */
+    @Test
+    fun theJobsPlacesAreAskedForOnce() = runTest(UnconfinedTestDispatcher()) {
+        val jobs = listOf("Mill Lane", "Mill Road", "High Street").mapIndexed { i, name -> obj("id" to "job-$i", "jobNumber" to "C$i", "siteName" to name) }
+        val source = Source(snapshot().copy(projects = jobs, jobs = jobs))
+        source.placeless = setOf("job-1")
+        val h = backgroundScope.harness(source, noClash())
+        h.model.ready()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        h.model.openJobs(smallWorks = false)
+        advanceUntilIdle()
+        assertEquals(listOf(listOf("job-0", "job-1", "job-2")), source.placeLineAsks)
+        assertEquals("the one without an answer has no line", listOf("Leeds", null, "Leeds"), h.model.ready().jobs.map { it.locality })
+        source.placeless = emptySet()
+        h.model.search("Mill")
+        advanceUntilIdle()
+        assertEquals("asked about again, by itself", listOf(listOf("job-1")), source.placeLineAsks.drop(1))
+        assertEquals(listOf("Mill Lane" to "Leeds", "Mill Road" to "Leeds"), h.model.ready().jobs.map { it.siteName to it.locality })
+        h.model.search("Mill L")
+        advanceUntilIdle()
+        assertEquals(2, source.placeLineAsks.size)
+        // The jobs read anew may have moved.
+        source.state.value = BookLabourState.Ready(snapshot().copy(now = 1L, projects = jobs.toList(), jobs = jobs))
+        advanceUntilIdle()
+        assertEquals(listOf(listOf("job-0")), source.placeLineAsks.drop(2))
     }
 
     @Test

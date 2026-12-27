@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * The one way Android asks the shared rulebook a question. It is the Android twin of iOS
@@ -30,6 +32,12 @@ interface RulebookEngine {
 
     /** Many calls in one trip to the engine. A screen asks for everything it needs this way. */
     suspend fun batch(calls: List<RuleCall>): List<RuleAnswer>
+
+    /**
+     * Where the list wrappers measure what they are about to send ([batchInTrips]): a page may ask from the main thread, and a long list takes
+     * a moment to go through. A stand-in with no threads of its own measures where it is asked.
+     */
+    val measuresOn: CoroutineContext get() = EmptyCoroutineContext
 }
 
 /**

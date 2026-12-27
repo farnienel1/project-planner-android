@@ -101,8 +101,9 @@ class TeamTimesheetFactsTest {
     }
 
     private val session = Session("mia", "mia@example.test", "orgA", "Acme", "Europe/London", "manager", json("""{"id":"mia"}"""), json("{}"))
-    private fun TestScope.facts(rules: Map<String, (JsonArray) -> JsonElement> = this@TeamTimesheetFactsTest.rules, pay: PlannedListener = Nothing()): TeamTimesheetFacts {
-        val engine = CannedEngine(rules)
+    private fun TestScope.facts(rules: Map<String, (JsonArray) -> JsonElement> = this@TeamTimesheetFactsTest.rules, pay: PlannedListener = Nothing()): TeamTimesheetFacts =
+        facts(CannedEngine(rules), pay)
+    private fun TestScope.facts(engine: CannedEngine, pay: PlannedListener = Nothing()): TeamTimesheetFacts {
         return TeamTimesheetFacts(engine, OrganizationData(engine, Nothing(), session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1796724000000L }), session, pay)
     }
 
@@ -143,6 +144,18 @@ class TeamTimesheetFactsTest {
         assertEquals("""["2026-11-30"]""", totals["timesheetDays"].toString())
         assertEquals("""{"e1":"fp"}""", totals["entryFingerprints"].toString())
         assertEquals("a list needs no signature pictures", "false", totals.getValue("sheet").word("read"))
+    }
+
+    /** Known issue #1761. Failed before: every person was asked about by themselves, each time with the whole roster and all operatives. */
+    @Test fun everybodysIdsAreAskedForInOneTrip() = runTest(UnconfinedTestDispatcher()) {
+        val people = List(5) { json("""{"id":"p$it","email":"p$it@example.test"}""") }
+        val everybody = live.copy(people = people, labour = people.map { json("""{"id":"b-${it.word("id")}","operativeId":"op-${it.word("id")}"}""") })
+        val sheets = people.map { sheet("s-${it.word("id")}", "2026-12-07", it.word("id")!!) } + sheet("s-again", "2026-11-30", "p0")
+        val engine = CannedEngine(rules)
+        assertEquals("each their own booking, under the id it is filed under", sheets.associate { it.documentId to "Hrs 8 in GBP" }, facts(engine).figures(base, everybody, sheets, "GBP"))
+        assertEquals(listOf(List(5) { "overtimePersonIds" }), engine.trips.filter { "overtimePersonIds" in it })
+        val silent = CannedEngine(rules) { asked, args -> asked == "overtimePersonIds" && args[0].jsonObject.getValue("person").word("id") == "p3" }
+        assertNull("one person without an answer: no figures, as before", facts(silent).figures(base, everybody, sheets, "GBP"))
     }
 
     /** 1.190.0: a sheet with a day no calendar has, and somebody whose pay type is not known, have no figures; nor is their change asked about. */

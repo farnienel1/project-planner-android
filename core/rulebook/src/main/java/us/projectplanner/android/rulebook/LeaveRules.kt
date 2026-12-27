@@ -140,7 +140,7 @@ suspend fun RulebookEngine.leaveRecordsForAccounts(records: List<JsonObject>, ac
     val recordsJson = JsonArray(records)
     val operativesJson = JsonArray(operatives)
     // Every call carries every record and the operatives: as many per trip as tripSizeCarrying allows (known issue #125).
-    return batchInTrips(accounts.map { RuleCall("leaveRecordsForAccount", args(recordsJson, it, operativesJson)) }, tripSizeCarrying(recordsJson, operativesJson))
+    return batchInTrips(accounts.map { RuleCall("leaveRecordsForAccount", args(recordsJson, it, operativesJson)) }, TripSize.carrying(recordsJson, operativesJson))
         .map { answer -> answer.valueOrNull().objects() ?: return null }
 }
 
@@ -280,7 +280,7 @@ suspend fun RulebookEngine.englishDayKeyText(dayKey: String, style: String): Str
  * One answer per call, in order, in trips of [perTrip] ([batchInTrips]): each read by [read]. Null when any call had no
  * answer or its answer could not be read (all or nothing: never a list with a gap). No calls, no trip.
  */
-private suspend fun <T> RulebookEngine.eachAnswer(calls: List<RuleCall>, perTrip: Int = READ_EACH_PER_TRIP, read: (JsonElement) -> T?): List<T>? {
+private suspend fun <T> RulebookEngine.eachAnswer(calls: List<RuleCall>, perTrip: TripSize = TripSize.MOST, read: (JsonElement) -> T?): List<T>? {
     if (calls.isEmpty()) return emptyList()
     val answers = batchInTrips(calls, perTrip)
     if (answers.size != calls.size) return null
@@ -315,7 +315,7 @@ suspend fun RulebookEngine.annualLeaveAdjustmentLabels(days: List<JsonElement>):
  */
 suspend fun RulebookEngine.annualLeaveAdjustmentAuthorNames(adjustments: List<JsonObject>, roster: List<JsonObject>): List<String>? {
     val rosterJson = JsonArray(roster)
-    return eachAnswer(adjustments.map { RuleCall("annualLeaveAdjustmentAuthorName", args(it, rosterJson)) }, tripSizeCarrying(rosterJson)) { it.textAnswer() }
+    return eachAnswer(adjustments.map { RuleCall("annualLeaveAdjustmentAuthorName", args(it, rosterJson)) }, TripSize.carrying(rosterJson)) { it.textAnswer() }
 }
 
 /**

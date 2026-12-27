@@ -61,4 +61,90 @@ class ListTripsEngineTest {
         val all = answered(engine.userRosterSegments(many))
         assertEquals(many.map { answered(engine.userRosterSegments(listOf(it))).single() }, all)
     }
+
+    // MARK: - Asked in trips since known issues #1720 and #1761: each answer is the one-by-one wrapper's
+
+    @Test fun jobsAndPlacesOfManyBookings() = runTest {
+        val bookings = (0 until 260).map { i ->
+            when (i % 3) {
+                0 -> objOf("""{"collection":"bookings","projectId":" J$i "}""")
+                1 -> objOf("""{"collection":"managerSiteBookings","locationType":"project","locationId":"j$i"}""")
+                else -> objOf("""{"collection":"managerSiteBookings","locationType":"office","locationId":"x"}""")
+            }
+        }
+        val jobs = engine.bookingJobIdEach(bookings)
+        assertEquals(bookings.map { engine.bookingJobId(it) }, jobs)
+        assertEquals("an office is an answer: no job", Maybe<String>(null), jobs[2])
+        assertEquals(Maybe("j1"), jobs[1])
+
+        val places = (0 until 260).map { i ->
+            objOf(if (i % 2 == 0) """{"townCity":"Town $i","postcode":"ls1 1aa"}""" else """{"siteAddress":"$i High St"}""")
+        } + objOf("{}")
+        val lines = engine.projectLocalityTexts(places)
+        assertEquals(places.map { engine.projectLocalityText(it) }, lines)
+        assertEquals(listOf("Town 0 LS1 1AA", "1 High St", " "), listOf(lines[0], lines[1], lines.last()))
+    }
+
+    @Test fun whoMayReplaceManyBookings() = runTest {
+        val manager = objOf("""{"role":{"isSuperAdmin":false,"isAdmin":false,"isManager":true,"isOperativeMode":false},"uid":"m1","ids":["m1"],"email":"m1@x.test"}""")
+        val asked = (0 until 260).map { i ->
+            objOf("""{"collection":"bookings","projectId":"job$i"}""") to when (i % 3) {
+                0 -> objOf("""{"managerIds":["m1"]}""")
+                1 -> objOf("""{"managerIds":["m2"]}""")
+                else -> null
+            }
+        }
+        val may = answered(engine.canDeleteBookings(manager, asked, emptyList()))
+        assertEquals(asked.map { (booking, job) -> answered(engine.canDeleteBooking(manager, booking, job, emptyList())) }, may)
+        assertEquals("the job they manage; another's; no job", listOf(true, false, false), may.take(3))
+    }
+
+    @Test fun manyPeoplesBookingIds() = runTest {
+        val operatives = (0 until 40).map { objOf("""{"id":"op$it","email":"PERSON$it@example.test"}""") }
+        val some = many.take(40)
+        val ids = answered(engine.overtimePersonIdsEach(some, some, operatives))
+        assertEquals(some.map { answered(engine.overtimePersonIds(it, some, operatives)) }, ids)
+        assertEquals(listOf("u7", "op7"), ids[7])
+    }
+
+    @Test fun whoManyBookingsAreFiledUnder() = runTest {
+        val context = objOf(
+            """{"organizationId":"o1","operatives":[{"id":"OP-1","data":{"id":"OP-1","email":"ann@x.test","isActive":true}}],""" +
+                """"users":[{"id":"U-1","data":{"organizationId":"o1","email":"ann@x.test","ghost":false,"passwordSet":true,""" +
+                """"isActive":true,"firstName":"Ann","surname":"Ay"}}],"matchUsersByEmail":true}""",
+        )
+        val chosen = listOf("OP-1", "OP-9", "") + (0 until 260).map { "OP-$it" }
+        val filed = engine.bookingPersonIdsForWrite(context, chosen)
+        assertEquals(chosen.map { engine.bookingPersonIdForWrite(context, it) }, filed)
+        assertEquals(listOf("U-1", "OP-9", ""), filed.take(3))
+    }
+
+    @Test fun manyClashesUnderOneSetOfApprovals() = runTest {
+        val decisions = objOf("""{"approvedKeys":["b1|c1","mgr-2"],"resolvedKeys":["b1|c1","mgr-2","mgr-3"],"acceptedClashes":["b4|c4"]}""")
+        val groups = (0 until 260).map { objOf("""{"resolutionKey":"mgr-$it","bookingAId":"b$it","bookingBId":"c$it","pairs":[{"bookingAId":"b$it","bookingBId":"c$it"}]}""") }
+        val approved = answered(engine.clashGroupsApproved(groups, decisions))
+        assertEquals(groups.map { answered(engine.isClashGroupApproved(it, decisions)) }, approved)
+        assertEquals(listOf(1, 4), approved.indices.filter { approved[it] })
+        assertEquals(groups.map { answered(engine.isClashApproved(it, decisions)) }, answered(engine.clashesApproved(groups, decisions)))
+        val active = answered(engine.isWarningActiveEach(groups, decisions))
+        assertEquals(groups.map { answered(engine.isWarningActive(it, decisions)) }, active)
+        assertEquals("a resolved one is not active", false, active[3])
+    }
+
+    @Test fun manyStoredBookingsKeepTheirPlaces() = runTest {
+        val zone = "Europe/London"
+        val documents = (0 until 260).map { i ->
+            StoredDocument("b$i", objOf(
+                if (i % 50 == 1) """{"projectId":"j1"}"""
+                else """{"operativeId":"op$i","userId":"u$i","projectId":"j1","locationType":"project","locationId":"j1","timeSlot":"AM","status":"confirmed","date":{"seconds":${1_796_724_000 + i},"nanoseconds":0}}""",
+            ))
+        }
+        for (manager in listOf(false, true)) {
+            suspend fun one(document: StoredDocument) =
+                answered(if (manager) engine.parseManagerSiteBookings(listOf(document), zone) else engine.parseBookings(listOf(document), zone)).singleOrNull()
+            val placed = answered(engine.parseBookingsInPlace(documents, manager, zone))
+            assertEquals(documents.map { one(it) }, placed)
+            assertEquals("those the reader leaves out", (0 until 260).filter { it % 50 == 1 }, placed.indices.filter { placed[it] == null })
+        }
+    }
 }

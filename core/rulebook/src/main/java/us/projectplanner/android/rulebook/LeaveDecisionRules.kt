@@ -248,7 +248,7 @@ suspend fun RulebookEngine.leaveDecisionRequester(record: JsonObject, roster: Li
 suspend fun RulebookEngine.leaveDecisionRequesterEach(records: List<JsonObject>, roster: List<JsonObject>): List<Answered<JsonObject>>? {
     if (records.isEmpty()) return emptyList()
     val all = JsonArray(roster)
-    return batchInTrips(records.map { RuleCall("leaveDecisionRequester", args(it, all)) }, tripSizeCarrying(all)).map { requesterOf(it) ?: return null }
+    return batchInTrips(records.map { RuleCall("leaveDecisionRequester", args(it, all)) }, TripSize.carrying(all)).map { requesterOf(it) ?: return null }
 }
 
 private fun requesterOf(answer: RuleAnswer): Answered<JsonObject>? = when (val row = answer.valueOrNull()) {

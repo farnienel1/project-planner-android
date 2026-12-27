@@ -425,6 +425,24 @@ class BookLabourModel(
     private fun personUi(c: BookLabourCandidate, ticked: Boolean) =
         BookLabourPersonUi(c.userId, c.name, c.roleChips, c.trade, c.labour, c.leaveCover, ticked)
 
+    /** The place lines asked for so far of the jobs of one list, by their ids. A list read anew starts again. */
+    private class Places(val of: List<JsonObject>) {
+        val byId = HashMap<String, String>()
+    }
+
+    @Volatile private var places = Places(emptyList())
+
+    /**
+     * The place line of each of [shown], jobs of the list [all], by its id: those not known yet are asked for all at once, so a letter of the
+     * search asks for none again (known issue #1720). A job with no answer has none and is asked about again the next time.
+     */
+    private suspend fun placesOf(all: List<JsonObject>, shown: List<JsonObject>): Map<String, String> {
+        val known = places.takeIf { it.of === all } ?: Places(all).also { places = it }
+        val asked = shown.mapNotNull { job -> job.text("id")?.takeIf { it !in known.byId }?.let { it to job } }
+        if (asked.isNotEmpty()) asked.zip(source.localities(asked.map { it.second })) { (id, _), line -> if (line != null) known.byId[id] = line }
+        return known.byId
+    }
+
     private suspend fun present(state: BookLabourState, d: Draft): BookLabourUi {
         val snap = when (state) {
             BookLabourState.Loading -> return BookLabourUi.Loading
@@ -467,12 +485,13 @@ class BookLabourModel(
                 d.search.isBlank() -> all
                 else -> source.search(all, d.search.trim()) ?: return unavailable
             }
+            val places = if (selfBooking) emptyMap() else placesOf(all, shown)
             jobs = shown.map { job ->
                 BookLabourJobUi(
                     id = job.text("id") ?: return unavailable,
                     jobNumber = job.text("jobNumber").orEmpty(),
                     siteName = job.text("siteName").orEmpty(),
-                    locality = if (selfBooking) null else source.locality(job)?.ifBlank { null },
+                    locality = places[job.text("id")]?.ifBlank { null },
                     client = if (selfBooking) clientName(job) else null,
                 )
             }
