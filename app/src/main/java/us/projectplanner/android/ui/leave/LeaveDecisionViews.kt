@@ -156,14 +156,14 @@ private fun DecisionButton(
 
 /**
  * iOS `declineDraft` sheet: "Decline request", whose request and when, an optional reason, Cancel and Decline (greyed
- * out offline, iOS `.disabled(!smartCache.isOnline)`).
+ * out offline, iOS `.disabled(!smartCache.isOnline)`). [sending]: already on its way, so Cancel would take nothing back.
  */
 @Composable
 internal fun DeclineRequestDialog(
-    draft: DeclineDraft, enabled: Boolean, onReason: (String) -> Unit, onCancel: () -> Unit, onConfirm: () -> Unit, noteHint: String? = null,
+    draft: DeclineDraft, enabled: Boolean, onReason: (String) -> Unit, onCancel: () -> Unit, onConfirm: () -> Unit, noteHint: String? = null, sending: Boolean = false,
 ) {
     AlertDialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = { if (!sending) onCancel() },
         title = { Text(stringResource(R.string.leave_decline_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -182,7 +182,7 @@ internal fun DeclineRequestDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, modifier = Modifier.testTag("leave.decline.cancel")) { Text(stringResource(R.string.cancel)) }
+            TextButton(onClick = onCancel, enabled = !sending, modifier = Modifier.testTag("leave.decline.cancel")) { Text(stringResource(R.string.cancel)) }
         },
         confirmButton = {
             TextButton(onClick = onConfirm, enabled = enabled, modifier = Modifier.testTag("leave.decline.confirm")) {
@@ -307,6 +307,11 @@ internal fun LeaveDecisionDialogs(controller: LeaveDecisionsController, toast: B
     val ui by controller.ui.collectAsStateWithLifecycle()
     val draft by controller.decline.collectAsStateWithLifecycle()
     val alert by controller.alert.collectAsStateWithLifecycle()
-    draft?.let { DeclineRequestDialog(it, enabled = ui.enabled, onReason = controller::changeReason, onCancel = controller::cancelDecline, onConfirm = controller::confirmDecline, noteHint = ui.noteHint) }
+    draft?.let {
+        DeclineRequestDialog(
+            it, enabled = ui.enabled, onReason = controller::changeReason, onCancel = controller::cancelDecline, onConfirm = controller::confirmDecline,
+            noteHint = ui.noteHint, sending = ui.busyId == it.id,
+        )
+    }
     LeaveDecisionAlertDialog(alert, controller::alertShown, toast)
 }

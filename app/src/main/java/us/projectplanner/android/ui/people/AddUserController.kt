@@ -488,6 +488,8 @@ class AddUserController(
         }
         val canProceed = when {
             nothingToAdd -> false
+            // A rate typed again without its basis would be taken as a day's.
+            f.step == 2 && enterAgain.payBasis -> false
             f.step == 2 -> if (ghostMode) ghostError == null else detailsError == null && inviteLineManagerError == null && !enterAgain.employmentType
             f.step == ACCESS_STEP -> leaveDaysError == null
             else -> true

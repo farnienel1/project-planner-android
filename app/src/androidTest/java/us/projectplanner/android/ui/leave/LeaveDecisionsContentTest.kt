@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -177,6 +178,18 @@ class LeaveDecisionsContentTest {
         rule.onNodeWithTag("leave.reason.hint", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("leave.decline.confirm").performClick()
         assertEquals(listOf("confirm"), calls)
+    }
+
+    /** Cancel on a Decline already sent would take nothing back. */
+    @Test fun cancelIsOffWhileADeclineIsOnItsWay() {
+        var sending by mutableStateOf(true)
+        rule.setContent {
+            DeclineRequestDialog(DeclineDraft("h2", "Ollie Op", "Fri 18 Dec · AM", "Busy"), enabled = !sending, onReason = {}, onCancel = { calls += "cancel" }, onConfirm = {}, sending = sending)
+        }
+        rule.onNodeWithTag("leave.decline.cancel").assertIsNotEnabled()
+        sending = false
+        rule.onNodeWithTag("leave.decline.cancel").performClick()
+        assertEquals(listOf("cancel"), calls)
     }
 
     /** Row 1766: the sheet went on Decline, so a decision that was not saved lost the reason typed. */

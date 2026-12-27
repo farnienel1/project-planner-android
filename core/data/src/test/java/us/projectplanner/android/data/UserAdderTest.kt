@@ -1180,7 +1180,7 @@ class UserAdderTest {
         assertTrue(s.sink.batches.size == 1 && s.sink.sets.isEmpty() && s.emails.sent.isEmpty() && s.notices.rows.isEmpty())
 
         val ghost = setup(first = upgradeAnswers() + lateRules())
-        val given = ghost.pressWithoutAnAnswer { ghost.adder.giveAppAccess(session(), storedGhost, "nia@x.test") }
+        val given = ghost.pressWithoutAnAnswer { ghost.adder.giveAppAccess(session(), storedGhost, "Nia@X.test ") }
         ghost.sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
         given(refusal)
         assertEquals(listOf<Pair<String, Any>>("Gus Ghost" to AppAccessResult.Refused(UserAdder.NOT_CONFIRMED_MESSAGE)), ghost.heard.all)

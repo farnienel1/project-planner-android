@@ -1006,6 +1006,18 @@ class AddUserControllerTest {
         assertEquals(PrivateEntries(vat = true) to true, again.ui().run { enterAgain to canProceed })
     }
 
+    /** The same for by the day or by the hour: £25 an hour, typed again without its pill, went on as £25 a day. */
+    @Test
+    fun byTheDayOrTheHourIsChosenAgainBeforeGoingOn() = runTest {
+        val first = filledInvite()
+        first.controller.update { it.copy(payBasis = AddUserForm.DAY, payBasisChosen = true) }
+        val again = setup(kept = first.controller.filled())
+        assertEquals(PrivateEntries(payBasis = true) to false, again.ui().run { enterAgain to canProceed })
+        again.controller.update { it.copy(payBasis = AddUserForm.DAY, payBasisChosen = true) }
+        runCurrent()
+        assertEquals(PrivateEntries() to true, again.ui().run { enterAgain to canProceed })
+    }
+
     /** Whoever may not set pay, or enter tax numbers, has no box for them and is not asked for them. */
     @Test
     fun onlyWhatThePageHasABoxForIsAskedForAgain() = runTest {

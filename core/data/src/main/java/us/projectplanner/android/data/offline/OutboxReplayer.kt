@@ -835,7 +835,7 @@ class OutboxReplayer(
                 if (isBookingSave(entry)) announceRefusals()
             }
             is ReplayOutcome.Retry -> runCatching {
-                store.putBack(entry.copy(attemptCount = entry.attemptCount + 1, lastError = outcome.message))
+                store.putBack(entry.copy(attemptCount = entry.attemptCount + if (outcome.countsAsAttempt) 1 else 0, lastError = outcome.message))
             }
             // Never lose the change: without a rulebook answer it goes back in the queue, not counted.
             else -> runCatching { store.putBack(entry) }

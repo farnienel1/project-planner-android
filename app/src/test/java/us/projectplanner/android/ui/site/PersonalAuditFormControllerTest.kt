@@ -779,7 +779,7 @@ class PersonalAuditFormControllerTest {
             first.form.pageGone()
             val now = CoroutineScope(coroutineContext + Job())
             val again = rig(model = now, afterwards = backgroundScope, turn = turn)
-            again.fillAndSave()
+            again.fillAndSave(goesUp = false)
             assertTrue(again.form.ui.value!!.waitsForEarlier)
             assertEquals("nothing typed is lost: nothing can be typed", "", again.form.ui.value!!.draft.jobName)
             first.store.gate!!.complete(Unit)
@@ -836,8 +836,8 @@ class PersonalAuditFormControllerTest {
         }
     }
 
-    /** The form as it is typed in, with one photo, its upload held and its write's answer held too. Answers the photo's copy. */
-    private fun Rig.fillAndSave(): File {
+    /** The form as it is typed in, with one photo, its upload held and its write's answer held too. Answers the photo's copy. [goesUp] false: a form that waits. */
+    private fun Rig.fillAndSave(goesUp: Boolean = true): File {
         store.gate = CompletableDeferred()
         sink.held = mutableListOf()
         val photo = photoFile()
@@ -848,7 +848,7 @@ class PersonalAuditFormControllerTest {
         scheduler.runCurrent()
         form.save()
         scheduler.runCurrent()
-        assertTrue("held mid-upload", form.ui.value!!.progress != null)
+        assertEquals("held mid-upload", goesUp, form.ui.value!!.progress != null)
         return photo.file
     }
 }
