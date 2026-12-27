@@ -40,6 +40,7 @@ import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -487,7 +488,7 @@ class BookingWriteRulesEmulatorTest {
             timeSlot = "CUSTOM_HOURS", workStartTime = "07:30", workEndTime = "15:30", locationId = job, jobCollection = "projects",
         )
         val report = bookingSaver(newId).save(session, BookingSaveInput(
-            listOf(request), listOf(shown), mapOf("r1" to BookingConflictDecision.REPLACE), booker = session.user,
+            listOf(request), listOf(shown), mapOf("r1" to BookingConflictAnswer(BookingConflictDecision.REPLACE, listOf(shown.id))), booker = session.user,
         ))
         return checkNotNull(report.results["r1"]) { "${report.outcome}" }
     }

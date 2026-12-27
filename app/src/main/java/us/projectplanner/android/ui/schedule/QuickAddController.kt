@@ -35,6 +35,7 @@ import us.projectplanner.android.data.holding
 import us.projectplanner.android.data.lateReason
 import us.projectplanner.android.data.quickAddWorkingHours
 import us.projectplanner.android.data.startedAgain
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.OfflineAvailability
@@ -93,7 +94,6 @@ sealed interface QuickAddMessage {
 /** The clash and leave rows of the quick add (the save plan's rows, iOS `InlineBookingConflicts`) and their words. */
 data class QuickAddCheck(
     val rows: List<WizardConflictRow>,
-    val decisions: Map<String, String>,
     val heading: String,
     val replaceLabel: String,
     val replaceHelp: String,
@@ -195,7 +195,7 @@ class QuickAddController(
         val start: Int? = null,
         val end: Int? = null,
         val notes: String = "",
-        val decisions: Map<String, String> = emptyMap(),
+        val decisions: Map<String, BookingConflictAnswer> = emptyMap(),
         val saving: Boolean = false,
         val message: QuickAddMessage? = null,
     ) {
@@ -328,7 +328,6 @@ class QuickAddController(
         }
         val check = if (rows.isEmpty()) null else QuickAddCheck(
             rows = rows,
-            decisions = d.decisions,
             heading = heading,
             replaceLabel = engine.bookingReplaceLabel() ?: return null,
             replaceHelp = engine.bookingReplaceHelp() ?: return null,
@@ -389,9 +388,9 @@ class QuickAddController(
     /** The Notes field changed. */
     fun notes(text: String) = draft.update { it.copy(notes = text) }
 
-    /** ✓, ✕ or Replace on a row (`BookingConflictDecision`). */
-    fun decide(requestId: String, decision: String) =
-        draft.update { it.copy(decisions = it.decisions + (requestId to decision), message = null) }
+    /** ✓, ✕ or Replace on a row, with the bookings it showed: the plan asks again when others stand there (§5, 1.200.1). */
+    fun decide(requestId: String, answer: BookingConflictAnswer) =
+        draft.update { it.copy(decisions = it.decisions + (requestId to answer), message = null) }
 
     /** "Cancel" (iOS `onCancel`): the sheet closes, nothing is written. */
     fun cancel() = close(null)

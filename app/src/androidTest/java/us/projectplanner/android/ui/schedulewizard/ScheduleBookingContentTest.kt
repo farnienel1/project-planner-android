@@ -21,6 +21,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -38,6 +39,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ScheduleDayHours
 import us.projectplanner.android.data.SchedulablePerson
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.ScheduleQuickSelectOption
 import us.projectplanner.android.ui.assertStandsOutInDark
@@ -107,6 +109,7 @@ class ScheduleBookingContentTest {
         leave = null,
         replaceOffered = true,
         resolved = false,
+        clashBookingIds = listOf("B-9"),
     )
 
     private val ann = SchedulablePerson("ann@x.test", "OP-1", listOf("OP-1"), "Ann Ay", "ann@x.test", "Operative", "Joiner", onJob = true)
@@ -116,7 +119,6 @@ class ScheduleBookingContentTest {
         days: List<String> = emptyList(),
         people: List<WizardPersonUi> = emptyList(),
         blocked: ConfirmBlocked? = ConfirmBlocked.NO_DATES,
-        decisions: Map<String, String> = emptyMap(),
         chips: QuickChips = QuickChips.READY,
         slot: String = WizardSlot.FULL_DAY,
         customTimes: Pair<String, String>? = null,
@@ -167,7 +169,6 @@ class ScheduleBookingContentTest {
         replaceHelp = "Replace the existing booking with this one",
         replaceChosenText = "replaces the existing booking",
         replaceEnabled = true,
-        decisions = decisions,
         unacknowledged = blocked == ConfirmBlocked.ACKNOWLEDGE,
         shifts = people.sumOf { it.effectiveDays },
         totalText = if (people.isEmpty()) null else "${people.sumOf { it.effectiveDays } * 8} hours",
@@ -304,7 +305,7 @@ class ScheduleBookingContentTest {
     }
 
     @Test fun aClashIsAcknowledgedOnThePersonsRow() {
-        val decided = mutableListOf<Pair<String, String>>()
+        val decided = mutableListOf<Pair<String, BookingConflictAnswer>>()
         val removed = mutableListOf<String>()
         rule.setContent {
             ScheduleBookingContent(
@@ -319,7 +320,7 @@ class ScheduleBookingContentTest {
         on("scheduleOperative.row.ann@x.test.expand").assertUsable()
         rule.onNodeWithTag("checkDays.row.${clashRow.requestId}.replace", useUnmergedTree = true).assertUsable().performClick()
         on("scheduleOperative.row.max@x.test.close").assertUsable().performClick()
-        assertEquals(listOf(clashRow.requestId to BookingConflictDecision.REPLACE), decided)
+        assertEquals(listOf(clashRow.requestId to BookingConflictAnswer(BookingConflictDecision.REPLACE, listOf("B-9"))), decided)
         assertEquals(listOf("max@x.test"), removed)
     }
 
@@ -332,13 +333,14 @@ class ScheduleBookingContentTest {
         fun days() = rule.onNodeWithTag("checkDays.row.${clashRow.requestId}", useUnmergedTree = true)
         on("scheduleOperative.row.ann@x.test.expand").performClick()
         days().assertDoesNotExist()
-        rule.runOnIdle { ui = page(clashRow.copy(resolved = true)) }
+        rule.runOnIdle { ui = page(clashRow.copy(resolved = true, decision = BookingConflictDecision.CONFIRM)) }
         rule.waitForIdle()
         days().assertDoesNotExist()
-        // New days or hours clear the answer: it is to be given again.
+        // New days or hours clear the answer, or another booking has come in since: it is to be given again.
         rule.runOnIdle { ui = page(clashRow) }
         rule.waitForIdle()
         days().assertExists()
+        rule.onNodeWithTag("checkDays.row.${clashRow.requestId}.confirm", useUnmergedTree = true).assertIsNotSelected()
     }
 
     /** Select people is a sheet over the page on the iPhone: the page is where it was when it closes. */
@@ -533,7 +535,6 @@ class ScheduleBookingContentTest {
     private val check = CheckDaysUi(
         heading = "Some selected days clash. Tick to confirm, or ✕ to drop that day.",
         rows = emptyList(),
-        decisions = emptyMap(),
         canBook = false,
         replaceEnabled = true,
         replaceLabel = "Replace",

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -24,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -48,14 +50,13 @@ class BookingSaveSheetsContentTest {
     private val replaceWhileSending = "That booking is being sent right now. Try Replace again in a moment."
     private val clash = ConflictRowUi(
         "r1", ConflictKind.DOUBLE_BOOKING, "Ollie Op", "Mon 14 Dec",
-        "Already booked · 08:00 – 12:00 · J-2 Riverside", replaceOffered = true,
+        "Already booked · 08:00 – 12:00 · J-2 Riverside", replaceOffered = true, clashBookingIds = listOf("B-9"),
     )
     private val leave = ConflictRowUi("r2", ConflictKind.ANNUAL_LEAVE, "Mia Manager", "Tue 15 Dec", "Annual leave requested · Full day", pending = true)
 
     private fun ui(decisions: Map<String, String> = emptyMap(), replaceEnabled: Boolean = true) = CheckDaysUi(
         heading = heading,
-        rows = listOf(clash, leave),
-        decisions = decisions,
+        rows = listOf(clash, leave).map { it.copy(decision = decisions[it.id]) },
         canBook = decisions.size == 2,
         replaceEnabled = replaceEnabled,
         replaceLabel = "Replace",
@@ -68,7 +69,7 @@ class BookingSaveSheetsContentTest {
         var decisions by mutableStateOf(mapOf<String, String>())
         var books = 0
         rule.setContent {
-            CheckDaysContent(ui(decisions), onDecide = { id, d -> decisions = decisions + (id to d) }, onBook = { books++ }, onCancel = {})
+            CheckDaysContent(ui(decisions), onDecide = { id, answer -> decisions = decisions + (id to answer.value) }, onBook = { books++ }, onCancel = {})
         }
         rule.onNodeWithText("Check these days").assertExists()
         rule.onNodeWithTag("checkDays.heading").assertTextEquals(heading)
@@ -86,6 +87,32 @@ class BookingSaveSheetsContentTest {
         rule.onNodeWithTag("checkDays.book").assertIsEnabled().performClick()
         assertEquals(1, books)
         assertEquals(mapOf("r1" to BookingConflictDecision.REPLACE, "r2" to BookingConflictDecision.DROP), decisions)
+    }
+
+    /** §5, 1.200.1 (P964): a colleague's booking comes in after ✓. The row is open again, Book is off, and the next answer is given for both. */
+    @Test fun aRowWhoseAnswerNoLongerHoldsIsAskedAgain() {
+        val given = mutableListOf<Pair<String, BookingConflictAnswer>>()
+        var row by mutableStateOf(clash)
+        rule.setContent {
+            CheckDaysContent(ui().copy(rows = listOf(row), canBook = row.decision != null), onDecide = { id, answer ->
+                given += id to answer
+                row = row.copy(decision = answer.value)
+            }, onBook = {}, onCancel = {})
+        }
+        rule.onNodeWithTag("checkDays.row.r1.confirm").performClick()
+        rule.onNodeWithTag("checkDays.row.r1.confirm").assertIsSelected()
+        rule.onNodeWithTag("checkDays.book").assertIsEnabled()
+        val both = "Already booked · 08:00 – 12:00 · J-2 Riverside · 13:00 – 15:00 · J-3 Mill"
+        rule.runOnIdle { row = row.copy(detail = both, clashBookingIds = listOf("B-9", "B-10"), decision = null) }
+        rule.onNodeWithTag("checkDays.row.r1.confirm").assertIsNotSelected()
+        rule.onNodeWithTag("checkDays.row.r1.detail").assertTextEquals(both)
+        rule.onNodeWithTag("checkDays.book").assertIsNotEnabled()
+        rule.onNodeWithTag("checkDays.row.r1.replace").performClick().assertIsSelected()
+        rule.onNodeWithTag("checkDays.book").assertIsEnabled()
+        assertEquals(
+            listOf("r1" to BookingConflictAnswer(BookingConflictDecision.CONFIRM, listOf("B-9")), "r1" to BookingConflictAnswer(BookingConflictDecision.REPLACE, listOf("B-9", "B-10"))),
+            given,
+        )
     }
 
     @Test fun replaceIsNamedAndOffOnlyWhenTheRulebookSaysSo() {

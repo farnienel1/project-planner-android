@@ -242,7 +242,6 @@ fun BookLabourScreen(
             CheckDaysUi(
                 heading = c.heading,
                 rows = c.rows.map { conflictRowUi(it) },
-                decisions = c.decisions,
                 canBook = c.canBook,
                 replaceEnabled = c.replaceEnabled,
                 replaceLabel = c.replaceLabel,

@@ -31,6 +31,7 @@ import us.projectplanner.android.data.offline.BookingReplay
 import us.projectplanner.android.data.offline.ReplayBookingAccess
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingRef
 import us.projectplanner.android.rulebook.BookingRefusalWords
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
@@ -194,8 +195,7 @@ data class BookingSaveNoticeContext(
 /**
  * Everything one booking save is planned from (`bookingSavePlan`'s input, without the new group id the saver makes).
  *
- * @property decisions the booker's choice per row, keyed by `requestId` (one of
- *   [us.projectplanner.android.rulebook.BookingConflictDecision]).
+ * @property decisions the booker's answer per row, keyed by `requestId`, with the bookings it was given for.
  * @property booker the booker as `parseUserDocument` reads them (`bookingBookedByText`; the notices' actor).
  * @property holidays leave rows (`parseHolidayDocument` / `labourHolidayInput`), [roster] the organisation's people.
  * @property day the working-hours state (`StandardDayInput` / `PayrollTimePolicyState`), or null.
@@ -208,7 +208,7 @@ data class BookingSaveNoticeContext(
 data class BookingSaveInput(
     val requests: List<BookingSaveRequest>,
     val existing: List<BookingSaveExisting> = emptyList(),
-    val decisions: Map<String, String> = emptyMap(),
+    val decisions: Map<String, BookingConflictAnswer> = emptyMap(),
     val booker: JsonObject,
     val holidays: List<JsonObject> = emptyList(),
     val roster: List<JsonObject> = emptyList(),
@@ -531,9 +531,9 @@ class BookingSaver(
      */
     private suspend fun planned(asked: BookingSaveInput, timeZone: String, newGroupId: String?): Planned? {
         val (input, done) = rest(asked) ?: return null
-        val plan = engine.bookingSavePlan(planInput(input, timeZone, newGroupId)) ?: return null
+        val plan = engine.bookingSavePlan(planInput(input, timeZone, newGroupId), input.decisions) ?: return null
         if (done.isEmpty()) return Planned(input, plan, done)
-        val everybody = engine.bookingSavePlan(planInput(asked.copy(existing = input.existing), timeZone, newGroupId)) ?: return null
+        val everybody = engine.bookingSavePlan(planInput(asked.copy(existing = input.existing), timeZone, newGroupId), asked.decisions) ?: return null
         val blocks = everybody.blocks.mapNotNull { block ->
             val days = block.dayKeys.filter { day -> done.none { it.personId == block.personKey && it.dayKey == day } }
             block.copy(dayKeys = days).takeIf { days.isNotEmpty() }
@@ -1161,7 +1161,6 @@ class BookingSaver(
     private fun planInput(input: BookingSaveInput, timeZone: String, newGroupId: String?): JsonObject = obj(
         "requests" to kotlinx.serialization.json.JsonArray(input.requests.map { it.planJson() }),
         "existing" to kotlinx.serialization.json.JsonArray(input.existing.map { it.planJson() }),
-        "decisions" to JsonObject(input.decisions.mapValues { JsonPrimitive(it.value) }),
         "booker" to input.booker,
         "holidays" to kotlinx.serialization.json.JsonArray(input.holidays),
         "roster" to kotlinx.serialization.json.JsonArray(input.roster),

@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 /**
  * The booking save plan wrappers (BookingSavePlanRules.kt) answer from the real packed rulebook (1.124.0). Every
  * `bookingSavePlan` entry of CrossPlatformContract.json's `ruleCalls` goes through the wrapper and reads back as the
- * contract's answer; the other answers were taken with node from the same pack. iOS twins: `bookingSavePlan` not yet
+ * contract's answer; the other answers were taken with node from the same pack (the 1.200.1 ones from web's lib/canonical source). iOS twins: `bookingSavePlan` not yet
  * (iOS hand-off v1.123.0); the others `CanonicalBusinessEngine`'s functions of the same names.
  */
 @RunWith(AndroidJUnit4::class)
@@ -32,9 +32,16 @@ class BookingSavePlanRulesTest {
         assertTrue("bookingSavePlan entries: ${entries.size}", entries.size >= 7)
         for (e in entries) {
             val name = e.getValue("name").jsonPrimitive.content
-            val plan = engine.bookingSavePlan(e.getValue("input").jsonObject)
+            val input = e.getValue("input").jsonObject
+            val expected = readBookingSavePlan(e.getValue("expected"))!!
+            // A choice the contract gives alone goes, as the app sends it, with the bookings of its row (a person who is stopped has none).
+            val decisions = (input["decisions"] as? JsonObject).orEmpty().mapValues { (id, given) ->
+                if (given is JsonObject) BookingConflictAnswer(given.getValue("value").jsonPrimitive.content, given.getValue("bookingIds").jsonArray.map { it.jsonPrimitive.content })
+                else BookingConflictAnswer(given.jsonPrimitive.content, expected.rows.firstOrNull { it.requestId == id }?.clashBookingIds.orEmpty())
+            }
+            val plan = engine.bookingSavePlan(input, decisions)
             assertNotNull(name, plan)
-            assertEquals(name, readBookingSavePlan(e.getValue("expected")), plan)
+            assertEquals(name, expected, plan)
         }
     }
 
@@ -42,15 +49,39 @@ class BookingSavePlanRulesTest {
         val input = obj(
             """{"requests":[{"requestId":"r1","personId":"U-1","dayKey":"2026-12-14","timeSlot":"CUSTOM_HOURS","workStartTime":"07:00","workEndTime":"16:00","locationId":"job-1"}],"existing":[{"id":"B-9","collection":"bookings","personId":"u-1","dayKey":"2026-12-14","timeSlot":"CUSTOM_HOURS","workStartTime":"08:00","workEndTime":"12:00","locationId":"job-2","mayDelete":true}],"booker":{"firstName":"Sam","surname":"Lee"}}""",
         )
-        val undecided = engine.bookingSavePlan(input)!!
+        val undecided = engine.bookingSavePlan(input, emptyMap())!!
         assertFalse(undecided.canBook)
         assertEquals(listOf("r1"), undecided.unresolvedRequestIds)
         assertEquals(listOf(BookingRef("bookings", "B-9")), undecided.rows.single().replaceRefs)
         assertEquals("Sam Lee", undecided.bookedBy)
 
-        val replaced = engine.bookingSavePlan(JsonObject(input + ("decisions" to obj("""{"r1":"replace"}"""))))!!
+        val replaced = engine.bookingSavePlan(input, mapOf("r1" to BookingConflictAnswer(BookingConflictDecision.REPLACE, listOf("B-9"))))!!
         assertTrue(replaced.canBook)
         assertEquals(listOf(PlannedBookingReplace("r1", listOf("B-9"), listOf(BookingRef("bookings", "B-9")))), replaced.replace)
+    }
+
+    /** §5, 1.200.1 (P964): by value, the bookings it was given for and the bookings there now. */
+    @Test fun anAnswerHoldsForTheBookingsItWasGivenFor() = runTest {
+        fun booking(id: String, start: String, end: String) =
+            """{"id":"$id","collection":"bookings","personId":"OP-1","dayKey":"2026-12-14","timeSlot":"CUSTOM_HOURS","workStartTime":"$start","workEndTime":"$end","locationId":"job-2","mayDelete":true}"""
+        val first = booking("B-9", "08:00", "12:00")
+        val both = "$first,${booking("B-10", "13:00", "15:00")}"
+        suspend fun plan(existing: String, value: String, vararg givenFor: String) = engine.bookingSavePlan(
+            obj("""{"requests":[{"requestId":"r1","personId":"OP-1","dayKey":"2026-12-14","timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"16:00","locationId":"job-1"}],"existing":[$existing],"timeZone":"Europe/London"}"""),
+            mapOf("r1" to BookingConflictAnswer(value, givenFor.toList())),
+        )!!
+        suspend fun decision(existing: String, value: String, vararg givenFor: String) =
+            plan(existing, value, *givenFor).let { plan -> plan.rows.single().let { it.decision to it.resolved } to plan.canBook }
+        val asked = (null to false) to false
+        assertEquals(("confirm" to true) to true, decision(first, "confirm", "B-9"))
+        assertEquals("one came in", asked, decision(both, "confirm", "B-9"))
+        assertEquals("one went again", ("confirm" to true) to true, decision(first, "confirm", "b-9", "B-10"))
+        assertEquals(("replace" to true) to true, decision(both, "replace", "B-9", "B-10"))
+        assertEquals("one came in", asked, decision(both, "replace", "B-9"))
+        assertEquals("Replace is for exactly those", asked, decision(first, "replace", "B-9", "B-10"))
+        assertEquals("the day is dropped whatever is there", ("drop" to true) to false, decision(both, "drop", "B-9"))
+        assertEquals(emptyList<PlannedBookingReplace>(), plan(both, "replace", "B-9").replace)
+        assertEquals(listOf("B-9", "B-10"), plan(both, "replace", "B-9", "B-10").replace.single().replacedIds)
     }
 
     @Test fun theSameBookingIsRecognisedWhateverTheTimeAndIdForm() = runTest {

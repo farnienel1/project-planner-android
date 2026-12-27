@@ -73,6 +73,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.UUID
 import us.projectplanner.android.R
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingLeaveConflict
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.BlockUi
@@ -132,7 +133,7 @@ data class ScheduleBookingActions(
     val onPersonHours: (String) -> Unit = {},
     val onAddPeople: () -> Unit = {},
     val onRemove: (String) -> Unit = {},
-    val onDecide: (String, String) -> Unit = { _, _ -> },
+    val onDecide: (String, BookingConflictAnswer) -> Unit = { _, _ -> },
     val onConfirm: () -> Unit = {},
 )
 
@@ -239,7 +240,6 @@ internal fun ScheduleAlertHost(alert: ScheduleAlert?, onDone: (Boolean) -> Unit)
 internal fun checkDaysOf(ready: ScheduleBookingUi.Ready, rows: List<WizardConflictRow>): CheckDaysUi = CheckDaysUi(
     heading = ready.heading,
     rows = rows.map { conflictRowUi(it) },
-    decisions = ready.decisions,
     canBook = ready.blocked == null,
     replaceEnabled = ready.replaceEnabled,
     replaceLabel = ready.replaceLabel,
@@ -265,6 +265,8 @@ internal fun conflictRowUi(row: WizardConflictRow): ConflictRowUi {
         detail = detail,
         pending = leave?.isPending == true,
         replaceOffered = row.replaceOffered,
+        decision = row.decision,
+        clashBookingIds = row.clashBookingIds,
     )
 }
 

@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -51,6 +50,7 @@ import us.projectplanner.android.data.lateReason
 import us.projectplanner.android.data.secondBookingPromptInput
 import us.projectplanner.android.rulebook.BookLabourDraft
 import us.projectplanner.android.rulebook.BookLabourQuickSlot
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
 import us.projectplanner.android.rulebook.MultiPersonBookingBlock
@@ -178,7 +178,6 @@ data class BookYourselfJobUi(val id: String, val title: String, val client: Stri
 /** "Check these days" for the party's rows (the plan's words), while it is open. */
 data class BookLabourCheckUi(
     val rows: List<WizardConflictRow>,
-    val decisions: Map<String, String>,
     val canBook: Boolean,
     val heading: String,
     val replaceLabel: String,
@@ -343,12 +342,15 @@ class BookLabourModel(
         val party: List<BookLabourCandidate>,
         val place: BookLabourPlace,
         val hours: ScheduleHoursChoice,
-        val decisions: Map<String, String> = emptyMap(),
-        val plan: BookingSavePlan? = null,
-        val existing: List<BookingSaveExisting> = emptyList(),
+        val decisions: Map<String, BookingConflictAnswer> = emptyMap(),
+        /** What the rulebook said of it last; null once a row is answered: asked again. */
+        val planned: PlannedOn? = null,
         /** This save's unpaid-break prompt already played `warningShown` ([WizardHoursSheet.warnedThisSave], [confirmBreak]). */
         val warned: Boolean = false,
     )
+
+    /** A plan and the bookings it was made on: the list asks again once they have changed. */
+    private class PlannedOn(val snapshot: BookLabourSnapshot, val existing: List<BookingSaveExisting>, val plan: BookingSavePlan)
 
     /** What a plan was asked about, and the bookings it was read from: read again before it is saved when they have changed since. */
     private class Planned(val snapshot: BookLabourSnapshot, val input: BookingSaveInput)
@@ -364,6 +366,9 @@ class BookLabourModel(
     /** The save waiting on "Another booking this day" (its input and plan). */
     @Volatile private var secondHeld: Pair<Planned, Pending>? = null
     private val alerts = ArrayDeque<BookLabourAlert>()
+
+    /** The booking last asked about, with its answers: they stay for the next press of the same one (RULEBOOK §37), until Cancel. */
+    @Volatile private var lastAsked: Pending? = null
 
     val ui: StateFlow<BookLabourUi> = _ui.asStateFlow()
     val check: StateFlow<BookLabourCheckUi?> = _check.asStateFlow()
@@ -407,8 +412,9 @@ class BookLabourModel(
             .mapLatest { (state, d, _) -> present(state, d) }
             .onEach { _ui.value = it }
             .launchIn(scope)
-        combine(pending, online) { p, on -> p to on }
-            .mapLatest { (p, on) -> p?.let { presentCheck(it, on) } }
+        // The bookings too: one that comes in while the list is open is on it at once, as on the other booking pages.
+        combine(pending, stored, online) { p, snap, on -> Triple(p, snap, on) }
+            .mapLatest { (p, snap, on) -> if (p == null || snap == null) null else presentCheck(p, snap, on) }
             .onEach { _check.value = it }
             .launchIn(scope)
     }
@@ -1055,10 +1061,12 @@ class BookLabourModel(
                 false -> return@launchSave stop(BookLabourAlert.StillLoading)
                 true -> Unit
             }
-            val input = inputOf(snap, party, place, hours, emptyMap()) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
+            // What was answered for this same booking before it was refused stays; an answer that no longer holds is asked again.
+            val answered = lastAsked?.takeIf { it.place == place && it.hours == hours }?.decisions.orEmpty()
+            val input = inputOf(snap, party, place, hours, answered) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
             val plan = saver.plan(input, session.timeZone) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
             if (plan.blocks.isNotEmpty()) return@launchSave stop(BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
-            val asked = Pending(party, place, hours, plan = plan, existing = input.existing, warned = warned)
+            val asked = Pending(party, place, hours, answered, PlannedOn(snap, input.existing, plan), warned)
             // Book yourself in on one day that already holds one of the viewer's manager schedule bookings: asked first
             // (iOS `runBookingFlow`; the rulebook's `secondBookingPrompt` decides, and says no when the plan already
             // shows the day as an orange row or an exact repeat). Before the leave rows, as iOS asks before its leave gate.
@@ -1100,7 +1108,7 @@ class BookLabourModel(
 
     /** What [party] is planned and saved from, told who this page has saved already. Null: no answer. */
     private suspend fun inputOf(
-        snap: BookLabourSnapshot, party: List<BookLabourCandidate>, place: BookLabourPlace, hours: ScheduleHoursChoice, decisions: Map<String, String>,
+        snap: BookLabourSnapshot, party: List<BookLabourCandidate>, place: BookLabourPlace, hours: ScheduleHoursChoice, decisions: Map<String, BookingConflictAnswer>,
     ): BookingSaveInput? = source.input(snap, session, party, place, hours, decisions, saver)?.copy(savedHere = draft.value.savedHere)
 
     /** The newest bookings, once they hold what the saves before have just kept ([kept]). */
@@ -1108,7 +1116,7 @@ class BookLabourModel(
 
     /** Rows to decide open "Check these days"; with none, it saves. */
     private suspend fun proceed(planned: Planned, asked: Pending) {
-        if (asked.plan?.unresolvedRequestIds?.isNotEmpty() == true) {
+        if (asked.planned?.plan?.unresolvedRequestIds?.isNotEmpty() == true) {
             draft.update { it.copy(saving = false) }
             if (!pageOpen()) return refusedAfterLeaving(LateReason.Booking)
             pending.value = asked
@@ -1136,19 +1144,24 @@ class BookLabourModel(
         _second.value = null
     }
 
-    private suspend fun presentCheck(p: Pending, on: Boolean): BookLabourCheckUi? {
-        val snap = snapshot ?: return null
-        val plan = p.plan ?: return null
-        val names = snap.candidates.associate { it.userId to it.name }
+    /** The list for [p] on the bookings [snap] holds. The one before it stays up while the rulebook is asked. */
+    private suspend fun presentCheck(p: Pending, snap: BookLabourSnapshot, on: Boolean): BookLabourCheckUi? {
+        val planned = p.planned?.takeIf { it.snapshot === snap } ?: run {
+            // Being downloaded again: the list waits, with Book off.
+            if (source.covered(snap) == false) return _check.value?.copy(canBook = false)
+            val input = inputOf(snap, partyOf(snap, p), p.place, p.hours, p.decisions)
+            input?.let { saver.plan(it, session.timeZone) }?.let { PlannedOn(snap, input.existing, it) }
+        } ?: return closeCheck(p, BookLabourAlert.RulesUnavailable)
+        val plan = planned.plan
+        // Somebody of several is booked that day by now: the list has no row for it, so it is said as Save says it.
+        if (plan.blocks.isNotEmpty()) return closeCheck(p, BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
+        // Whoever is booked by now has left the list of the unbooked, never this one.
+        val names = (snap.candidates + partyOf(snap, p)).associate { it.userId to it.name }
         // The working hours the orange row's times are read in (as Schedule booking passes them to `bookingClashRowText`).
         val policyState = ScheduleBookingModel.workingHours(snap.settings)
-        val rows = policyState?.let { planRows(engine, plan, names, p.existing, snap.jobs, it) } ?: run {
-            post(BookLabourAlert.RulesUnavailable)
-            return null
-        }
+        val rows = policyState?.let { planRows(engine, plan, names, planned.existing, snap.jobs, it) } ?: return closeCheck(p, BookLabourAlert.RulesUnavailable)
         return BookLabourCheckUi(
             rows = rows,
-            decisions = p.decisions,
             canBook = plan.canBook && plan.unresolvedRequestIds.isEmpty() && plan.blocks.isEmpty(),
             heading = engine.bookingConflictsHeading() ?: return null,
             replaceLabel = engine.bookingReplaceLabel() ?: return null,
@@ -1159,24 +1172,21 @@ class BookLabourModel(
         )
     }
 
-    /** ✓, ✕ or Replace on a row of "Check these days": the plan is asked again with the decision. */
-    fun decide(requestId: String, decision: String) {
-        val snap = snapshot ?: return
-        // Kept at once: the plan comes a moment later, and a tap on another row before it must add to this one.
-        val asked = pending.updateAndGet { p -> p?.copy(decisions = p.decisions + (requestId to decision)) } ?: return
-        scope.launch {
-            val party = partyOf(snap, asked)
-            val input = inputOf(snap, party, asked.place, asked.hours, asked.decisions)
-            val plan = input?.let { saver.plan(it, session.timeZone) }
-            // Cancelled or booked meanwhile, or another row answered: this plan is an old one, and never opens the list again.
-            if (pending.value?.decisions != asked.decisions) return@launch
-            if (plan == null) {
-                pending.value = null
-                return@launch post(BookLabourAlert.RulesUnavailable)
-            }
-            pending.update { now -> now?.takeIf { it.decisions == asked.decisions }?.copy(plan = plan, existing = input.existing) ?: now }
+    /** "Check these days" closes with [why]; its answers stay for the next press. Nothing when it is no longer the list asked about. */
+    private fun closeCheck(p: Pending, why: BookLabourAlert): BookLabourCheckUi? {
+        if (pending.compareAndSet(p, null)) {
+            lastAsked = p
+            post(why)
         }
+        return null
     }
+
+    /**
+     * ✓, ✕ or Replace on a row of "Check these days", with the bookings it showed. Kept at once, so a tap on another row adds to
+     * it; the plan is then asked again ([presentCheck]) and says what holds.
+     */
+    fun decide(requestId: String, answer: BookingConflictAnswer) =
+        pending.update { p -> p?.copy(decisions = p.decisions + (requestId to answer), planned = null) }
 
     /** "Book" on "Check these days": the people it lists, also when the page is on somebody else once an earlier save has ended. */
     fun bookChecked() {
@@ -1190,12 +1200,15 @@ class BookLabourModel(
     /** Cancel on "Check these days": nothing is saved; the slots stay. */
     fun cancelCheck() {
         pending.value = null
+        lastAsked = null
     }
 
     /** Saves [p]; [planned]: what its plan was asked about, saved as it is when the bookings are still those. */
     private suspend fun save(p: Pending, planned: Planned? = null) {
         val page = currentCoroutineContext()
+        lastAsked = p
         var saved: BookingSaveInput? = null
+        var savedOn: BookLabourSnapshot? = null
         // Opened again before its turn, so nothing was saved: no answer of the rulebook's was missing.
         var left = false
         // Once started, the per-day writes finish even if the page closes (Back) meanwhile: never half a save.
@@ -1213,6 +1226,7 @@ class BookLabourModel(
                     else -> inputOf(snap, partyOf(snap, p), p.place, p.hours, p.decisions)
                 }
                 saved = input
+                savedOn = snap
                 input
             }
         }
@@ -1234,7 +1248,7 @@ class BookLabourModel(
         draft.update { it.copy(saving = false, savedHere = report.savedHere ?: it.savedHere) }
         if (outcome is BookingSaveOutcome.NotReady) {
             // The plan changed under the booker: its rows show again (nothing written).
-            pending.value = p.copy(decisions = input.decisions, plan = outcome.plan, existing = input.existing)
+            pending.value = p.copy(planned = savedOn?.let { PlannedOn(it, input.existing, outcome.plan) })
             return
         }
         if (outcome.clearsSelection || report.savedHere != null) booked = true
