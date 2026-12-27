@@ -197,6 +197,7 @@ import us.projectplanner.android.data.BookingSaver
 import us.projectplanner.android.data.replaceFollowUps
 import us.projectplanner.android.data.FirestoreSubcontractorBookingReads
 import us.projectplanner.android.data.SubcontractorBookingSaver
+import us.projectplanner.android.data.LateBookingRefusals
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.ReplaceQuestions
 import us.projectplanner.android.data.offline.OutboxSync
@@ -632,6 +633,11 @@ object DataModule {
     fun provideLateRefusals(replayContext: ReplaySessionContext): LateRefusals =
         LateRefusals(signedInUid = { Firebase.auth.currentUser?.uid }, openOrganizationId = replayContext::openOrganizationId)
 
+    /** The same for a booking, which it names. */
+    @Provides @Singleton
+    fun provideLateBookingRefusals(engine: RulebookEngine, lateRefusals: LateRefusals): LateBookingRefusals =
+        LateBookingRefusals(engine, lateRefusals, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
     /**
      * A booking save (S4, wired by the Schedule booking wizard, S5; iOS `ScheduleOperativeView.proceedWithBooking`):
      * the "You've Been Booked" notices ([BookingLeaveNotices]), the question before a Replace on a signed
@@ -648,7 +654,7 @@ object DataModule {
         notices: BookingLeaveNotices,
         sheets: SignedTimesheetSheets,
         replayContext: ReplaySessionContext,
-        lateRefusals: LateRefusals,
+        lateBookings: LateBookingRefusals,
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
         replaceQuestions: ReplaceQuestions,
@@ -664,7 +670,7 @@ object DataModule {
         // For each booking a Replace deletes: "Booking cancelled" (RULEBOOK §13) and the overtime reopen notice (§25).
         replaceFollowUps = cancelled.replaceFollowUps().and(reopened.replaceFollowUps()),
         openOrganizationId = replayContext::openOrganizationId,
-        lateRefusal = lateRefusals::refused,
+        lateRefusal = lateBookings::refused,
         signedInUid = { Firebase.auth.currentUser?.uid },
         accessNow = { session -> replayContext.current(session.organizationId, session.uid)?.bookingAccess() },
     )
@@ -679,14 +685,14 @@ object DataModule {
         writer: FirestoreWriter,
         connectivity: Connectivity,
         gate: OfflineGate,
-        lateRefusals: LateRefusals,
+        lateBookings: LateBookingRefusals,
     ): SubcontractorBookingSaver = SubcontractorBookingSaver(
         engine = engine,
         writer = writer,
         online = connectivity.isOnline,
         reads = FirestoreSubcontractorBookingReads(engine, Firebase.firestore),
         gate = gate,
-        lateRefusal = lateRefusals::refused,
+        lateRefusal = lateBookings::refused,
         signedInUid = { Firebase.auth.currentUser?.uid },
     )
 
@@ -818,9 +824,11 @@ object DataModule {
         cancelled: BookingCancelledNotifier,
         reopened: OvertimeReopenNotifier,
         context: ReplaySessionContext,
+        lateBookings: LateBookingRefusals,
     ): BookingEditor = BookingEditor(
         engine, writer, store, connectivity.isOnline, cancelled = cancelled, reopened = reopened, signedInUid = { Firebase.auth.currentUser?.uid },
         loadedJobs = { session -> context.current(session.organizationId, session.uid)?.bookingAccess() },
+        lateRefusal = lateBookings::refused,
     )
 
     /**

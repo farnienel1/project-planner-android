@@ -675,7 +675,7 @@ class MyScheduleViewModel @Inject constructor(
                         val access = bookingEditor.accessNow(target.access, target.booking, booking, session.timeZone, week?.jobs.orEmpty(), week?.twinSmallWorks.orEmpty())
                         say(session, BookingEditRouting.editOutcome(
                             if (access == null) BookingEditResult.RulesUnavailable
-                            else bookingEditor.saveEdit(session, access, booking, request.next, request.rate, request.summary)
+                            else bookingEditor.saveEdit(session, access, booking, request.next, request.rate, request.summary, about = target.about)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             target,
                         ), target.about)

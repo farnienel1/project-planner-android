@@ -209,6 +209,11 @@ class BookingEditor(
      * has not, or another session is open. iOS: `BookingJobCollectionContext`, which `ProjectStore` keeps.
      */
     private val loadedJobs: suspend (Session) -> ReplayBookingAccess? = { null },
+    /**
+     * Told when an edit the server had not answered in time is refused afterwards, as [BookingSaver] tells of a new booking (iOS
+     * tells of every held write, `SDKPendingWrites.lateRefusalNotification`), with whose booking and which day.
+     */
+    private val lateRefusal: (session: Session, about: String) -> Unit = { _, _ -> },
 ) {
     private val json = Json { encodeDefaults = true }
 
@@ -295,6 +300,7 @@ class BookingEditor(
      * @param summary the booking after the change, for "Not synced" if a queued edit is refused.
      * @param leaveGroup the booking was opened from inside a group: the saved edit takes it out of the group in the same
      *   write (`bookingLeaveGroupWriteFields`, RULEBOOK §21). An edit that changes nothing writes nothing and leaves it in.
+     * @param about whose booking and which day ("Sam Lee, Wed 9 Dec"), for a refusal that comes after the wait ([lateRefusal]).
      */
     suspend fun saveEdit(
         session: Session,
@@ -304,6 +310,7 @@ class BookingEditor(
         rate: OvertimeRateChoice? = null,
         summary: SyncSummaryBooking? = null,
         leaveGroup: Boolean = false,
+        about: String = "",
     ): BookingEditResult {
         val zone = session.timeZone
         // Compared with the booking as this phone last saved it: against the synced copy, an edit back to the synced value
@@ -394,7 +401,7 @@ class BookingEditor(
             uid = session.uid,
             trigger = SyncWriteTrigger.USER_ACTION,
             withMetadata = true,
-            onSettledAfterTimeout = { error -> if (error == null) reopened.bookingChanged(change) },
+            onSettledAfterTimeout = { error -> if (error == null) reopened.bookingChanged(change) else lateRefusal(session, about) },
         )) {
             WriteResult.Saved -> {
                 reopened.bookingChanged(change)

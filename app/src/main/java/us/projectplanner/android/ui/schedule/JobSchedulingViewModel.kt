@@ -482,8 +482,8 @@ class JobSchedulingViewModel @Inject constructor(
     private val opening = AtomicBoolean(false)
     private val editorScopes = ConcurrentHashMap<BookingEditorController, CoroutineScope>()
 
-    private fun post(outcome: GridEditRouting.Outcome, words: BookingSaveOutcomeText? = null, late: LateReason? = null) {
-        _notice.value = GridEditRouting.Notice(noticeIds.incrementAndGet(), outcome, words, late)
+    private fun post(outcome: GridEditRouting.Outcome, words: BookingSaveOutcomeText? = null, late: LateReason? = null, about: String? = null) {
+        _notice.value = GridEditRouting.Notice(noticeIds.incrementAndGet(), outcome, words, late, about)
     }
 
     /**
@@ -751,7 +751,7 @@ class JobSchedulingViewModel @Inject constructor(
                 GridEditRouting.lateReason(outcome, null, target.about)?.let { late ->
                     if (!here()) lateRefusals.refusedFor(session, late)
                     // As a booking of their own: "Booking not deleted" and why. The plain message is the editor's, which the page does not show.
-                    else if (!editorOpen()) post(GridEditRouting.deleteOutcome(result, BookingCollection.LABOUR), null, late)
+                    else if (!editorOpen()) post(GridEditRouting.deleteOutcome(result, BookingCollection.LABOUR), null, late, target.about)
                 }
             }
         }.await()
@@ -786,7 +786,7 @@ class JobSchedulingViewModel @Inject constructor(
         val here = thisVisit()
         fun say(outcome: GridEditRouting.Outcome, words: BookingSaveOutcomeText? = null) {
             val late = GridEditRouting.lateReason(outcome, words, target.about)
-            if (here()) post(outcome, words, late) else late?.let { lateRefusals.refusedFor(session, it) }
+            if (here()) post(outcome, words, late, target.about) else late?.let { lateRefusals.refusedFor(session, it) }
         }
         // The week it was made on: the next visit starts with none.
         val people = shown?.state
@@ -807,11 +807,11 @@ class JobSchedulingViewModel @Inject constructor(
                         timeZone = session.timeZone,
                         rulesUnavailable = { say(GridEditRouting.Outcome.RulesUnavailable) },
                         mayAsk = here,
-                        notAsked = { lateRefusals.refusedFor(session) },
+                        notAsked = { lateRefusals.refusedFor(session, LateReason.BookingOf(target.about)) },
                     ) {
                         sends.launch {
                             val saved = GridEditRouting.saveOutcome(
-                                bookingEditor.saveEdit(session, target.access, request.booking ?: target.booking, request.next, request.rate, request.summary, target.leaveGroup)
+                                bookingEditor.saveEdit(session, target.access, request.booking ?: target.booking, request.next, request.rate, request.summary, target.leaveGroup, target.about)
                                     .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             )
                             say(saved, saveWords(saved))

@@ -67,6 +67,7 @@ import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.BookingHoursEditor
 import us.projectplanner.android.ui.booking.BookingLeaveGateHost
+import us.projectplanner.android.ui.booking.underBooking
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -479,13 +480,16 @@ internal fun GridNoticeHost(posted: GridEditRouting.Notice?, onShownId: (Long) -
         // (not allowed, unreadable, no rules) shows those under the rulebook's title.
         GridEditRouting.Outcome.Saved, GridEditRouting.Outcome.PendingSync -> posted?.words?.let { it.title to it.message }
         is GridEditRouting.Outcome.NotSaved -> posted?.words?.let { words ->
-            words.title to when (outcome.reason.kind) {
-                BookingEditRouting.MessageKind.NOT_SAVED, BookingEditRouting.MessageKind.TEXT -> words.message
-                else -> messageText(outcome.reason)
-            }
+            words.title to underBooking(
+                posted.about,
+                when (outcome.reason.kind) {
+                    BookingEditRouting.MessageKind.NOT_SAVED, BookingEditRouting.MessageKind.TEXT -> words.message
+                    else -> messageText(outcome.reason)
+                },
+            )
         }
         is GridEditRouting.Outcome.Deleted -> when (deleted) {
-            is BookingEditRouting.Outcome.NotDeleted -> stringResource(R.string.booking_not_deleted) to (deleted.text ?: stringResource(R.string.booking_not_deleted_fallback))
+            is BookingEditRouting.Outcome.NotDeleted -> stringResource(R.string.booking_not_deleted) to underBooking(posted?.about, deleted.text ?: stringResource(R.string.booking_not_deleted_fallback))
             is BookingEditRouting.Outcome.DeletedWithWarning -> stringResource(R.string.booking_deleted) to deleted.warning
             else -> null
         }

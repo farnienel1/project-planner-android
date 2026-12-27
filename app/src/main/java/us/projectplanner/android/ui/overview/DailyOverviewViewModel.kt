@@ -643,7 +643,7 @@ class DailyOverviewViewModel @Inject constructor(
                         val access = bookingEditor.accessNow(target.access, target.booking, booking, session.timeZone, day?.jobs.orEmpty(), day?.twinSmallWorks.orEmpty())
                         say(session, BookingEditRouting.editOutcome(
                             if (access == null) BookingEditResult.RulesUnavailable
-                            else bookingEditor.saveEdit(session, access.copy(movedToJob = request.movedTo), booking, request.next, request.rate, request.summary)
+                            else bookingEditor.saveEdit(session, access.copy(movedToJob = request.movedTo), booking, request.next, request.rate, request.summary, about = target.about)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             target,
                         ), target.about)
