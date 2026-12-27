@@ -693,8 +693,8 @@ class SiteAuditCreateContentTest {
         rule.onNodeWithText("Saving…").assertIsDisplayed()
         for (tag in listOf("siteAuditItems.add", "siteAuditItems.multiAdd")) rule.onNodeWithTag(tag).assertIsNotEnabled()
         rule.runOnIdle { r.ui = r.ui.copy(submitting = false, notice = SiteAuditNotice.NotSaved("No answer")) }
-        scroll("siteAuditItems", "siteAuditCreate.error")
-        rule.onNodeWithTag("siteAuditCreate.notice").assertTextEquals("This audit could not be saved. Check the connection and try again.")
+        // Under the items: in sight from the Save in the bar without scrolling.
+        rule.onNodeWithTag("siteAuditCreate.notice").assertIsDisplayed().assertTextEquals("This audit could not be saved. Check the connection and try again.")
         rule.onNodeWithTag("siteAuditCreate.error").assertTextEquals("Last error: No answer")
     }
 
@@ -767,7 +767,7 @@ class SiteAuditCreateContentTest {
     @Test fun changingASavedAuditUnderEachCondition() {
         val pages = listOf(
             Triple(changing, "siteAuditCreate", listOf("siteAuditCreate.author", "siteAuditCreate.visible")),
-            Triple(changing.copy(step = SiteAuditStep.Items, notice = SiteAuditNotice.NotSaved(null)), "siteAuditItems", listOf("siteAuditCreate.notice", "siteAuditItems.row.i1")),
+            Triple(changing.copy(step = SiteAuditStep.Items, notice = SiteAuditNotice.NotSaved(null)), "siteAuditItems", listOf("siteAuditItems.row.i1")),
             Triple(changing.copy(step = SiteAuditStep.Items, item = stored, itemReady = true), "siteAuditItem", listOf("siteAuditItem.photoUnread", "siteAuditItem.take")),
             Triple(
                 changing.copy(step = SiteAuditStep.Submitted, sent = true, dropped = "Somebody else took off an item you changed, so your change to it was not saved. The rest was saved."),
@@ -784,7 +784,12 @@ class SiteAuditCreateContentTest {
                     rule.onNodeWithTag(tag).assertIsDisplayed()
                     rule.assertTextsNotCut(tag)
                 }
-                if (shown.second == "siteAuditItems") rule.onNodeWithTag("siteAuditItems.save").assertIsDisplayed()
+                if (shown.second == "siteAuditItems") {
+                    rule.onNodeWithTag("siteAuditItems.save").assertIsDisplayed()
+                    // Under the items, so it is seen from the Save in the bar.
+                    rule.onNodeWithTag("siteAuditCreate.notice").assertIsDisplayed()
+                    rule.assertTextsNotCut("siteAuditCreate.notice")
+                }
             }
         }
     }

@@ -357,8 +357,14 @@ class BookingHoursEditorContentTest {
     @Test fun theRulebooksRefusalShowsItsText() {
         // `customHoursBookingFields`' refusal (`CUSTOM_HOURS_ORDER_MESSAGE`, 1.125.0).
         show(ready.copy(error = EditorMessage.Text("Choose an end time after the start time.")))
-        rule.onNodeWithTag("bookingEditor.error").performScrollTo().assertIsDisplayed()
+        // Beside Save, not at the end of the hours: seen without scrolling.
+        rule.onNodeWithTag("bookingEditor.error").assertIsDisplayed()
         rule.onNodeWithText("Choose an end time after the start time.").assertIsDisplayed()
+    }
+
+    @Test fun aFirmsBookingThatWasNotDeletedSaysWhy() {
+        show(ready.copy(error = EditorMessage.NotDeleted("No permission.")))
+        rule.onNodeWithText("No permission.").assertIsDisplayed()
     }
 
     @Test fun aRefusalsOwnTextIsShown() {

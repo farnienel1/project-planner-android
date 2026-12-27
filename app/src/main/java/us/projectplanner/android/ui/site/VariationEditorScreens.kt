@@ -87,6 +87,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.SaidStrip
 import us.projectplanner.android.ui.components.dashedEdge
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenByItsRow
@@ -199,13 +200,14 @@ private fun EditorPage(ui: VariationEditorUi, actions: VariationEditorActions, p
                 }
                 item { EvidenceCard(ui, actions, picker) }
                 ui.evidenceNotice?.let { item { Text(it, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("variations.evidence.keptNotice")) } }
-                ui.error?.let { item { ErrorLine(it) } }
                 if (!pinned) {
                     ui.toast?.let { item { Toast(it, actions::undo) } }
                     item { Footer(ui, actions::save) }
                 }
             }
         }
+        // iOS says it at the end of the form. Under it here: in sight from either Save, and from a row far up.
+        ui.error?.let { SaidStrip(if (pinned) Modifier else Modifier.navigationBarsPadding()) { ErrorLine(it) } }
         if (pinned) {
             ui.toast?.let { Toast(it, actions::undo) }
             Box(Modifier.fillMaxWidth().height(1.dp).background(PPInk.Line))

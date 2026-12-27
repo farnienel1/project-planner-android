@@ -162,7 +162,7 @@ class VariationEditorContentTest {
             VariationEditorError.FileNotRemoved(VariationEditorError.Words("No permission.")) to "Could not remove this file. No permission.",
         )) {
             error = why
-            reach("variationEditor.error").assertTextEquals(words)
+            rule.onNodeWithTag("variationEditor.error").assertIsDisplayed().assertTextEquals(words)
         }
     }
 
@@ -440,7 +440,7 @@ class VariationEditorContentTest {
         show(full.copy(error = VariationEditorError.Words("VO-002 is already used on this job. Pick another number."), toast = VariationToast.Removed("Cable")))
         rule.onNodeWithText("Cable removed").assertIsDisplayed()
         rule.onNodeWithTag("variationEditor.undo").performClick()
-        reach("variationEditor.error").assertIsDisplayed()
+        rule.onNodeWithTag("variationEditor.error").assertIsDisplayed()
         assertEquals(listOf("undo()"), calls)
     }
 

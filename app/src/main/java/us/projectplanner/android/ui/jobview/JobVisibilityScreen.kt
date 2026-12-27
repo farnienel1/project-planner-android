@@ -80,6 +80,7 @@ import us.projectplanner.android.ui.site.asPage
 import us.projectplanner.android.ui.site.jobLine
 import us.projectplanner.android.ui.theme.PPColor
 import javax.inject.Inject
+import us.projectplanner.android.ui.components.SaidUnderThePage
 
 /** Why a tick was not saved, worded by the screen. */
 sealed interface VisibilityError {
@@ -212,6 +213,29 @@ internal fun JobVisibilityContent(
     error: VisibilityError? = null,
     onToggle: (VisibilityPerson) -> Unit = {},
 ) {
+    val allowed = ((state as? PageState.Ready)?.value)?.let { it.found && it.allowed } == true
+    // iOS says it under the heading. Under the page here: the row just tapped can be far down the list.
+    val refused = error?.takeIf { allowed }?.let<VisibilityError, @Composable () -> Unit> {
+        {
+            val text = when (it) {
+                is VisibilityError.Message -> it.text
+                VisibilityError.RulesUnavailable -> stringResource(R.string.engine_failed)
+                is VisibilityError.Failed -> stringResource(R.string.job_view_save_failed, it.message.orEmpty())
+            }
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 20.dp).spokenWhenItAppears().testTag("projectVisibilitySettings.error"))
+        }
+    }
+    SaidUnderThePage(refused) { VisibilityPage(state, onBack, pending, offlineMessage, onToggle) }
+}
+
+@Composable
+private fun VisibilityPage(
+    state: PageState<JobVisibilityPage>,
+    onBack: () -> Unit,
+    pending: Set<String>,
+    offlineMessage: String?,
+    onToggle: (VisibilityPerson) -> Unit,
+) {
     var filter by rememberSaveable { mutableStateOf(VisibilityFilter.Active) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -252,14 +276,6 @@ internal fun JobVisibilityContent(
                     Text(stringResource(R.string.job_view_explanation), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 4.dp))
                     if (page.allowed && offlineMessage != null) {
                         Text(offlineMessage, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(top = 8.dp).testTag("projectVisibilitySettings.offline"))
-                    }
-                    if (page.allowed && error != null) {
-                        val text = when (error) {
-                            is VisibilityError.Message -> error.text
-                            VisibilityError.RulesUnavailable -> stringResource(R.string.engine_failed)
-                            is VisibilityError.Failed -> stringResource(R.string.job_view_save_failed, error.message.orEmpty())
-                        }
-                        Text(text, style = MaterialTheme.typography.bodyMedium, color = PPInk.RedText, modifier = Modifier.padding(top = 8.dp).spokenWhenItAppears().testTag("projectVisibilitySettings.error"))
                     }
                 }
             }

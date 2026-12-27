@@ -234,7 +234,7 @@ internal fun ChangePasswordContent(
     // iOS `.settingsUnsavedLeave(isDirty:)`: Back asks first while any field is typed in.
     UnsavedLeaveGuard(dirty = form.dirty, onLeave = onBack, stillUnsaved = stillUnsaved) { back ->
         WithSaveBar(
-            bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked) },
+            bar = { StickySaveBar(dirty = form.dirty, saving = form.saving, onSave = actions.onSave, tag = "changePassword.save", blockedMessage = blocked, said = problem?.let { text -> { SaveNoteLine(text, ok = false, tag = "changePassword.error", side = 0.dp) } }) },
         ) {
             // iOS `.navigationBarTitleDisplayMode(.inline)` on `.ppNavyNavigationBar()`.
             PPPage(plainBar = true, title = title, tag = "changePassword", onBack = back, inlineTitle = true) {
@@ -254,7 +254,6 @@ internal fun ChangePasswordContent(
                         SecureRow(stringResource(R.string.password_confirm), stringResource(R.string.password_confirm_hint), form.confirm, !form.saving, "changePassword.confirm", actions.onConfirm)
                     }
                 }
-                problem?.let { text -> item { SaveNoteLine(text, ok = false, tag = "changePassword.error") } }
                 if (form.changed) {
                     item { SaveNoteLine(stringResource(R.string.password_changed), ok = true, tag = "changePassword.changed") }
                 }

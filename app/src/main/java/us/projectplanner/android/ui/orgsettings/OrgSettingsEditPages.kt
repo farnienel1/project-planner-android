@@ -75,6 +75,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.R
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.unit.Dp
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.ExcludablePerson
 import us.projectplanner.android.data.OrgChoice
@@ -258,6 +259,10 @@ internal fun OrgSettingsEditContent(
         PageUnderSheet(covered = choosing) {
             // iOS Currency: "Save currency" stands at the end of the page, with no bar under it.
             val saveInPage = section == OrgSection.Currency
+            // iOS says nothing after these pages' Save: it turns grey (known issue #942).
+            val note = edit.notes[page]?.takeUnless { it == OrgNote.Saved && section in SilentSaves }
+            // iOS says every answer at the end of the page. Here one that did not go through stands over a Save that stays in sight.
+            val overSave = !saveInPage && note != null && note != OrgNote.Saved
             val saveBar: @Composable () -> Unit = {
                     // Waiting for the server (known issue #128): no "Saving…" spinner; Save stays off until the server answers.
                     val waiting = edit.notes[page] is OrgNote.WaitingForServer
@@ -278,6 +283,7 @@ internal fun OrgSettingsEditContent(
                         inPage = saveInPage,
                         // iOS: Working hours and Currency have a Save of their own, without the bar's sentence.
                         tellsWhatSaveDoes = !waiting && section != OrgSection.Hours && section != OrgSection.Currency,
+                        said = if (overSave) ({ NoteLine(note, page, "$tag.note", edit.logoWords, side = 0.dp) }) else null,
                     )
             }
             WithSaveBar(bar = { if (!saveInPage) saveBar() }) {
@@ -308,8 +314,7 @@ internal fun OrgSettingsEditContent(
                         OrgSection.Warnings -> warningsPage(settings, edit, base, actions, tag, people, onOpenList = { picking = true }, onSetUpRuns = { onOpenSection(OrgSection.PayRuns) })
                         OrgSection.Leave -> leavePage(edit, base, actions, tag)
                     }
-                    // iOS says nothing after these pages' Save: it turns grey (known issue #942).
-                    edit.notes[page]?.takeUnless { it == OrgNote.Saved && section in SilentSaves }?.let { note -> item { NoteLine(note, page, "$tag.note", edit.logoWords) } }
+                    if (note != null && !overSave) item { NoteLine(note, page, "$tag.note", edit.logoWords) }
                     if (saveInPage) item { saveBar() }
                 }
                 AbbreviationLimit(edit.abbreviationLimits)
@@ -386,7 +391,7 @@ internal fun OrgSection.titleRes(): Int = when (this) {
 private val SilentSaves = setOf(OrgSection.PayRuns, OrgSection.CutOff, OrgSection.Leave, OrgSection.Schedule)
 
 @Composable
-private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String, logoWords: CompanyLogoCopy?) {
+private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String, logoWords: CompanyLogoCopy?, side: Dp = 20.dp) {
     when (note) {
         OrgNote.Saved -> SaveNoteLine(
             stringResource(
@@ -398,16 +403,16 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String, logoWord
             ),
             ok = true, tag = tag,
         )
-        OrgNote.NotAllowed -> SaveNoteLine(stringResource(R.string.org_edit_not_allowed), ok = false, tag = tag)
-        OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag)
+        OrgNote.NotAllowed -> SaveNoteLine(stringResource(R.string.org_edit_not_allowed), ok = false, tag = tag, side = side)
+        OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag, side = side)
         // Schedule options: iOS "Not saved" alert's sentence, with the reason after it.
-        is OrgNote.Failed -> SaveNoteLine(if (page == OrgSettingsSave.Schedule) stringResource(R.string.org_schedule_not_saved, note.message) else note.message, ok = false, tag = tag)
+        is OrgNote.Failed -> SaveNoteLine(if (page == OrgSettingsSave.Schedule) stringResource(R.string.org_schedule_not_saved, note.message) else note.message, ok = false, tag = tag, side = side)
         // The logo's upload or link failed; Storage may give no words (iOS shows `error.localizedDescription`).
         is OrgNote.LogoFailed -> {
             val fallback = logoWords?.saveFailed ?: stringResource(R.string.engine_failed)
-            SaveNoteLine(note.message.ifBlank { fallback }, ok = false, tag = tag)
+            SaveNoteLine(note.message.ifBlank { fallback }, ok = false, tag = tag, side = side)
         }
-        is OrgNote.WaitingForServer -> ServerWaitNote(if (note.red) ServerWaitState.NOT_CONFIRMED else ServerWaitState.WAITING, tag, Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        is OrgNote.WaitingForServer -> ServerWaitNote(if (note.red) ServerWaitState.NOT_CONFIRMED else ServerWaitState.WAITING, tag, Modifier.padding(horizontal = side, vertical = 4.dp))
     }
 }
 

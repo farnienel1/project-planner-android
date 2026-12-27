@@ -253,7 +253,8 @@ private fun SaveBar(ui: EditUserUi, actions: EditUserActions, tag: String, atMos
     Column(Modifier.fillMaxWidth().background(PPInk.Card).navigationBarsPadding().imePadding().testTag("$tag.saveBar")) {
         RowDivider(start = 0.dp)
         Column(Modifier.fillMaxWidth().heightIn(max = atMost).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ui.blockingMessage?.let {
+            // Saved but for their own roster row is said here too: at the end of the page it is out of sight from Save.
+            (ui.blockingMessage ?: ui.rowNotice)?.let {
                 Text(
                     it, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText,
                     modifier = Modifier.weight(1f, fill = false).fillMaxWidth().scrollBar(reasonScroll, PPInk.Ink3).verticalScroll(reasonScroll).testTag("$tag.saveBlockingMessage"),

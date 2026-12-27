@@ -51,6 +51,7 @@ import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.SaidUnderThePage
 import us.projectplanner.android.ui.components.spokenAsChosen
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenField
@@ -227,6 +228,23 @@ internal fun CatalogueEditorContent(
     onMeasure: (String) -> Unit,
     onRetryUnits: () -> Unit,
 ) {
+    // iOS says it over Size. Under the page here: in sight from the Save in the bar.
+    val refused = ui.contentError?.let<String, @Composable () -> Unit> { error ->
+        { Text(error, fontSize = 13.sp, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).spokenWhenItAppears().testTag("catalogueEditor.contentError")) }
+    }
+    SaidUnderThePage(refused) { CatalogueEditorPage(ui, onCancel, onSave, onChange, onUnit, onMeasure, onRetryUnits) }
+}
+
+@Composable
+private fun CatalogueEditorPage(
+    ui: CatalogueEditorUi,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    onChange: (CatalogueItemInput) -> Unit,
+    onUnit: (String) -> Unit,
+    onMeasure: (String) -> Unit,
+    onRetryUnits: () -> Unit,
+) {
     val input = ui.input
     PPPage(
         plainBar = true,
@@ -301,9 +319,6 @@ internal fun CatalogueEditorContent(
             }
         }
         ui.serverWait?.let { item { ServerWaitNote(it, "catalogueEditor", Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
-        ui.contentError?.let { error ->
-            item { Text(error, fontSize = 13.sp, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).spokenWhenItAppears().testTag("catalogueEditor.contentError")) }
-        }
         item {
             Column(Modifier.padding(top = 10.dp)) {
                 PPCard {

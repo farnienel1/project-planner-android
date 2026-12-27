@@ -101,6 +101,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.showUnderEachCondition
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.assertIsFocused
@@ -960,8 +961,7 @@ class OrgSettingsContentTest {
         rule.showUnderEachCondition(content = {
             OrgSettingsEditContent(OrgSection.Schedule, settings.copy(edit = leaveBase), edit, OrgEditActions(), onBack = {})
         }) { _ ->
-            rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasTestTag("orgSettings.schedule.note"))
-            rule.onNodeWithTag("orgSettings.schedule.note").assertTextEquals("Schedule options were not saved. No signal").assertTextNotCut()
+            rule.onNodeWithTag("orgSettings.schedule.note").assertIsDisplayed().assertTextEquals("Schedule options were not saved. No signal").assertTextNotCut()
             rule.onNodeWithTag("orgSettings.schedule.save.sentence").assertTextNotCut()
             rule.onNodeWithTag("orgSettings.schedule.page").performScrollToNode(hasText("Yard"))
         }
@@ -983,7 +983,8 @@ class OrgSettingsContentTest {
             rule.onNodeWithTag("orgSettings.${page.id}.note").assertDoesNotExist()
             note = OrgNote.NotAllowed
             rule.waitForIdle()
-            rule.onNodeWithTag("orgSettings.${page.id}.page").performScrollToNode(hasTestTag("orgSettings.${page.id}.note"))
+            // Over Save, so also from the top of the page.
+            repeat(4) { rule.onNodeWithTag("orgSettings.${page.id}.page").performTouchInput { swipeDown() } }
             rule.onNodeWithTag("orgSettings.${page.id}.note").assertIsDisplayed()
         }
     }
@@ -1102,7 +1103,7 @@ class OrgSettingsContentTest {
         rule.showUnderEachCondition(content = {
             OrgSettingsEditContent(OrgSection.Leave, settings.copy(edit = leaveBase), edit, OrgEditActions(), onBack = {})
         }) {
-            rule.onNodeWithTag("orgSettings.leave.page").performScrollToNode(hasText(refused))
+            // Over Save, which stays: in sight beside the box it is about.
             rule.onNodeWithText(refused).assertIsDisplayed().assertTextNotCut()
             scrollLeave("orgSettings.leave.days")
             rule.onNodeWithTag("orgSettings.leave.days").assertTextContains("400")

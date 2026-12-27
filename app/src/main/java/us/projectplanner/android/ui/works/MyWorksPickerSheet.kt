@@ -158,6 +158,15 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
         // iOS `.searchable(placement: .navigationBarDrawer(displayMode: .always))`: the search field stays under the bar,
         // and the explanation, the chips and the rows scroll together in one list (iOS `List`).
         PickerSearch(projects, sheet.search, actions.onSearch)
+        // Over the list, not in it as on the iPhone: Save stays in sight, so why it did not go through does too.
+        sheet.error?.let { error ->
+            Text(
+                pickerErrorText(error),
+                style = MaterialTheme.typography.bodySmall,
+                color = PPInk.RedText,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("myWorksPicker.error"),
+            )
+        }
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("myWorksPicker.list")) {
             item(key = "intro") {
                 Text(
@@ -181,16 +190,6 @@ internal fun MyWorksPickerContent(kind: WorksKind, sheet: PickerSheet, title: St
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("myWorksPicker.prefillNote"),
-                    )
-                }
-            }
-            sheet.error?.let { error ->
-                item(key = "error") {
-                    Text(
-                        pickerErrorText(error),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PPInk.RedText,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag("myWorksPicker.error"),
                     )
                 }
             }

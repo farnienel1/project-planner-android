@@ -354,6 +354,16 @@ class OvertimeLinesContentTest {
         rule.onNodeWithTag("overtime.lines.total").assertDoesNotExist()
     }
 
+    /** ✓, ✕ and Return stand on every card: what came of one is said under the page, not at its end. */
+    @Test fun aManagersRefusedDecisionStaysInSight() {
+        val lines = List(12) { lineView.copy(item = item.copy(line = JsonObject(line + ("bookingId" to JsonPrimitive("b$it"))))) }
+        show(mine(page = minePage(lines = lines.map { it.item }).copy(mine = false), message = OvertimeMessage.Kind.NotAllowed).let { it.copy(view = it.view!!.copy(lines = lines)) })
+        for (tag in listOf("overtime.line.b0", "overtime.line.b6")) {
+            scrollTo(tag)
+            rule.onNodeWithTag("overtime.message").assertIsDisplayed().assertTextEquals("That change is not allowed on this booking.")
+        }
+    }
+
     @Test fun aSentMessageShowsUnderTheButtons() {
         show(mine(message = OvertimeMessage.Kind.Sent))
         scrollTo("overtime.message")

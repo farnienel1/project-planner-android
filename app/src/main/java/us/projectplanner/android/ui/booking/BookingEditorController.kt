@@ -138,6 +138,9 @@ sealed interface BookingEditRequest {
 sealed interface EditorMessage {
     data object RulesUnavailable : EditorMessage
     data class Text(val text: String) : EditorMessage
+
+    /** A firm's booking the app or the server would not delete: [why], where it says so. */
+    data class NotDeleted(val why: String?) : EditorMessage
 }
 
 /**
@@ -821,8 +824,12 @@ class BookingEditorController(
                 BookingEditResult.Queued, BookingEditResult.NothingToSave -> finish(null)
                 // No rulebook answer: "Couldn't load the rules — try again" in the editor (AGENTS.md rule 3).
                 BookingEditResult.RulesUnavailable -> inputs.update { it.copy(error = EditorMessage.RulesUnavailable) }
-                // Refused: the editor stays open; the refusal sound has played (iOS `Feedback.play(.actionRefused)`).
-                else -> Unit
+                // Nobody to tell: another account is signed in now.
+                BookingEditResult.AccountChanged -> Unit
+                // Refused: the editor stays open and says why. The iPhone only plays the refusal sound (`Feedback.play(.actionRefused)`).
+                else -> inputs.update {
+                    it.copy(error = EditorMessage.NotDeleted((BookingEditRouting.deleteOutcome(result, labour = true) as? BookingEditRouting.Outcome.NotDeleted)?.text))
+                }
             }
         }
     }
