@@ -396,9 +396,9 @@ class AccountData(
         )
     }
 
-    /** `operativeRowsForPerson`: [user]'s rows by the company's people and its email claims ([claims], null while they are not read). Null: no answer. */
+    /** `operativeRowsForPerson`: [user]'s rows by the company's people and its email claims ([claims]). None while those are not read: the booking ids' rows are shown as before. Null: no answer. */
     private suspend fun ownRowIds(user: JsonObject, roster: Live, operatives: List<JsonObject>, claims: Map<String, String>?): Set<String>? {
-        if (operatives.isEmpty() || roster !is Live.Rows) return emptySet()
+        if (claims == null || operatives.isEmpty() || roster !is Live.Rows) return emptySet()
         val input = StaffRecordInput.of(engine, roster.items, operatives) ?: return null
         return engine.operativeRowsForPerson(StaffRecordInput.person(user), input.operatives, input.roster, claims)?.mapNotNull { it.text("id") }?.toSet()
     }
