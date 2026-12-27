@@ -94,6 +94,9 @@ class QualificationsEditorTest {
     private var mayChangePay = true
     private val payAsked = mutableListOf<JsonArray>()
 
+    /** The viewer is a manager with Operatives whose own company is another one. */
+    private var visiting = false
+
     private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedUploadStalled + mapOf<String, (JsonArray) -> JsonElement>(
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
@@ -202,6 +205,10 @@ class QualificationsEditorTest {
         "canManageOperatives" to { a -> JsonPrimitive("operatives" in a[0].jsonObject) },
         "ownCompanyIsAnother" to { a -> a[0].jsonObject.let { JsonPrimitive((it["homeOrganizationId"].string() ?: "org1") != it["organizationId"].string()) } },
         "canChangePersonPay" to { a -> payAsked += a; JsonPrimitive(mayChangePay) },
+        "visitingOperativesManagerAccess" to { a ->
+            assertEquals("asked of the viewer alone", JsonNull, a[1])
+            json("""{"visiting":$visiting,"editsName":false,"editsQualifications":false}""")
+        },
         "qualificationRowCreateDocument" to { a ->
             val asked = a[0].jsonObject
             assertEquals(listOf("org1", "GBP", "1000"), listOf("organizationId", "currencyCode", "nowMs").map { asked[it].string() })
@@ -557,6 +564,16 @@ class QualificationsEditorTest {
         }
     }
 
+    /** 1.201.1 (P968): so does a manager with Operatives whose own company is another one, whatever `canChangePersonPay` says of them. */
+    @Test
+    fun payIsLeftOffTheRowByAManagerOfAnotherCompany() = runTest {
+        visiting = true
+        val r = rig(document = null)
+        assertEquals(QualificationOutcome.Saved, r.editor.save(session, "op1", firstAid, newRowFor = pat))
+        val made = r.sink.committed.single().single().second!!
+        assertEquals("Pat" to false, made["firstName"] to ("dayRate" in made))
+    }
+
     @Test
     fun thePayQuestionIsAboutThisViewerAndThisPerson() = runTest {
         val ann = json("""{"id":"u1","email":"ann@example.test","firstName":"Ann","role":"manager"}""")
@@ -598,7 +615,7 @@ class QualificationsEditorTest {
         val other = rig(document = null)
         assertTrue(other.editor.save(session, "op1", firstAid, newRowFor = JsonObject(pat + ("id" to JsonPrimitive("op2")))) is QualificationOutcome.Failed)
         val silent = listOf(
-            "qualificationRowCreateDocument", "securitySwitchOn", "resolveOrganizationCurrency", "permissionLevelOf", "canManageOperatives", "ownCompanyIsAnother", "canChangePersonPay",
+            "qualificationRowCreateDocument", "securitySwitchOn", "resolveOrganizationCurrency", "permissionLevelOf", "canManageOperatives", "ownCompanyIsAnother", "canChangePersonPay", "visitingOperativesManagerAccess",
         ).map { rig(without = it, document = null) }
         for (r in silent) assertEquals(QualificationOutcome.RulesUnavailable, r.editor.save(session, "op1", firstAid, newRowFor = pat))
         assertTrue((silent + nothing + other).all { it.sink.docs.isEmpty() && it.sink.committed.flatten().isEmpty() })

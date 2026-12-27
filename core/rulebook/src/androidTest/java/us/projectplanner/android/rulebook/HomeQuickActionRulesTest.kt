@@ -210,4 +210,21 @@ class HomeQuickActionRulesTest {
         assertEquals("", engine.homeUpNextBookerName("ghost", users))
         assertEquals("", engine.homeUpNextBookerName(null, users))
     }
+
+    /** 1.201.1 (P968): every sample of the contract with a viewer and a company, through the wrapper. */
+    @Test fun whatAVisitingOperativesManagerMayChangeIsTheRulebooks() = runTest {
+        val samples = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray.map { it.jsonObject }
+            .filter { it["function"] == JsonPrimitive("visitingOperativesManagerAccess") && it.getValue("args").jsonArray.let { args -> args[0] is JsonObject && args[2] is JsonObject } }
+        assertTrue("got ${samples.size}", samples.size >= 20)
+        for (sample in samples) {
+            val (viewer, person, options) = sample.getValue("args").jsonArray
+            fun option(name: String) = options.jsonObject[name]?.jsonPrimitive?.contentOrNull
+            val expected = sample.getValue("expected").jsonObject
+            fun says(name: String) = expected.getValue(name) == JsonPrimitive(true)
+            assertEquals(
+                sample.getValue("name").toString(), VisitingManagerAccess(says("visiting"), says("editsName"), says("editsQualifications")),
+                engine.visitingOperativesManagerAccess(viewer.jsonObject, person as? JsonObject, option("organizationId").orEmpty(), option("creatorUserId")),
+            )
+        }
+    }
 }

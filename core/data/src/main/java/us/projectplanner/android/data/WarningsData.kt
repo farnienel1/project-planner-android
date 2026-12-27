@@ -679,9 +679,9 @@ class WarningsData(
         )
     }
 
-    /** Everyone on the roster as stored, those whose own company is another one too, for [WarningLinkRules]. */
+    /** Everyone on the roster as stored, those whose own company is another one too and saying whose account names none, for [WarningLinkRules]. */
     val storedUsers: Flow<List<StoredDocument>> =
-        sources.org.storedRoster.map { it.rows.documents }.distinctUntilChanged()
+        sources.org.storedRoster.map { roster -> roster.rows.documents.map { StoredDocument(it.id, namingNoCompany(it.data, none = it.id in roster.namingNoCompany)) } }.distinctUntilChanged()
 
     /** Where the unbooked-labour or annual-leave family stands for one scan. */
     private sealed interface RowFamily {

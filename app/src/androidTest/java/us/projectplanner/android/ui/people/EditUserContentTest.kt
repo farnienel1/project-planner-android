@@ -77,6 +77,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.AllowanceToggle
+import us.projectplanner.android.data.NameEdit
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.OwnEmailAsking
 import us.projectplanner.android.data.OwnEmailRequest
@@ -118,6 +119,7 @@ import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import kotlin.math.abs
 import us.projectplanner.android.rulebook.SuperAdminQuestion
+import us.projectplanner.android.rulebook.VisitingManagerAccess
 
 /**
  * Edit user, the line managers picker and Change user type (parity A56, A60) for fixed states: what shows, what is
@@ -592,6 +594,37 @@ class EditUserContentTest {
         rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canChangeLineManager = false))), NoEditUserActions, onCancel = {}) }
         rule.onNodeWithTag("editUser.lineManagers").assertIsNotEnabled()
         rule.onNodeWithTag("editUser.lineManagerLocked").assertUsable()
+    }
+
+    /**
+     * A manager with Operatives whose own company is another one (1.201.1, P968): the name used here, the qualifications and Save. None of the
+     * rest is on the page, though the state has it, and a pay that could not be read holds nothing back.
+     */
+    @Test fun aManagerOfAnotherCompanyChangesTheNameUsedHereAndTheQualifications() {
+        val calls = mutableListOf<String>()
+        val actions = object : EditUserActions by NoEditUserActions {
+            override fun setFirstName(text: String) { calls += "first $text" }
+            override fun save() { calls += "save" }
+        }
+        val here = loaded(canEdit = false, viewerIsAdmin = false).copy(organizationName = "Example Build", visitor = VisitingManagerAccess(visiting = true, editsName = true, editsQualifications = true))
+            .let { it.copy(summary = it.summary.copy(pay = ProfilePay.NotLoaded)) }
+        val page = ui(here, hasChanges = true).copy(name = NameEdit("Olly", "Operative"))
+        val shown = listOf("name", "firstName", "surname", "nameNote", "qualifications")
+        fun to(tag: String) = rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.$tag")).let { rule.onNodeWithTag("editUser.$tag") }
+        rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(page), actions, onCancel = {}, onQualifications = { calls += "qualifications" }) }) { _ ->
+            for (tag in shown) to(tag).assertUsable()
+            rule.onNodeWithTag("editUser.saveFooter").assertUsable()
+        }
+        to("nameNote").assertTextEquals("The name Example Build uses for them. Their other companies keep their own.")
+        // The last row is in sight, and nothing under it.
+        to("qualifications").performClick()
+        for (tag in listOf(
+            "detail.email", "detail.mobile", "detail.lastActive", "detail.employment", "payNotLoaded", "lineManagers", "dayRate", "trade", "annualLeaveAllowance", "vatNumber", "active",
+            "noPermission", "changeType", "activeAction", "delete", "camera",
+        )) rule.onNodeWithTag("editUser.$tag").assertDoesNotExist()
+        to("firstName").performTextReplacement("Oliver")
+        rule.onNodeWithTag("editUser.saveFooter").performClick()
+        assertEquals(listOf("qualifications", "first Oliver", "save"), calls)
     }
 
     @Test fun viewOnlyHasNoSaveAndSaysSo() {

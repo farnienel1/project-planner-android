@@ -35,6 +35,7 @@ import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.MemberDetailsShown
+import us.projectplanner.android.data.NameEdit
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
@@ -53,6 +54,7 @@ import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
+import us.projectplanner.android.rulebook.VisitingManagerAccess
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.nav.OpenPages
 import us.projectplanner.android.ui.nav.Page
@@ -1464,5 +1466,69 @@ class EditUserControllerTest {
         runCurrent()
         assertEquals(mapOf("materials" to false), run.ui.typeSheet!!.toggles)
         assertEquals(2, run.rules.typeKinds.size)
+    }
+
+    // MARK: - A manager with Operatives whose own company is another one (1.201.1, P968)
+
+    private fun here(pay: ProfilePay = ProfilePay.Hidden, name: Boolean = true, qualifications: Boolean = true) =
+        ready(sections = EditUserSections.NONE).let { it.copy(summary = it.summary.copy(pay = pay), visitor = VisitingManagerAccess(visiting = true, editsName = name, editsQualifications = qualifications)) }
+
+    /** The name used here, typed and saved alone; no line manager, pay or invitation of theirs holds it back. */
+    @Test
+    fun theirPageSavesTheNameUsedHereAndNothingElse() = runTest {
+        val run = start(here(pay = ProfilePay.Loading), rules = FakeRules(required = Answered("Choose a line manager.")))
+        assertEquals(NameEdit("Olly", "Operative"), run.ui.name)
+        assertEquals(listOf<Any?>(null, null, null, null, null), listOf(run.ui.mobile, run.ui.email, run.ui.pay, run.ui.entitlement, run.ui.blockingMessage))
+        assertEquals(listOf(true, true, false, false), listOf(run.ui.offersSave, run.ui.takesChanges, run.ui.canSave, run.ui.showsDelete))
+        run.controller.setFirstName("Oliver")
+        // Whatever else a draft may hold is not this page's to send.
+        run.controller.setToggle("siteAudit", true)
+        run.controller.setActive(false)
+        run.controller.setMobile("07700 900001")
+        run.controller.setTradePreset("Plumber")
+        runCurrent()
+        assertTrue(run.ui.canSave)
+        run.controller.save()
+        runCurrent()
+        assertEquals(UserEdit(here(pay = ProfilePay.Loading), name = NameEdit("Oliver", "Operative")), run.editing.saves.single())
+        assertTrue("the page closes as after every save", run.controller.closed.value)
+    }
+
+    @Test
+    fun theirNameIsNotSavedOfflineAndARefusalIsSaid() = runTest {
+        val run = start(here(), editing = FakeEditing(UserEditSave.Refused("NOT YOURS")))
+        run.controller.setSurname("Operator")
+        run.editing.connection.value = false
+        runCurrent()
+        assertFalse(run.ui.canSave)
+        run.controller.save()
+        runCurrent()
+        assertTrue(run.editing.saves.isEmpty())
+        run.editing.connection.value = true
+        runCurrent()
+        run.controller.save()
+        runCurrent()
+        assertEquals("NOT YOURS", run.ui.blockingMessage)
+        assertFalse(run.controller.closed.value)
+        assertTrue("it can be sent again", run.ui.canSave)
+    }
+
+    /** "Edit profile" on the person's page, and nothing where the rule opens neither part: view only, as before. */
+    @Test
+    fun editProfileOpensForThemOnlyWhereTheRuleSaysSo() = runTest {
+        suspend fun offered(state: EditUserState) = editGate(MutableStateFlow(state)).first()
+        assertEquals(true, offered(here()))
+        assertEquals(true, offered(here(name = false)))
+        assertEquals(false, offered(here(name = false, qualifications = false)))
+        assertEquals(false, offered(ready(sections = EditUserSections.NONE)))
+        assertEquals(true, offered(ready()))
+        assertNull("not known is not offered", offered(EditUserState.RulesUnavailable))
+        val shut = start(here(name = false, qualifications = false))
+        shut.controller.setFirstName("Oliver")
+        runCurrent()
+        assertEquals(listOf(false, false, false), listOf(shut.ui.offersSave, shut.ui.hasChanges, shut.ui.canSave))
+        assertNull(shut.ui.name)
+        val qualificationsOnly = start(here(name = false))
+        assertEquals(null to false, qualificationsOnly.ui.name to qualificationsOnly.ui.offersSave)
     }
 }

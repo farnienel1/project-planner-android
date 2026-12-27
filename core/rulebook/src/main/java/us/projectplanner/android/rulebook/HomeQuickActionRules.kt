@@ -90,6 +90,33 @@ suspend fun RulebookEngine.homeQuickActionEligible(id: String, user: JsonObject?
 suspend fun RulebookEngine.operativesManagerWritesAccepted(user: JsonObject, organizationId: String): Boolean? =
     call("operativesManagerWritesAccepted", qaArgs(user, JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId))))).valueOrNull().qaBool()
 
+/**
+ * `visitingOperativesManagerAccess`'s answer (1.201.1, P968). [visiting]: the viewer is a manager with Operatives whose own
+ * company is another one. [editsName] and [editsQualifications]: the two things of the person they may change here.
+ */
+data class VisitingManagerAccess(val visiting: Boolean, val editsName: Boolean, val editsQualifications: Boolean) {
+    companion object {
+        val NONE = VisitingManagerAccess(visiting = false, editsName = false, editsQualifications = false)
+    }
+}
+
+/**
+ * `visitingOperativesManagerAccess(viewer, person, { organizationId, creatorUserId })` (1.201.1, P968; RULEBOOK §11 "A manager with
+ * Operatives whose own company is another one"). [viewer] and [person] are users documents with their `id`, the company their account
+ * names as `homeOrganizationId` or `organizationId`, and the level, switches and `isSuperAdmin` they have in the open company
+ * [organizationId]; [person] null asks only for `visiting`. iOS: `UserStore.isVisitingOperativesManager` and
+ * `canEditNameAndQualifications` (`UserStore+VisitingOperativesManager.swift`; the wrapper comes with its next sync). Null: no answer.
+ */
+suspend fun RulebookEngine.visitingOperativesManagerAccess(viewer: JsonObject, person: JsonObject?, organizationId: String, creatorUserId: String?): VisitingManagerAccess? {
+    val options = JsonObject(mapOf("organizationId" to JsonPrimitive(organizationId), "creatorUserId" to (creatorUserId?.let(::JsonPrimitive) ?: JsonNull)))
+    val answer = call("visitingOperativesManagerAccess", qaArgs(viewer, person ?: JsonNull, options)).valueOrNull() as? JsonObject ?: return null
+    return VisitingManagerAccess(
+        visiting = answer["visiting"].qaBool() ?: return null,
+        editsName = answer["editsName"].qaBool() ?: return null,
+        editsQualifications = answer["editsQualifications"].qaBool() ?: return null,
+    )
+}
+
 /** `homeQuickActionDefaults(user, options)`: the standard tiles in order. iOS: none yet (`defaultOrderedIds`). */
 suspend fun RulebookEngine.homeQuickActionDefaults(user: JsonObject?, options: JsonObject): List<String>? =
     call("homeQuickActionDefaults", qaArgs(user ?: JsonNull, options)).valueOrNull().qaTexts()
