@@ -294,7 +294,7 @@ private fun VisibilityPage(
                         if (index < shown.lastIndex) RowDivider(start = 16.dp)
                     }
                 }
-            }
+            } else item { EmptyCard(stringResource(R.string.job_view_no_match), "projectVisibilitySettings.noMatch") }
         }
     }
 }

@@ -201,9 +201,10 @@ class WholesalerActivityData(
             jobs = jobRows.map(::jobLabel).distinct().sorted(),
             senders = (sent.mapNotNull { it.text("sentBy")?.takeIf(String::isNotBlank) } + orderers).distinct().sorted(),
         )
-        // Nothing sent to them among the records this phone has: "none" only if the records were read.
+        // Nothing sent to them among the records this phone has: "none" only if the server said so. Other pages keep the records of
+        // single jobs here, so some records on this phone are not all of them.
         return ReadState.Ready(
-            WholesalerSendsAccess.Allowed(sends), records.fromCache, records.failedSources, unread = if (history.isEmpty()) records.notRead() else null,
+            WholesalerSendsAccess.Allowed(sends), records.fromCache, records.failedSources, unread = if (history.isEmpty()) records.missingNotRead() else null,
         )
     }
 

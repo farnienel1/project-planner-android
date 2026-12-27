@@ -611,11 +611,13 @@ class MyProfileFiguresData(
             bookingWindows = listOf(rows[6].window, rows[7].window),
             downloadUnanswered = values[14] as Boolean,
             mondayAsked = (values[13] as Pair<*, *>).second != null,
-            // Their hours are one figure over both lists: one of them unread and the other empty is not "0 hours".
+            // Their hours are one figure over both lists: one of them unread and the other empty is not "0 hours", and while a read of
+            // either has said nothing yet, what is here is only a part of them.
             unread = MyProfileFiguresState.Unread(
                 leave = rows[4].wholeNotRead(),
-                hours = if (rows[6].items.isEmpty() && rows[7].items.isEmpty()) rows[6].notRead() ?: rows[7].notRead() else null,
-                tasks = rows[5].notRead(),
+                hours = (if (rows[6].items.isEmpty() && rows[7].items.isEmpty()) rows[6].notRead() ?: rows[7].notRead() else null)
+                    ?: NotRead.WAITING.takeUnless { rows[6].everySourceSpoke && rows[7].everySourceSpoke },
+                tasks = rows[5].wholeNotRead(),
             ),
         ))
         built.holidayYears?.let { years -> holidayYears.update { it + years } }

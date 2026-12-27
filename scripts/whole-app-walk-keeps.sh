@@ -36,5 +36,7 @@ args+=(--target "$work/app.jar" --target "$(one '*/compile_r_class_jar/debug/*/R
 while read -r jar; do [ -n "$jar" ] && args+=(--target "$jar"); done < "$work/app-classpath.txt"
 java -cp "$r8" com.android.tools.r8.tracereferences.TraceReferences "${args[@]}" > "$work/trace.txt" 2>&1 || true
 grep -q '^-keep' "$rules" || { echo "::error::No keep rules were made"; tail -5 "$work/trace.txt"; exit 1; }
-if grep -E '^Missing (class|method|field) ([^ ]+ )?us\.projectplanner\.' "$work/trace.txt" | head -5 | grep .; then echo "::error::The walk's tests call what is not among the app's classes"; exit 1; fi
+# Into a file first: `head` closing its end of a pipe early counts as a failure here, and the check would pass over a long list.
+grep -E '^Missing (class|method|field) ([^ ]+ )?us\.projectplanner\.' "$work/trace.txt" > "$work/missing.txt" || true
+if [ -s "$work/missing.txt" ]; then sed -n 1,5p "$work/missing.txt"; echo "::error::The walk's tests call what is not among the app's classes"; exit 1; fi
 echo "$(grep -c '^-keep' "$rules") rules, $(grep -c 'us.projectplanner' "$rules") for the app's own classes; not found: $(grep -c '^Missing class' "$work/trace.txt" || true)"

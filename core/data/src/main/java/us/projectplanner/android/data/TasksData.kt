@@ -68,7 +68,7 @@ fun organizationTasks(engine: RulebookEngine, listener: PlannedListener, session
                     refuseUnread = true,
                     rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
                     parse = { engine.parseTasks(it, session.timeZone) },
-                ) { rows, items -> Live.Rows(items, rows.fromCache, rows.failedSources, serverAnswered = rows.serverAnswered) }
+                ) { rows, items -> Live.Rows(items, rows.fromCache, rows.failedSources, serverAnswered = rows.serverAnswered, everySourceSpoke = rows.everySourceSpoke) }
             },
     )
 }.distinctUntilChanged()

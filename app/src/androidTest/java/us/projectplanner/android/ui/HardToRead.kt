@@ -21,7 +21,7 @@ import kotlin.math.pow
  * [nodes]: those of one window, unmerged. [picture]: of the window, or of the whole screen with [shift] from the one to the other.
  * [onLooked] is told of every text that was measured, so a check that sees nothing can't pass for a page without faults.
  */
-internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (SemanticsNode) -> Offset = { Offset.Zero }, onLooked: () -> Unit = {}): List<String> {
+internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (SemanticsNode) -> Offset = { Offset.Zero }, onLooked: () -> Unit = {}): List<Faint> {
     val bar = nodes.firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == "tab.bar" }
     return nodes.mapNotNull { node ->
         val words = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
@@ -32,8 +32,16 @@ internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (Sem
         val best = bestContrast(picture, lines.translate(shift(node))) ?: return@mapNotNull null
         onLooked()
         val tag = node.andAbove().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
-        if (best >= 3.0) null else "\"${words.take(60)}\" (${"%.2f".format(best)}:1, $tag)"
+        if (best >= 3.0) null else Faint(words.take(60), tag, best)
     }.distinct()
+}
+
+/** [words] on what is tagged [tag] stand out from what is behind them by only [contrast] to 1. */
+internal data class Faint(val words: String, val tag: String?, val contrast: Double) {
+    /** The same words in the same place, whatever was measured: over a picture that moves, it is never twice the same. */
+    fun isAlso(other: Faint) = words == other.words && tag == other.tag
+
+    override fun toString() = "\"$words\" (${"%.2f".format(contrast)}:1, $tag)"
 }
 
 /** [SemanticsNode.parent] is a new object at every call: tell nodes apart by their id and root, never with `==`. */

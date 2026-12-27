@@ -43,6 +43,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.ui.aControl
 import us.projectplanner.android.ui.badlyNamed
 import us.projectplanner.android.ui.andAbove
+import us.projectplanner.android.ui.Faint
 import us.projectplanner.android.ui.hardToRead
 import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.ui.settings.AppearancePreference
@@ -363,13 +364,13 @@ abstract class WalkRig {
             pass(600)
             rule.waitForIdle()
             Thread.sleep(400)
-            val second = faint(instrumentation.uiAutomation.takeScreenshot()) {}.toSet()
-            first.filter { it in second }.forEach { remark("hard to read: $it") }
+            val second = faint(instrumentation.uiAutomation.takeScreenshot()) {}
+            first.filter { one -> second.any(one::isAlso) }.forEach { remark("hard to read: $it") }
         }
         badlyNamed(onTop(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false))).forEach { remark(it.take(240)) }
     }
 
-    private fun faint(picture: Bitmap?, onLooked: () -> Unit): List<String> {
+    private fun faint(picture: Bitmap?, onLooked: () -> Unit): List<Faint> {
         val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return emptyList()
         return hardToRead(plain, onTop(nodes()), { it.positionOnScreen - it.positionInRoot }, onLooked)
     }
