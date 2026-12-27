@@ -59,10 +59,12 @@ import us.projectplanner.android.data.WarningsDraft
 import us.projectplanner.android.data.WarningsPreview
 import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
+import us.projectplanner.android.ui.session.SendTurn
 
 /** Why a picked logo was not taken (shown under the logo card, as iOS `errorMessage`). */
 sealed interface LogoProblem {
@@ -210,6 +212,8 @@ class OrgSettingsEditController(
      * their company ([us.projectplanner.android.ui.session.PageSends]; known issue #1695).
      */
     private val sendScope: CoroutineScope,
+    /** The saves of one page in one company, whichever model of it sent them: they go one after the other (known issue #1709). */
+    private val turns: (Session, OrgSettingsSave) -> SendTurn = { _, _ -> SendTurn(sendScope) },
     /** The server's answer for a page whose model has gone, so that there is no next visit to say it on: the app says a refusal then. */
     private val late: (Session, OrgSettingsSave, OrgNote) -> Unit = { _, _, _ -> },
 ) {
@@ -406,6 +410,9 @@ class OrgSettingsEditController(
 
     /** The company's details while their address is looked up; null once the write is handed to Firestore. */
     private var detailsJob: Deferred<SettingsSave>? = null
+
+    /** The save under way waits for the server with its details, and its logo goes up only after that ([thenLogo]). */
+    private var logoToCome = false
 
     /**
      * A logo was picked (iOS `PhotosPicker` / `fileImporter`). [copy] copies it into the app's cache (null: it could not
@@ -1031,7 +1038,7 @@ class OrgSettingsEditController(
                         else -> late
                     }
                 },
-            )
+            ).also { logoToCome = true }
             else -> details
         }
     }
@@ -1085,21 +1092,43 @@ class OrgSettingsEditController(
 
     private fun launchSave(page: OrgSettingsSave, keepDraft: Boolean = false, quietOnceLeft: Boolean = false, save: suspend () -> SettingsSave) {
         val generation = discards
-        val asker = session
+        val asker = session ?: return
+        logoToCome = false
         mutable.update { it.copy(saving = page, notes = it.notes - page) }
+        val turn = turns(asker, page)
+        val earlier = turn.underWay.value
+        val going = turn.begin(scope, what = null)
         val sent = sendScope.launch {
             try {
-                answered(page, generation, keepDraft, quietOnceLeft, asker, save)
+                answered(page, generation, keepDraft, quietOnceLeft, asker, going) {
+                    if (itsTurn(earlier, page, generation)) save() else SettingsSave.NothingToSave
+                }
             } finally {
                 // The view model has gone meanwhile ([release]): no page has the picked logo any more. Not while a later save has it.
                 if (!scope.isActive && (companySave?.isActive != true || companySave === coroutineContext.job)) dropLogo()
             }
         }
+        going.runs(sent)
         if (page == OrgSettingsSave.Company) companySave = sent
     }
 
+    /**
+     * Waits for the [earlier] saves of [page], sent before a Discard or by the page as it was before the person's access changed: what
+     * was chosen first must not be written last (known issue #1709). False when this one was discarded meanwhile: it writes nothing.
+     */
+    private suspend fun itsTurn(earlier: List<SendTurn.Going>, page: OrgSettingsSave, generation: Int): Boolean {
+        if (earlier.isEmpty()) return true
+        earlier.forEach { it.handedOver() }
+        if (generation != discards) return false
+        // One sent before a Discard here has just taken "Saving…" away.
+        mutable.update { it.copy(saving = page) }
+        return true
+    }
+
     /** One save to its end: the answer on its page, or over the app once the pages' model has gone. */
-    private suspend fun answered(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, quietOnceLeft: Boolean, asker: Session?, save: suspend () -> SettingsSave) {
+    private suspend fun answered(
+        page: OrgSettingsSave, generation: Int, keepDraft: Boolean, quietOnceLeft: Boolean, asker: Session, going: SendTurn.Going, save: suspend () -> SettingsSave,
+    ) {
         var result: SettingsSave = SettingsSave.RulesUnavailable
         try {
             result = save()
@@ -1110,6 +1139,7 @@ class OrgSettingsEditController(
             if (r is SettingsSave.WaitingForServer) {
                 // Owner decision 17 Nov: stay on the page, locked, with the amber note until the server answers.
                 mutable.update { it.copy(notes = it.notes + (page to OrgNote.WaitingForServer(red = false))) }
+                if (!logoToCome) going.serverWait.value = ServerWaitState.WAITING
             } else {
                 settle(page, generation, keepDraft, r)
             }
@@ -1130,9 +1160,7 @@ class OrgSettingsEditController(
         settle(page, generation, keepDraft, answer, lateAnswer = true, quietOnceLeft = quietOnceLeft)
     }
 
-    private fun tellLate(asker: Session?, page: OrgSettingsSave, answer: SettingsSave) {
-        asker?.let { late(it, page, note(answer)) }
-    }
+    private fun tellLate(asker: Session, page: OrgSettingsSave, answer: SettingsSave) = late(asker, page, note(answer))
 
     /** The page's answer: Save comes back, the note shows it, a kept draft is cleared and the page's previews refreshed. */
     private fun settle(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, r: SettingsSave, lateAnswer: Boolean = false, quietOnceLeft: Boolean = false) {

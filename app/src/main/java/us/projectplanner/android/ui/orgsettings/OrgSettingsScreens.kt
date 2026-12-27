@@ -185,7 +185,7 @@ class OrgSettingsViewModel @Inject constructor(
         .map { (it as? SiteState.Ready)?.value?.takeIf { page -> page.allowed } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val editor = OrgSettingsEditController(saves, viewModelScope, PhoneLogoRedraw(::logoFolder), sends) { session, page, note ->
+    val editor = OrgSettingsEditController(saves, viewModelScope, PhoneLogoRedraw(::logoFolder), sends, { session, page -> sends.turn(session, "orgSettings/$page") }) { session, page, note ->
         val name = OrgSection.entries.firstOrNull { it.save == page }?.let { context.getString(it.titleRes()) }
         note.lateReason(page, name)?.let { lateRefusals.refusedFor(session, it) }
     }

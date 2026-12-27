@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -97,6 +99,11 @@ class SendTurn(sends: CoroutineScope) : CoroutineScope by sends {
         suspend fun ended(): Boolean {
             over.await()
             return saved
+        }
+
+        /** Waits until nothing of it is left to hand over: it is over, or Firestore holds it ([serverWait]) and sends it before what it is given later. */
+        suspend fun handedOver() {
+            combine(going, serverWait) { underWay, wait -> this !in underWay || wait != null }.first { it }
         }
     }
 

@@ -3,9 +3,11 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.currentTime
@@ -439,7 +441,7 @@ class MaterialRequestSenderTest {
             val sending = async { sender(engine, server, FakeTransport(sentAnswer)).send(session, input().copy(lines = many)) }
             testScheduler.runCurrent()
             assertEquals(engine.missed.toString(), listOf(record) + many.map { line(it["id"]!!.jsonPrimitive.content) }, server.handed.flatten())
-            assertEquals("as few writes as Firestore's batches allow", if (count == 40) listOf(1, 40) else listOf(1, 500, 1), server.handed.map { it.size })
+            assertEquals("each on its own, so that none is refused with another", List(1 + count) { 1 }, server.handed.map { it.size })
             assertEquals("held by Firestore is not refused", MaterialSendResult.Sent(2, count), sending.await())
             assertEquals("one wait", 1_000, currentTime - started)
         }
@@ -456,7 +458,27 @@ class MaterialRequestSenderTest {
         }
     }
 
-    /** Somebody deleted a line of the list while the email went: a batch is refused whole for it, and the record and the other lines are stored all the same. */
+    /**
+     * Known issue #1746: the app is closed while an order waits for a signal, and somebody deletes one of its lines before that goes
+     * out. Nobody is there to send anything again. Failed before: the lines were one batch, and all of them stayed "Draft".
+     */
+    @Test fun aLineDeletedWhileTheAppIsClosedTakesNothingWithIt() = runTest {
+        var gone = false
+        val server = Server(answering = false) { paths -> "not-found".takeIf { gone && line("m1") in paths } }
+        val engine = engine(more = readsRefusals)
+        val closed = CoroutineScope(coroutineContext + Job()).also { it.cancel() }
+        val s = MaterialRequestSender(
+            engine, FirestoreWriter(engine, server, PendingWrites(), waitMillis = 1_000), FakeTransport(sentAnswer), MutableStateFlow(true),
+            newId = { "r1" }, nowMs = { now }, later = closed,
+        )
+        assertEquals("held on this phone", MaterialSendResult.Sent(2, 2), s.send(session, input()))
+        gone = true
+        server.answerNow()
+        assertEquals("each handed over once", listOf(listOf(record), listOf(line("m1")), listOf(line("m2"))), server.handed)
+        assertEquals(listOf(record, line("m2")), server.taken)
+    }
+
+    /** Somebody deleted a line of the list while the email went: the record and the other lines are stored all the same. */
     @Test fun aLineDeletedMeanwhileTakesNothingWithIt() = runTest {
         val server = Server { paths -> "not-found".takeIf { line("m1") in paths } }
         val result = sender(engine(more = readsRefusals), server, FakeTransport(sentAnswer)).send(session, input())
@@ -464,13 +486,13 @@ class MaterialRequestSenderTest {
         assertEquals(listOf(record, line("m2")), server.taken)
     }
 
-    /** The same answers once the page has stopped waiting: a line that is gone takes nothing with it, and a real refusal is told. */
+    /** The same answers once the page has stopped waiting: a line that is gone takes nothing with it, and a real refusal is told, once for all the lines. */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun aRefusalAfterTheWaitIsToldToo() = runTest {
-        for ((code, told) in listOf("not-found" to 0, "permission-denied" to 1)) {
+        for ((refused, code, told) in listOf(Triple(line("m1"), "not-found", 0), Triple(line("m1"), "permission-denied", 1), Triple("/materials/", "permission-denied", 1))) {
             ids = 0
             val late = mutableListOf<MaterialSendInput>()
-            val server = Server(answering = false) { paths -> code.takeIf { line("m1") in paths } }
+            val server = Server(answering = false) { paths -> code.takeIf { paths.any { refused in it } } }
             val engine = engine(more = readsRefusals)
             val s = MaterialRequestSender(
                 engine, FirestoreWriter(engine, server, PendingWrites(), waitMillis = 1_000), FakeTransport(sentAnswer), MutableStateFlow(true),
@@ -480,8 +502,8 @@ class MaterialRequestSenderTest {
             assertTrue(code, late.isEmpty())
             server.answerNow()
             testScheduler.runCurrent()
-            assertEquals(code, listOf(record, line("m2")), server.taken)
-            assertEquals(code, List(told) { input() }, late)
+            assertEquals("$refused $code", listOf(record, line("m1"), line("m2")).filterNot { refused in it }, server.taken)
+            assertEquals("$refused $code", List(told) { input() }, late)
         }
     }
 
