@@ -272,6 +272,33 @@ class MyScheduleEditorTest {
         assertEquals(withRate(1.625), save.booking)
     }
 
+    /** Use in "More rates" with nothing tapped there picks nothing. Fails without the fix: the ×2 it opened on was saved over theirs. */
+    @Test fun useWithNothingTappedKeepsTheColleaguesRate() = runTest {
+        val stored = MutableStateFlow(withRate(2.0))
+        val c = editor(target("custom").copy(booking = withRate(2.0)), stored)
+        advanceUntilIdle()
+        c.openRateSheet()
+        advanceUntilIdle()
+        stored.value = withRate(1.75)
+        advanceUntilIdle()
+        assertEquals(1.75, c.ui.value.rateSheet!!.picked)
+        c.useRateSheetPick()
+        advanceUntilIdle()
+        assertNull(c.ui.value.rateSheet)
+        assertEquals(1.75 to true, c.rateShown())
+        // Still followed; one that is tapped is kept.
+        stored.value = withRate(1.25)
+        advanceUntilIdle()
+        assertEquals(1.25 to true, c.rateShown())
+        c.openRateSheet()
+        c.pickInRateSheet(3.0)
+        stored.value = withRate(2.5)
+        advanceUntilIdle()
+        c.useRateSheetPick()
+        advanceUntilIdle()
+        assertEquals(3.0 to true, c.rateShown())
+    }
+
     /** A picked rate stays, also once its save was refused; each save says what is stored at that moment. */
     @Test fun aPickedRateStaysWhateverAColleagueSaves() = runTest {
         val stored = MutableStateFlow(withRate(2.0))

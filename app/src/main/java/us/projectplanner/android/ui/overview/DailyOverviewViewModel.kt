@@ -623,6 +623,7 @@ class DailyOverviewViewModel @Inject constructor(
         // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
         // the launch is cancelled before it starts.
         if (request is BookingEditRequest.Save) leaveGate.hold()
+        val day = (if (historic) shownHistoric else shown)?.second
         sends.launch {
             when (request) {
                 // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
@@ -638,8 +639,11 @@ class DailyOverviewViewModel @Inject constructor(
                     notAsked = { say(session, BookingEditRouting.notAsked(target), target.about) },
                 ) {
                     sends.launch {
+                        val booking = request.booking ?: target.booking
+                        val access = bookingEditor.accessNow(target.access, target.booking, booking, session.timeZone, day?.jobs.orEmpty(), day?.twinSmallWorks.orEmpty())
                         say(session, BookingEditRouting.editOutcome(
-                            bookingEditor.saveEdit(session, target.access.copy(movedToJob = request.movedTo), request.booking ?: target.booking, request.next, request.rate, request.summary)
+                            if (access == null) BookingEditResult.RulesUnavailable
+                            else bookingEditor.saveEdit(session, access.copy(movedToJob = request.movedTo), booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             target,
                         ), target.about)

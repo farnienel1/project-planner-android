@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.BookingAccess
+import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.EditableBooking
@@ -650,6 +651,7 @@ class MyScheduleViewModel @Inject constructor(
         // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
         // the launch is cancelled before it starts.
         if (request is BookingEditRequest.Save) leaveGate.hold()
+        val week = shown?.state
         sends.launch {
             when (request) {
                 // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
@@ -665,8 +667,11 @@ class MyScheduleViewModel @Inject constructor(
                     notAsked = { say(session, BookingEditRouting.notAsked(target), target.about) },
                 ) {
                     sends.launch {
+                        val booking = request.booking ?: target.booking
+                        val access = bookingEditor.accessNow(target.access, target.booking, booking, session.timeZone, week?.jobs.orEmpty(), week?.twinSmallWorks.orEmpty())
                         say(session, BookingEditRouting.editOutcome(
-                            bookingEditor.saveEdit(session, target.access, request.booking ?: target.booking, request.next, request.rate, request.summary)
+                            if (access == null) BookingEditResult.RulesUnavailable
+                            else bookingEditor.saveEdit(session, access, booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             target,
                         ), target.about)

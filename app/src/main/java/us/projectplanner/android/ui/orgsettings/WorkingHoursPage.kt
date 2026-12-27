@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -142,7 +143,9 @@ private fun ScheduleAndClear(d: HoursDraft, gate: ActionGate?, dirty: Boolean, o
         TextButton(onClick = onSchedule, enabled = d.enabled && gate == ActionGate.Enabled && d.edit.hoursPreview?.error == null, modifier = Modifier.testTag("${d.tag}.schedule")) {
             Text(stringResource(R.string.org_edit_apply_later))
         }
-        TextButton(onClick = d.actions.discard, enabled = d.enabled && dirty, modifier = Modifier.testTag("${d.tag}.clear")) {
+        // Out of the box first: a rate still typed in would otherwise stay in it for a while ([MultiplierBox]).
+        val focus = LocalFocusManager.current
+        TextButton(onClick = { focus.clearFocus(); d.actions.discard() }, enabled = d.enabled && dirty, modifier = Modifier.testTag("${d.tag}.clear")) {
             Text(stringResource(R.string.hours_clear))
         }
     }

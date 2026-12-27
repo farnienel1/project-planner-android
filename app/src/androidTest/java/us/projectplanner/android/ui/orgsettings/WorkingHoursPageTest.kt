@@ -199,6 +199,23 @@ class WorkingHoursPageTest {
         box.assertContentDescriptionEquals("Overtime multiplier, 2")
     }
 
+    /** Clear right after a rate was typed: the box shows the saved one at once. Fails without the fix: the typed one stayed for a while. */
+    @Test fun clearPutsTheTypedRateBackAtOnce() {
+        val field = "weekdayOutsideStandardMultiplier"
+        var draft by mutableStateOf<JsonObject?>(null)
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Hours, settings.copy(edit = base(policy)), OrgEditState(hoursPreview = preview, mayEdit = true, hours = draft),
+                OrgEditActions(hoursField = { _, value -> draft = JsonObject(policy + (field to value)) }, discard = { draft = null }), onBack = {},
+            )
+        }
+        reach("overtime").requestFocus().performTextReplacement("1.75")
+        rule.waitForIdle()
+        reach("clear").performClick()
+        rule.waitForIdle()
+        reach("overtime").assertContentDescriptionEquals("Overtime multiplier, 1.5")
+    }
+
     @Test fun aWeekendLunchShowsTheWeekdayOneUntilItHasItsOwnAndIsPicked() {
         val content = page()
         rule.setContent { content() }

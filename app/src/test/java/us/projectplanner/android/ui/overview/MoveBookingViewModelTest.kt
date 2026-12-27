@@ -1,9 +1,11 @@
 package us.projectplanner.android.ui.overview
 
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -37,7 +39,11 @@ import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.data.MyScheduleState
+import us.projectplanner.android.data.MyScheduleWeeks
 import us.projectplanner.android.data.PersonTimesheetReads
+import us.projectplanner.android.data.PricedBooking
+import us.projectplanner.android.data.ScheduleDay
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignedTimesheetSheets
 import us.projectplanner.android.data.SiteAuditJob
@@ -51,6 +57,7 @@ import us.projectplanner.android.data.write.SinkOp
 import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.Maybe
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -59,6 +66,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.ui.booking.EditSlotAnswers
 import us.projectplanner.android.ui.booking.LeaveDecision
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.schedule.MyScheduleViewModel
 
 /**
  * A booking moved to another job from Daily Overview, through the page's own view model: the jobs reach the editor, the person's
@@ -77,6 +85,9 @@ class MoveBookingViewModelTest {
 
     private inner class Engine : RulebookEngine {
         val unanswered = mutableSetOf<String>()
+
+        /** A booking on no job is the person's own. */
+        var officeIsMine = false
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
@@ -113,11 +124,13 @@ class MoveBookingViewModelTest {
             // Who may, and what is stored.
             "parseBookingDocument" -> json("""{"ok":true}""").let { JsonObject(it + ("booking" to row(a[0].jsonPrimitive.content, a[1].jsonObject))) }
             "canWriteBooking", "bookingRemoveAction" -> {
-                val may = (a[2] as? JsonObject)?.get("managerIds")?.jsonArray.orEmpty().any { it == a[0].jsonObject["uid"] } &&
+                val may = (officeIsMine && a[1].jsonObject["projectId"] == null && a[2] == JsonNull) || (a[2] as? JsonObject)?.get("managerIds")?.jsonArray.orEmpty().any { it == a[0].jsonObject["uid"] } &&
                     (a[2] as JsonObject)["id"] == a[1].jsonObject["projectId"]
                 if (function == "canWriteBooking") JsonPrimitive(may) else JsonPrimitive(if (may) "delete" else "none")
             }
-            "bookingJobId" -> a[0].jsonObject["projectId"]
+            "bookingJobId" -> a[0].jsonObject["projectId"] ?: JsonNull
+            "taskViewerRole" -> json("""{"isOperativeMode":false}""")
+            "canScheduleOperatives" -> JsonPrimitive(true)
             "bookingUpdateWriteFields" -> JsonObject(mapOf(
                 "set" to JsonObject(a[1].jsonObject.filter { (key, value) -> value !is JsonNull && a[0].jsonObject[key] != value }), "remove" to JsonArray(emptyList()),
             ))
@@ -194,9 +207,9 @@ class MoveBookingViewModelTest {
 
     private inner class Rig(elsewhere: Boolean = false) {
         val engine = Engine()
-        private val offline = object : Connectivity { override val isOnline = MutableStateFlow(false) }
+        val offline = object : Connectivity { override val isOnline = MutableStateFlow(false) }
         val outbox = OutboxStore(engine, NoFile, Dispatchers.Unconfined)
-        private val editor = BookingEditor(engine, FirestoreWriter(engine, NoSink, PendingWrites()), outbox, offline.isOnline)
+        val editor = BookingEditor(engine, FirestoreWriter(engine, NoSink, PendingWrites()), outbox, offline.isOnline)
         val model = DailyOverviewViewModel(
             engine, editor, OfflineGate(engine), offline, SignedTimesheetSheets(engine, NoReads), BookingPersonPay(engine, NoReads), outbox, PendingWrites(), LateRefusals(),
         ).also {
@@ -261,6 +274,55 @@ class MoveBookingViewModelTest {
         editor.save()
         runCurrent()
         assertEquals("${rig.model.notice.value} ${rig.engine.unanswered}", listOf(json("""{"r":["otMultiplierOverride"]}""")["r"]), rig.outbox.entries.value.map { it.payload["remove"] })
+    }
+
+    /** A booking in the Office, and as a colleague moved it to J100, which this person manages, with an overtime rate. */
+    private val inOffice = JsonObject(booked - "projectId")
+    private val movedToJob = JsonObject(booked + ("otMultiplierOverride" to JsonPrimitive(2.0)))
+
+    /** A manager's own booking moved onto a job of theirs meanwhile is saved. Fails without the fix: refused, as an Office booking's job was asked about. */
+    @Test fun aBookingMovedMeanwhileIsSavedAsTheJobItIsOnNow() = runTest {
+        val rig = Rig()
+        rig.engine.officeIsMine = true
+        rig.model.shown = session to day(elsewhere = false).copy(labourDocuments = mapOf("b1" to inOffice))
+        val editor = openEditor(rig)
+        rig.model.shown = session to day(elsewhere = false).copy(labourDocuments = mapOf("b1" to movedToJob))
+        runCurrent()
+        editor.pickRate(null)
+        editor.save()
+        runCurrent()
+        assertEquals("${rig.model.notice.value} ${rig.engine.unanswered}", 1, rig.outbox.entries.value.size)
+    }
+
+    /** The same from My Schedule. */
+    @Test fun aBookingMovedMeanwhileIsSavedFromMyScheduleToo() = runTest {
+        val rig = Rig()
+        rig.engine.officeIsMine = true
+        val priced = PricedBooking(JsonObject(mapOf("id" to JsonPrimitive("b1"))), DAY, JsonObject(emptyMap()), "8h", null, "07:30", "16:00")
+        fun week(stored: JsonObject) = MyScheduleState.Ready(
+            DAY, DAY, DAY, listOf(ScheduleDay(DAY, isToday = true, leave = null, attendance = emptyList(), onSite = listOf(priced))), emptyMap(), emptyMap(), fromCache = false, failedSources = 0,
+            labourDocuments = mapOf("b1" to stored), viewer = json("""{"uid":"m1"}"""), organization = JsonObject(mapOf("payrollTimePolicy" to JsonObject(emptyMap()))),
+            policies = mapOf(DAY to canned["policy"]!!.jsonObject), jobs = listOf(job("job-1", "J100", "High St")),
+        )
+        val shown = MutableStateFlow<MyScheduleState>(week(inOffice))
+        val weeks = object : MyScheduleWeeks {
+            override fun week(dayKey: String, online: Flow<Boolean>): Flow<MyScheduleState> = shown
+            override suspend fun personName(state: MyScheduleState.Ready, booking: JsonObject, labour: Boolean): Maybe<String> = Maybe("Sam Lee")
+            override fun retryDownload() = Unit
+        }
+        val model = MyScheduleViewModel(rig.engine, rig.editor, SignedTimesheetSheets(rig.engine, NoReads), rig.outbox, { name, _ -> File(name) }, rig.offline, LateRefusals())
+        backgroundScope.launch { model.ui.collect {} }
+        model.open(session, "visit-1", DAY, need = {}) { weeks }
+        runCurrent()
+        model.openEditor("b1", labour = true)
+        runCurrent()
+        val editor = model.editor.value ?: error("no editor: ${model.ui.value} ${model.notice.value} ${rig.engine.unanswered}")
+        shown.value = week(movedToJob)
+        runCurrent()
+        editor.pickRate(null)
+        editor.save()
+        runCurrent()
+        assertEquals("${model.notice.value} ${rig.engine.unanswered}", 1, rig.outbox.entries.value.size)
     }
 
     /** The person's other booking at that time is asked about before anything is kept. */

@@ -257,7 +257,9 @@ class BookingEditorController(
         val openField: TimeField? = null,
         val error: EditorMessage? = null,
         val rateSheetOpen: Boolean = false,
+        /** The rate tapped in "More rates", once one was ([rateSheetPicked]); until then the sheet shows [rate]. */
         val rateSheetPick: Double? = null,
+        val rateSheetPicked: Boolean = false,
         val warning: BreakWarning? = null,
         val confirmDelete: Boolean = false,
         val busy: Boolean = false,
@@ -522,7 +524,7 @@ class BookingEditorController(
             val steps = (c["steps"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
             val list = steps.toMutableList()
             // The rate stored now, and those chosen while another one was: each keeps its hours.
-            for (rate in listOfNotNull(i.storedRate, i.rate, i.rateSheetPick.takeIf { i.rateSheetOpen })) if (list.none { kotlin.math.abs(it - rate) < 0.0001 }) list.add(rate)
+            for (rate in listOfNotNull(i.storedRate, i.rate, i.rateSheetPick.takeIf { i.rateSheetPicked })) if (list.none { kotlin.math.abs(it - rate) < 0.0001 }) list.add(rate)
             list
         }
         // The booking as on the wheels, then (for the chips) once per rate: `payrollHoursResult` and
@@ -627,7 +629,7 @@ class BookingEditorController(
                     val b = seg.text("clockEnd") ?: return@mapNotNull null
                     a to b
                 }
-                val pick = i.rateSheetPick
+                val pick = if (i.rateSheetPicked) i.rateSheetPick else i.rate
                 val pickedKey = choices.firstOrNull { same(it, pick) }.takeIf { pick != null }
                 val pickedTotal = figures[pickedKey]?.total
                 rateSheet = RateSheet(
@@ -765,14 +767,18 @@ class BookingEditorController(
     }
 
     fun openRateSheet() {
-        if (options.showsRate) inputs.update { it.copy(rateSheetOpen = true, rateSheetPick = it.rate) }
+        if (options.showsRate) inputs.update { it.copy(rateSheetOpen = true, rateSheetPicked = false) }
     }
 
-    fun pickInRateSheet(rate: Double?) = inputs.update { it.copy(rateSheetPick = rate) }
+    fun pickInRateSheet(rate: Double?) = inputs.update { it.copy(rateSheetPick = rate, rateSheetPicked = true) }
 
-    fun useRateSheetPick() = inputs.update { it.copy(rate = it.rateSheetPick, ratePicked = true, rateSheetOpen = false) }
+    /** Nothing tapped in the sheet: nothing was picked, and the rate goes on as it was. */
+    fun useRateSheetPick() {
+        if (inputs.value.rateSheetPicked) pickRate(inputs.value.rateSheetPick)
+        closeRateSheet()
+    }
 
-    fun closeRateSheet() = inputs.update { it.copy(rateSheetOpen = false) }
+    fun closeRateSheet() = inputs.update { it.copy(rateSheetOpen = false, rateSheetPicked = false) }
 
     /** One of the firm's people ticked or unticked ("Operatives on site"). */
     fun togglePerson(contactId: String) {
