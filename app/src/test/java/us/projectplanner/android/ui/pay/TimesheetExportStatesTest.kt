@@ -103,8 +103,13 @@ class TimesheetExportStatesTest {
     /** The name of a week's PDF has the person's and the company's in it: too long for the phone, it was not kept and nothing was shared. */
     @Test fun aVeryLongNameIsCutAndStaysAPdf() {
         val cache = Files.createTempDirectory("export-long").toFile()
-        val kept = TimesheetExportFiles.writeOrNull(cache, "É".repeat(150) + "_2026-12-21.pdf", byteArrayOf(1, 2))!!
-        assertEquals("É".repeat(125) + ".pdf", kept.name)
+        fun kept(name: String) = TimesheetExportFiles.writeOrNull(cache, name, byteArrayOf(1, 2))!!.name
+        // The date stays, so a person's second PDF never takes the place of the first.
+        for (made in listOf("1791187620", "1791187680")) assertEquals("Timesheet-" + "É".repeat(115) + "-$made.pdf", kept("Timesheet-" + "É".repeat(150) + "-$made.pdf"))
+        for (run in listOf("16.09.2026", "23.09.2026")) {
+            assertEquals("É".repeat(110) + " timesheet for payme $run.pdf", kept("É".repeat(110) + " timesheet for payment run date $run.pdf"))
+        }
+        assertEquals("no date to keep", "É".repeat(125) + ".pdf", kept("É".repeat(150) + ".pdf"))
         assertEquals("no two dots before the ending", "a".repeat(249) + ".pdf", storableFileName("a".repeat(249) + "..." + "b".repeat(9) + ".pdf"))
         assertEquals("never half a letter", "a" + "\uD83D\uDE00".repeat(62) + ".pdf", storableFileName("a" + "\uD83D\uDE00".repeat(80) + ".pdf"))
         assertEquals("Site no. 4", storableFileName("Site no. 4"))

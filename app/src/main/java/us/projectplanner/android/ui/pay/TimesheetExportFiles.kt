@@ -28,14 +28,26 @@ class TimesheetFileProvider : FileProvider(R.xml.timesheet_file_paths)
 object TimesheetExportFiles {
     private const val CLEAN_AFTER_MS = 10 * 60 * 1000L
 
+    /** More than this after the last space or dash is a piece of a long name, not a date. */
+    private const val DATED_ENDING_MAX = 20
+
     private fun shared(cache: File) = File(cache, "timesheets")
 
     /** Where an export writes a PDF while it uploads. */
     fun uploads(cache: File) = File(cache, "timesheet-export")
 
-    /** The PDF in the folder it is shared from, or null when the phone could not keep it (no space left): no half of it, with pay in it, stays behind. A name too long to keep is cut ([storableFileName]). */
+    /**
+     * [name] short enough for the phone ([storableFileName]), with the date or time it ends in (" 16.09.2026.pdf", "-1791187620.pdf"):
+     * without it, two PDFs of one person would be one file.
+     */
+    private fun keepable(name: String): String {
+        val dated = name.drop(name.lastIndexOfAny(charArrayOf(' ', '-')).coerceAtLeast(0))
+        return if (dated.length <= DATED_ENDING_MAX) storableFileName(name, ending = dated) else storableFileName(name)
+    }
+
+    /** The PDF in the folder it is shared from, or null when the phone could not keep it (no space left): no half of it, with pay in it, stays behind. A name too long to keep is cut ([keepable]). */
     fun writeOrNull(cache: File, fileName: String, bytes: ByteArray, write: (File, ByteArray) -> Unit = File::writeBytes): File? {
-        val file = File(shared(cache).apply { mkdirs() }, storableFileName(File(fileName).name))
+        val file = File(shared(cache).apply { mkdirs() }, keepable(File(fileName).name))
         return try {
             write(file, bytes)
             file
