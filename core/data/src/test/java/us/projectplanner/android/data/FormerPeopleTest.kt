@@ -2,10 +2,12 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -22,6 +24,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 @OptIn(ExperimentalCoroutinesApi::class)
 class FormerPeopleTest {
     private class Listener : PlannedListener {
+        override val retryAsks = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
         val collections = mutableListOf<String>()
         var former: Flow<PlannedRows> = emptyFlow()
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
@@ -72,5 +75,22 @@ class FormerPeopleTest {
     @Test fun noAnswerIsNotNobody() = runTest {
         listener.former = flowOf(rows(jane))
         assertEquals(null, formerOf(former(true).apply { answers -= "parseFormerPersonDocument" }).last())
+    }
+
+    /** And Try again asks for them again, though the pages share what was read (known issue #1733). Fails without the fix. */
+    @Test fun tryAgainAsksForThemAgain() = runTest {
+        listener.former = flowOf(rows(jane))
+        val engine = former(true)
+        val rule = engine.answers.remove("parseFormerPersonDocument")!!
+        val seen = formerOf(engine)
+        listener.retryAsks.tryEmit(Unit)
+        runCurrent()
+        assertEquals("still no answer", null, seen.last())
+        engine.answers["parseFormerPersonDocument"] = rule
+        advanceTimeBy(600_000)
+        assertEquals("never by itself", null, seen.last())
+        listener.retryAsks.tryEmit(Unit)
+        runCurrent()
+        assertEquals(listOf("jane"), seen.last()?.map { (it["id"] as JsonPrimitive).content })
     }
 }
