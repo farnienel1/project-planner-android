@@ -1,9 +1,13 @@
 package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -76,6 +80,31 @@ class EngineRecoveryTest {
         } finally {
             engine.connectionsToFailForTest = 0
             engine.start()
+        }
+        assertTrue("${engine.state.value}", engine.state.value is EngineState.Ready)
+        assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
+    }
+
+    /**
+     * The time to connect ran out (a slow phone). The connection that comes in after all is closed, so "Try again" can have one: the phone
+     * gives an app one at a time, and a cancelled one would have stood in the way for as long as the app runs.
+     */
+    @Test fun aConnectionThatComesInTooLateDoesNotStopTheNextStart() = runTest(timeout = 120.seconds) {
+        engine.close()
+        try {
+            val impatient = SandboxRulebookEngine(TestEngine.context, EngineConfig(connectTimeout = 1.milliseconds))
+            impatient.start()
+            assertTrue("${impatient.state.value}", impatient.state.value is EngineState.Failed)
+        } finally {
+            // In real time: the late connection is on its way for a moment yet.
+            withContext(Dispatchers.Default) {
+                withTimeoutOrNull(60.seconds) {
+                    do {
+                        delay(200.milliseconds)
+                        engine.start()
+                    } while (engine.state.value !is EngineState.Ready)
+                }
+            }
         }
         assertTrue("${engine.state.value}", engine.state.value is EngineState.Ready)
         assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))

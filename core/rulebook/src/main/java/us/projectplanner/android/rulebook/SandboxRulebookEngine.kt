@@ -126,14 +126,7 @@ class SandboxRulebookEngine(
             return
         }
         try {
-            val verified = withContext(Dispatchers.IO) {
-                PackVerifier.verify(
-                    script = readAsset(PackAssets.SCRIPT),
-                    shaFileText = String(readAsset(PackAssets.SHA_FILE), Charsets.UTF_8),
-                    manifestText = String(readAsset(PackAssets.MANIFEST), Charsets.UTF_8),
-                )
-            }
-            val box = connect()
+            val (verified, box) = checkedWhileConnecting(::verifiedPack, ::connect)
             sandbox = box
             if (!box.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_EVALUATE_WITHOUT_TRANSACTION_LIMIT)) {
                 closeLocked()
@@ -248,13 +241,27 @@ class SandboxRulebookEngine(
         sandbox = null
     }
 
+    private suspend fun verifiedPack(): VerifiedPack = withContext(Dispatchers.IO) {
+        PackVerifier.verify(
+            script = readAsset(PackAssets.SCRIPT),
+            shaFileText = String(readAsset(PackAssets.SHA_FILE), Charsets.UTF_8),
+            manifestText = String(readAsset(PackAssets.MANIFEST), Charsets.UTF_8),
+        )
+    }
+
     private suspend fun connect(): JavaScriptSandbox {
         if (connectionsToFailForTest > 0) {
             connectionsToFailForTest--
             error("a test's failed connection")
         }
-        return engineTimeout("connecting to the engine", config.connectTimeout) {
-            JavaScriptSandbox.createConnectedInstanceAsync(appContext).await()
+        var box: JavaScriptSandbox? = null
+        try {
+            return engineTimeout("connecting to the engine", config.connectTimeout) {
+                JavaScriptSandbox.createConnectedInstanceAsync(appContext).awaitOrClose().also { box = it }
+            }
+        } catch (e: Throwable) {
+            closeQuietly(box) // it came in, and the time was up before it could be handed over
+            throw e
         }
     }
 
@@ -287,13 +294,4 @@ class SandboxRulebookEngine(
     }
 
     private fun readAsset(path: String): ByteArray = appContext.assets.open(path).use { it.readBytes() }
-}
-
-/** Closing a dead isolate or sandbox can itself throw; there is nothing more to do with it then. */
-private fun closeQuietly(target: AutoCloseable?) {
-    try {
-        target?.close()
-    } catch (_: Exception) {
-        // already dead
-    }
 }
