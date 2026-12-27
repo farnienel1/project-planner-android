@@ -152,8 +152,8 @@ sealed interface PersonState {
     data object RulesUnavailable : PersonState
 
     /**
-     * The person is not (or no longer) in the organisation's roster. [offline]: only the phone's cache was read (the
-     * server did not answer within the wait), so the page shows the offline banner.
+     * The person is not (or no longer) in the organisation's roster: the server answered without them. [offline]: the signal
+     * has gone since, so the page shows the offline banner.
      */
     data class NotFound(val offline: Boolean = false) : PersonState
 
