@@ -60,9 +60,10 @@ internal sealed interface LeavePayRecord {
     /**
      * [profile]: `parsePayProfileDocument`'s answer, null when the server says none exists. [read] false ([Unread]): it
      * could not be read (refused, or no answer in time). [privatePay]: the switch; off only for somebody whose own company is
-     * another one, whose employment type is on this company's profile with it off too (1.189.0, 1.195.0).
+     * another one, whose employment type is on this company's profile with it off too (1.189.0, 1.195.0). [timedOut]: not [read]
+     * only because no answer came in time, for the check of a longer day ([slotCheckBasis]); everything else reads [read].
      */
-    data class On(val profile: JsonObject?, val read: Boolean = true, val privatePay: Boolean = true) : LeavePayRecord
+    data class On(val profile: JsonObject?, val read: Boolean = true, val privatePay: Boolean = true, val timedOut: Boolean = false) : LeavePayRecord
 
     companion object {
         /**
@@ -78,8 +79,11 @@ internal sealed interface LeaveAdjustments {
     data object Loading : LeaveAdjustments
     data object RulesUnavailable : LeaveAdjustments
 
-    /** [failed]: a query was refused or failed (iOS `failed(for:)`): the balance is not shown. */
-    data class Rows(val rows: List<JsonObject>, val failed: Boolean) : LeaveAdjustments
+    /**
+     * [failed]: a query was refused or failed (iOS `failed(for:)`), or no answer came in time: the balance is not shown.
+     * [timedOut]: it was the last, for the check of a longer day ([slotCheckBasis]); everything else reads [failed].
+     */
+    data class Rows(val rows: List<JsonObject>, val failed: Boolean, val timedOut: Boolean = false) : LeaveAdjustments
 }
 
 /**
@@ -154,7 +158,7 @@ internal class LeavePayRecords(
         else emitAll(
             listener.listenPayProfiles(paths.filterNotNull())
                 .mapLatest(::payRecordOf)
-                .orAfter(waitMs, LeavePayRecord.Unread) { it !is LeavePayRecord.Loading },
+                .orAfter(waitMs, LeavePayRecord.On(profile = null, read = false, timedOut = true)) { it !is LeavePayRecord.Loading },
         )
     }.startedAgain(listener.retryAsks) { it == LeavePayRecord.RulesUnavailable }
 
@@ -184,7 +188,7 @@ internal class LeavePayRecords(
                 if (rows.fromCache && rows.failedSources == 0 && rows.documents.isEmpty()) return@mapLatest LeaveAdjustments.Loading
                 val parsed = engine.parseAnnualLeaveAdjustments(rows.documents) ?: return@mapLatest LeaveAdjustments.RulesUnavailable
                 LeaveAdjustments.Rows(parsed, failed = rows.failedSources > 0)
-            }.orAfter(waitMs, LeaveAdjustments.Rows(emptyList(), failed = true)) { it !is LeaveAdjustments.Loading }
+            }.orAfter(waitMs, LeaveAdjustments.Rows(emptyList(), failed = true, timedOut = true)) { it !is LeaveAdjustments.Loading }
         }.startedAgain(listener.retryAsks) { it == LeaveAdjustments.RulesUnavailable }.onStart { emit(LeaveAdjustments.Loading) }
     }
 

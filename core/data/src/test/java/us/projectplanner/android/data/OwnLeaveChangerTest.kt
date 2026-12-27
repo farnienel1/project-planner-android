@@ -266,6 +266,7 @@ class OwnLeaveChangerTest {
             CannedEngine(rules - "leaveSlotIncreaseCheck"), FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, backgroundScope,
         )
         assertEquals(LeaveChangeResult.RulesUnavailable, silent.changeSlot(basis(), record, "FULL DAY"))
+        assertEquals("nor to where their settings are", LeaveChangeResult.RulesUnavailable, changer().changeSlot(basis(balance = null).copy(slotCheck = SlotCheckBasis.RulesUnavailable), record, "FULL DAY"))
         assertTrue(sink.written.isEmpty())
     }
 

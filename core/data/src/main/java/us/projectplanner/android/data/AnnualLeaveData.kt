@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -447,7 +448,7 @@ class AnnualLeaveData(
         .shareIn(scope, sharing, 1)
 
     /** What the open company keeps of the person when it is not their own, live; null: their details are on their account. */
-    private val ownDetails: Flow<MemberDetailsHere?> = ownDetails(engine, listener, session)
+    private val ownDetails: Flow<OwnDetailsRead?> = ownDetailsRead(engine, listener, session)
 
     private val organizationDocument: Flow<Live> = listener.listenOrganization(session.organizationId)
         .distinctUntilChanged()
@@ -493,6 +494,26 @@ class AnnualLeaveData(
             .distinctUntilChanged()
     }
 
+    /** The person's row, and what their balance is worked out from ([LeaveBalanceInputs.base]); null: their pay record or settings are not known. */
+    private data class OwnFigures(val person: JsonObject, val balanceBase: Map<String, JsonElement>?)
+
+    /** [OwnFigures] with [details], what a company that is not their own keeps of them. Null: no answer from the rulebook. */
+    private suspend fun ownFigures(details: MemberDetailsHere?, pay: LeavePayRecord, defaultsData: JsonObject?, defaults: JsonObject, today: String): OwnFigures? {
+        val zone = session.timeZone
+        val document = if (details == null) session.userDocument else engine.withDetailsHere(session.organizationId, session.userDocument, details) ?: return null
+        val person = withDetailsRead(engine.parseUserDocument(session.uid, document, defaultsData, zone) ?: return null, details?.read)
+        // Null while the pay record is not known: the balance waits; the rest of the page shows. One that could not be read
+        // is the rulebook's to answer (the whole year counts, known issue #30).
+        val employment = when (val e = LeaveBalanceInputs.employment(engine, pay, LeaveBalanceInputs.storedEmployment(person), leaveCompanies(session, person))) {
+            LeaveBalanceInputs.Employment.NoAnswer -> return null
+            LeaveBalanceInputs.Employment.Waiting -> null
+            is LeaveBalanceInputs.Employment.Known -> e.value
+        }
+        val settings = (LeaveBalanceInputs.withCarryOver(engine, person, defaults) ?: return null).value
+        // Never from the company's defaults because the person's own settings are not read yet.
+        return OwnFigures(person, employment?.takeIf { LeaveBalanceInputs.settingsRead(person) }?.let { LeaveBalanceInputs.base(settings, defaults, it, today, zone) })
+    }
+
     private suspend fun build(monthOffset: Int, teamMonthOffset: Int, values: List<Any?>): AnnualLeaveState {
         val viewer = values[0] as ViewerState
         val lists = values.subList(1, 5).map { it as Live? }
@@ -502,7 +523,7 @@ class AnnualLeaveData(
         val holidays = values[8] as BankHolidayYears
         @Suppress("UNCHECKED_CAST")
         val queuedEntries = values[9] as List<OutboxEntry>
-        val details = values[10] as MemberDetailsHere?
+        val details = values[10] as OwnDetailsRead?
         if (viewer is ViewerState.RulesUnavailable || lists.any { it is Live.RulesUnavailable }) return AnnualLeaveState.RulesUnavailable
         if (pay is LeavePayRecord.RulesUnavailable || adjustments is LeaveAdjustments.RulesUnavailable || holidays.rulesUnavailable) return AnnualLeaveState.RulesUnavailable
         // Only the screen's own lists are waited for; the balance waits for the rest by itself.
@@ -527,18 +548,7 @@ class AnnualLeaveData(
         // The balance's inputs, as iOS `HolidayView.annualLeaveSummary` passes them: the person read with the
         // organisation's leave defaults, the employment type from the pay record, the organisation's defaults.
         // In a company that is not theirs with its own leave settings of them, live (RULEBOOK §4.4, 1.195.0).
-        val document = if (details == null) session.userDocument else engine.withDetailsHere(session.organizationId, session.userDocument, details) ?: return unavailable
-        val person = withDetailsRead(engine.parseUserDocument(session.uid, document, defaultsData, zone) ?: return unavailable, details?.read)
-        // Null while the pay record is not known: the balance waits; the rest of the page shows. One that could not be read
-        // is the rulebook's to answer (the whole year counts, known issue #30).
-        val employment = when (val e = LeaveBalanceInputs.employment(engine, pay, LeaveBalanceInputs.storedEmployment(person), leaveCompanies(session, person))) {
-            LeaveBalanceInputs.Employment.NoAnswer -> return unavailable
-            LeaveBalanceInputs.Employment.Waiting -> null
-            is LeaveBalanceInputs.Employment.Known -> e.value
-        }
-        val settings = (LeaveBalanceInputs.withCarryOver(engine, person, defaults) ?: return unavailable).value
-        // Never from the company's defaults because the person's own settings are not read yet.
-        val balanceBase = employment?.takeIf { LeaveBalanceInputs.settingsRead(person) }?.let { LeaveBalanceInputs.base(settings, defaults, it, today, zone) }
+        val (person, balanceBase) = ownFigures(details?.here, pay, defaultsData, defaults, today) ?: return unavailable
 
         // The region's bank holidays: the years the balance needs (`annualLeaveBankHolidayRange`), the months shown and the
         // days `teamLeaveSoon` looks ahead, then (below) the years of the leave the page counts. Asked for here and loaded
@@ -654,8 +664,11 @@ class AnnualLeaveData(
             LeaveBalanceInputs.shown(engine, balanceBase!!, mineRecords, nonWorking, adjustmentRows, showsEmploymentType = true, card = card)
         } ?: return unavailable
 
+        // A longer day on one of their half days is checked with their settings as the session read them where the page has none.
+        val toCheck = if (details == null || details.toCheck == details.here) OwnFigures(person, balanceBase) else ownFigures(details.toCheck, pay, defaultsData, defaults, today)
+        val slotCheck = if (toCheck == null) SlotCheckBasis.RulesUnavailable else slotCheckBasis(details, leaveUnread, pay, toCheck.balanceBase, adjustments, nonWorking)
+
         // Book time off: the person, the roster and their leave, with the balance's input once it is shown.
-        val readAdjustments = adjustments as? LeaveAdjustments.Rows
         val request = LeaveRequestBasis.of(
             engine = engine,
             session = session,
@@ -666,9 +679,9 @@ class AnnualLeaveData(
             records = mineRecords,
             nonWorkingDayKeys = nonWorking,
             balanceBase = balanceBase,
-            adjustments = readAdjustments?.takeIf { !it.failed }?.rows,
+            adjustments = (adjustments as? LeaveAdjustments.Rows)?.takeIf { !it.failed }?.rows,
             leaveUnread = leaveUnread,
-            knownAdjustments = readAdjustments?.rows,
+            slotCheck = slotCheck,
         ) // Null: only Book time off says the rules had no answer; the balance and the lists still show.
 
         val rows = listOf(orgDoc, users, operatives, leave)

@@ -369,6 +369,9 @@ class OwnPayTypeTest {
         val waiting = ready(pages("mia", configs = unanswered).pay.overtimePeople)
         assertEquals("the switch has not answered", listOf(true to false, true to false), said(waiting))
         assertEquals("nothing is waited for", listOf(false to false, false to false), said(pages("mia").people()))
+        // The switch was refused and the phone holds none: nobody's profile is read, so no pay type is on its way.
+        val switchRefused = pages("mia", configs = flowOf(PlatformConfigSnapshot(null, fromCache = true, failed = true)))
+        assertEquals("the switch was refused", listOf(false to true, false to true), said(switchRefused.people { rows -> rows.none { it.payLoading } }))
     }
 
     /** The `privatePay` switch is refused, held by nobody, or never answers: the people are listed at once and stay listed. */
