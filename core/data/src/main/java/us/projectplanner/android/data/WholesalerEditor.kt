@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -39,6 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * @param id the reader's id (stored case, or the one it derived) for a contact read from the firm, a new id for one
  *   added here.
  */
+@Serializable
 data class WholesalerContactInput(
     val id: String,
     val name: String = "",
@@ -48,6 +50,7 @@ data class WholesalerContactInput(
 )
 
 /** The firm as the editor holds it (iOS `WholesalerEditorSheet`'s fields), as typed. */
+@Serializable
 data class WholesalerInput(
     val name: String = "",
     val trade: String = "",
@@ -60,6 +63,7 @@ data class WholesalerInput(
  * The firm being edited as the editor opened it: its document id and [input], the fields the sheet started with. A save
  * is judged against it, never against the stored copy (RULEBOOK §1 "Two people edit one document").
  */
+@Serializable
 data class WholesalerOpened(val id: String, val input: WholesalerInput)
 
 /** What one wholesaler save or delete came to. The screen words each one; none of them is a guess. */

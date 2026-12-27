@@ -745,4 +745,59 @@ class MaterialLineEditorControllerTest {
         runCurrent()
         assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Glue")), page.said)
     }
+
+    // MARK: Android closed the app behind another one (known issue #1742)
+
+    /** The job's page opened again, which gives [kept] back as it is drawn. */
+    private fun TestScope.again(kept: String, editing: FakeEditing = FakeEditing(), of: Session = session, job: String = "job1", rules: RulebookEngine = engine()) =
+        MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), backgroundScope, of, job, onSaved = { savedDays += it }, jobKind = "smallWorks").also { it.reopen(kept) }
+
+    @Test fun afterAndroidClosedTheAppAMaterialIsBackAsItWas() = runTest(UnconfinedTestDispatcher()) {
+        val first = controller(FakeEditing())
+        assertNull("no sheet", first.filled())
+        first.openNew("2026-12-21")
+        first.pick(drumItem)
+        first.change(first.editor.value!!.form.copy(quantity = "3", notes = "By the gate"))
+        val editing = FakeEditing().apply { answers += MaterialLineSave.Saved }
+        val c = again(first.filled()!!, editing)
+        assertEquals("the item picked, the day and the notes", first.editor.value!!.form, c.editor.value!!.form)
+        assertTrue("nothing is saved by itself", editing.created.isEmpty())
+        c.save()
+        assertEquals(listOf(first.editor.value!!.form.input("draft")), editing.created)
+        assertNull("saved", c.filled())
+    }
+
+    /** Android closed it while the units were still being read: the item picked then is fitted once they are here. */
+    @Test fun aMaterialPickedBeforeTheUnitsCameIsFittedOnceItIsBack() = runTest(UnconfinedTestDispatcher()) {
+        val first = controller(FakeEditing(), engine(until = CompletableDeferred()))
+        first.openNew("2026-12-21")
+        first.pick(drumItem.copy(contentMeasure = null))
+        assertTrue(first.editor.value!!.pickedUnfitted)
+        val c = again(first.filled()!!)
+        assertEquals("Cable 2.5mm" to "m", c.editor.value!!.form.let { it.resolvedName to it.contentMeasure })
+        assertFalse(c.editor.value!!.pickedUnfitted)
+    }
+
+    /** A save is given the line as the sheet opened it, whatever somebody else saved while the app was closed. */
+    @Test fun anEditedLineComesBackOverTheLineItWasOpenedOnAndToNobodyElse() = runTest(UnconfinedTestDispatcher()) {
+        val opened = MaterialLineOpened("L1", MaterialLineInput(name = "Glue", dayKey = "2026-12-21", quantity = "2", status = "sent"), "Bo", "u2")
+        val first = controller(FakeEditing())
+        first.openEdit(opened)
+        first.change(first.editor.value!!.form.copy(quantity = "5"))
+        val kept = first.filled()!!
+        val editing = FakeEditing().apply { hold = CompletableDeferred() }
+        val c = again(kept, editing)
+        c.save()
+        assertEquals(listOf("L1", opened.input.copy(quantity = "5"), opened.input, "Bo" to "u2"), editing.updated.single())
+        assertNull("it could be saved twice", c.filled())
+        editing.hold!!.complete(MaterialLineSave.Failed("no"))
+        assertEquals("not saved: it is still there to lose", kept, c.filled())
+        c.change(c.editor.value!!.form.copy(quantity = "9"))
+        c.reopen(kept)
+        assertEquals("the phone was only turned: the open sheet stays", "9", c.editor.value!!.form.quantity)
+        c.cancel()
+        assertNull(c.filled())
+        val others = listOf(again(kept, job = "job2"), again(kept, of = session.copy(uid = "u2")), again(kept, of = session.copy(organizationId = "org2")))
+        assertEquals(List(3) { null }, others.map { it.editor.value })
+    }
 }

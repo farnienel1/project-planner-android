@@ -636,4 +636,57 @@ class CatalogueEditorControllerTest {
             assertEquals("closed $closed", listOf<LateReason>(LateReason.Words("You don't have permission", "Glue")), page.said)
         }
     }
+
+    // MARK: Android closed the app behind another one (known issue #1742)
+
+    @Test fun afterAndroidClosedTheAppACatalogueItemIsBackAsItWas() = runTest {
+        val first = CatalogueEditorController(engine(), FakeEditing(), this, session)
+        assertNull("no sheet", first.filled())
+        first.openNew()
+        first.change(first.editor.value!!.input.copy(name = "Cable"))
+        assertEquals("while its units are read as well", "Cable", CatalogueEditorController(engine(), FakeEditing(), this, session).also { it.reopen(first.filled()!!) }.editor.value!!.input.name)
+        advanceUntilIdle()
+        first.selectUnit("Drum")
+        first.change(first.editor.value!!.input.copy(contentAmount = "50"))
+        val editing = FakeEditing().apply { answers += CatalogueSave.Saved }
+        val c = CatalogueEditorController(engine(), editing, this, session)
+        c.reopen(first.filled()!!)
+        advanceUntilIdle()
+        assertEquals(first.editor.value, c.editor.value)
+        assertTrue("nothing is saved by itself", editing.created.isEmpty())
+        c.save()
+        advanceUntilIdle()
+        assertEquals(listOf(first.editor.value!!.input), editing.created)
+        assertNull("saved", c.filled())
+    }
+
+    /** A save is given the item as the sheet opened it, whatever somebody else saved while the app was closed. */
+    @Test fun anEditedItemComesBackOverTheItemItWasOpenedOnAndToNobodyElse() = runTest {
+        val stored = CatalogueItemInput(name = "Cable", orderUnit = "Drum", contentAmount = "100", contentMeasure = "pcs")
+        fun again(kept: String, editing: FakeEditing = FakeEditing(), of: Session = session, record: String? = "id1") =
+            CatalogueEditorController(engine(), editing, this, of, record).also { it.reopen(kept) }
+        val first = again("")
+        first.openEdit("id1", stored)
+        advanceUntilIdle()
+        first.change(stored.copy(name = "Cable 2.5mm"))
+        val kept = first.filled()!!
+        val editing = FakeEditing().apply { hold = CompletableDeferred() }
+        val c = again(kept, editing)
+        advanceUntilIdle()
+        assertEquals("what is in one stays as stored", stored.copy(name = "Cable 2.5mm"), c.editor.value!!.input)
+        c.save()
+        advanceUntilIdle()
+        assertEquals(Triple("id1", stored.copy(name = "Cable 2.5mm"), stored), editing.updated.single())
+        assertNull("it could be saved twice", c.filled())
+        editing.hold!!.complete(CatalogueSave.Failed("no"))
+        advanceUntilIdle()
+        assertEquals("not saved: it is still there to lose", kept, c.filled())
+        c.change(stored.copy(name = "Other"))
+        c.reopen(kept)
+        assertEquals("the phone was only turned: the open sheet stays", "Other", c.editor.value!!.input.name)
+        c.cancel()
+        assertNull(c.filled())
+        val others = listOf(again(kept, record = "id2"), again(kept, record = null), again(kept, of = session.copy(uid = "u2")), again(kept, of = session.copy(organizationId = "org2")))
+        assertEquals(List(4) { null }, others.map { it.editor.value })
+    }
 }

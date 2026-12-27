@@ -8,6 +8,9 @@ import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.FilledFor
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -78,6 +82,9 @@ data class CatalogueEditorUi(
 ) {
     val unit: UnitOption? get() = units?.firstOrNull { it.unit == input.orderUnit }
 
+    /** A save is on its way, or waiting for the server: not the units alone still being read, when [units] is empty. */
+    val saving: Boolean get() = busy && units?.isEmpty() != true || serverWait != null
+
     /** Save is greyed out while the name is blank, without the units, or while a save is on its way or waiting. */
     val saveEnabled: Boolean get() = !busy && serverWait == null && input.name.isNotBlank() && units != null
 }
@@ -114,6 +121,8 @@ class CatalogueEditorController(
     private val editing: CatalogueEditing,
     private val scope: CoroutineScope,
     private val session: Session,
+    /** The item whose page this is; null on the list. */
+    record: String? = null,
 ) {
     private val _editor = MutableStateFlow<CatalogueEditorUi?>(null)
     /** Non-null while the editor sheet is open. */
@@ -212,6 +221,21 @@ class CatalogueEditorController(
             }
             suggestCategories()
         }
+    }
+
+    private val filledFor = FilledFor.of(session, record)
+
+    /** The sheet as the page keeps it for when Android closes the app: [opened] is the item as the sheet opened it. */
+    @Serializable
+    private data class Filled(val of: FilledFor, val id: String?, val opened: CatalogueItemInput?, val typed: CatalogueItemInput)
+
+    /** The open sheet for `KeepFilledForm`; null while none is, and while it is being saved. */
+    fun filled(): String? = _editor.value?.takeUnless { it.saving }?.let { Filled(filledFor, it.editingId, it.opened, it.input).asFilled() }
+
+    /** [filled] back after Android closed the app; a sheet already open stays. */
+    fun reopen(filled: String) {
+        val before = readFilled<Filled>(filled)?.takeIf { it.of == filledFor } ?: return
+        if (_editor.value == null) open(before.id, before.opened ?: before.typed, fitNew = before.id == null, typed = before.typed)
     }
 
     /** Try again after the units did not load, with what was typed kept. */

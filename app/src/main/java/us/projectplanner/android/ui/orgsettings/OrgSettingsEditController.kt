@@ -62,6 +62,7 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.FilledFor
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.session.SendTurn
@@ -244,6 +245,8 @@ class OrgSettingsEditController(
         askChoices(session)
         // "At a glance" needs the organisation's zone: asked again once the session is known.
         refreshReminder()
+        // A day picked before Android closed the app ([reopen]): its calendar starts where it did.
+        if (mutable.value.hoursFrom.isNotBlank()) openSchedule()
         gateJob = scope.launch { saves.online.collect { online -> askGates(online) } }
     }
 
@@ -400,6 +403,63 @@ class OrgSettingsEditController(
         mutable.update { it.copy(company = before.draft, logo = logo, logoProblem = gone) }
         base?.let { b -> mutable.update { companyFollower.baseChanged(it, b) } }
         refreshCompanyChoices()
+    }
+
+    /** Any other page's changes as it keeps them for when Android closes the app behind another one (known issue #1742). */
+    @Serializable
+    private data class FilledPage(
+        val of: FilledFor,
+        val page: OrgSettingsSave,
+        val draft: KeptDraft? = null,
+        /** Schedule options: the item typed and not added yet. */
+        val newItem: String = "",
+        /** Payment runs: [leftRunModes]. */
+        val leftRunModes: Map<String, PayRunsDraft> = emptyMap(),
+        val hours: JsonObject? = null,
+        val hoursFrom: String = "",
+        /** [hoursBase], of the organisation only its working hours' own fields: what `payrollTimePolicySaveConflict` compares. */
+        val hoursOrganization: JsonObject? = null,
+        val hoursPolicy: JsonObject? = null,
+    )
+
+    /** What is changed on [page] and not saved, for `KeepFilledForm`; null while nothing is, and while a page is saved. Company details: [filledCompany]. */
+    fun filled(session: Session, page: OrgSettingsSave): String? {
+        val now = mutable.value
+        if (now.saving != null) return null
+        val of = FilledFor.of(session)
+        val kept = when (page) {
+            OrgSettingsSave.Hours -> FilledPage(
+                of, page, hours = now.hours, hoursFrom = now.hoursFrom,
+                hoursOrganization = hoursBase?.first?.let { org -> JsonObject(org.filterKeys { it.startsWith(WORKING_HOURS_FIELDS) }) }, hoursPolicy = hoursBase?.second,
+            )
+            else -> {
+                val follower = followers.first { it.page == page }
+                // A choice put back leaves a draft that changes nothing.
+                val draft = follower.kept(now).takeIf { base == null || now.dirty(page, base) }
+                val modes = if (page == OrgSettingsSave.PayRuns && draft != null) leftRunModes.toMap() else emptyMap()
+                FilledPage(of, page, draft, newItem = if (page == OrgSettingsSave.Schedule) now.newItem else "", leftRunModes = modes)
+            }
+        }
+        return kept.takeIf { it != FilledPage(of, page) }?.asFilled()
+    }
+
+    /** [filled] back after Android closed the app, to the same person in the same company. Changes already on the page stay; nothing is saved. */
+    fun reopen(session: Session, page: OrgSettingsSave, filled: String) {
+        val before = readFilled<FilledPage>(filled)?.takeIf { it.of == FilledFor.of(session) && it.page == page } ?: return
+        if (filled(session, page) != null || mutable.value.saving != null) return
+        val organization = before.hoursOrganization
+        val policy = before.hoursPolicy
+        if (before.hours != null && organization != null && policy != null) {
+            hoursBase = organization to policy
+            mutable.update { it.copy(hours = before.hours) }
+        }
+        mutable.update { it.copy(hoursFrom = before.hoursFrom.ifBlank { it.hoursFrom }, newItem = before.newItem.ifBlank { it.newItem }) }
+        leftRunModes += before.leftRunModes
+        if (before.draft != null) mutable.value = followers.first { it.page == page }.broughtBack(mutable.value, before.draft, base)
+        if (before.hoursFrom.isNotBlank()) openSchedule()
+        refreshHoursPreview()
+        refreshReminder()
+        refreshWarningsPreview()
     }
 
     private var pickJob: Job? = null
@@ -1217,6 +1277,9 @@ class OrgSettingsEditController(
         is SettingsSave.WaitingForServer -> OrgNote.WaitingForServer(red = false)
     }
 }
+
+/** How the organisation's working-hours fields are named, all of them (`parsePayrollTimePolicyState`). */
+private const val WORKING_HOURS_FIELDS = "payrollTimePolicy"
 
 /** iOS `daysStepperBox`: "Minimum 1 day · Maximum 365 days". */
 internal const val MIN_DAYS = 1

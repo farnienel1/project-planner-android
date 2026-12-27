@@ -460,6 +460,7 @@ fun OrgSettingsPageScreen(
     val people by viewModel.people.collectAsStateWithLifecycle()
     val ready = (settings as? AccountLoad.Ready)?.value
     if (section == OrgSection.Company) KeepFilledForm(now = viewModel.editor::filledCompany, reopen = viewModel.editor::reopenCompany)
+    else KeepFilledForm(now = { viewModel.editor.filled(session, section.save) }, reopen = { viewModel.editor.reopen(session, section.save, it) })
     // iOS `PhotosPicker(matching: .images)` and `fileImporter(allowedContentTypes: [.pdf])`.
     val photoPicker = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { viewModel.pickLogo(it, photo = true) }

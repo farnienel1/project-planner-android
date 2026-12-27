@@ -319,4 +319,51 @@ class ClientEditorControllerTest {
             assertEquals("the form closed first: $closed", listOf<LateReason>(LateReason.Words("You don't have permission", "Acme Ltd")), page.said)
         }
     }
+
+    // MARK: Android closed the app behind another one (known issue #1742)
+
+    /** The page opened again, which gives [kept] back as it is drawn. */
+    private fun TestScope.again(kept: String, editing: FakeEditing = FakeEditing(), of: Session = session, record: String? = null) =
+        ClientEditorController(editing, backgroundScope, of, user = { person }, onCreated = { created += it }, record = record).also { it.reopen(kept) }
+
+    @Test fun afterAndroidClosedTheAppANewClientIsBackAsItWas() = runTest(UnconfinedTestDispatcher()) {
+        val first = controller(FakeEditing())
+        assertNull("no form", first.filled())
+        first.openNew()
+        first.change(ClientInput("Acme", "a@acme.test", "020", "1 High Street"))
+        val kept = first.filled()!!
+        val editing = FakeEditing().apply { blockedAnswer = ClientSave.OnlineOnly("Connect to the internet to change this"); answers += ClientSave.Saved("NEW-1") }
+        val c = again(kept, editing)
+        assertEquals(first.ui().copy(blocked = "Connect to the internet to change this"), c.ui())
+        assertTrue("nothing is saved by itself", editing.calls.isEmpty())
+        assertEquals("and once more", kept, c.filled())
+        editing.blockedAnswer = null
+        c.retryBlocked()
+        c.save()
+        assertEquals("the same client, not a second one", listOf("create NEW-1 Acme"), editing.calls)
+        assertEquals("the job form chooses it", listOf("NEW-1"), created)
+        assertEquals(ClientAlert.Created("Acme"), c.alert.value)
+        assertNull("saved, with its message still open", c.filled())
+    }
+
+    /** What a save compares with is the client as the form opened it, whatever somebody else saved while the app was closed. */
+    @Test fun anEditComesBackOverTheClientItWasOpenedOnAndToNobodyElse() = runTest(UnconfinedTestDispatcher()) {
+        val first = again("", record = "C1")
+        first.openEdit(acme)
+        first.change(first.ui().input.copy(phone = "021"))
+        val kept = first.filled()!!
+        val editing = FakeEditing().apply { hold = CompletableDeferred(); answers += ClientSave.Failed("no") }
+        val c = again(kept, editing, record = "C1")
+        c.save()
+        assertEquals(listOf("edit \"020\" -> 021"), editing.calls)
+        assertNull("it could be saved twice", c.filled())
+        editing.hold!!.complete(Unit)
+        assertEquals("not saved: it is still there to lose", kept, c.filled())
+        c.reopen(again(kept, record = "C1").also { it.change(ClientInput("Other")) }.filled()!!)
+        assertEquals("the phone was only turned: the open form stays", "021", c.ui().input.phone)
+        c.cancel()
+        assertNull(c.filled())
+        val others = listOf(again(kept, record = "C2"), again(kept), again(kept, of = session.copy(uid = "u2"), record = "C1"), again(kept, of = session.copy(organizationId = "org2"), record = "C1"))
+        assertEquals(List(4) { null }, others.map { it.editor.value })
+    }
 }

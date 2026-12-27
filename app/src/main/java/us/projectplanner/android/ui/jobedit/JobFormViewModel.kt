@@ -288,6 +288,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
             user = { signedInSubject(shared.engine, shared.listener, session) },
             // iOS chooses the new client on a new job only (`CreateProjectView`, `CreateSmallWorksView`; not `EditProjectView`).
             onCreated = { id -> if (jobId == null) edit { it.copy(clientId = id) } },
+            record = jobId,
         )
         val org = shared.organization(session)
         val catalogue = WorkCatalogueData(shared.engine, org, shared.listener, session, viewModelScope)

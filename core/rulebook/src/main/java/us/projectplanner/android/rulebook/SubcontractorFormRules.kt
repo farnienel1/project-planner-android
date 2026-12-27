@@ -1,5 +1,6 @@
 package us.projectplanner.android.rulebook
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -62,6 +63,7 @@ suspend fun RulebookEngine.subcontractorContactNameParts(name: String): Pair<Str
 }
 
 /** An operative as typed. [id] and [createdAtMs] are the stored ones on an edit; [createdAtMs] null for a new one. */
+@Serializable
 data class SubcontractorContactForm(
     val id: String,
     val firstName: String,
