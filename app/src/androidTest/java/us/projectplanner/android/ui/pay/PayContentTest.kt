@@ -454,6 +454,20 @@ class PayContentTest {
         rule.onNodeWithText("Total £120.00").assertIsDisplayed()
     }
 
+    /** RULEBOOK §26 (1.201.0): the line about price work that ends after the range stands whole under the list, an empty one too; not while some items were not read. */
+    @Test fun priceWorkThatEndsLaterIsNamedUnderTheListOnEveryPhone() {
+        val words = "“Bathroom tiling on the first floor” ends on Mon 4 Jan, after these dates. It counts in the payrun that day is in."
+        var claims by mutableStateOf(PayeClaims("Pat Paye", true, true, emptyList(), "£0.00", "26 Nov – 25 Dec", laterText = words))
+        rule.showUnderEachCondition(content = { PayeClaimsContent(PageState.Ready(claims), "priceWork", onBack = {}, words = PageState.Ready(claimWords())) }) {
+            rule.onNodeWithTag("pay.claims.page").performScrollToNode(hasTestTag("pay.claims.later"))
+            rule.onNodeWithText(words).assertIsDisplayed()
+            rule.assertTextsNotCut("pay.claims.later")
+        }
+        claims = claims.copy(missing = NotRead.FAILED)
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.claims.later").assertDoesNotExist()
+    }
+
     /** ✕ and ✓ keep their size beside "Crossed (not saved)" and why an item is left out. Before, on a small phone the words left ✓ no room. */
     @Test fun aReviewersMarksKeepTheirSizeWhateverIsSaidBesideThemOnEveryPhone() {
         val decided = mutableListOf<String>()

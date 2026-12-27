@@ -231,6 +231,7 @@ class OperativeSheetReadsTest {
         "canReviewPayeClaims" to { JsonPrimitive(false) },
         "parsePriceWorkDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "payeClaimsInRange" to { a -> a[0] },
+        "payeClaimsLaterText" to { JsonNull },
         "payeClaimListRow" to { json("""{"title":"Tiling","figure":"£1.00","subtitle":""}""") },
         "payeClaimReviewState" to { json("""{"state":"waiting","label":"Needs review"}""") },
         "payeClaimsTotal" to { JsonPrimitive(1) },
@@ -2315,6 +2316,21 @@ class OperativeSheetReadsTest {
         assertEquals("as web and the iPhone, not the Operatives row", listOf("pia", "pia-old"), claims.value.personIds)
         assertEquals(listOf("pia", "pia-old"), reads.askedFor("priceWorkItems"))
         assertTrue("their own refused is said", settled(pages("pia", Rules("pia", on, refused = setOf("priceWorkItems")), on).pay.claims("pia", "priceWork", FROM, TO)).offline)
+    }
+
+    /**
+     * RULEBOOK §26 (1.201.0): price work counts in the payrun its last day is in, so what ends later is not in the list. The line
+     * under it is asked of every item she has: those of the range never end after it. Fails without the fix: it was just missing.
+     */
+    @Test fun priceWorkThatEndsAfterTheRangeIsNamedUnderTheList() = switchOffAndOn { on ->
+        val none = "payeClaimsInRange" to { _: JsonArray -> JsonArray(emptyList()) }
+        val asked = mutableListOf<JsonArray>()
+        val later = "payeClaimsLaterText" to { a: JsonArray -> asked += a; JsonPrimitive("“Tiling” ends later") }
+        val claims = settled(pages("pia", Rules("pia", on), on, rules + none + later).pay.claims("pia", "priceWork", FROM, TO)).value
+        assertEquals(emptyList<String>() to "“Tiling” ends later", claims.rows.map { it.id } to claims.laterText)
+        assertEquals(listOf("pw1"), asked.last()[0].jsonArray.map { it.id() })
+        assertEquals(json("""{"start":"$FROM","end":"$TO"}"""), asked.last()[1])
+        assertEquals("no answer: never left out", PayLoad.RulesUnavailable, pages("pia", Rules("pia", on), on, rules - "payeClaimsLaterText").pay.claims("pia", "priceWork", FROM, TO).first { it !is PayLoad.Loading })
     }
 
     /**

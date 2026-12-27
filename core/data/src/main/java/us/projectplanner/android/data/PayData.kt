@@ -132,6 +132,7 @@ import us.projectplanner.android.rulebook.payeClaimReportRows
 import us.projectplanner.android.rulebook.payeClaimReportsOfKind
 import us.projectplanner.android.rulebook.payeClaimReviewLabels
 import us.projectplanner.android.rulebook.payeClaimsInRange
+import us.projectplanner.android.rulebook.payeClaimsLaterText
 import us.projectplanner.android.rulebook.payeClaimsTotal
 import us.projectplanner.android.rulebook.payeOvertimeLines
 import us.projectplanner.android.rulebook.payePastPayruns
@@ -638,6 +639,8 @@ data class PayeClaims(
     val payFailed: PayFailed? = null,
     /** A self-employed person's entries on their timesheets, read only; null for a PAYE person. */
     val timesheets: TimesheetClaims? = null,
+    /** `payeClaimsLaterText` over every item of theirs: price work that ends after the range and counts in a later payrun; null: none. */
+    val laterText: String? = null,
 )
 
 /**
@@ -2604,6 +2607,7 @@ class PayData(
                 val parsed = engine.parsePayeClaims(kind, items.documents, zone, orgId) ?: return@settled unavailable
                 val parsedReviews = engine.parsePayeClaimReviews(reviews.documents) ?: return@settled unavailable
                 val inRange = engine.payeClaimsInRange(parsed, start, end) ?: return@settled unavailable
+                val later = engine.payeClaimsLaterText(parsed, start, end) ?: return@settled unavailable
                 val listRows = engine.payeClaimListRows(inRange, currency) ?: return@settled unavailable
                 val states = engine.payeClaimReviewLabels(inRange, parsedReviews) ?: return@settled unavailable
                 val total = engine.payeClaimsTotal(inRange)?.let { engine.formatMoney(it, currency) } ?: return@settled unavailable
@@ -2642,6 +2646,7 @@ class PayData(
                         // same here, a Swift-only default listed in known issue #71 until web exports it.
                         defaultDay = if (b.today in start..end) b.today else start,
                         missing = items.missingNotRead(),
+                        laterText = later.value,
                     ),
                     offline = b.offline || offline,
                     unread = items.notRead(),

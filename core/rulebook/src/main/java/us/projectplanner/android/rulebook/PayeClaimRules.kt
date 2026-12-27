@@ -88,6 +88,13 @@ suspend fun RulebookEngine.payeClaimReviewWrites(
 suspend fun RulebookEngine.payeClaimReviewOutcomeLabel(outcome: String?): Answered<String>? =
     call("payeClaimReviewOutcomeLabel", args(str(outcome)), memo = true).valueOrNull().optionalText()
 
+/**
+ * `payeClaimsLaterText(items, { start, end })` (1.201.0, RULEBOOK §26): the line under a range's list about price work that ends
+ * after it and so counts in a later payrun. [items]: every item of the person, not only the range's. `.value` null: no line.
+ */
+suspend fun RulebookEngine.payeClaimsLaterText(items: List<JsonObject>, start: String, end: String): Answered<String>? =
+    call("payeClaimsLaterText", args(JsonArray(items), options("start" to JsonPrimitive(start), "end" to JsonPrimitive(end)))).valueOrNull().optionalText()
+
 // MARK: - The form
 
 /**
