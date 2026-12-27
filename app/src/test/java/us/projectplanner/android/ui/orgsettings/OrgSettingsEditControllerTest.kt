@@ -1002,6 +1002,49 @@ class OrgSettingsEditControllerTest {
         assertEquals(now.policy, c.currentHours())
     }
 
+    /** Somebody else saved the very thing changed here, and it is typed back: nothing is unsaved, and the page shows theirs. */
+    @Test fun aChangePutBackByHandIsNotUnsavedThoughSomebodyElseSavedMeanwhile() = scope {
+        val (c, saves) = controller()
+        val start = base()
+        c.company(start.company.copy(name = "x"))
+        c.currency("USD")
+        c.schedule(start.scheduleOptions.copy(customItems = listOf("Yard")))
+        c.cutOff(start.cutOff.copy(minutes = 600))
+        c.leave(start.leave!!.draft.copy(days = "28"))
+        c.payRuns(start.payRuns!!.copy(note = "x"))
+        c.warnings(start.warnings!!.copy(days = 8))
+        val now = start.copy(
+            company = start.company.copy(name = "New"), currencyCode = "EUR",
+            scheduleOptions = ScheduleOptionsDraft(customItems = listOf("Shed")), cutOff = CutOffDraft(minutes = 570),
+            leave = start.leave!!.copy(draft = start.leave!!.draft.copy(days = "30")), payRuns = start.payRuns!!.copy(note = "Theirs"), warnings = start.warnings!!.copy(days = 9),
+        )
+        c.baseChanged(now)
+        assertTrue(c.unsaved(OrgSettingsSave.Company))
+        c.company(c.currentCompany()!!.copy(name = "Acme"))
+        c.currency("GBP")
+        c.schedule(c.currentSchedule()!!.copy(customItems = emptyList()))
+        c.cutOff(c.currentCutOff()!!.copy(minutes = null))
+        c.leave(c.currentLeave()!!.copy(days = "25"))
+        c.payRuns(c.currentPayRuns()!!.copy(note = ""))
+        c.warnings(c.currentWarnings()!!.copy(days = 7))
+        for (page in OrgSettingsSave.entries) assertFalse("$page", c.unsaved(page))
+        assertEquals(now.company, c.currentCompany())
+        assertEquals(now.payRuns, c.currentPayRuns())
+        // Changed again, it is a change of what is saved now.
+        c.company(now.company.copy(name = "Newer"))
+        c.save(OrgSettingsSave.Company)
+        assertEquals("New", (saves.opened[OrgSettingsSave.Company] as CompanyDraft).name)
+    }
+
+    /** Unticked and ticked again, a person stands last in the list: that is no change. */
+    @Test fun aPersonUntickedAndTickedAgainIsNotUnsaved() = scope {
+        val (c, _) = controller(edit = base().copy(warnings = base().warnings!!.copy(excluded = listOf("u1", "u2"))))
+        c.excluded(listOf("u2"))
+        assertTrue(c.unsaved(OrgSettingsSave.Warnings))
+        c.excluded(listOf("u2", "u1"))
+        assertFalse(c.unsaved(OrgSettingsSave.Warnings))
+    }
+
     /**
      * The phone shows a save as done while the server decides (Firestore), then puts the old value back when it refuses: what was
      * chosen here stays, still to be saved.

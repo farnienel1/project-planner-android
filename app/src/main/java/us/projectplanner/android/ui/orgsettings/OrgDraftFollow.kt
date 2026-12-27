@@ -53,6 +53,14 @@ internal class DraftFollower<T : Any>(
         return state.withDraft(next)
     }
 
+    /** What was changed is put back by hand: nothing is changed, so the page follows the server again (as Working hours'). */
+    fun putBack(state: OrgEditState, base: OrgSettingsEditBase?): OrgEditState {
+        val draft = draftOf(state) ?: return state
+        if (draft != from) return state
+        from = base?.let(savedIn) ?: from
+        return state.withDraft(null)
+    }
+
     /** The draft is one that was started from [saved], before Android closed the app: what was saved since is still followed. */
     fun startedFrom(saved: T?) {
         if (saved != null) from = saved
