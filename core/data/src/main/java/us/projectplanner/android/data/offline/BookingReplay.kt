@@ -115,8 +115,11 @@ internal class BookingReplay(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** A queued create or edit. [late] hears a write Firestore held past its wait (see [FirestoreWriter.update]). */
-    suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit): ReplayOutcome {
+    /**
+     * A queued create or edit. [late] hears a write Firestore held past its wait (see [FirestoreWriter.update]). [handOver]
+     * runs right before a create is given to Firestore ([OutboxStore.handedOver]).
+     */
+    suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit, handOver: suspend () -> Unit): ReplayOutcome {
         val path = bookingPath(entry, payload.collection, payload.documentId)
         // An edit carrying a date-like field as an instant has the create's P51 hazard (a number in `date` drops the
         // booking out of every `date >=` listener): it waits like a create, nothing written (known issue #49).
@@ -129,6 +132,7 @@ internal class BookingReplay(
             createdAlready(entry, payload, path)?.let { return it }
         }
         val result = if (document != null) {
+            handOver()
             writer.createDocument(
                 path = path,
                 document = document,
@@ -321,7 +325,11 @@ internal class BookingReplay(
         )
     }
 
-    /** A queued delete with its tombstone. */
+    /**
+     * A queued delete with its tombstone. Looked for only once every write this phone gave to Firestore has landed: the
+     * booking's own create may be one of them, and would come after a look that found nothing. Not known to have landed, a
+     * booking that is not there is looked for again at the next pass.
+     */
     suspend fun delete(entry: OutboxEntry, payload: BookingDeletePayload): ReplayOutcome {
         val path = bookingPath(entry, payload.collection, payload.documentId)
         val tombstonePath = engine.bookingTombstonePath(entry.organizationId, payload.documentId) ?: return ReplayOutcome.NoRules
@@ -333,13 +341,16 @@ internal class BookingReplay(
         if (tombstoneAt == null || tombstoneFields == null) return ReplayOutcome.Retry(OutboxReplayer.UNREADABLE, countsAsAttempt = true)
         val queued = QueuedBookingDelete(payload.documentId, payload.collection, payload.fingerprint, createdOffline = false)
 
+        val landed = writer.awaitPendingWrites(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)
         // Who is asking, read once before the transaction (iOS reads `JobAccessContext` as it stands).
         val access = context?.current(entry.organizationId, entry.userId)?.bookingAccess()
         var live: JsonObject? = null
+        var tombstoneThere = false
         val result = writer.transaction(entry.userId, SyncWriteTrigger.OFFLINE_REPLAY) {
             val liveNow = read(path)
             val tombstoned = read(tombstoneAt) != null
             live = liveNow
+            tombstoneThere = tombstoned
             val mayDelete = mayDelete(access, payload.collection, payload.documentId, liveNow, payload.timeZone)
             val decision = engine.offlineDeleteReplayDecision(queued, liveNow, tombstoned, mayDelete = mayDelete, timeZone = payload.timeZone)
                 ?: noAnswer()
@@ -356,7 +367,9 @@ internal class BookingReplay(
                     live?.let { told(entry, payload.collection, payload.documentId, it, payload.timeZone) }
                     ReplayOutcome.Sent
                 }
-                OfflineDeleteDecision.ALREADY_GONE, OfflineDeleteDecision.DROP_LOCAL -> ReplayOutcome.Sent
+                OfflineDeleteDecision.ALREADY_GONE ->
+                    if (landed || tombstoneThere) ReplayOutcome.Sent else ReplayOutcome.Retry(OutboxReplayer.COULD_NOT_SEND, countsAsAttempt = false)
+                OfflineDeleteDecision.DROP_LOCAL -> ReplayOutcome.Sent
                 OfflineDeleteDecision.REFUSE_CHANGED -> {
                     val message = engine.textConstant("OFFLINE_DELETE_CHANGED_MESSAGE") ?: return ReplayOutcome.NoRules
                     val change = live?.let {
@@ -462,6 +475,11 @@ internal class BookingReplay(
         val newDocument = newBooking.createDocument()
         val newCreateHeld = unsendableCreate(newPath, newDocument)
         var unwritable = false
+
+        // A replaced booking whose create Firestore may still send ([OutboxEntry.handedOver]) is looked for after that, as [delete] does.
+        if (payload.replaced.any { row -> row.allTaken().any { it.handedOver } } && !writer.awaitPendingWrites(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS)) {
+            return ReplayOutcome.Retry(OutboxReplayer.COULD_NOT_SEND, countsAsAttempt = false)
+        }
 
         // Who is asking, read once before the transaction, as [delete] does.
         val access = context?.current(entry.organizationId, entry.userId)?.bookingAccess()

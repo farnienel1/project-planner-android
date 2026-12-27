@@ -591,7 +591,7 @@ class OutboxReplayer(
 
     private suspend fun send(entry: OutboxEntry): ReplayOutcome = when (entry.operation) {
         OutboxOperation.PARTIAL_UPDATE -> decoded<PartialUpdatePayload>(entry) { sendPartial(entry, it) }
-        OutboxOperation.BOOKING_SAVE -> decoded<BookingSavePayload>(entry) { bookings.save(entry, it, late(entry, it.isCreate) { bookings.confirmed(entry, it) }) }
+        OutboxOperation.BOOKING_SAVE -> decoded<BookingSavePayload>(entry) { bookings.save(entry, it, late(entry, it.isCreate) { bookings.confirmed(entry, it) }) { store.handedOver(entry.id) } }
         OutboxOperation.BOOKING_DELETE -> decoded<BookingDeletePayload>(entry) { bookings.delete(entry, it) }
         OutboxOperation.BOOKING_REPLACE -> decoded<BookingReplacePayload>(entry) { bookings.replace(entry, it) }
         OutboxOperation.LEAVE_CREATE -> decoded<DocumentCreatePayload>(entry) {
