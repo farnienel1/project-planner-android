@@ -38,7 +38,8 @@ class DraftsReportedTest {
             Triple("profile/MyProfileScreen.kt", "MyProfileScreen", "stillUnsaved = { viewModel.hasDraft }"),
             Triple("notifications/MyNotificationsScreen.kt", "MyNotificationsScreen", "stillUnsaved = { viewModel.unsaved }"),
             Triple("settings/ChangePasswordScreen.kt", "ChangePasswordScreen", "stillUnsaved = { viewModel.form.value.dirty }"),
-            Triple("orgsettings/OrgSettingsScreens.kt", "OrgSettingsPageScreen", "stillUnsaved = { e.unsaved(section.save) }"),
+            Triple("orgsettings/OrgSettingsScreens.kt", "OrgSettingsPageScreen", "OrgSettingsPage(section, session, viewModel.editor,"),
+            Triple("orgsettings/OrgSettingsScreens.kt", "OrgSettingsPage", "stillUnsaved = { e.unsaved(section.save) }"),
         )
         assertEquals(emptyList<String>(), pages.filter { (file, name, call) -> call !in page(file, name) }.map { it.second })
     }
