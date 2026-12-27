@@ -207,7 +207,7 @@ class WorksListViewModelTest {
         h.model.savePicker()
         h.sink.sets.single().second(IllegalStateException("Missing or insufficient permissions."))
         assertNull(h.model.sheet.value)
-        assertEquals(PickerNote.Failed("Missing or insufficient permissions."), h.ready.pickerNote)
+        assertEquals(PickerNote.Failed("Please try again."), h.ready.pickerNote)
     }
 
     @Test fun offlineTheQueueTakesItAndTheSheetCloses() = runTest(UnconfinedTestDispatcher()) {

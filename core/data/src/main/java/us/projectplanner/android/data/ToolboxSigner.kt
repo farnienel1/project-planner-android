@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.healthSafetySignatureWriteFields
 import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.healthSafetySignedOfflineLabel
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
+import us.projectplanner.android.rulebook.serverErrorReason
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxTakeBackCopy
 
@@ -264,7 +265,7 @@ class ToolboxSigner(
                 // Read as the writer reads any refusal (`editOfMissingDocumentIsRefused`), so a deleted document is
                 // worded by the rulebook; otherwise the rulebook's reason, or none (the page then says its own sentence).
                 val refusal = writer.outcomeOf(error)
-                val words = (refusal as? WriteResult.Refused)?.message ?: engine.failureReason(error)
+                val words = (refusal as? WriteResult.Refused)?.message ?: engine.serverErrorReason((refusal as? WriteResult.Failed)?.code)?.value
                 val full = (refusal as? WriteResult.Failed)?.let { healthSafetyPageFull(engine, it.code, it.serverWords) }
                 val failure = full?.let(ToolboxSignOutcome::PageFull) ?: ToolboxSignOutcome.LateFailed(words?.trim()?.ifEmpty { null })
                 untold.update { it + Untold(session.uid, request.jobId, failure, keep) }

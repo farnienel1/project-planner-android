@@ -991,7 +991,7 @@ class ClaimsControllerTest {
         form.close()
         sink.lastAnswer!!(IllegalStateException("Missing or insufficient permissions."))
         runCurrent()
-        assertEquals(listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.", "Tiling")), said)
+        assertEquals(listOf<LateReason>(LateReason.Words("Please try again.", "Tiling")), said)
         assertNull("and not on the next form", form.ui.value)
     }
 
@@ -999,7 +999,7 @@ class ClaimsControllerTest {
     @Test
     fun anApprovalRefusedOnceItsModelHasGoneIsSaidOverTheApp() = runTest {
         for ((refusal, words) in listOf<Pair<Throwable?, List<LateReason>>>(
-            IllegalStateException("Missing or insufficient permissions.") to listOf(LateReason.Words("Missing or insufficient permissions.", "Sam Lee")),
+            IllegalStateException("Missing or insufficient permissions.") to listOf(LateReason.Words("Please try again.", "Sam Lee")),
             null to emptyList(),
         )) {
             val engine = Engine(answers())
@@ -1205,7 +1205,7 @@ class ClaimsControllerTest {
      */
     @Test
     fun aClaimBeingSavedGoesOnWhenItsModelGoes() = runTest {
-        val no = LateReason.Words("Missing or insufficient permissions.", "Tiling")
+        val no = LateReason.Words("Please try again.", "Tiling")
         // The answer within the first wait (1 second here), or after it.
         for (waited in listOf(false, true)) for (refused in listOf(true, false)) {
             val case = "waited $waited, refused $refused"
