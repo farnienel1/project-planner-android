@@ -66,6 +66,9 @@ import us.projectplanner.android.data.SessionNoticeRosters
 import us.projectplanner.android.data.ClashApprovals
 import us.projectplanner.android.data.WarningDismissals
 import us.projectplanner.android.ui.home.HomeMetricsStore
+import us.projectplanner.android.ui.people.LateInvitations
+import us.projectplanner.android.ui.people.LateInviteWords
+import us.projectplanner.android.ui.people.ResourceAccountActionWords
 import us.projectplanner.android.ui.people.UserDeleteNotices
 import us.projectplanner.android.ui.home.SharedPreferencesHomeMetricsStore
 import us.projectplanner.android.ui.home.HomeQuickActionStore
@@ -1059,6 +1062,9 @@ object DataModule {
         notices: BookingLeaveNotices,
         reads: UserDeleteReads,
         records: NewRecordSaver,
+        lateRefusals: LateRefusals,
+        lateInvitations: LateInvitations,
+        @ApplicationContext context: Context,
     ): UserAdder = UserAdder(
         engine, writer, listener, connectivity.isOnline,
         FirebaseInviteEmailSender(
@@ -1071,6 +1077,9 @@ object DataModule {
         records = records,
         newId = { java.util.UUID.randomUUID().toString() },
         notices = notices,
+        late = LateInviteWords(lateRefusals, lateInvitations, ResourceAccountActionWords(context.resources)),
+        signedInUid = { Firebase.auth.currentUser?.uid },
+        afterwards = afterwardsScope { logAfterwards("What follows an invitation answered late was not done", it) },
     )
 
     /**
