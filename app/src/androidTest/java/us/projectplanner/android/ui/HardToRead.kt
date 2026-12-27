@@ -17,7 +17,8 @@ import kotlin.math.pow
  * every other test of it passed.
  *
  * Left out: what is turned off (it may be faint), what is partly out of sight, what lies behind the tab bar, and what reaches above
- * [from] in the picture: a page's words pass behind the phone's own bar on their way up.
+ * [from] in the picture: a page's words pass behind the phone's own bar on their way up. And words over a see-through part of a
+ * window's own picture: what shows behind them is not in it.
  *
  * [nodes]: those of one window, unmerged. [picture]: of the window, or of the whole screen with [shift] from the one to the other.
  * [onLooked] is told of every text that was measured, so a check that sees nothing can't pass for a page without faults.
@@ -78,6 +79,7 @@ private fun bestContrast(picture: Bitmap, at: Rect): Double? {
     val height = at.bottom.toInt().coerceIn(0, picture.height) - top
     if (width < 4 || height < 4) return null
     val pixels = IntArray(width * height).also { picture.getPixels(it, 0, width, left, top, width, height) }
+    if (pixels.any { it ushr 24 != 0xFF }) return null
     val counts = HashMap<Int, Int>()
     pixels.forEach { counts.merge(it, 1, Int::plus) }
     val backdrop = luminance(counts.maxBy { it.value }.key)

@@ -12,8 +12,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -32,7 +33,7 @@ import java.time.Instant
  * here, against **web's real security rules** on the Firebase emulator, with the session the app opens here
  * (`organizationSessionUser`): on leave with the app's own [LeaveDecider], its buttons too, and on one expense of a timesheet with
  * [TimesheetEntryReviewer] (its buttons, and signing a timesheet off, are not in here). A manager who doesn't look after the
- * person is refused, so the rules do ask who decides.
+ * person is offered nothing on the leave, and the server refuses them the timesheet.
  *
  * Skipped (not failed) when the emulators are not running; how to run it is on [ManagerTimesheetRulesEmulatorTest].
  */
@@ -91,7 +92,7 @@ class VisitingApproverRulesEmulatorTest {
 
     @Test fun theyDecideOnLeaveHere() = runBlocking<Unit> {
         val r = rig()
-        for ((who, role) in listOf(manager to "manager", admin to "admin")) {
+        for ((who, role) in listOf(manager to "manager", admin to "admin", stranger to "manager")) {
             val id = "LEAVE-${who.key}-${r.run}"
             val day = mapOf("__seconds" to Instant.parse("2027-01-11T00:00:00Z").epochSecond)
             r.seed("organizations/${r.org}/holidayBookings", id, rigObj(
@@ -105,14 +106,20 @@ class VisitingApproverRulesEmulatorTest {
                     engine, FirestorePlannedListener(who.db), session, config.config("platformConfig/app"), flowOf(listOf("2026-12-24")), scope,
                 )
                 val decider = LeaveDecider(engine, r.writer(who.db), MutableStateFlow(true), signedInUid = { who.uid }, scope = scope, basisWaitMs = 45_000)
-                val seen = engine.parseHolidays(listOf(StoredDocument(id, r.stored(who.db, "organizations/${r.org}/holidayBookings/$id")!!)), WriterRulesRig.ZONE)!!.single()
+                val seen = engine.parseHolidays(listOf(StoredDocument(id, r.stored(olly.db, "organizations/${r.org}/holidayBookings/$id")!!)), WriterRulesRig.ZONE)!!.single()
                 // The page's own people: the visiting ones and Olly's line manager are read after the first list.
                 val basis = withTimeoutOrNull(60_000) {
                     org.users.first { it is Live.Rows && it.serverAnswered && !it.moreToCome }
                     decider.basis(session, org)
                 }
                 assertNotNull("$role: who decides", basis)
-                assertEquals("$role: the buttons", LeaveDecisionKind.REQUEST, decider.offers(basis!!, seen)?.value)
+                val offered = decider.offers(basis!!, seen)
+                assertNotNull("$role: the rulebook's answer", offered)
+                if (who == stranger) {
+                    assertNull("not their line manager", offered!!.value)
+                    continue
+                }
+                assertEquals("$role: the buttons", LeaveDecisionKind.REQUEST, offered!!.value)
                 assertEquals(role, LeaveDecisionResult.Saved, decider.decide(session, basis, id, LeaveDecision.Approve, seen))
             } finally {
                 scope.cancel()
@@ -135,12 +142,14 @@ class VisitingApproverRulesEmulatorTest {
                 "expenseEntries" to listOf(mapOf("id" to "EXP-1", "title" to "Parking", "details" to "Site visit", "jobNumber" to "", "date" to at, "amount" to 12.5, "receiptName" to "", "managerDecision" to "pending")),
                 "operativeSignedAt" to at, "operativeSignedByName" to "Olly Tester", "operativeSignatureImageBase64" to "c2Ft",
             ))
-            val shown = engine.timesheetLoadedSheet(r.stored(who.db, path)!!, id, WriterRulesRig.ZONE, listOf(olly.uid), System.currentTimeMillis())!!
+            // Somebody who may not decide may not read it either: the person's own copy.
+            val shown = engine.timesheetLoadedSheet(r.stored(if (who == stranger) olly.db else who.db, path)!!, id, WriterRulesRig.ZONE, listOf(olly.uid), System.currentTimeMillis())!!
             val request = EntryReviewRequest(id, olly.uid, listOf(olly.uid), start, end, SheetReviewer(reviewer = true, subjectSelfSigned = false), shown)
             val reviewer = TimesheetEntryReviewer(engine, r.writer(who.db), OfflineGate(engine), MutableStateFlow(true))
             val outcome = reviewer.decide(here(who, role), request, TimesheetEntryKinds.EXPENSE, "EXP-1", TimesheetEntryDecisions.DECLINED)
             val expense = (olly.db.document(path).get().await().get("expenseEntries") as List<*>).single() as Map<*, *>
-            if (who == stranger) assertNotEquals("not their line manager", EntryReviewOutcome.Saved, outcome) else assertEquals(role, EntryReviewOutcome.Saved, outcome)
+            if (who == stranger) assertTrue("not their line manager: $outcome", (outcome as? EntryReviewOutcome.Failed)?.message.orEmpty().contains("PERMISSION_DENIED"))
+            else assertEquals(role, EntryReviewOutcome.Saved, outcome)
             assertEquals(role, if (who == stranger) "pending" else "declined", expense["managerDecision"])
         }
     }

@@ -3,6 +3,7 @@ package us.projectplanner.android.walk
 import android.accessibilityservice.AccessibilityService
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.view.PixelCopy
@@ -414,14 +415,19 @@ abstract class WalkRig {
     }
 
     /**
-     * What the app last drew in the window on top, as Compose's own `captureToImage` reads it. A picture of the screen won't do for
-     * measuring: a slow emulator puts a window on the screen a second after the app has drawn it.
+     * What the app last drew in the window on top. A picture of the screen won't do for measuring: a slow emulator puts a window on
+     * the screen a second after the app has drawn it. The rectangle is given because Android then leaves out the margin that a menu
+     * or a dialog keeps for its shadow. Null when the window closed meanwhile: then the screen's picture must do.
      */
     private fun windowOnTop(): Bitmap? {
         val view = viewOnTop() ?: return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
         val copied = ArrayBlockingQueue<PixelCopy.Result>(1)
-        PixelCopy.request(PixelCopy.Request.Builder.ofWindow(view).build(), { it.run() }) { copied.offer(it) }
+        val asked = runCatching {
+            val whole = Rect(0, 0, view.rootView.width, view.rootView.height)
+            PixelCopy.request(PixelCopy.Request.Builder.ofWindow(view).setSourceRect(whole).build(), { it.run() }) { copied.offer(it) }
+        }
+        if (asked.isFailure) return null
         return copied.poll(5, TimeUnit.SECONDS)?.takeIf { it.status == PixelCopy.SUCCESS }?.bitmap
     }
 
