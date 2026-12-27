@@ -70,6 +70,9 @@ abstract class WalkRig {
     private val shut = linkedSetOf<String>()
     private val remarks = linkedSetOf<String>()
 
+    /** How many texts [canBeRead] measured in this step. */
+    private var measured = 0
+
     @Before
     fun onlyAgainstTheEmulators() {
         assumeTrue("The whole-app walk runs only with its own runner and the Firebase emulators", instrumentation is WalkRunner)
@@ -110,6 +113,7 @@ abstract class WalkRig {
         found.clear()
         shut.clear()
         remarks.clear()
+        measured = 0
         book.start(id, person, did)
         var broken = false
         val saw = try {
@@ -123,7 +127,7 @@ abstract class WalkRig {
             runCatching { "on the page: ${seen().texts.take(12)}" }.getOrDefault("")
         }
         val result = when { broken -> WalkBook.CRASH; found.isNotEmpty() -> WalkBook.FAULT; shut.isNotEmpty() -> WalkBook.BLOCKED; else -> WalkBook.OK }
-        book.finish(WalkBook.Line(id, person, did, (found + shut.map { "blocked here: $it" } + remarks.take(12).map { "note: $it" } + saw).filter { it.isNotBlank() }.joinToString(" / ").take(2_000), result))
+        book.finish(WalkBook.Line(id, person, did, (found + shut.map { "blocked here: $it" } + remarks.take(12).map { "note: $it" } + "$measured texts measured" + saw).filter { it.isNotBlank() }.joinToString(" / ").take(2_000), result))
         // An exception out of the app's own drawing leaves nothing to go on with: the script starts the app again after this step.
         if (broken && runCatching { seen() }.isFailure) throw IllegalStateException("The app cannot go on after step $id")
     }
@@ -351,7 +355,8 @@ abstract class WalkRig {
         val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return
         val all = nodes()
         val top = all.lastOrNull { it.isRoot } ?: return
-        hardToRead(plain, all.filter { it.andAbove().last() == top }) { it.positionOnScreen - it.positionInRoot }.forEach { remark("hard to read: $it") }
+        val here = all.filter { node -> node.andAbove().last().let { it.id == top.id && it.root === top.root } }
+        hardToRead(plain, here, { it.positionOnScreen - it.positionInRoot }) { measured++ }.forEach { remark("hard to read: $it") }
     }
 
     internal fun fileName(name: String) = name.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)

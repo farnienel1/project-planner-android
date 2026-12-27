@@ -19,8 +19,9 @@ import kotlin.math.pow
  * Left out: what is turned off (it may be faint), what is partly out of sight, and what lies behind the tab bar.
  *
  * [nodes]: those of one window, unmerged. [picture]: of the window, or of the whole screen with [shift] from the one to the other.
+ * [onLooked] is told of every text that was measured, so a check that sees nothing can't pass for a page without faults.
  */
-internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (SemanticsNode) -> Offset = { Offset.Zero }): List<String> {
+internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (SemanticsNode) -> Offset = { Offset.Zero }, onLooked: () -> Unit = {}): List<String> {
     val bar = nodes.firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == "tab.bar" }
     return nodes.mapNotNull { node ->
         val words = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
@@ -29,11 +30,13 @@ internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (Sem
         if (bar != null && node.boundsInRoot.overlaps(bar.boundsInRoot) && node.andAbove().none { it.id == bar.id }) return@mapNotNull null
         val lines = node.linesInRoot() ?: return@mapNotNull null
         val best = bestContrast(picture, lines.translate(shift(node))) ?: return@mapNotNull null
+        onLooked()
         val tag = node.andAbove().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
         if (best >= 3.0) null else "\"${words.take(60)}\" (${"%.2f".format(best)}:1, $tag)"
     }.distinct()
 }
 
+/** [SemanticsNode.parent] is a new object at every call: tell nodes apart by their id and root, never with `==`. */
 internal fun SemanticsNode.andAbove(): Sequence<SemanticsNode> = generateSequence(this) { it.parent }
 
 /** Where the text's lines are: the middle of the node, without the room around them. Null when not all of it is in sight. */
