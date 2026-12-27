@@ -956,6 +956,64 @@ class BookingSaverTest {
         assertEquals(1, sink.sets.size)
     }
 
+    private fun evening(id: String, personId: String) = annsBooking().copy(id = id, personId = personId, workStartTime = "18:00", workEndTime = "20:00")
+
+    /**
+     * RULEBOOK §5: Bob, refused, is booked by a colleague that evening. The next press books him alone, and is still one for several
+     * people: he is stopped. Ann is saved, so nothing is asked about her, whatever else she was booked for (§37).
+     */
+    @Test fun whoIsLeftOverIsStillOneOfSeveral() = runTest {
+        val (saver, _) = saver(engine(), newIds = listOf("G-NEW", "ID-2", "ID-3", "G-NEW"))
+        val first = annSavedBobRefused(saver)
+        val next = input("TWO_PEOPLE").copy(existing = listOf(annsBooking(), evening("C-9", "U-2"), evening("C-8", "U-1")), savedHere = first.savedHere)
+        val plan = saver.plan(next, "Europe/London", "G-NEW")!!
+        assertEquals(listOf("U-2" to listOf("2026-12-14")) to false, plan.blocks.map { it.personKey to it.dayKeys } to plan.canBook)
+        val outcome = saver.save(session, next).outcome as BookingSaveOutcome.NotReady
+        assertEquals(listOf("U-2"), outcome.plan.blocks.map { it.personKey })
+        assertTrue(sink.sets.isEmpty())
+        // Bob alone, with Ann taken off: a press for one person, as it always was.
+        val alone = saver.plan(next.copy(requests = next.requests.filter { it.personId == "U-2" }), "Europe/London", "G-NEW")!!
+        assertEquals(emptyList<String>() to true, alone.blocks.map { it.personKey } to alone.canBook)
+    }
+
+    /** Kept without a signal and refused when it is sent: not saved after all. Waiting still, or sent, it is. */
+    @Test fun aQueuedBookingTheReplayRefusesIsBookedAgain() = runTest {
+        online.value = false
+        val (saver, store) = saver(engine())
+        val first = saver.save(session, input("TWO_PEOPLE"))
+        val (anns, bobs) = store.entries.value.map { it.id }
+        val next = input("TWO_PEOPLE").copy(savedHere = first.savedHere)
+        suspend fun left() = saver.plan(next, "Europe/London", "G-NEW")!!.createRequestIds
+        assertEquals("both wait", emptyList<String>(), left())
+        store.removeAndRestore(anns)
+        store.remove(bobs)
+        assertEquals("Ann's was refused, Bob's was sent", listOf("r1"), left())
+    }
+
+    /** Nothing left to save but somebody who left the people list: the page still hears whom it has saved, so it says so once. */
+    @Test fun nothingLeftToSaveStillSaysWhomThePageHasSaved() = runTest {
+        val (saver, _) = saver(engine(), newIds = listOf("G-NEW", "ID-2", "ID-3", "G-NEW"))
+        val first = annSavedBobRefused(saver)
+        val same = input("TWO_PEOPLE")
+        val report = saver.save(session, same.copy(requests = same.requests.take(1), notListed = "Someone left.", savedHere = first.savedHere))
+        assertOutcome(NOT_SAVED, report.outcome, "Someone left.")
+        assertEquals(first.savedHere, report.savedHere)
+    }
+
+    /** A colleague moves the booking just saved onto the refused day: it counts there as any other, and nothing is booked over it. */
+    @Test fun aSavedBookingMovedSinceCountsWhereItIsNow() = runTest {
+        val monday = input("TWO_PEOPLE").requests.first()
+        val next = input("TWO_PEOPLE").copy(
+            requests = listOf(monday, monday.copy(requestId = "r3", dayKey = "2026-12-15")),
+            existing = listOf(annsBooking().copy(dayKey = "2026-12-15")),
+            savedHere = SavedHere(listOf(SavedHere.Booking(monday, "ID-2")), setOf("U-1", "U-2"), null),
+        )
+        val (saver, _) = saver(engine())
+        val plan = saver.plan(next, "Europe/London", "G-NEW")!!
+        assertEquals("they have that booking on the refused day already", emptyList<String>() to listOf("r3"), plan.createRequestIds to plan.skipSame)
+        assertFalse(plan.canBook)
+    }
+
     /** Other hours are another booking: Ann, saved a moment ago, is asked about as anybody already booked that day. */
     @Test fun aChangedBookingAsksAboutWhoThePageHasSaved() = runTest {
         val (saver, _) = saver(engine(), newIds = listOf("G-NEW", "ID-2", "ID-3", "G-NEW"))

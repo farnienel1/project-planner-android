@@ -1124,6 +1124,11 @@ class VariationEditorController(
                 sent == null || saved == null -> _editor.update { it?.copy(busy = false, error = error) }
                 else -> savedWithoutFiles(saved, form, sent, error)
             }
+            // Saved by an earlier press and removed by somebody since: the next press adds what was typed as a variation of its own.
+            if (sheet == mine && base == null && (result as? VariationSave.Refused)?.removed == true) {
+                addingId = saving.newId()
+                refresh()
+            }
             showCopyNote(result, sent?.copyNote)
             if (sheet != mine) sender.forget(scope, files)
             // Last, as on web: a list that cannot be saved holds up neither the variation nor its files.

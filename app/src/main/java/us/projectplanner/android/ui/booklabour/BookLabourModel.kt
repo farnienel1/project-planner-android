@@ -1031,7 +1031,7 @@ class BookLabourModel(
             val snap = storedHolding(saver.waitForEarlierSaves(session)) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
             val party = partyOf(snap, tapped)
             if (party.isEmpty()) return@launchSave stop(BookLabourAlert.RulesUnavailable)
-            // With some of them saved here already, the plan below asks the same of the rest only.
+            // With some of them saved here already, the plan below asks the same of everybody, but for whom this page has saved.
             if (party.size > 1 && tapped.savedHere == null) {
                 val blocks = source.blocks(snap, party) ?: return@launchSave stop(BookLabourAlert.BlocksUnavailable)
                 if (blocks.isNotEmpty()) return@launchSave stop(BookLabourAlert.Blocked(blocks.map { it.name }, blocks.first().message))
