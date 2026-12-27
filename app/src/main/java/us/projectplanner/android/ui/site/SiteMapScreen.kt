@@ -11,22 +11,26 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -95,6 +99,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.BookingEditNotice
 import us.projectplanner.android.ui.booking.BookingEditRouting
+import us.projectplanner.android.ui.components.CardLook
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.InfoRow
@@ -107,6 +112,8 @@ import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.cardRows
+import us.projectplanner.android.ui.components.ownKeys
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.map.JOB_SPAN
 import us.projectplanner.android.ui.map.London
@@ -406,19 +413,8 @@ private fun Problem(text: String, tag: String, onRetry: () -> Unit) {
     }
 }
 
-/**
- * One key per row, from the job itself, so a row keeps its place when a job is added above it. Two rows with the same key
- * stop the app: the rulebook keeps each job once (`workDocuments`), and a repeat would still get a key of its own.
- */
-private fun rowKeys(jobs: List<SiteMapJobView>): List<String> {
-    val seen = mutableMapOf<String, Int>()
-    return jobs.map { job ->
-        val key = "job.${job.kind}.${job.id}"
-        val before = seen[key] ?: 0
-        seen[key] = before + 1
-        if (before == 0) key else "$key.$before"
-    }
-}
+/** One key per row, from the job itself, so a row keeps its place when a job is added above it. The rulebook keeps each job once (`workDocuments`); a repeat gets a key of its own. */
+private fun rowKeys(jobs: List<SiteMapJobView>): List<String> = ownKeys(jobs.map { "job.${it.kind}.${it.id}" })
 
 /** A job on the map: opens the same card as its pin. */
 @Composable
@@ -617,25 +613,25 @@ private fun UnplacedSheet(jobs: List<SiteMapUnplacedJob>, actions: SiteMapAction
 
 @Composable
 internal fun UnplacedList(jobs: List<SiteMapUnplacedJob>, actions: SiteMapActions, onClose: () -> Unit) {
-    Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp).testTag("siteMap.unplaced")) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.site_map_unplaced_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
-            TextButton(onClick = onClose, modifier = Modifier.testTag("siteMap.unplaced.done")) { Text(stringResource(R.string.site_map_unplaced_done), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold) }
-        }
-        if (jobs.isEmpty()) {
-            EmptyCard(stringResource(R.string.site_map_unplaced_none), "siteMap.unplaced.none")
-            return@Column
-        }
-        PPCard(radius = 16.dp) {
-            jobs.forEachIndexed { index, job ->
-                if (index > 0) RowDivider(14.dp)
-                UnplacedJobRow(job, actions)
+    LazyColumn(Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)).testTag("siteMap.unplaced")) {
+        item(key = "title") {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.site_map_unplaced_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink, modifier = Modifier.weight(1f))
+                TextButton(onClick = onClose, modifier = Modifier.testTag("siteMap.unplaced.done")) { Text(stringResource(R.string.site_map_unplaced_done), color = PPInk.BlueText, fontWeight = FontWeight.SemiBold) }
             }
         }
-        Text(
-            pluralStringResource(R.plurals.site_map_unplaced_footer, jobs.size, jobs.size),
-            style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-        )
+        if (jobs.isEmpty()) item(key = "none") { EmptyCard(stringResource(R.string.site_map_unplaced_none), "siteMap.unplaced.none") }
+        else {
+            cardRows(jobs, "job", { "${it.kind}.${it.id}" }, CardLook(radius = 16.dp), divider = { RowDivider(14.dp) }) { _, job -> UnplacedJobRow(job, actions) }
+            item(key = "footer") {
+                Text(
+                    pluralStringResource(R.plurals.site_map_unplaced_footer, jobs.size, jobs.size),
+                    style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+        }
+        // The room for Android's own buttons moves with the page, as before.
+        item(key = "foot") { Spacer(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) }
     }
 }
 

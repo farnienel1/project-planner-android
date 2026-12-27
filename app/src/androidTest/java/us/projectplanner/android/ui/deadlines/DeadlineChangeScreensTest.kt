@@ -292,8 +292,8 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.floor.Ground Floor").performScrollTo().performClick()
         body.performScrollToNode(hasTestTag("deadlineForm.hasStart"))
         rule.onNodeWithTag("deadlineForm.hasStart").performClick()
-        body.performScrollToNode(hasTestTag("deadlineForm.people"))
-        rule.onNodeWithTag("deadlineForm.person.u-bo").performScrollTo().performClick()
+        body.performScrollToNode(hasTestTag("deadlineForm.person.u-bo"))
+        rule.onNodeWithTag("deadlineForm.person.u-bo").performClick()
         body.performScrollToNode(hasTestTag("deadlineForm.critical"))
         rule.onNodeWithTag("deadlineForm.critical").performScrollTo().performClick()
         rule.waitForIdle()
@@ -602,7 +602,7 @@ class DeadlineChangeScreensTest {
         // The keyboard comes up a moment later and moves the page: "Clear live" below was tapped where it had been.
         rule.stillAfter("deadlineForm.page") { rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("no such name") }
         rule.onNodeWithTag("deadlineForm.people").assertDoesNotExist()
-        body.performScrollToNode(hasTestTag("deadlineForm.livePeople"))
+        body.performScrollToNode(hasTestTag("deadlineForm.person.u-zed"))
         rule.onNodeWithTag("deadlineForm.person.u-zed").assertExists()
         body.performScrollToNode(hasTestTag("deadlineForm.live"))
         rule.onNodeWithTag("deadlineForm.live").assertTextEquals("Select all live users").performClick()
@@ -620,13 +620,20 @@ class DeadlineChangeScreensTest {
     @Test fun twoPeopleOfOneNameAreToldApart() {
         var ui by mutableStateOf(DeadlineSample.form())
         rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
-        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.people"))
+        // Each row is drawn as it comes into sight, so the page goes to it first.
+        fun show(tag: String) = rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag(tag))
+        show("deadlineForm.person.u-al")
         rule.onNodeWithTag("deadlineForm.person.u-al").assertTextEquals("Al Op", "Electrician")
+        show("deadlineForm.person.u-al2")
         rule.onNodeWithTag("deadlineForm.person.u-al2").assertTextEquals("Al Op", "al.op@example.test")
+        show("deadlineForm.searchPeople")
         rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("al.op@")
+        show("deadlineForm.person.u-al2")
         rule.onNodeWithTag("deadlineForm.person.u-al").assertDoesNotExist()
-        rule.onNodeWithTag("deadlineForm.person.u-al2").performScrollTo().performClick()
+        rule.onNodeWithTag("deadlineForm.person.u-al2").performClick()
+        show("deadlineForm.searchPeople")
         rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("brick")
+        show("deadlineForm.person.u-bo")
         rule.onNodeWithTag("deadlineForm.person.u-bo").assertExists()
         rule.onNodeWithTag("deadlineForm.person.u-al2").assertDoesNotExist()
         rule.waitForIdle()
@@ -643,14 +650,14 @@ class DeadlineChangeScreensTest {
             rule.onNodeWithTag("deadlineForm.save.hold").assertUsable().assertTextNotCut()
             val body = rule.onNodeWithTag("deadlineForm.page")
             // The iPhone's line under a name has no line limit (DLScreens.swift:1225), so an email wider than its place goes on on the next line.
-            body.performScrollToNode(hasTestTag("deadlineForm.people"))
+            body.performScrollToNode(hasTestTag("deadlineForm.person.u-al2"))
             rule.onNode(longEmail, useUnmergedTree = true).assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             // So has the name itself: a surname wider than the phone at the largest text goes on on the next line, and none of it is lost.
-            body.performScrollToNode(hasTestTag("deadlineForm.livePeople"))
+            body.performScrollToNode(hasTestTag("deadlineForm.person.u-zed"))
             rule.onNode(longName, useUnmergedTree = true).assertTextMatchesIosLimit(Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true)
             // The page first, then the line of floors sideways: a scroll moves only what is nearest around it.
             body.performScrollToNode(hasTestTag("deadlineForm.floors"))
-            listOf("deadlineForm.floor.Multiple floors", "deadlineForm.hasStart", "deadlineForm.start", "deadlineForm.due", "deadlineForm.live", "deadlineForm.livePeople.title", "deadlineForm.livePeople", "deadlineForm.people.title", "deadlineForm.people", "deadlineForm.trade", "deadlineForm.critical", "deadlineForm.reminder").forEach { tag ->
+            listOf("deadlineForm.floor.Multiple floors", "deadlineForm.hasStart", "deadlineForm.start", "deadlineForm.due", "deadlineForm.live", "deadlineForm.livePeople.title", "deadlineForm.livePeople", "deadlineForm.person.u-zed", "deadlineForm.people.title", "deadlineForm.people", "deadlineForm.person.u-bo", "deadlineForm.person.u-al2", "deadlineForm.trade", "deadlineForm.critical", "deadlineForm.reminder").forEach { tag ->
                 body.performScrollToNode(hasTestTag(tag))
                 rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
                 rule.assertTextsNotCut(tag, except = longEmail or longName)

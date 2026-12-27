@@ -50,11 +50,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
+import us.projectplanner.android.ui.components.CardLook
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.cardRows
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenFor
 
@@ -223,9 +225,9 @@ private fun TradeFilter(trade: String?, trades: List<String>, onTrade: (String?)
     }
 }
 
-/** "MANAGERS" with how many are shown (iOS `pickerSectionHeader`), then a row for each. */
+/** "MANAGERS" with how many are shown (iOS `pickerSectionHeader`), then a row for each, drawn as it comes into sight. */
 private fun LazyListScope.peopleGroup(title: Int, people: List<PersonChoice>, picked: List<String>, tag: String, onToggle: (String) -> Unit) {
-    item {
+    item(key = "$tag.heading") {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp).testTag("$tag.heading"),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -237,13 +239,8 @@ private fun LazyListScope.peopleGroup(title: Int, people: List<PersonChoice>, pi
             Text("${people.size}", style = MaterialTheme.typography.labelMedium, color = PPInk.Ink2)
         }
     }
-    if (people.isNotEmpty()) item {
-        PPCard(radius = 16.dp) {
-            people.forEachIndexed { index, person ->
-                if (index > 0) RowDivider(start = 50.dp)
-                PersonRow(person, picked.any { it.equals(person.id, ignoreCase = true) }, "$tag.$index") { onToggle(person.id) }
-            }
-        }
+    cardRows(people, tag, { it.id }, CardLook(radius = 16.dp), divider = { RowDivider(start = 50.dp) }) { index, person ->
+        PersonRow(person, picked.any { it.equals(person.id, ignoreCase = true) }, "$tag.$index") { onToggle(person.id) }
     }
 }
 

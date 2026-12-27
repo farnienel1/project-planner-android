@@ -151,6 +151,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.cardRows
 import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.spokenWhenItAppears
@@ -483,23 +484,18 @@ internal fun SiteAuditJobsContent(state: PageState<SiteAuditBrowse>, kind: Strin
                     "siteAuditJobs.empty",
                 )
             }
-            else item {
-                PPCard {
-                    jobs.forEachIndexed { index, job ->
-                        if (index > 0) RowDivider()
-                        MenuRow(
-                            title = jobLine(job.jobNumber, job.siteName),
-                            icon = if (kind == "smallWorks") Icons.Rounded.Construction else Icons.Rounded.Folder,
-                            tag = "siteAuditJobs.row.${job.id}",
-                            onClick = { onOpen(job.id) },
-                            subtitle = job.address,
-                            family = if (kind == "smallWorks") PPFamily.Trade else PPFamily.Sites,
-                            // iOS `ProjectDetailRowView` (ProjectsView.swift:704): the job number is 16 medium.
-                            titleWeight = FontWeight.Medium,
-                            titleSize = 16.sp,
-                        )
-                    }
-                }
+            else cardRows(jobs, "job", { it.id }) { _, job ->
+                MenuRow(
+                    title = jobLine(job.jobNumber, job.siteName),
+                    icon = if (kind == "smallWorks") Icons.Rounded.Construction else Icons.Rounded.Folder,
+                    tag = "siteAuditJobs.row.${job.id}",
+                    onClick = { onOpen(job.id) },
+                    subtitle = job.address,
+                    family = if (kind == "smallWorks") PPFamily.Trade else PPFamily.Sites,
+                    // iOS `ProjectDetailRowView` (ProjectsView.swift:704): the job number is 16 medium.
+                    titleWeight = FontWeight.Medium,
+                    titleSize = 16.sp,
+                )
             }
         }
     }

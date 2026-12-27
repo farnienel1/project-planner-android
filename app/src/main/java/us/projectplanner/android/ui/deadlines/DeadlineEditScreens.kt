@@ -78,6 +78,7 @@ import us.projectplanner.android.data.DeadlinePerson
 import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.rulebook.DeadlineDependants
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
+import us.projectplanner.android.ui.components.CardLook
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.OnNavyCircleButton
@@ -89,6 +90,7 @@ import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.cardRows
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.spokenWhenItAppears
@@ -222,24 +224,24 @@ internal fun DeadlineFormContent(
         if (ui.people.isEmpty()) item {
             PPCard { Text(stringResource(R.string.deadline_form_no_people), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(16.dp).testTag("deadlineForm.noPeople")) }
         }
-        if (live.isNotEmpty()) item {
-            Column {
-                PeopleTitle(stringResource(R.string.deadline_form_live_people), "deadlineForm.livePeople.title")
-                PeopleCard(live, f, "deadlineForm.livePeople", onChange)
-            }
+        // With a key, as every row under the people: more or fewer of them must not move the keyboard's box, nor the page.
+        if (live.isNotEmpty()) {
+            item(key = "livePeople") { PeopleTitle(stringResource(R.string.deadline_form_live_people), "deadlineForm.livePeople.title") }
+            peopleRows(live, f, "deadlineForm.livePeople", onChange)
         }
-        if (extra.isNotEmpty()) item {
-            Column {
-                PeopleTitle(stringResource(R.string.deadline_form_extra_people), "deadlineForm.people.title")
-                SearchField(search, stringResource(R.string.deadline_form_search_people), "deadlineForm.searchPeople", searchKey = true) { search = it }
-                val shown = extra.filter { it.name.contains(search.trim(), ignoreCase = true) || it.line.contains(search.trim(), ignoreCase = true) }
-                if (shown.isNotEmpty()) PeopleCard(shown, f, "deadlineForm.people", onChange)
+        if (extra.isNotEmpty()) {
+            item(key = "people") {
+                Column {
+                    PeopleTitle(stringResource(R.string.deadline_form_extra_people), "deadlineForm.people.title")
+                    SearchField(search, stringResource(R.string.deadline_form_search_people), "deadlineForm.searchPeople", searchKey = true) { search = it }
+                }
             }
+            peopleRows(extra.filter { it.name.contains(search.trim(), ignoreCase = true) || it.line.contains(search.trim(), ignoreCase = true) }, f, "deadlineForm.people", onChange)
         }
-        item { PPCard { TradeLine(f.trade.orEmpty(), ui.trades) { onChange(f.copy(trade = it)) } } }
+        item(key = "trade") { PPCard { TradeLine(f.trade.orEmpty(), ui.trades) { onChange(f.copy(trade = it)) } } }
         if (onFile != null || onAudit != null) {
-            item { GroupTitle(stringResource(R.string.deadline_form_attach)) }
-            item {
+            item(key = "attach.title") { GroupTitle(stringResource(R.string.deadline_form_attach)) }
+            item(key = "attach") {
                 PPCard {
                     onFile?.let { FieldLine(RowTile(Icons.Rounded.AttachFile, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_file), if (fileComing) stringResource(R.string.site_audit_preparing) else ui.fileName ?: stringResource(R.string.deadline_form_no_file), "deadlineForm.file", enabled = !ui.busy, onClick = it) }
                     if (onFile != null && fileComing) Box(Modifier.padding(start = 50.dp)) { StopWaitingButton("deadlineForm.file", onStopWaiting) }
@@ -248,8 +250,8 @@ internal fun DeadlineFormContent(
                 }
             }
         }
-        item { GroupTitle(stringResource(R.string.deadline_form_flags)) }
-        item {
+        item(key = "flags.title") { GroupTitle(stringResource(R.string.deadline_form_flags)) }
+        item(key = "flags") {
             PPCard {
                 ToggleLine(RowTile(Icons.Rounded.Flag, PPInk.Red, PPInk.RedTint), stringResource(R.string.deadline_form_critical), stringResource(R.string.deadline_form_critical_why), f.critical, "deadlineForm.critical") { onChange(f.copy(critical = it)) }
                 RowDivider(start = 62.dp)
@@ -285,14 +287,12 @@ private fun WhoTitle(allLive: Boolean?, onLive: () -> Unit) = Row(Modifier.fillM
 private fun PeopleTitle(text: String, tag: String) =
     Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink2, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp).testTag(tag))
 
-@Composable
-private fun PeopleCard(people: List<DeadlinePerson>, fields: DeadlineFormFields, tag: String, onChange: (DeadlineFormFields) -> Unit) = PPCard(radius = 20.dp, tag = tag) {
-    people.forEachIndexed { index, person ->
-        if (index > 0) RowDivider(start = 58.dp)
+/** [people] on a card, each row drawn as it comes into sight. */
+private fun LazyListScope.peopleRows(people: List<DeadlinePerson>, fields: DeadlineFormFields, tag: String, onChange: (DeadlineFormFields) -> Unit) =
+    cardRows(people, tag, { it.id }, CardLook(radius = 20.dp), tag, { RowDivider(start = 58.dp) }) { _, person ->
         val on = person.id in fields.people
         PersonLine(person, on) { onChange(fields.copy(people = if (on) fields.people - person.id else fields.people + person.id)) }
     }
-}
 
 /** Somebody the deadline can be for, ticked when it is. */
 @Composable
