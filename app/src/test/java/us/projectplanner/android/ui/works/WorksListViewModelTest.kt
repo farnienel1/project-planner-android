@@ -368,7 +368,7 @@ class WorksListViewModelTest {
         assertEquals("acme", h.ready.query)
     }
 
-    /** The saved list changes while a Save is closing the sheet: the check that was running must not open it again. */
+    /** The saved list changes while a Save is closing the sheet: Save waits for its ticks on that list, and nothing opens the sheet again. */
     @Test fun aSaveDuringTheCheckOfAChangedListLeavesTheSheetClosed() = runTest(UnconfinedTestDispatcher()) {
         val changed = MutableStateFlow<WorksListState>(list)
         val h = harness(list = changed)
@@ -379,9 +379,48 @@ class WorksListViewModelTest {
         // The list was saved on another device: the ticks are replayed on it, and the rulebook has not answered yet.
         changed.value = list.copy(picker = list.picker!!.copy(storedIds = listOf("j9")))
         h.model.savePicker()
-        assertNull(h.model.sheet.value)
+        assertTrue("never the older list", h.sink.sets.isEmpty())
         answer.complete(Unit)
+        assertEquals(listOf("j9", "j2"), h.sink.sets.single().first["projects"])
         assertNull(h.model.sheet.value)
+    }
+
+    /** Cancel and ⚙ again while the rulebook still thinks about a tick, or lays one over a changed list: the new sheet starts without it. */
+    @Test fun aTickOfACancelledSheetIsNotInTheNextOne() = runTest(UnconfinedTestDispatcher()) {
+        for (listChanged in listOf(false, true)) for (answered in listOf(true, false)) {
+            val stored = MutableStateFlow<WorksListState>(list)
+            val h = harness(list = stored)
+            h.model.openPicker()
+            val answer = CompletableDeferred<Unit>()
+            if (listChanged) h.model.togglePick("j2", picked = true)
+            h.engine.holdToggles = answer
+            if (listChanged) stored.value = list.copy(picker = list.picker!!.copy(storedIds = listOf("j9"))) else h.model.togglePick("j2", picked = true)
+            h.model.closePicker()
+            h.model.openPicker()
+            if (!answered) h.engine.silent += "myWorksPicksAfterToggle"
+            answer.complete(Unit)
+            val open = h.model.sheet.value!!
+            val case = "list changed: $listChanged, answered: $answered"
+            assertEquals(case, listOf(if (listChanged) "j9" else "j1"), open.ids)
+            assertEquals(case, emptyList<Pair<String, Boolean>>(), open.toggles + open.waiting)
+            assertEquals(case, listOf("j1", "j2"), open.shown?.map { it.id })
+        }
+    }
+
+    /** The tick got its answer from Save, but nothing took the list: only the red line stays, the rows are back. */
+    @Test fun theRowsAreBackWhenOnlyTheSaveFailed() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        h.engine.silent += "myWorksPicksAfterToggle"
+        h.model.togglePick("j2", picked = true)
+        assertNull(h.model.sheet.value!!.shown)
+        h.engine.silent.clear()
+        h.engine.silent += "myWorksPicksWriteFields"
+        h.model.savePicker()
+        val open = h.model.sheet.value!!
+        assertEquals(OwnSave.RulesUnavailable, open.error)
+        assertEquals(listOf("j1", "j2"), open.shown?.map { it.id })
+        assertTrue(open.isPicked("j2"))
     }
 
     /** The jobs could not be read: Retry asks for them again, "Loading projects..." shows meanwhile, then the jobs. */

@@ -258,10 +258,17 @@ class WorksListViewModel @Inject constructor(
         val engine = data.value?.first ?: return
         note.value = null
         noteIsQueued = false
-        val start = PickerSheet(kind = kind, blocked = blocked)
+        val start = PickerSheet(kind = kind, opened = ++openings, blocked = blocked)
         sheetState.value = latestPicker?.let { start.startedFrom(it) } ?: start
         refreshShown(engine)
     }
+
+    /** How often the ⚙ sheet was opened ([PickerSheet.opened]). */
+    private var openings = 0
+
+    /** Changes the sheet that was [opened], never one opened since. */
+    private fun changeSheet(opened: Int, change: (PickerSheet) -> PickerSheet) =
+        sheetState.update { if (it != null && it.opened == opened) change(it) else it }
 
     fun closePicker() {
         shownJob?.cancel()
@@ -278,32 +285,29 @@ class WorksListViewModel @Inject constructor(
         if (!sheet.ready || sheet.saving) return
         lastTick = viewModelScope.launch {
             // Answered together with one before it that had no answer: the rows come back.
-            if (answerTicks(engine, jobId to picked) && sheetState.value?.shown == null) refreshShown(engine)
+            if (answerTicks(engine, sheet.opened, jobId to picked) && sheetState.value?.shown == null) refreshShown(engine)
         }
     }
 
     /**
      * Asks the rulebook for the list after each tick it gave no answer to yet, then after [tick]: one at a time, each on the
-     * list the one before gave (and never during a replay). False: no answer again. The sheet says so and keeps the ticks
-     * ([PickerSheet.waiting]); Save and Try again ask for them once more (known issue #1870).
+     * list the one before gave (and never during a replay). False: no answer again, or the sheet that was [opened] has closed.
+     * The sheet says so and keeps the ticks ([PickerSheet.waiting]); Save and Try again ask for them once more (known issue #1870).
      */
-    private suspend fun answerTicks(engine: RulebookEngine, tick: Pair<String, Boolean>? = null): Boolean = pickLock.withLock {
-        val ticks = sheetState.value?.waiting.orEmpty() + listOfNotNull(tick)
+    private suspend fun answerTicks(engine: RulebookEngine, opened: Int, tick: Pair<String, Boolean>? = null): Boolean = pickLock.withLock {
+        fun sheet() = sheetState.value?.takeIf { it.opened == opened }
+        val ticks = (sheet() ?: return@withLock false).waiting + listOfNotNull(tick)
         for ((n, asked) in ticks.withIndex()) {
-            val ids = sheetState.value?.ids ?: return@withLock false
+            val ids = sheet()?.ids ?: return@withLock false
             val next = engine.myWorksPicksAfterToggle(ids, asked.first, asked.second)
             if (next == null) {
-                sheetState.update { it?.copy(shown = null, waiting = ticks.drop(n)) }
+                changeSheet(opened) { it.copy(shown = null, waiting = ticks.drop(n)) }
                 return@withLock false
             }
-            sheetState.update { it?.copy(ids = next, toggles = it.toggles + asked, waiting = ticks.drop(n + 1)) }
+            changeSheet(opened) { it.copy(ids = next, toggles = it.toggles + asked, waiting = ticks.drop(n + 1)) }
         }
         true
     }
-
-    /** True once every tick has its answer; those without one are asked for again ([answerTicks]). */
-    private suspend fun ticksAnswered(engine: RulebookEngine): Boolean =
-        sheetState.value?.waiting.isNullOrEmpty() || answerTicks(engine)
 
     fun pickerChip(tab: String) {
         val engine = data.value?.first ?: return
@@ -332,10 +336,11 @@ class WorksListViewModel @Inject constructor(
         viewModelScope.launch {
             // A tick the rulebook has not answered yet is part of the list that is saved. Cancelled meanwhile, nothing is.
             lastTick?.join()
-            // Nor is anything saved without a tick the rulebook gives no answer to: the sheet stays and says so.
-            if (!ticksAnswered(engine)) {
-                if (sheetState.value?.saving == true) Feedback.saved(FeedbackOutcomes.own(OwnSave.RulesUnavailable))
-                sheetState.update { it?.copy(saving = false) }
+            // Nor is anything saved without a tick the rulebook gives no answer to: the sheet stays and says so. Asked also with
+            // none waiting: ticks being laid over a list saved elsewhere come first ([pickerChanged]).
+            if (!answerTicks(engine, open.opened)) {
+                if (sheetState.value?.opened == open.opened) Feedback.saved(FeedbackOutcomes.own(OwnSave.RulesUnavailable))
+                changeSheet(open.opened) { it.copy(saving = false) }
                 return@launch
             }
             val picked = sheetState.value?.takeIf { it.saving } ?: return@launch
@@ -352,6 +357,8 @@ class WorksListViewModel @Inject constructor(
             Feedback.saved(FeedbackOutcomes.own(result))
             if (generation == null && sheetState.value?.saving == true) {
                 sheetState.update { it?.copy(saving = false, error = result) }
+                // Its ticks have their answer now, so "Couldn't load the rules" goes and the rows come back.
+                if (sheetState.value?.shown == null) refreshShown(engine)
                 return@launch
             }
             // Only the newest save's outcome is shown (iOS `MyWorksPicksModel.start`'s `saveGeneration`).
@@ -398,9 +405,9 @@ class WorksListViewModel @Inject constructor(
         }
         val replayed = ids
         // No answer: the ticks wait, on the list saved elsewhere, so that Save never puts the older list over it.
-        sheetState.update {
-            if (replayed == null) it?.copy(ids = picker.storedIds, toggles = emptyList(), waiting = open.toggles + it.waiting, shown = null)
-            else it?.copy(ids = replayed)
+        changeSheet(open.opened) {
+            if (replayed == null) it.copy(ids = picker.storedIds, toggles = emptyList(), waiting = open.toggles + it.waiting, shown = null)
+            else it.copy(ids = replayed)
         }
         refreshShown(engine)
     }
@@ -410,7 +417,8 @@ class WorksListViewModel @Inject constructor(
         shownJob?.cancel()
         shownJob = viewModelScope.launch {
             // No row shows while a tick waits for its answer: it would look as if nobody had made it.
-            if (!ticksAnswered(engine)) return@launch
+            val before = sheetState.value ?: return@launch
+            if (before.waiting.isNotEmpty() && !answerTicks(engine, before.opened)) return@launch
             val open = sheetState.value ?: return@launch
             val inChip = open.inChip()
             val kept = engine.worksListSearch(inChip.map { it.job }, open.search)

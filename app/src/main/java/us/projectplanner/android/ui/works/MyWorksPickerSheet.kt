@@ -81,6 +81,8 @@ data class PickerRow(val id: String, val title: String, val jobNumber: String, v
  */
 data class PickerSheet(
     val kind: String,
+    /** Which opening of the ⚙ this is: an answer that belongs to one closed since is not for this sheet. */
+    val opened: Int = 0,
     /** False until the saved list is known (iOS `ready`): Save waits; Cancel never does. */
     val ready: Boolean = false,
     val rows: List<PickerRow> = emptyList(),
