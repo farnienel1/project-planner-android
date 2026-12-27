@@ -1174,7 +1174,7 @@ class VariationEditorController(
     /** Save pressed on form [form] saves nothing, and says why; a line that is not added is named until none is left (web `saveStopped`). */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun stopSave(form: Int, error: VariationEditorError) {
-        if (sheet != form) return show(VariationAlert.About.SAVE, error)
+        if (sheet != form || !scope.isActive) return show(VariationAlert.About.SAVE, error)
         _editor.update { it?.copy(busy = false, error = error) }
         if (error !is VariationEditorError.OpenLine) return
         naming = scope.launch {
@@ -1238,7 +1238,8 @@ class VariationEditorController(
             val which = VariationNamed(form.voNumber, ui.jobName.ifBlank { page.jobStoredName.orEmpty() })
                 .takeIf { error is VariationEditorError.SavedWithoutFiles && it.number.isNotBlank() && it.jobName.isNotBlank() }
             when {
-                sheet != mine -> error?.let { show(VariationAlert.About.SAVE, it, which) }
+                // Also when somebody's changed access took the page with the form still open: a form that is gone says nothing.
+                sheet != mine || !scope.isActive -> error?.let { show(VariationAlert.About.SAVE, it, which) }
                 error == null -> close()
                 sent == null || saved == null -> _editor.update { it?.copy(busy = false, error = error) }
                 else -> savedWithoutFiles(saved, form, sent, error, which)
