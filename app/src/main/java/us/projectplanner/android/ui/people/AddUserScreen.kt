@@ -312,7 +312,7 @@ private fun HeaderChips(ui: AddUserUi) {
     val chips = buildList {
         if (ui.ghostMode) add(ui.ghostWords.toggleLabel)
         add(levelTitle(f.level))
-        add(employmentTitle(f.employmentType))
+        if (!ui.enterAgain.employmentType) add(employmentTitle(f.employmentType))
         ui.tradeReview?.takeIf { f.tradePreset.isNotBlank() }?.let { add(it) }
         if (f.lineManagerIds.isNotEmpty() || f.hasNoLineManager) add(stringResource(R.string.add_user_line_manager_chip, ui.lineManagerLabel))
     }
@@ -407,6 +407,7 @@ private fun DetailsStep(ui: AddUserUi, actions: AddUserActions, onPickLineManage
     val f = ui.form
     Column(Modifier.fillMaxWidth()) {
         Intro(stringResource(R.string.add_user_details_intro))
+        if (ui.enterAgain.any) EnterAgain(ui.enterAgain)
         Card {
             Field(stringResource(R.string.add_user_first_name), f.firstName, stringResource(R.string.add_user_first_name_hint), "$TAG.enterFirstName") { v -> actions.update { it.copy(firstName = v) } }
             RowDivider(start = 14.dp)
@@ -468,14 +469,35 @@ private fun DetailsStep(ui: AddUserUi, actions: AddUserActions, onPickLineManage
     }
 }
 
+/** What Android closed the app over and is not kept, as Edit user names it; each goes once it is entered again. */
+@Composable
+private fun EnterAgain(lost: PrivateEntries) {
+    val what = listOfNotNull(
+        stringResource(R.string.add_user_employment_type).takeIf { lost.employmentType }, stringResource(R.string.add_user_not_kept_basis).takeIf { lost.payBasis },
+        stringResource(R.string.add_user_not_kept_rate).takeIf { lost.rate }, stringResource(R.string.profile_vat).takeIf { lost.vat },
+        stringResource(R.string.profile_utr).takeIf { lost.utr },
+    )
+    Column(
+        Modifier.padding(horizontal = 18.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.BlueTint).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(stringResource(R.string.edit_user_not_kept_title), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
+        Text(
+            stringResource(R.string.add_user_not_kept_message, what.joinToString(", ")), fontSize = 13.sp, color = PPInk.Ink,
+            modifier = Modifier.spokenWhenItAppears().testTag("$TAG.notKept"),
+        )
+    }
+}
+
 @Composable
 private fun EmploymentFields(ui: AddUserUi, actions: AddUserActions) {
     val f = ui.form
     Label(stringResource(R.string.add_user_employment_type))
     Pills(
         listOf(AddUserForm.PAYE to employmentTitle(AddUserForm.PAYE), AddUserForm.SELF_EMPLOYED to employmentTitle(AddUserForm.SELF_EMPLOYED)),
-        f.employmentType, "$TAG.employmentType",
-    ) { v -> actions.update { it.copy(employmentType = v) } }
+        // Neither while it is asked for again: the one the form starts on may not be the one that was chosen.
+        if (ui.enterAgain.employmentType) "" else f.employmentType, "$TAG.employmentType",
+    ) { v -> actions.update { it.copy(employmentType = v, employmentChosen = true) } }
     // `STAFF_TRADE_TYPES` and `staffTradeComplete` (1.128.0, P227): required for an operative or a manager
     // (`inviteDetailsError`), optional for a ghost.
     if (ui.tradeShown) TradePicker(ui, actions)
@@ -528,8 +550,8 @@ private fun RateOf(ui: AddUserUi, actions: AddUserActions, basisTag: String, hou
     )
     Pills(
         listOf(AddUserForm.DAY to stringResource(R.string.add_user_day_rate_pill), AddUserForm.HOURLY to stringResource(R.string.add_user_hourly_rate_pill)),
-        f.payBasis, basisTag,
-    ) { v -> actions.update { it.copy(payBasis = v) } }
+        if (ui.enterAgain.payBasis) "" else f.payBasis, basisTag,
+    ) { v -> actions.update { it.copy(payBasis = v, payBasisChosen = true) } }
     if (hourly) {
         RateField(f.hourlyRate, stringResource(R.string.add_user_rate_hour_hint), stringResource(R.string.add_user_per_hour), hourlyTag, ui.context.currencySymbol) { v -> actions.update { it.copy(hourlyRate = v) } }
     } else {

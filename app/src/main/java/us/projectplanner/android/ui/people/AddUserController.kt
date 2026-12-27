@@ -137,7 +137,19 @@ data class AddUserForm(
     val resending: Boolean = false,
     /** The success page is linking the old records again. */
     val linking: Boolean = false,
+    /** PAYE or self-employed was tapped, also the one the form starts on; and so by the day or by the hour. */
+    val employmentChosen: Boolean = false,
+    val payBasisChosen: Boolean = false,
+    /** What was entered when Android closed the app and is not kept, as it is private ([AddUserController.filled]). */
+    val lost: PrivateEntries = PrivateEntries(),
 ) {
+    /** The private boxes that are filled in. */
+    val entered: PrivateEntries
+        get() = PrivateEntries(
+            employmentType = employmentChosen || employmentType != SELF_EMPLOYED, payBasis = payBasisChosen || payBasis != DAY,
+            rate = listOf(operativeRate, managerRate, hourlyRate).any { it.isNotBlank() }, vat = vat.isNotBlank(), utr = utr.isNotBlank(),
+        )
+
     companion object {
         const val SELF_EMPLOYED = "self_employed"
         const val PAYE = "paye"
@@ -145,6 +157,23 @@ data class AddUserForm(
         const val HOURLY = "hourly"
         const val STEPS = 4
     }
+}
+
+/** Which of the private boxes were filled in: never what was in them, which is not written to the phone. */
+@Serializable
+data class PrivateEntries(
+    val employmentType: Boolean = false, val payBasis: Boolean = false, val rate: Boolean = false, val vat: Boolean = false, val utr: Boolean = false,
+) {
+    val any: Boolean get() = this != PrivateEntries()
+
+    private fun with(o: PrivateEntries, of: (Boolean, Boolean) -> Boolean) =
+        PrivateEntries(of(employmentType, o.employmentType), of(payBasis, o.payBasis), of(rate, o.rate), of(vat, o.vat), of(utr, o.utr))
+
+    operator fun plus(more: PrivateEntries) = with(more) { a, b -> a || b }
+    operator fun minus(less: PrivateEntries) = with(less) { a, b -> a && !b }
+
+    /** Only the boxes this page has: [employment], [pay] (the basis and the rate) and [tax] (VAT and UTR). */
+    fun shown(employment: Boolean, pay: Boolean, tax: Boolean) = with(PrivateEntries(employment, pay, pay, tax, tax)) { a, b -> a && b }
 }
 
 /** One permission chip on Review (`permissionToggleRows(…, 'summary')`). */
@@ -217,6 +246,8 @@ data class AddUserUi(
     val invitesOn: Boolean = true,
     /** The company added to, whose trades the "Other" box offers. */
     val organizationId: String = "",
+    /** Entered when Android closed the app, not kept and not entered again yet: Details names them, and waits for the employment type. */
+    val enterAgain: PrivateEntries = PrivateEntries(),
 ) {
     val step: Int get() = form.step
 
@@ -308,8 +339,8 @@ class AddUserController(
     /** The form as it opened: nothing is kept of one nobody has touched. Null for one brought back. */
     private var untouched: AddUserForm? = null
 
-    /** The one ghost this form can make: the same at every press ([NewGhost.id]), also after Android closed the app between two. */
-    private val ghostId = before?.ghostId ?: UUID.randomUUID().toString()
+    /** The one ghost this form can make: the same at every press ([NewGhost.id]), also after Android closed the app between two ([seed]). */
+    private var ghostId = UUID.randomUUID().toString()
 
     private data class Inputs(val context: AddUserContextState, val form: AddUserForm, val online: Boolean)
 
@@ -359,6 +390,7 @@ class AddUserController(
             seeded = true,
         )
         before = null
+        if (back != null) ghostId = back.ghostId
         untouched = opened.takeIf { back == null }
         form.value = back?.over(opened) ?: opened
         return true
@@ -367,7 +399,7 @@ class AddUserController(
     /**
      * The form as the page keeps it for when Android closes the app behind another one. Never what is said about pay (the rates,
      * by the day or the hour, PAYE or self-employed) nor the VAT and UTR numbers, which would be written to the phone, as on
-     * Edit user: only that some of it was entered.
+     * Edit user: only which of them were entered, for the page to ask for them again ([AddUserUi.enterAgain]).
      */
     @Serializable
     private data class Filled(
@@ -375,11 +407,11 @@ class AddUserController(
         val firstName: String, val surname: String, val email: String, val mobile: String, val tradePreset: String, val tradeCustom: String,
         val toggles: Map<String, Boolean>, val lineManagerIds: List<String>, val hasNoLineManager: Boolean,
         val leaveEnabled: Boolean, val leaveDays: String, val leaveStart: Int, val leaveEnd: Int, val leaveCarries: Boolean,
-        val privateEntered: Boolean,
+        val lost: PrivateEntries,
     ) {
-        /** Back on the step it was on, and no further than Details while what was entered there and not kept is empty. */
+        /** Back on the step it was on, and no further than Details, which asks for what was not kept. */
         fun over(opened: AddUserForm) = opened.copy(
-            step = step.coerceIn(1, if (privateEntered) DETAILS_STEP else AddUserForm.STEPS),
+            step = step.coerceIn(1, if (lost.any) DETAILS_STEP else AddUserForm.STEPS), lost = lost,
             firstName = firstName, surname = surname, email = email, mobile = mobile, tradePreset = tradePreset, tradeCustom = tradeCustom,
             toggles = opened.toggles + toggles, lineManagerIds = lineManagerIds, hasNoLineManager = hasNoLineManager,
             leaveEnabled = leaveEnabled, leaveDays = leaveDays, leaveStart = leaveStart, leaveEnd = leaveEnd, leaveCarries = leaveCarries,
@@ -391,12 +423,10 @@ class AddUserController(
         val f = form.value
         if (!f.seeded) return before?.asFilled()
         if (f.saving || f.created != null || f == untouched) return null
-        val asOpened = AddUserForm()
         return Filled(
             FilledFor.of(session), ghostId, f.step, f.level, f.ghost, f.firstName, f.surname, f.email, f.mobile, f.tradePreset, f.tradeCustom,
             f.toggles, f.lineManagerIds, f.hasNoLineManager, f.leaveEnabled, f.leaveDays, f.leaveStart, f.leaveEnd, f.leaveCarries,
-            privateEntered = f.employmentType != asOpened.employmentType || f.payBasis != asOpened.payBasis ||
-                listOf(f.operativeRate, f.managerRate, f.hourlyRate, f.vat, f.utr).any { it.isNotBlank() },
+            lost = f.entered + f.lost,
         ).asFilled()
     }
 
@@ -425,6 +455,7 @@ class AddUserController(
         val maySetPay = if (operative) c.canSetOperativePay else c.canSetOtherPay
         val rateRequired = maySetPay && (engine.payRateRequiredError(f.employmentType, f.payBasis, null) ?: return null).value != null
         val copy = engine.annualLeaveAllowanceCopy() ?: return null
+        val enterAgain = (f.lost - f.entered).shown(employment = !ghostMode, pay = ghostMode || maySetPay, tax = c.canEnterTaxIds && "taxIds" in visible)
         // The trade picker (1.128.0, P227): the list, and whether the choice needs its own words ("Other").
         val tradeTypes = engine.staffTradeTypes() ?: return null
         // A ghost may name a trade (optional, iOS); an invite shows the picker when its level needs one, asked of
@@ -457,7 +488,7 @@ class AddUserController(
         }
         val canProceed = when {
             nothingToAdd -> false
-            f.step == 2 -> if (ghostMode) ghostError == null else detailsError == null && inviteLineManagerError == null
+            f.step == 2 -> if (ghostMode) ghostError == null else detailsError == null && inviteLineManagerError == null && !enterAgain.employmentType
             f.step == ACCESS_STEP -> leaveDaysError == null
             else -> true
         }
@@ -521,6 +552,7 @@ class AddUserController(
             online = online,
             invitesOn = invitesOn,
             organizationId = session.organizationId,
+            enterAgain = enterAgain,
         )
     }
 
@@ -598,7 +630,12 @@ class AddUserController(
             if (!on) return@launch
             // A ghost is always an operative, self-employed, with no email or phone (`ghostCreateWrites`).
             if (form.value.level != AddUserData.OPERATIVE) changeLevel(c, AddUserData.OPERATIVE)
-            form.update { it.copy(employmentType = AddUserForm.SELF_EMPLOYED, email = "", mobile = "", vat = "", utr = "") }
+            form.update {
+                it.copy(
+                    employmentType = AddUserForm.SELF_EMPLOYED, employmentChosen = false, email = "", mobile = "", vat = "", utr = "",
+                    lost = it.lost.copy(employmentType = false, vat = false, utr = false),
+                )
+            }
         }
     }
 

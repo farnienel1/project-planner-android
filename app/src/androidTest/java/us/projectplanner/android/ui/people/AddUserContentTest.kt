@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -565,4 +567,25 @@ class AddUserContentTest {
 
     @Test fun theReviewStepStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() =
         stepStaysUsable(4, listOf("addUser.reviewStats"))
+
+    /** Android closed the app over the form: what is private is asked for again by name, and neither employment type stands chosen. */
+    @Test fun whatWasNotKeptIsNamedOnEveryPhone() {
+        val actions = Recorder()
+        val state = ui(filled.copy(operativeRate = ""), canProceed = false)
+            .copy(enterAgain = PrivateEntries(employmentType = true, payBasis = true, rate = true, vat = true, utr = true))
+        rule.showUnderEachCondition(content = { AddUserContent(PageState.Ready(state), actions, onClose = {}) }) { condition ->
+            rule.onNodeWithTag("addUser.page").performScrollToNode(hasTestTag("addUser.notKept"))
+            rule.onNodeWithTag("addUser.notKept").assertTextContains("was not kept: Employment Type, Day or hourly, Rate, VAT number, UTR number. Everything else is still here.", substring = true)
+            rule.textOf("addUser.notKept").assertTextNotCut()
+            if (condition.dark) rule.textOf("addUser.notKept").assertStandsOutInDark()
+            for (pill in listOf("employmentType.paye", "employmentType.self_employed", "payBasis.day", "payBasis.hourly")) {
+                rule.onNodeWithTag("addUser.$pill").performScrollTo().assertIsNotSelected()
+            }
+            rule.onNodeWithTag("addUser.next").assertIsNotEnabled()
+            actions.updates.clear()
+            // The one the form starts on is a choice too.
+            rule.onNodeWithTag("addUser.employmentType.self_employed").performScrollTo().performClick()
+            assertEquals(PrivateEntries(employmentType = true), actions.updates.single()(AddUserForm()).entered)
+        }
+    }
 }

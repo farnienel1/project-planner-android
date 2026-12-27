@@ -962,7 +962,7 @@ class AddUserControllerTest {
         assertTrue(setup(kept = s.controller.filled()).controller.filled()!!.contains("\"weeklyReports\":true"))
     }
 
-    /** Pay and the VAT and UTR numbers are never written to the phone, as on Edit user: their boxes are empty, and the form opens where they are. */
+    /** Pay and the VAT and UTR numbers are never written to the phone, as on Edit user: the form opens on Details and asks for them again. */
     @Test
     fun payAndTaxNumbersAreNotKept() = runTest {
         val first = filledInvite()
@@ -975,12 +975,49 @@ class AddUserControllerTest {
         val again = setup(kept = kept).ui()
         assertEquals(listOf("", "", ""), again.form.run { listOf(operativeRate, vat, utr) })
         assertEquals("on Details", 2, again.step)
+        assertEquals(PrivateEntries(rate = true, vat = true, utr = true), again.enterAgain)
+        assertTrue("none of these is needed to go on", again.canProceed)
         assertEquals("Nia", again.form.firstName)
         // PAYE and by the hour say what somebody is paid too.
         first.controller.update { it.copy(operativeRate = "", vat = "", utr = "", employmentType = AddUserForm.PAYE, payBasis = AddUserForm.HOURLY) }
         val terms = first.controller.filled()!!
         assertFalse(AddUserForm.PAYE in terms || AddUserForm.HOURLY in terms)
-        assertEquals(2, setup(kept = terms).ui().step)
+        assertEquals(PrivateEntries(employmentType = true, payBasis = true), setup(kept = terms).ui().enterAgain)
+        // Nor does what is kept give away which: the one the form starts on, tapped, is asked for again too.
+        first.controller.update { it.copy(employmentType = AddUserForm.SELF_EMPLOYED, employmentChosen = true, payBasis = AddUserForm.DAY, payBasisChosen = true) }
+        assertEquals(terms, first.controller.filled())
+    }
+
+    /** Somebody PAYE came back as self-employed without a word, and could be added so (review of 27 Dec). */
+    @Test
+    fun theEmploymentTypeIsChosenAgainBeforeGoingOn() = runTest {
+        val first = filledInvite()
+        first.controller.update { it.copy(employmentType = AddUserForm.PAYE, employmentChosen = true, operativeRate = "180", vat = "GB999") }
+        val again = setup(kept = first.controller.filled())
+        assertEquals(PrivateEntries(employmentType = true, rate = true, vat = true), again.ui().enterAgain)
+        assertEquals(false to AddUserController.FILL_IN, again.ui().run { canProceed to disabledTitle })
+        // Closed once more before anything was entered again: still asked for.
+        assertEquals(again.ui().enterAgain, setup(kept = again.controller.filled()).ui().enterAgain)
+        again.controller.update { it.copy(operativeRate = "180") }
+        runCurrent()
+        assertEquals(PrivateEntries(employmentType = true, vat = true) to false, again.ui().run { enterAgain to canProceed })
+        again.controller.update { it.copy(employmentType = AddUserForm.SELF_EMPLOYED, employmentChosen = true) }
+        runCurrent()
+        assertEquals(PrivateEntries(vat = true) to true, again.ui().run { enterAgain to canProceed })
+    }
+
+    /** Whoever may not set pay, or enter tax numbers, has no box for them and is not asked for them. */
+    @Test
+    fun onlyWhatThePageHasABoxForIsAskedForAgain() = runTest {
+        val first = filledInvite()
+        first.controller.update { it.copy(employmentChosen = true, payBasisChosen = true, operativeRate = "180", vat = "GB999", utr = "UTR77") }
+        val again = setup(context = context().copy(canSetOperativePay = false, canEnterTaxIds = false), kept = first.controller.filled())
+        assertEquals(PrivateEntries(employmentType = true), again.ui().enterAgain)
+        // A ghost is always self-employed and has no tax numbers: nothing waits for them.
+        val ghost = setup(context = context(ghosts = true), kept = first.controller.filled())
+        ghost.controller.setGhost(true)
+        runCurrent()
+        assertFalse("\"employmentType\":true" in ghost.controller.filled()!!)
     }
 
     @Test
@@ -1027,7 +1064,7 @@ class AddUserControllerTest {
         runCurrent()
         val noRate = ghostCall("\"Gus\"") { it.replace("\"lineManagerIds\":[]", "\"lineManagerIds\":[\"m1\"]") }
         val again = setup(context = context(ghosts = true), kept = first.controller.filled(), extra = listOf(noRate))
-        assertEquals("its rate is asked for again", 2 to "", again.ui().form.run { step to operativeRate })
+        assertEquals("its rate is asked for again", listOf(2, "", PrivateEntries(rate = true)), again.ui().run { listOf(step, form.operativeRate, enterAgain) })
         again.controller.update { it.copy(operativeRate = "180") }
         runCurrent()
         again.controller.create()
