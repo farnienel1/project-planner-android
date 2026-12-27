@@ -107,12 +107,14 @@ internal suspend fun PlannedListener.awaitAsk(): Boolean {
     return true
 }
 
-/** What [question] is answered, put again on each ask until it is; null: it was not, and nobody will ask again ([awaitAsk]). */
+/**
+ * What [question] is answered, put again on each ask until it is, once an ask: it listens for them all along, as signing up anew after
+ * each could hear the same one again. Null: it was not answered, and nobody will ask again.
+ */
 internal suspend fun <T : Any> PlannedListener.answerOnAsk(question: suspend () -> T?): T? {
-    while (true) {
-        question()?.let { return it }
-        if (!awaitAsk()) return null
-    }
+    var answer = question()
+    if (answer == null) retryAsks?.firstOrNull { answer = question(); answer != null }
+    return answer
 }
 
 /** [mapLatest], with the newest value put to [answer] again on each ask while its answer was [unanswered]. */

@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -242,5 +244,35 @@ class ReadRetriesTest {
         retries.askAndWait()
         runCurrent()
         assertEquals(listOf("t1"), (seen.last() as Live.Rows).items.map { it.text("id") })
+    }
+
+    /**
+     * One press of Try again puts a question to the rulebook once more, also when it still has no answer. Failed before with an ask that
+     * waits for whoever listens (a [MutableSharedFlow] without room, as other tests' listeners have): signing up anew after each answer
+     * heard the same ask again, without end.
+     */
+    @Test fun anAskPutsAQuestionOnceMoreAndNoOftener() = runTest(UnconfinedTestDispatcher()) {
+        val asks = MutableSharedFlow<Unit>()
+        val listener = object : PlannedListener by Listener(ReadRetries(), this@runTest) {
+            override val retryAsks: Flow<Unit> get() = asks
+        }
+        var times = 0
+        var answered: String? = "nothing yet"
+        backgroundScope.launch {
+            answered = listener.answerOnAsk {
+                check(++times < 10) { "the same ask is heard again and again" }
+                "the answer".takeIf { times == 4 }
+            }
+        }
+        assertEquals("as it opens", 1, times)
+        asks.emit(Unit)
+        assertEquals("the first ask", 2, times)
+        asks.emit(Unit)
+        assertEquals("the second", 3, times)
+        assertEquals("nothing yet", answered)
+        asks.emit(Unit)
+        assertEquals("the answer", answered)
+        asks.emit(Unit)
+        assertEquals("answered: never again", 4, times)
     }
 }
