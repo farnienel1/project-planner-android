@@ -187,7 +187,7 @@ Done already: the release build and its checks run on every pull request, the fo
 Still to do, in this order:
 
 1. Wait until I tell you that the newest app is on `main` and every check is green.
-2. Run "Emulator check of the shrunk build", at the end of this page. The build you upload is made smaller than the one you use every day. On 27 December a virtual phone went through all of it, signed in as an operative, a manager and an administrator: 375 steps, nothing wrong (known issue #80). That was with test data, so yours is a short last look with the real one.
+2. Run "Emulator check of the shrunk build", at the end of this page. The build you upload is made smaller than the one you use every day. On 27 December a virtual phone went through the app signed in as an operative, a manager and an administrator: 367 of 376 steps passed, 6 went as far as they can without the real Firebase project, 3 need a hand or a real phone, and none found a fault (known issue #80). That was with test data, so yours is a short last look with the real one.
 3. Try the app on a real Android phone, with a real notification:
    1. On the phone, turn on developer options and USB debugging, then plug it into your Mac. The phone should ask "Allow USB debugging?": tap **Allow**.
    2. In Terminal, in your Android project folder, run `git switch main && git pull`. This fetches the newest app. You should see "Already up to date" or a list of files.

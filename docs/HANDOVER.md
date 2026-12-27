@@ -86,7 +86,7 @@ P5 (icon number), P18, P471, P498, P530, P670, P721, P780, P783, P784, P809, P81
 
 ### Numbers in use, and the lessons of the day
 
-- Known issues are used up to **#1670** and proposals up to **P958** (27 Dec, open branches included). Builders are given blocks, so there are gaps:
+- Known issues are used up to **#1692** and proposals up to **P963** (27 Dec, open branches included). Builders are given blocks, so there are gaps:
   take numbers above these, and search first, open branches included.
 - **Join reviewed branches into one test run**, tested in the container first (`docs/coordinator/README.md`), and merge with a merge commit so
   each part shows as merged. After a join, look for lost rows and lost sections: a hand-settled conflict dropped some twice.
