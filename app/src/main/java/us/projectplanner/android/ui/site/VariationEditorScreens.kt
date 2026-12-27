@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Settings
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -91,6 +92,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.SaidStrip
 import us.projectplanner.android.ui.components.dashedEdge
+import us.projectplanner.android.ui.components.notReadNow
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenField
@@ -194,6 +196,7 @@ private fun EditorPage(ui: VariationEditorUi, actions: VariationEditorActions, p
                 },
             ) {
                 ui.blocked?.let { item { Box(Modifier.padding(horizontal = 16.dp)) { OfflineNote(it, "variationEditor.offline") } } }
+                ui.trackerUnread?.let { item { Box(Modifier.padding(horizontal = 16.dp)) { OfflineNote(numberingUnread(it), "variationEditor.numbering") } } }
                 if (ui.noName) item { ErrorLine(VariationEditorError.NoName, "variationEditor.noName") }
                 if (ui.rulesUnavailable) item { RulesRetry("variationEditor", actions::retry) }
                 item { DetailsCard(ui, actions) }
@@ -1022,9 +1025,13 @@ internal fun VariationTradesContent(
 
 // MARK: - The list's and the detail page's parts
 
-/** iOS "Add variation" at the foot of the list, greyed out with the reason while the job's details are not loaded ([VariationEditorController.canAdd]). */
+/** What is said while the job's tracker settings, which number its variations, are not read ([VariationsPage.trackerUnread]). */
 @Composable
-internal fun AddVariationBar(enabled: Boolean, onAdd: () -> Unit) {
+private fun numberingUnread(why: NotRead): String = stringResource(if (notReadNow(why) == null) R.string.loading else R.string.variations_tracker_not_loaded)
+
+/** iOS "Add variation" at the foot of the list, greyed out with the reason while the job's details are not loaded or its tracker could not be read ([VariationEditorController.canAdd]). */
+@Composable
+internal fun AddVariationBar(enabled: Boolean, trackerUnread: NotRead? = null, onAdd: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(PPInk.Page).navigationBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).alpha(if (enabled) 1f else 0.42f).clip(CircleShape).background(PPInk.BrandFill)
@@ -1036,7 +1043,7 @@ internal fun AddVariationBar(enabled: Boolean, onAdd: () -> Unit) {
         }
         if (!enabled) {
             Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.variations_add_no_name), fontSize = 13.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("variations.add.off"))
+            Text(stringResource(if (trackerUnread == NotRead.FAILED) R.string.variations_tracker_not_loaded else R.string.variations_add_no_name), fontSize = 13.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("variations.add.off"))
         }
     }
 }

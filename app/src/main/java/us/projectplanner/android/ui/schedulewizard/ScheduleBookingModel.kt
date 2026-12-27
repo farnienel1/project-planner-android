@@ -55,6 +55,7 @@ import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.holding
 import us.projectplanner.android.data.jobWithId
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingLeaveConflict
 import us.projectplanner.android.rulebook.BookingPersonHoursDay
@@ -118,6 +119,10 @@ data class WizardConflictRow(
     val leave: BookingLeaveConflict?,
     val replaceOffered: Boolean,
     val resolved: Boolean,
+    /** The plan's own answer for the bookings there now (one of [BookingConflictDecision]): what the row shows as chosen. */
+    val decision: String? = null,
+    /** The bookings it overlaps now: what an answer given on this row is given for ([BookingConflictAnswer]). */
+    val clashBookingIds: List<String> = emptyList(),
 )
 
 /** One picked person on the main screen (iOS `operativeRow`). */
@@ -237,7 +242,6 @@ sealed interface ScheduleBookingUi {
         val replaceHelp: String,
         val replaceChosenText: String,
         val replaceEnabled: Boolean,
-        val decisions: Map<String, String>,
         val unacknowledged: Boolean,
         val shifts: Int,
         /** `scheduleBookingHoursTotals`' `totalText` ("37.5 hours"); null with nothing booked. */
@@ -342,7 +346,7 @@ class ScheduleBookingModel(
         val people: List<String> = emptyList(),
         /** One person's own hours on a day, by request id (iOS `operativeSlotOverrides`). */
         val overrides: Map<String, ScheduleHoursChoice> = emptyMap(),
-        val decisions: Map<String, String> = emptyMap(),
+        val decisions: Map<String, BookingConflictAnswer> = emptyMap(),
         val saving: Boolean = false,
         /** Who this page has saved before somebody was refused: the next press books only the rest (RULEBOOK §37, 1.199.0). */
         val savedHere: SavedHere? = null,
@@ -589,7 +593,6 @@ class ScheduleBookingModel(
             replaceHelp = replaceHelp,
             replaceChosenText = replaceChosen,
             replaceEnabled = on || replaceAvailability == OfflineAvailability.ALLOWED_OFFLINE,
-            decisions = d.decisions,
             unacknowledged = unacknowledged,
             shifts = shifts,
             totalText = if (shifts == 0) null else totals.totalText,
@@ -820,9 +823,9 @@ class ScheduleBookingModel(
         slotChangedAt = draft.value
     }
 
-    /** ✓, ✕ or Replace on a row (`BookingConflictDecision`). */
-    fun decide(requestId: String, decision: String) {
-        draft.update { d -> d.copy(decisions = d.decisions + (requestId to decision)) }
+    /** ✓, ✕ or Replace on a row, with the bookings it showed: the plan asks again when others stand there (§5, 1.200.1). */
+    fun decide(requestId: String, answer: BookingConflictAnswer) {
+        draft.update { d -> d.copy(decisions = d.decisions + (requestId to answer)) }
     }
 
     /** A person taken off the booking (the ✕ beside their name, or a block's remove). Their decisions go. */
@@ -1148,6 +1151,8 @@ internal suspend fun planRows(
         leave = if (row.clashBookingIds.isEmpty()) row.leave.firstOrNull() else null,
         replaceOffered = row.replaceOffered,
         resolved = row.resolved,
+        decision = row.decision,
+        clashBookingIds = row.clashBookingIds,
     )
 }
 

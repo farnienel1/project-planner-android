@@ -63,7 +63,7 @@ internal suspend fun takeBackOutcome(engine: RulebookEngine, copy: ToolboxTakeBa
     is TransactionResult.Failed ->
         // A transaction is never held: without a connection nothing was removed.
         if (result.code == "unavailable") IssueRemoveOutcome.Refused(copy.notSaved)
-        else healthSafetyPageFull(engine, result.code, result.message)?.let(IssueRemoveOutcome::Refused) ?: IssueRemoveOutcome.Failed(result.message)
+        else healthSafetyPageFull(engine, result.code, result.serverWords)?.let(IssueRemoveOutcome::Refused) ?: IssueRemoveOutcome.Failed(result.message)
 }
 
 /** Whether nothing of the stored copy matched. */

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import us.projectplanner.android.R
 import us.projectplanner.android.data.BookingSaveOutcome
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
@@ -94,6 +95,9 @@ enum class ConflictKind { DOUBLE_BOOKING, ANNUAL_LEAVE }
  * @property detail a double booking's `bookingClashRowText` detail, or a leave row's rulebook label and slot.
  * @property pending pending leave, shown softer until answered.
  * @property replaceOffered the plan offers Replace (`replaceOffered`).
+ * @property decision the answer shown as chosen: the plan's own for the bookings there now (one of [BookingConflictDecision]);
+ *   null: not answered.
+ * @property clashBookingIds the bookings it overlaps, as the plan gave them: an answer is given for these ([BookingConflictAnswer]).
  */
 data class ConflictRowUi(
     val id: String,
@@ -103,10 +107,12 @@ data class ConflictRowUi(
     val detail: String,
     val pending: Boolean = false,
     val replaceOffered: Boolean = false,
+    val decision: String? = null,
+    val clashBookingIds: List<String> = emptyList(),
 )
 
 /**
- * "Check these days" as shown. [decisions] by row id ([BookingConflictDecision]); [canBook] the plan's `canBook`;
+ * "Check these days" as shown. [canBook] the plan's `canBook`;
  * [replaceEnabled] `offlineAvailability('booking.replace')` allows it now; the words are the rulebook's
  * (`BOOKING_CONFLICTS_HEADING`, `BOOKING_REPLACE_LABEL` / `_HELP` / `_CHOSEN_TEXT`, and the orange legend
  * `BOOKING_ALREADY_BOOKED_LABEL`, 1.125.0).
@@ -114,7 +120,6 @@ data class ConflictRowUi(
 data class CheckDaysUi(
     val heading: String,
     val rows: List<ConflictRowUi>,
-    val decisions: Map<String, String> = emptyMap(),
     val canBook: Boolean = false,
     val replaceEnabled: Boolean = true,
     val replaceLabel: String,
@@ -131,7 +136,7 @@ data class BlockUi(val personKey: String, val name: String, val daysText: String
 @Composable
 fun CheckDaysSheet(
     ui: CheckDaysUi,
-    onDecide: (String, String) -> Unit,
+    onDecide: (String, BookingConflictAnswer) -> Unit,
     onBook: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -151,7 +156,7 @@ fun CheckDaysSheet(
 @Composable
 fun CheckDaysContent(
     ui: CheckDaysUi,
-    onDecide: (String, String) -> Unit,
+    onDecide: (String, BookingConflictAnswer) -> Unit,
     onBook: () -> Unit,
     onCancel: () -> Unit,
     /** The test tags' first word: `checkDays`, or `leaveGate` for Edit booking's question ([LeaveGateContent]). */
@@ -177,7 +182,7 @@ fun CheckDaysContent(
         ) {
             Text(ui.heading, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("$tag.heading"))
             ConflictLegend(ui.bookedLegend)
-            ui.rows.forEach { row -> ConflictRow(row, ui.decisions[row.id], ui, tag, onDecide) }
+            ui.rows.forEach { row -> ConflictRow(row, ui, tag, onDecide) }
         }
     }
 }
@@ -187,11 +192,11 @@ fun CheckDaysContent(
  * `SelectOperativesView`'s expanded row: the heading, the legend and the rows, on the screen itself).
  */
 @Composable
-fun InlineConflictRows(ui: CheckDaysUi, onDecide: (String, String) -> Unit, modifier: Modifier = Modifier) {
+fun InlineConflictRows(ui: CheckDaysUi, onDecide: (String, BookingConflictAnswer) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(ui.heading, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         ConflictLegend(ui.bookedLegend)
-        ui.rows.forEach { row -> ConflictRow(row, ui.decisions[row.id], ui, "checkDays", onDecide) }
+        ui.rows.forEach { row -> ConflictRow(row, ui, "checkDays", onDecide) }
     }
 }
 
@@ -215,7 +220,10 @@ private fun ConflictLegend(bookedLegend: String) {
 }
 
 @Composable
-private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, tagPrefix: String, onDecide: (String, String) -> Unit) {
+private fun ConflictRow(row: ConflictRowUi, ui: CheckDaysUi, tagPrefix: String, onDecide: (String, BookingConflictAnswer) -> Unit) {
+    val decision = row.decision
+    // Given for the bookings this very row shows.
+    fun decide(value: String) = onDecide(row.id, BookingConflictAnswer(value, row.clashBookingIds))
     val dark = PPAppearance.isDark
     val leave = row.kind == ConflictKind.ANNUAL_LEAVE
     val tone = when {
@@ -291,7 +299,7 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
                 label = stringResource(R.string.leave_gate_drop_a11y, row.dayLabel, row.personName),
                 tag = "$tag.drop",
                 confirm = false,
-            ) { onDecide(row.id, BookingConflictDecision.DROP) }
+            ) { decide(BookingConflictDecision.DROP) }
             if (!leave && row.replaceOffered) {
                 ReplaceCapsule(
                     selected = decision == BookingConflictDecision.REPLACE,
@@ -300,7 +308,7 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
                     text = ui.replaceLabel,
                     label = stringResource(R.string.booking_save_replace_a11y, ui.replaceHelp, row.dayLabel, row.personName),
                     tag = "$tag.replace",
-                ) { onDecide(row.id, BookingConflictDecision.REPLACE) }
+                ) { decide(BookingConflictDecision.REPLACE) }
             }
             ChoiceCircle(
                 selected = decision == BookingConflictDecision.CONFIRM,
@@ -308,7 +316,7 @@ private fun ConflictRow(row: ConflictRowUi, decision: String?, ui: CheckDaysUi, 
                 label = stringResource(R.string.leave_gate_confirm_a11y, row.dayLabel, row.personName),
                 tag = "$tag.confirm",
                 confirm = true,
-            ) { onDecide(row.id, BookingConflictDecision.CONFIRM) }
+            ) { decide(BookingConflictDecision.CONFIRM) }
         }
         }
     }

@@ -67,7 +67,7 @@ data class VariationTracker(
     val unlockLabel: String,
     /** `VARIATION_TRACKER_NUMBER_NOTE`. */
     val numberNote: String,
-    /** What a new order or number is worked out from; null when the person may not reorder ([canReorder]). */
+    /** What a new order or number is worked out from; null when the person may not reorder ([canReorder]) or the tracker's settings were not read yet. */
     val base: VariationTrackerBase? = null,
     /** The tracker's number form (`parseVariationTrackerDocument` `prefix`, `padding`). */
     val prefix: String = "",
@@ -177,7 +177,7 @@ sealed interface TrackerUnlockResult {
     data class OnlineOnly(val message: String) : TrackerUnlockResult
 
     /**
-     * The server refused it or it could not run; [message] is Firestore's, shown as iOS shows `error.localizedDescription`.
+     * The server refused it or it could not run; [message] is why in plain words.
      * Null when the writer refused the write before sending it: the screen words it.
      */
     data class Failed(val message: String?) : TrackerUnlockResult
@@ -278,7 +278,7 @@ class VariationTrackerActions(
             is TransactionResult.Committed -> TrackerUnlockResult.Unlocked(done)
             TransactionResult.RulesUnavailable -> TrackerUnlockResult.RulesUnavailable
             TransactionResult.NotAllowed -> TrackerUnlockResult.Failed(null)
-            is TransactionResult.Failed -> TrackerUnlockResult.Failed(result.message)
+            is TransactionResult.Failed -> TrackerUnlockResult.Failed(engine.failureWords(NotSaved.TRACKER_UNLOCK, result))
         }
     }
 

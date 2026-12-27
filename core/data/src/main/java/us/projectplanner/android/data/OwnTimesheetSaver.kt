@@ -98,7 +98,7 @@ sealed interface SignOutcome {
     /** A signature is already being saved: this press did nothing. */
     data object AlreadySigning : SignOutcome
 
-    /** The server refused it or it could not be sent; [message] is Firestore's. Nothing written. */
+    /** The server refused it or it could not be sent; [message] is why in plain words. Nothing written. */
     data class Failed(val message: String) : SignOutcome
 
     /** The signature was sent and no answer came back: it may or may not be saved. */
@@ -267,7 +267,7 @@ class OwnTimesheetSaver(
             runs.sent > 1 || runs.sent == 1 && refused == null -> SignOutcome.Unconfirmed
             result !is TransactionResult.Failed -> SignOutcome.RulesUnavailable
             result.code == "unavailable" -> engine.offlineOnlineOnlyMessage()?.let(SignOutcome::Offline) ?: SignOutcome.RulesUnavailable
-            else -> SignOutcome.Failed(result.message)
+            else -> SignOutcome.Failed(engine.failureWords(NotSaved.OWN_TIMESHEET, result))
         }
     }
 

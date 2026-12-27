@@ -78,6 +78,6 @@ class LegalPackWriterTest {
 
     @Test fun aRefusalIsShown() = runTest {
         val sink = FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")) }
-        assertEquals(LegalPackWriter.Result.Failed("refused: permission-denied"), legal(sink).acceptNow())
+        assertEquals(LegalPackWriter.Result.Failed("The server refused it."), legal(sink).acceptNow())
     }
 }

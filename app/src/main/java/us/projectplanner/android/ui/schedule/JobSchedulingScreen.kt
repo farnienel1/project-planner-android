@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.schedule
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.pluralStringResource
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import java.util.UUID
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -78,6 +79,7 @@ import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
 import us.projectplanner.android.ui.components.notReadLine
+import us.projectplanner.android.ui.components.saysNotRead
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.Page
@@ -288,6 +290,13 @@ private fun WeekCard(r: JobSchedulingUi.Ready, onTile: (String, String) -> Unit)
                 Spacer(Modifier.height(8.dp))
                 GridSection(stringResource(R.string.jobgrid_subcontractors), "${r.subcontractors.size}")
                 for (row in r.subcontractors) key("s-${row.key}") { GridRow(row, r.todayKey, onTile) }
+            } else if (saysNotRead(r.subcontractorsUnread)) {
+                Spacer(Modifier.height(8.dp))
+                GridSection(stringResource(R.string.jobgrid_subcontractors), null)
+                Text(
+                    notReadLine(NotRead.FAILED), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp).testTag("jobgrid.subcontractors.unread"),
+                )
             }
         }
     }

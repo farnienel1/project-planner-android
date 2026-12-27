@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.pay.claims
 
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.session.PageSends
 import us.projectplanner.android.ui.session.SendTurn
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -203,6 +204,27 @@ class ClaimsControllerTest {
         assertEquals(ClaimNotice.Text("Approved 1 of 1."), c.ui.value.notice)
         assertEquals("organizations/org1/payeClaimReviews/priceWork_i1", sink.batches.single().single().path)
         assertTrue(c.ui.value.decisions.isEmpty())
+    }
+
+    /** Row 1782: with an item that may be missing nothing is approved and no report is saved; once the list is whole both go. */
+    @Test
+    fun nothingIsApprovedOrReportedFromAListThatMayMissSome() = runTest {
+        val sink = Sink()
+        val c = claimsController(Engine(answers()), sink)
+        c.decide(claims, "i1", "approved")
+        advanceUntilIdle()
+        for (why in NotRead.entries) {
+            c.approve(claims.copy(missing = why))
+            c.generate(claims.copy(missing = why), "priceWork", "2026-12-01", "2026-12-24", words)
+            advanceUntilIdle()
+        }
+        assertEquals("nothing was written", 0 to 0, sink.batches.size to sink.sets.size)
+        assertFalse(c.ui.value.busy)
+        c.approve(claims)
+        advanceUntilIdle()
+        c.generate(claims, "priceWork", "2026-12-01", "2026-12-24", words)
+        advanceUntilIdle()
+        assertEquals(1 to 1, sink.batches.size to sink.sets.size)
     }
 
     /** The iPhone keeps ✓ and ✕ not saved, and what was said, in the view: they go with the page, a save that is running does not. */
@@ -991,7 +1013,7 @@ class ClaimsControllerTest {
         form.close()
         sink.lastAnswer!!(IllegalStateException("Missing or insufficient permissions."))
         runCurrent()
-        assertEquals(listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.", "Tiling")), said)
+        assertEquals(listOf<LateReason>(LateReason.Words("This could not be saved. Try again.", "Tiling")), said)
         assertNull("and not on the next form", form.ui.value)
     }
 
@@ -999,7 +1021,7 @@ class ClaimsControllerTest {
     @Test
     fun anApprovalRefusedOnceItsModelHasGoneIsSaidOverTheApp() = runTest {
         for ((refusal, words) in listOf<Pair<Throwable?, List<LateReason>>>(
-            IllegalStateException("Missing or insufficient permissions.") to listOf(LateReason.Words("Missing or insufficient permissions.", "Sam Lee")),
+            IllegalStateException("Missing or insufficient permissions.") to listOf(LateReason.Words("This could not be saved. Try again.", "Sam Lee")),
             null to emptyList(),
         )) {
             val engine = Engine(answers())
@@ -1205,7 +1227,7 @@ class ClaimsControllerTest {
      */
     @Test
     fun aClaimBeingSavedGoesOnWhenItsModelGoes() = runTest {
-        val no = LateReason.Words("Missing or insufficient permissions.", "Tiling")
+        val no = LateReason.Words("This could not be saved. Try again.", "Tiling")
         // The answer within the first wait (1 second here), or after it.
         for (waited in listOf(false, true)) for (refused in listOf(true, false)) {
             val case = "waited $waited, refused $refused"

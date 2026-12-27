@@ -117,6 +117,8 @@ sealed interface JobScheduleState {
         val failedSources: Int,
         /** This phone has no booking of anybody and none was read: nobody on [people] is not "nobody booked this week". */
         val peopleUnread: NotRead? = null,
+        /** The same of the firms' bookings: none on [subcontractors] is not "no firm this week". */
+        val subcontractorsUnread: NotRead? = null,
         /** The viewer as the read plans take them (`JobAccessViewer`, for `canWriteBooking`); null while loading or with [viewerUnanswered]. */
         val viewer: JsonObject? = null,
         /** The rulebook had no answer for the viewer, so nothing can be asked about who may book (not merely loading). */
@@ -396,6 +398,7 @@ class JobScheduleData(
             weekendDayKeys = weekend,
             dayList = dayList,
             peopleUnread = notReadAmong(labour, schedule),
+            subcontractorsUnread = subBookings.notRead(),
         )
     }
 

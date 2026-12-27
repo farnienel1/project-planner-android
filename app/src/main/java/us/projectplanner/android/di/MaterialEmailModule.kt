@@ -19,6 +19,8 @@ import us.projectplanner.android.data.MaterialRequestSender
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.ui.materials.MaterialRequestType
+import us.projectplanner.android.ui.materials.notRecorded
 
 /**
  * The materials quote and order emails (parity A49): the `sendEmail` function's `material_request` template, as iOS
@@ -40,9 +42,10 @@ object MaterialEmailModule {
             ),
             online = connectivity.isOnline,
             log = { Log.w("MaterialEmail", it) },
-            // The page has said "Order placed" by then: "Change not saved" over the app, under the job's name.
+            // The page has said "Order placed" by then: it is said over the app under those words and the job's name.
             lateRefused = { session, input ->
-                lateRefusals.refusedFor(session, LateReason.Own(R.string.materials_email_not_recorded, input.siteName.trim().ifEmpty { input.jobNumber }))
+                val type = if (input.requestType == MaterialRequestType.Quote.script) MaterialRequestType.Quote else MaterialRequestType.Order
+                lateRefusals.refusedFor(session, notRecorded(type, input.siteName.trim().ifEmpty { input.jobNumber }))
             },
         )
 }

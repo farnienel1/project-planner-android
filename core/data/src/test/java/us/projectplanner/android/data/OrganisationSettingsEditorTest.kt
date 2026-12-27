@@ -545,7 +545,32 @@ class OrganisationSettingsEditorTest {
     @Test fun aServerRefusalIsFailedWithItsCode() = runTest {
         sink.transactionErrors += Refusal("permission-denied")
         val result = editor().saveCompany(session(), saved, company, null)
-        assertEquals("permission-denied", (result as SettingsSave.Failed).code)
+        assertEquals(SettingsSave.Failed("Could not save the company details. The server refused it.", "permission-denied"), result)
+    }
+
+    /** What was not saved, then why, on every page; Schedule options' page puts its own words first itself. */
+    @Test fun everyPageSaysWhatWasNotSavedAndWhy() = runTest {
+        val e = editor()
+        val policy = json("""{"standardDayStart":"08:00","standardDayEnd":"16:00"}""")
+        val clock = json("""{"materialOrderCutOff":true,"materialCutOffHour":14,"materialCutOffMinute":30,"materialCutOffOnSaturday":false,"materialCutOffOnSunday":false}""")
+        val pages = listOf<Pair<String, suspend () -> SettingsSave>>(
+            "Could not save the company details. " to { e.saveCompany(session(), saved, company, null) },
+            "Could not save working hours. " to { e.applyHoursNow(session(), base, loaded, policy) },
+            "Could not schedule the change. " to { e.scheduleHours(session(), base, loaded, policy, "2027-01-04") },
+            "Could not cancel the scheduled change. " to { e.cancelScheduledHours(session(), base) },
+            "" to { e.saveScheduleOptions(session(), ScheduleOptionsDraft(showWorkingFromHome = false), null) },
+            "Could not save the material cut-off. " to { e.saveCutOff(session(), clock, CutOffDraft(minutes = 9 * 60 + 30), null) },
+            "Could not save payment run settings. " to { e.savePayRuns(session(), payRuns, null, reminderChanged = false, payeChanged = false) },
+            "Could not save warning settings. " to { e.saveWarnings(session(), warnings, null) },
+            "Could not save annual leave defaults. " to { e.saveLeaveDefaults(session(), leave, null) },
+        )
+        for ((sentence, save) in pages) {
+            sink.transactionErrors += Refusal("permission-denied")
+            assertEquals(SettingsSave.Failed("${sentence}The server refused it.", "permission-denied"), save())
+            sink.transactionErrors += Refusal("aborted")
+            assertEquals(SettingsSave.Failed(if (sentence.isEmpty()) "Please try again." else "${sentence}Try again.", "aborted"), save())
+        }
+        assertTrue(sink.committedUpdates.isEmpty())
     }
 
     /** Known issue #128: no answer in 15 s is "waiting for the server", then the server's late answer. */
@@ -557,7 +582,7 @@ class OrganisationSettingsEditorTest {
         assertEquals(SettingsSave.Saved, waiting.confirmation.outcome())
         val refused = editor().saveCurrency(session(), "EUR") as SettingsSave.WaitingForServer
         sink.finish!!(Refusal("permission-denied"))
-        assertEquals("permission-denied", (refused.confirmation.outcome() as SettingsSave.Failed).code)
+        assertEquals(SettingsSave.Failed("Could not save settings. The server refused it.", "permission-denied"), refused.confirmation.outcome())
         assertEquals(2, sink.written.size)
     }
 

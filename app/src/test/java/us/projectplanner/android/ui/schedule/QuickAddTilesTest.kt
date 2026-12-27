@@ -60,7 +60,7 @@ class QuickAddTilesTest {
             dayKey: String,
             hours: ScheduleHoursChoice,
             notes: String?,
-            decisions: Map<String, String>,
+            decisions: Map<String, us.projectplanner.android.rulebook.BookingConflictAnswer>,
             saver: BookingSaving,
         ): BookingSaveInput? = null
     }

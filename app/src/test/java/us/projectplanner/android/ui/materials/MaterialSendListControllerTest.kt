@@ -36,6 +36,7 @@ import us.projectplanner.android.data.WholesalerEditing
 import us.projectplanner.android.data.WholesalerInput
 import us.projectplanner.android.data.WholesalerOpened
 import us.projectplanner.android.data.WholesalerSave
+import us.projectplanner.android.data.write.ServerReason
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -91,6 +92,11 @@ class MaterialSendListControllerTest {
         }
     }
 
+    /** `failureMessage` (1.200.0 §36); the real one is `FailureReasonRulesTest`'s. */
+    private val refusedCalls = Json.parseToJsonElement(
+        """[{"function":"failureMessage","args":["Could not save the mobile number. Try again.","The server refused it."],"answer":"Could not save the mobile number. The server refused it."}]""",
+    ).jsonArray.map { it.jsonObject }
+
     /**
      * The required delivery editor's answers (`material-delivery-canned.json`, the packed rulebook 1.132.0 run with node):
      * the list's default read back, then a day and a time picked.
@@ -109,7 +115,7 @@ class MaterialSendListControllerTest {
     private val oneOffCalls = Json.parseToJsonElement(javaClass.getResource("/material-one-off-canned.json")!!.readText())
         .jsonObject["calls"]!!.jsonArray.map { it.jsonObject }
 
-    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + deliveryCalls + reviewCalls + oneOffCalls, silent)
+    private fun engine(silent: Set<String> = emptySet()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + deliveryCalls + reviewCalls + oneOffCalls + refusedCalls, silent)
 
     private fun TestScope.controller(engine: RulebookEngine = engine()) = MaterialSendListController(engine, this, sender).also { it.listReady(list) }
 
@@ -538,6 +544,21 @@ class MaterialSendListControllerTest {
     private fun TestScope.whatsAppController(wholesalers: FakeWholesalers) =
         MaterialSendListController(engine(), this, sender, FakeEmail(), session, wholesalers).also { it.listReady(list) }
 
+    /** The hint has no title: what was not saved comes before the server's reason. */
+    @Test fun aMobileTheServerRefusesSaysWhatWasNotSavedAndWhy() = runTest {
+        for ((reason, said) in listOf("The server refused it." to "Could not save the mobile number. The server refused it.", null to "Could not save the mobile number. Try again.")) {
+            val c = whatsAppController(FakeWholesalers(true, WholesalerSave.Failed(reason ?: "Please try again.", ServerReason(reason))))
+            c.toggleContact("c2")
+            c.beginWhatsApp(list)
+            advanceUntilIdle()
+            c.setPhone("07700 900456")
+            advanceUntilIdle()
+            c.saveMobile()
+            advanceUntilIdle()
+            assertEquals(WhatsAppHint.Reason(said), c.whatsApp.value!!.hint)
+        }
+    }
+
     @Test fun aTypedMobileIsSavedToTheContact() = runTest {
         val wholesalers = FakeWholesalers(true, WholesalerSave.Failed("Missing or insufficient permissions."), WholesalerSave.Saved)
         val c = whatsAppController(wholesalers)
@@ -678,7 +699,8 @@ class MaterialSendListControllerTest {
             MaterialSendResult.RulesUnavailable to LateReason.NoRules(job),
             MaterialSendResult.Sent(1, 2) to null,
             MaterialSendResult.Sent(1, 2, listOf("bob@w.test", "ann@w.test")) to LateReason.Own(R.string.materials_email_refused_late, job, "bob@w.test, ann@w.test"),
-            MaterialSendResult.Sent(1, 2, recorded = false) to LateReason.Own(R.string.materials_email_not_recorded, job),
+            // It went: under "Quote sent", never "Change not saved" (row 1785).
+            MaterialSendResult.Sent(1, 2, recorded = false) to LateReason.Warning(R.string.materials_email_quote_sent, job, R.string.materials_email_not_recorded),
         )
         for ((result, why) in said) {
             val c = emailController(FakeEmail(result = result))
@@ -694,6 +716,12 @@ class MaterialSendListControllerTest {
         }
     }
 
+    /** Row 1785: an order's own title over the app, as on its page. */
+    @Test fun anOrderThatCouldNotBeRecordedIsSaidUnderOrderPlaced() {
+        assertEquals(LateReason.Warning(R.string.materials_email_order_placed, "Station Road", R.string.materials_email_not_recorded), notRecorded(MaterialRequestType.Order, "Station Road"))
+        assertEquals(R.string.materials_email_quote_sent, MaterialRequestType.Quote.sentTitle)
+    }
+
     /** An address refused and the send not recorded: the sent page has both, and the app says one after the other. */
     @Test fun aSendWithTwoThingsToSaySaysBoth() = runTest {
         val c = emailController(FakeEmail(result = MaterialSendResult.Sent(1, 2, listOf("bob@w.test"), recorded = false)))
@@ -702,10 +730,10 @@ class MaterialSendListControllerTest {
         c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
         advanceUntilIdle()
         assertEquals(SendConfirmation(MaterialRequestType.Quote, itemCount = 2, recipientCount = 1, refused = listOf("bob@w.test"), recorded = false), c.email.value.sent)
-        for (id in listOf(R.string.materials_email_refused_late, R.string.materials_email_not_recorded)) {
-            assertEquals(id, (c.failed.first() as LateReason.Own).id)
-            c.failedTold()
-        }
+        assertEquals(R.string.materials_email_refused_late, (c.failed.first() as LateReason.Own).id)
+        c.failedTold()
+        assertEquals(R.string.materials_email_not_recorded, (c.failed.first() as LateReason.Warning).note)
+        c.failedTold()
         assertNull(c.failed.first())
     }
 

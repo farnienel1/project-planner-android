@@ -56,7 +56,6 @@ The worst come first: things that can't be undone.
 | Page | What is missing or different | What to do meanwhile | Waits for |
 |---|---|---|---|
 | My Schedule and My leave | An operative who is on file twice with one email doesn't see what is kept under the second; the same on the iPhone (729) | An admin moves it to the login they use | Website, P721 |
-| Booking several people at once | When some are refused, the message gives the reason but not who it was (1631) | Press the button again: it books only those who are left | Website (no request written yet) |
 | Edit booking, on Daily Overview | A few bookings can't be moved to another job; the iPhone can't move any (1496) | Delete it and book it again on the other job | Nobody yet |
 | Schedule booking, sub contractors | Can't be booked without a signal (147) | Wait for a signal | Nobody: the rule |
 | Daily Overview | A booking changed without a signal stays where it was until it is sent, with a line that says what will change. A new one is only in the list of changes to send (53) | Wait until it is sent | Nobody: the rule |
@@ -142,7 +141,7 @@ All rare. Six questions about them wait for you in the website chat, and nothing
 | Home | Somebody taken out of the company that is open sees their other company, and nothing says why (1393) | Tell them | Nobody: the same everywhere |
 | Changes waiting to be sent | They don't say which company they belong to; the same on the iPhone (1395) | Look in the other company | Website (no request written yet) |
 | A notice of the other company | Tapped without a signal it can't open, and there is only OK (1190) | Open it from that company's Notifications | Nobody yet: as on the iPhone |
-| Reminders | No reminder that a qualification of theirs runs out, when their staff entry in your company has another email than their login (1636) | Look on the Qualifications page | Website (no request written yet) |
+| My profile, leave requests | When their staff entry in your company has another email than their login, My profile does not count their qualifications that run out, and a leave request's notice has the name on their account (1636). Their line manager's phone does remind of them | Look on the Qualifications page | Website (asked on 27 Dec) |
 
 ## Company settings
 
@@ -159,7 +158,6 @@ All rare. Six questions about them wait for you in the website chat, and nothing
 | Camera and file picker | If the phone closes the app behind them, the form comes back as you left it. Not kept: VAT and UTR numbers, a day rate, an employment type, and a form that was being saved (810) | Enter them again. After a save that was cut off, look whether it is there | You, a step: try it on a phone |
 | What you did without a signal | It is sent only while the app is open; the same on the iPhone (1225) | Open the app once when the signal is back | Nobody |
 | Opening the app on a very weak signal | [Likely] "Opening your organisation…" can stay for about twenty seconds; the same on the iPhone (1225) | Wait | Nobody |
-| Any page, when a save or sign-in is refused | The message can be in technical words, such as the database's own; the same on the iPhone (1674) | Try again. If it says the same, send a picture of it to support | Website, P963 |
 | Reminders | They go by what the app knew when it was last opened, so one can come for a finished deadline; the same on the iPhone (666) | Open the app now and then | Nobody: the rule |
 | Reminders | They may come a few minutes late (668) | Allow for it | Nobody: ringing on the minute needs one more permission from everybody |
 

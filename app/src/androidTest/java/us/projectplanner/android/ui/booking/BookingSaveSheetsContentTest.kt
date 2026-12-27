@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -24,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -48,14 +50,13 @@ class BookingSaveSheetsContentTest {
     private val replaceWhileSending = "That booking is being sent right now. Try Replace again in a moment."
     private val clash = ConflictRowUi(
         "r1", ConflictKind.DOUBLE_BOOKING, "Ollie Op", "Mon 14 Dec",
-        "Already booked · 08:00 – 12:00 · J-2 Riverside", replaceOffered = true,
+        "Already booked · 08:00 – 12:00 · J-2 Riverside", replaceOffered = true, clashBookingIds = listOf("B-9"),
     )
     private val leave = ConflictRowUi("r2", ConflictKind.ANNUAL_LEAVE, "Mia Manager", "Tue 15 Dec", "Annual leave requested · Full day", pending = true)
 
     private fun ui(decisions: Map<String, String> = emptyMap(), replaceEnabled: Boolean = true) = CheckDaysUi(
         heading = heading,
-        rows = listOf(clash, leave),
-        decisions = decisions,
+        rows = listOf(clash, leave).map { it.copy(decision = decisions[it.id]) },
         canBook = decisions.size == 2,
         replaceEnabled = replaceEnabled,
         replaceLabel = "Replace",
@@ -68,7 +69,7 @@ class BookingSaveSheetsContentTest {
         var decisions by mutableStateOf(mapOf<String, String>())
         var books = 0
         rule.setContent {
-            CheckDaysContent(ui(decisions), onDecide = { id, d -> decisions = decisions + (id to d) }, onBook = { books++ }, onCancel = {})
+            CheckDaysContent(ui(decisions), onDecide = { id, answer -> decisions = decisions + (id to answer.value) }, onBook = { books++ }, onCancel = {})
         }
         rule.onNodeWithText("Check these days").assertExists()
         rule.onNodeWithTag("checkDays.heading").assertTextEquals(heading)
@@ -86,6 +87,53 @@ class BookingSaveSheetsContentTest {
         rule.onNodeWithTag("checkDays.book").assertIsEnabled().performClick()
         assertEquals(1, books)
         assertEquals(mapOf("r1" to BookingConflictDecision.REPLACE, "r2" to BookingConflictDecision.DROP), decisions)
+    }
+
+    /** §5, 1.200.1 (P964): a colleague's booking comes in after ✓. The row is open again, Book is off, and the next answer is given for both. */
+    @Test fun aRowWhoseAnswerNoLongerHoldsIsAskedAgain() {
+        val given = mutableListOf<Pair<String, BookingConflictAnswer>>()
+        var row by mutableStateOf(clash)
+        rule.setContent {
+            CheckDaysContent(ui().copy(rows = listOf(row), canBook = row.decision != null), onDecide = { id, answer ->
+                given += id to answer
+                row = row.copy(decision = answer.value)
+            }, onBook = {}, onCancel = {})
+        }
+        rule.onNodeWithTag("checkDays.row.r1.confirm").performClick()
+        rule.onNodeWithTag("checkDays.row.r1.confirm").assertIsSelected()
+        rule.onNodeWithTag("checkDays.book").assertIsEnabled()
+        val both = "Already booked · 08:00 – 12:00 · J-2 Riverside · 13:00 – 15:00 · J-3 Mill"
+        rule.runOnIdle { row = row.copy(detail = both, clashBookingIds = listOf("B-9", "B-10"), decision = null) }
+        rule.onNodeWithTag("checkDays.row.r1.confirm").assertIsNotSelected()
+        rule.onNodeWithTag("checkDays.row.r1.detail").assertTextEquals(both)
+        rule.onNodeWithTag("checkDays.book").assertIsNotEnabled()
+        rule.onNodeWithTag("checkDays.row.r1.replace").performClick().assertIsSelected()
+        rule.onNodeWithTag("checkDays.book").assertIsEnabled()
+        assertEquals(
+            listOf("r1" to BookingConflictAnswer(BookingConflictDecision.CONFIRM, listOf("B-9")), "r1" to BookingConflictAnswer(BookingConflictDecision.REPLACE, listOf("B-9", "B-10"))),
+            given,
+        )
+    }
+
+    /** ✓ on a day of leave was given for no booking: a clash that comes in opens the row again, now with Replace. */
+    @Test fun leaveThatWasAcceptedIsAskedAboutAgainOnceABookingComesIn() {
+        val given = mutableListOf<BookingConflictAnswer>()
+        var row by mutableStateOf(leave)
+        rule.setContent {
+            CheckDaysContent(ui().copy(rows = listOf(row), canBook = row.decision != null), onDecide = { _, answer ->
+                given += answer
+                row = row.copy(decision = answer.value)
+            }, onBook = {}, onCancel = {})
+        }
+        rule.onNodeWithTag("checkDays.row.r2.replace").assertDoesNotExist()
+        rule.onNodeWithTag("checkDays.row.r2.confirm").performClick().assertIsSelected()
+        rule.onNodeWithTag("checkDays.book").assertIsEnabled()
+        rule.runOnIdle { row = clash.copy(id = "r2") }
+        rule.onNodeWithTag("checkDays.row.r2.confirm").assertIsNotSelected()
+        rule.onNodeWithTag("checkDays.row.r2.replace").assertIsNotSelected()
+        rule.onNodeWithTag("checkDays.book").assertIsNotEnabled()
+        rule.onNodeWithTag("checkDays.row.r2.confirm").performClick().assertIsSelected()
+        assertEquals(listOf(BookingConflictAnswer(BookingConflictDecision.CONFIRM, emptyList()), BookingConflictAnswer(BookingConflictDecision.CONFIRM, listOf("B-9"))), given)
     }
 
     @Test fun replaceIsNamedAndOffOnlyWhenTheRulebookSaysSo() {
@@ -152,7 +200,11 @@ class BookingSaveSheetsContentTest {
         assertEquals(5, done)
     }
 
-    /** The rulebook's `bookingSaveOutcome` answers (1.125.0), as BookingSaverAnswers recorded them from the pack. */
+    /** A partly refused save's words (`bookingSaveOutcome`, 1.200.0): who was refused and why, and who is saved. */
+    private val named = "Ben Cole — Tue 15 Dec: This booking could not be saved. " +
+        "Already saved: Ann Admin — Mon 14 Dec; Ann Admin — Tue 15 Dec; Ben Cole — Mon 14 Dec. The rest were not saved."
+
+    /** The rulebook's `bookingSaveOutcome` answers, as BookingSaverAnswers holds them. */
     private fun finished(kind: String, title: String, message: String, closes: Boolean) =
         BookingSaveOutcome.Finished(BookingSaveOutcomeText(kind, title, message, clearsSelection = closes, closesScreen = closes))
 
@@ -175,16 +227,16 @@ class BookingSaveSheetsContentTest {
         rule.onNodeWithText("Booking saved — Pending sync").assertExists()
         rule.onNodeWithText("Saved on this phone. Pending sync — the server has not confirmed it yet.").assertExists()
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
-        rule.runOnIdle { outcome = finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Missing or insufficient permissions.", true) }
+        rule.runOnIdle { outcome = finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", named, false) }
         rule.onNodeWithText("Some bookings not saved").assertExists()
-        rule.onNodeWithText("Missing or insufficient permissions.").assertExists()
+        rule.onNodeWithTag("bookingSaveAlert.message").assertTextEquals(named)
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
         // No answer from the rulebook after writing: "Couldn't load the rules — try again", and the screen stays open.
         rule.runOnIdle { outcome = BookingSaveOutcome.Unworded }
         rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
         rule.waitForIdle()
-        // Somebody refused: the page stays open with what was chosen (RULEBOOK §37, 1.199.0).
+        // Somebody refused: the page stays open with what was chosen (RULEBOOK §37, 1.200.0).
         assertEquals(listOf(true, false, true, false, false), closes)
     }
 
@@ -215,7 +267,8 @@ class BookingSaveSheetsContentTest {
     }
 
     @Test fun theOutcomeAlertUnderEachCondition() {
-        rule.showUnderEachCondition(content = { BookingSaveOutcomeAlert(finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "This booking could not be saved.", true)) {} }) { _ ->
+        rule.showUnderEachCondition(content = { BookingSaveOutcomeAlert(finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", named, false)) {} }) { _ ->
+            rule.onNodeWithTag("bookingSaveAlert.message").assertTextEquals(named)
             rule.onNodeWithTag("bookingSaveAlert.ok").assertUsable()
             rule.assertTextsNotCut("bookingSaveAlert")
         }

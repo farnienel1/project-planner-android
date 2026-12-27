@@ -638,7 +638,7 @@ class ManagerTimesheetSaverTest {
         assertEquals(offline, lost.save(sign))
         val refused = rig()
         refused.sink.transactionErrors.addLast(Refusal("permission-denied"))
-        assertTrue(refused.save(sign) is ManagerSaveOutcome.Failed)
+        assertEquals(ManagerSaveOutcome.Failed("Could not save the timesheet. The server refused it."), refused.save(sign))
         refused.nothingHappened()
         // Sent, and no answer: it may be saved, so nobody is told and the outcome never says it was not.
         val unanswered = rig()

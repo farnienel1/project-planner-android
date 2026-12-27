@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.pay
 
+import androidx.compose.ui.test.assertIsEnabled
+import kotlinx.serialization.json.JsonArray
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -488,6 +490,54 @@ class PayContentTest {
         "Not drawn", "Unreadable", emptyMap(), emptyMessage = "No price work in this range.",
     )
 
+    /**
+     * Row 1782: items of theirs may be missing. What was read shows, but no total, and Approve and Generate wait. Only the phone's
+     * own copy, without a signal, stands as it is.
+     */
+    @Test fun claimsThatMayMissSomeHaveNoTotalAndNoReport() {
+        val whole = PayeClaims(
+            "Pat Paye", true, true, listOf(ClaimRow("pw1", "Tiling", "£120.00", "Thu 3 Dec · J-1", "needsReview", "Needs review")),
+            "£120.00", "26 Nov – 25 Dec", writable = true, reviewer = true, reportReady = true, currency = "GBP",
+        )
+        val plan = JsonObject(mapOf("writes" to JsonArray(listOf(JsonObject(emptyMap())))))
+        var shown by mutableStateOf(whole.copy(missing = NotRead.FAILED))
+        var online by mutableStateOf(true)
+        rule.setContent {
+            WithSignal(online) { PayeClaimsContent(PageState.Ready(shown), "priceWork", onBack = {}, words = PageState.Ready(claimWords()), ui = ClaimsUi(plan = plan)) }
+        }
+        fun at(tag: String): SemanticsNodeInteraction {
+            rule.onNodeWithTag("pay.claims.page").performScrollToNode(hasTestTag(tag))
+            return rule.onNodeWithTag(tag)
+        }
+        at("pay.claims.row.pw1").assertIsDisplayed()
+        at("pay.claims.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.total").assertDoesNotExist()
+        at("payeClaims.list.approve").assertIsNotEnabled()
+        at("payeClaims.list.generate").assertIsNotEnabled()
+        shown = whole.copy(missing = NotRead.WAITING)
+        rule.waitForIdle()
+        at("pay.claims.loading").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.total").assertDoesNotExist()
+        at("payeClaims.list.generate").assertIsNotEnabled()
+        online = false
+        rule.waitForIdle()
+        at("pay.claims.total").assertTextEquals("Total £120.00")
+        at("payeClaims.list.approve").assertIsNotEnabled()
+        at("payeClaims.list.generate").assertIsNotEnabled()
+        online = true
+        shown = whole
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.claims.notRead").assertDoesNotExist()
+        at("pay.claims.total").assertTextEquals("Total £120.00")
+        at("payeClaims.list.approve").assertIsEnabled()
+        at("payeClaims.list.generate").assertIsEnabled()
+        // None in the range among what was read: not "no price work".
+        shown = whole.copy(rows = emptyList(), missing = NotRead.FAILED)
+        rule.waitForIdle()
+        at("pay.claims.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.empty").assertDoesNotExist()
+    }
+
     @Test fun offlineClaimActionsAreGreyedOutWithTheRulebooksMessage() {
         val claims = PayeClaims(
             "Pat Paye", true, true, listOf(ClaimRow("pw1", "Tiling", "£120.00", "Thu 3 Dec · J-1", "needsReview", "Needs review", editable = true)),
@@ -575,6 +625,13 @@ class PayContentTest {
         rule.onNodeWithTag("pay.claims.timesheets.1.receipt", useUnmergedTree = true).assertTextEquals("Receipt noted")
         rule.onNodeWithTag("pay.claims.page").performScrollToNode(hasTestTag("pay.claims.timesheets.total"))
         rule.onNodeWithTag("pay.claims.timesheets.total").assertTextContains("£210.00", substring = true)
+        // A sheet of theirs was not read (row 1782): what is here shows, without a total.
+        shown = claims.copy(missing = NotRead.FAILED)
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.claims.page").performScrollToNode(hasTestTag("pay.claims.timesheets.notRead"))
+        rule.onNodeWithTag("pay.claims.timesheets.total").assertDoesNotExist()
+        shown = claims
+        rule.waitForIdle()
         listOf("payeClaims.list.add", "payeClaims.list.generate", "payeClaims.list.approve").forEach { rule.onNodeWithTag(it).assertDoesNotExist() }
         shown = claims.copy(timesheets = TimesheetClaims(emptyList(), "£0.00"))
         rule.onNodeWithTag("pay.claims.timesheets.empty").assertIsDisplayed()

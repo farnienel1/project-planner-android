@@ -452,8 +452,11 @@ class OwnTimesheetEntriesSaverTest {
         // Refused outright: nothing is saved, and what was uploaded goes.
         val refused = rig()
         refused.sink.transactionErrors.addLast(Refusal("permission-denied"))
-        assertTrue(refused.add(pending = listOf(photo())) is OwnEntryOutcome.Failed)
+        assertEquals(OwnEntryOutcome.Failed("This could not be saved. The server refused it."), refused.add(pending = listOf(photo())))
         assertEquals(refused.store.puts, refused.store.deletes)
+        val kept = rig()
+        kept.sink.transactionErrors.addLast(Refusal("permission-denied"))
+        assertEquals(OwnEntryOutcome.Failed("Could not delete it. The server refused it."), kept.saver.delete(session, request, expense))
     }
 
     /** Known issue #1549: a photo that stands still is given up after a minute, and the sheet can be changed again. */

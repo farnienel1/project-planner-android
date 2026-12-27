@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.booking.CheckDaysUi
 import us.projectplanner.android.ui.booking.HoursBreakdownCard
@@ -92,7 +93,7 @@ data class QuickAddActions(
     val onStart: (Int) -> Unit = {},
     val onEnd: (Int) -> Unit = {},
     val onNotes: (String) -> Unit = {},
-    val onDecide: (String, String) -> Unit = { _, _ -> },
+    val onDecide: (String, BookingConflictAnswer) -> Unit = { _, _ -> },
     val onSave: () -> Unit = {},
     val onCancel: () -> Unit = {},
 )
@@ -259,7 +260,6 @@ private fun ReadyPage(ui: QuickAddUi.Ready, actions: QuickAddActions) {
             CheckDaysUi(
                 heading = check.heading,
                 rows = check.rows.map { conflictRowUi(it) },
-                decisions = check.decisions,
                 canBook = ui.canSave,
                 replaceEnabled = check.replaceEnabled,
                 replaceLabel = check.replaceLabel,

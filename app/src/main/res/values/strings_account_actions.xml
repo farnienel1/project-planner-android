@@ -8,7 +8,7 @@
     <string name="account_actions_sign_up_admin">Resend verification email</string>
     <string name="account_actions_sign_up_note">They have not finished setting a password yet.</string>
     <string name="account_actions_sign_up_admin_sent">Verification email sent successfully to %1$s.</string>
-    <string name="account_actions_sign_up_not_sent">The sign-up email was not sent: %1$s. Please try again.</string>
+    <string name="account_actions_sign_up_not_sent">The sign-up email was not sent: %1$s.</string>
     <!-- Said by itself: the email may have gone, and sending again sends another. -->
     <string name="account_actions_sign_up_unconfirmed">The email service did not confirm the send, so the email may be on its way. Ask them to check their inbox before you send it again.</string>
     <string name="account_actions_leave_report">Annual leave report</string>

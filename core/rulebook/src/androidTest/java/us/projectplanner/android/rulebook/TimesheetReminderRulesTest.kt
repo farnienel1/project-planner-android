@@ -25,6 +25,9 @@ class TimesheetReminderRulesTest {
         assertEquals("Timesheets need to be submitted by close of play on the 19th for payment on the 20th.", notice.message)
         assertEquals(engine.textConstant("TIMESHEET_SUBMISSION_NOTICE_TITLE"), notice.title)
         assertEquals("timesheet_submission_reminder", engine.textConstant("TIMESHEET_SUBMISSION_NOTICE_TYPE"))
+        // 1.200.0: due until the deadline it names, never after it.
+        assertEquals("the evening before payment", 1, due("2026-10-19T15:00:00Z").size)
+        assertEquals("on the payday itself it would name a deadline that has passed", emptyList<TimesheetSubmissionNotice>(), due("2026-10-20T08:00:00Z"))
         // No settings stored: the defaults, never no answer.
         assertNotNull(engine.dueTimesheetSubmissionNotices(engine.parseInvoicing(null)!!, "2026-10-17T07:00:00Z", zone))
     }

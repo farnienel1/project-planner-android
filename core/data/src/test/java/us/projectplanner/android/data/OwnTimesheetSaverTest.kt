@@ -601,7 +601,7 @@ class OwnTimesheetSaverTest {
         lost.nothingHappened()
         val refused = rig()
         refused.sink.transactionErrors.addLast(Refusal("permission-denied"))
-        assertTrue(refused.sign(session, request(), "bmV3") is SignOutcome.Failed)
+        assertEquals(SignOutcome.Failed("Couldn't save your timesheet. The server refused it."), refused.sign(session, request(), "bmV3"))
         refused.nothingHappened()
     }
 

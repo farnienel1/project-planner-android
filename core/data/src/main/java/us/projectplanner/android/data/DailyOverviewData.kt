@@ -81,6 +81,8 @@ sealed interface DailyOverviewState {
          * and whether the server has answered ([bookingsArrived]; the site map's card).
          */
         val bookingReads: List<Live.Rows> = emptyList(),
+        /** The subcontractor bookings have nothing in them and were not read: none of a firm that day is then not "none". The day never waits for them. */
+        val subcontractorBookingsUnread: NotRead? = null,
         /** The people list has nothing in it and was not read ([NotRead]): nobody unbooked is then not "Everyone is booked". */
         val usersUnread: NotRead? = null,
         /** As [usersUnread], of [jobs]: none is then not "No live projects". */
@@ -237,6 +239,7 @@ class DailyOverviewData(
             viewer = viewer.viewer.viewer,
             organization = orgData,
             bookingReads = listOf(bookings, managerBookings).map { it.copy(items = emptyList(), stored = emptyList()) },
+            subcontractorBookingsUnread = subcontractorBookings.notRead(),
             usersUnread = users.notRead(),
             jobsUnread = jobs.notRead(),
             mayPublish = mayPublish,

@@ -83,7 +83,7 @@ sealed interface ClaimOutcome {
     /** The rulebook refused it ([message] is its words: a validation error, an upload refusal). Nothing written. */
     data class Refused(val message: String) : ClaimOutcome
 
-    /** The server refused it or it could not be sent; [message] is the platform's, if any. */
+    /** The server refused it or it could not be sent; [message] is why in the rulebook's words, if it has any. */
     data class Failed(val message: String?) : ClaimOutcome
 
     /**
@@ -327,15 +327,15 @@ class PayeClaimEditor(
         gateOutcome(PayeClaimActions.SAVE)?.let { return it }
         val itemUserId = item.text("userId").orEmpty()
         val allowed = engine.canWritePayeClaim(session.uid, itemUserId) ?: return ClaimOutcome.RulesUnavailable
-        if (!allowed) return ClaimOutcome.Failed(null)
+        if (!allowed) return ClaimOutcome.Failed(NotSaved.CLAIM_DELETE)
         val collection = collection(kind) ?: return ClaimOutcome.RulesUnavailable
-        val id = item.text("id") ?: return ClaimOutcome.Failed(null)
+        val id = item.text("id") ?: return ClaimOutcome.Failed(NotSaved.CLAIM_DELETE)
         val path = "organizations/${session.organizationId}/$collection/$id"
         when (val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) { delete(path) }) {
             is TransactionResult.Committed -> Unit
             TransactionResult.RulesUnavailable -> return ClaimOutcome.RulesUnavailable
-            TransactionResult.NotAllowed -> return ClaimOutcome.Failed(null)
-            is TransactionResult.Failed -> return ClaimOutcome.Failed(result.message)
+            TransactionResult.NotAllowed -> return ClaimOutcome.Failed(NotSaved.CLAIM_DELETE)
+            is TransactionResult.Failed -> return ClaimOutcome.Failed(engine.failureWords(NotSaved.CLAIM_DELETE, result))
         }
         files.discard(session, (item["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty())
         return ClaimOutcome.Saved
@@ -489,7 +489,7 @@ class PayeClaimEditor(
      * A write that asked for the server's answer: [WriteResult.PendingSync] means the 15 s ran out (known issue #128),
      * so the outcome waits for the server's late answer, read as an answer in time is ([FirestoreWriter.outcomeOf]).
      */
-    private fun outcomeOf(result: WriteResult, late: LateServerAnswer, isCreate: Boolean): ClaimOutcome =
+    private suspend fun outcomeOf(result: WriteResult, late: LateServerAnswer, isCreate: Boolean): ClaimOutcome =
         if (result != WriteResult.PendingSync) outcomeOf(result)
         else ClaimOutcome.WaitingForServer(ServerConfirmation { late.await()?.let { outcomeOf(writer.outcomeOf(it, isCreate)) } ?: ClaimOutcome.Saved })
 
@@ -502,11 +502,11 @@ class PayeClaimEditor(
         ActionGate.RulesUnavailable -> ClaimOutcome.RulesUnavailable
     }
 
-    private fun outcomeOf(result: WriteResult): ClaimOutcome = when (result) {
+    private suspend fun outcomeOf(result: WriteResult): ClaimOutcome = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ClaimOutcome.Saved
         is WriteResult.Refused -> ClaimOutcome.Refused(result.message)
         WriteResult.RulesUnavailable -> ClaimOutcome.RulesUnavailable
         WriteResult.NotAllowed -> ClaimOutcome.Failed(null)
-        is WriteResult.Failed -> ClaimOutcome.Failed(result.message)
+        is WriteResult.Failed -> ClaimOutcome.Failed(engine.failureWords(NotSaved.CLAIM, result))
     }
 }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.CompanyClaims
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.OrganizationData
 import us.projectplanner.android.data.PlannedListener
@@ -53,10 +54,12 @@ class ReminderSources(
     val operatives: Flow<Live>,
     val jobs: Flow<Live?>,
     val viewer: Flow<ViewerState>,
+    /** Whose each email is here (`OrganizationData.emailClaims`), for an entry on the address this company gave somebody. */
+    val claims: Flow<CompanyClaims>,
 ) {
     companion object {
         fun of(org: OrganizationData, storedUser: Flow<JsonObject>, organization: Flow<Live>) =
-            ReminderSources(storedUser, organization, org.users, org.operatives, org.jobs, org.viewer)
+            ReminderSources(storedUser, organization, org.users, org.operatives, org.jobs, org.viewer, org.emailClaims)
     }
 }
 
@@ -90,8 +93,9 @@ class LocalReminderPlanner(
 
     val plans: Flow<ReminderPlan> = merge(
         combine(sources.storedUser, sources.organization, days) { user, org, _ -> suspend { cutOff(user, org) } }.plans(),
-        combine(sources.storedUser, sources.users, sources.operatives, days) { user, users, operatives, _ -> suspend { ReminderKind.QUALIFICATION.plan(qualifications(user, users, operatives)) } }
-            .plans(),
+        combine(sources.storedUser, sources.users, sources.operatives, sources.claims, days) { user, users, operatives, claims, _ ->
+            suspend { ReminderKind.QUALIFICATION.plan(qualifications(user, users, operatives, claims)) }
+        }.plans(),
         combine(sources.storedUser, sources.users, myJobsDeadlines()) { user, users, jobs -> suspend { ReminderKind.DEADLINE.plan(deadlines(user, users, jobs)) } }.plans(),
     )
 
@@ -117,11 +121,18 @@ class LocalReminderPlanner(
 
     // MARK: A qualification about to run out
 
-    private suspend fun qualifications(user: JsonObject, users: Live, operatives: Live): List<LocalReminder>? {
+    /**
+     * While the email claims are on their way nothing is said, so a reminder set for an entry found by them stays. When they
+     * do not come in [CLAIMS_WAIT_MS], the rulebook's answer without them, as before 1.200.0; asked again once they are read.
+     */
+    private suspend fun qualifications(user: JsonObject, users: Live, operatives: Live, claims: CompanyClaims): List<LocalReminder>? {
         if (!(allowed(user, QUALIFICATION) ?: return null)) return emptyList()
         val people = users.known() ?: return null
         val rows = operatives.known() ?: return null
-        return engine.qualificationExpiryReminders(person(user), people, rows, nowMs(), zone)
+        if (claims == CompanyClaims.RulesUnavailable) return null
+        // Read meanwhile: this question is dropped, and the one with them asked.
+        if (claims == CompanyClaims.Loading) delay(CLAIMS_WAIT_MS)
+        return engine.qualificationExpiryReminders(person(user), people, rows, nowMs(), zone, claims.byEmail)
             ?.map { LocalReminder("$QUALIFICATION/${it.key}", ReminderKind.QUALIFICATION, it.title, it.body, it.fireAtMs, endsAtMs = it.endsAtMs) }
     }
 
@@ -202,5 +213,8 @@ class LocalReminderPlanner(
         val TYPES = listOf(CUT_OFF, QUALIFICATION, DEADLINE_REMINDER, DEADLINE_DUE)
 
         private const val SETTLE_MS = 1_000L
+
+        /** How long a person's qualification reminders wait for the company's email claims. */
+        const val CLAIMS_WAIT_MS = 30_000L
     }
 }

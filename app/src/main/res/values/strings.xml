@@ -171,6 +171,8 @@
     <string name="overview_other">Other</string>
     <string name="overview_site_survey">Site survey</string>
     <string name="overview_by_project">By project</string>
+    <!-- Over "Could not load this list", when the firms' bookings were not read. -->
+    <string name="overview_subcontractor_bookings">Sub contractor bookings</string>
     <string name="overview_no_bookings">No bookings</string>
     <string name="overview_small_works_caps">SMALL WORKS</string>
     <string name="home_greeting">Hi, %1$s</string>

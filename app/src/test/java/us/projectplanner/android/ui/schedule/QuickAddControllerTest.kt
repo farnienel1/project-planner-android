@@ -43,6 +43,7 @@ import us.projectplanner.android.data.ScheduleHoursPrefill
 import us.projectplanner.android.data.ScheduleQuickAddSource
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.Answered
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
@@ -56,6 +57,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ScheduleQuickAddTarget
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.ui.booking.ClashPlans
 
 /**
  * Quick Add without Android (slice S6; iOS `ScheduleQuickAddSheet` and `ProjectDetailView.commitQuickAdd`): the chips
@@ -155,7 +157,9 @@ class QuickAddControllerTest {
         val state = MutableStateFlow<ScheduleBookingState>(ScheduleBookingState.Ready(snapshot()))
         var target: ScheduleQuickAddTarget? = labour
         var covered: Boolean? = true
-        val inputs = mutableListOf<Triple<ScheduleHoursChoice, String?, Map<String, String>>>()
+        val inputs = mutableListOf<Triple<ScheduleHoursChoice, String?, Map<String, BookingConflictAnswer>>>()
+        /** The bookings a snapshot holds. */
+        var storedIn: (ScheduleBookingSnapshot) -> List<BookingSaveExisting> = { listOf(b9) }
         /** The snapshot each of [inputs] was read from. */
         val inputSnapshots = mutableListOf<ScheduleBookingSnapshot>()
         val dayHoursAsked = mutableListOf<JsonObject?>()
@@ -192,7 +196,7 @@ class QuickAddControllerTest {
             dayKey: String,
             hours: ScheduleHoursChoice,
             notes: String?,
-            decisions: Map<String, String>,
+            decisions: Map<String, BookingConflictAnswer>,
             saver: BookingSaving,
         ): BookingSaveInput {
             inputs += Triple(hours, notes, decisions)
@@ -209,7 +213,7 @@ class QuickAddControllerTest {
                     locationType = person.target.locationType,
                     notes = notes,
                 )),
-                existing = listOf(b9),
+                existing = storedIn(snapshot),
                 decisions = decisions,
                 booker = session.user,
             )
@@ -254,7 +258,7 @@ class QuickAddControllerTest {
 
     /** Ann's clash with B-9 that day, decided as [input] says. */
     private fun clash(input: BookingSaveInput): BookingSavePlanRow {
-        val decision = input.decisions[REQUEST]
+        val decision = input.decisions[REQUEST]?.value
         return BookingSavePlanRow(REQUEST, "OP-1", WEDNESDAY, listOf("B-9"), emptyList(), replaceOffered = true, replaceRefs = emptyList(), decision = decision, resolved = decision != null)
     }
 
@@ -280,6 +284,10 @@ class QuickAddControllerTest {
         ) { closed += it }
         return Harness(controller, closed)
     }
+
+    /** A button of the sheet's row, as it passes it: with the bookings the row shows. */
+    private fun QuickAddController.decide(requestId: String, value: String) =
+        decide(requestId, BookingConflictAnswer(value, (ui.value as QuickAddUi.Ready).check!!.rows.first { it.requestId == requestId }.clashBookingIds))
 
     private suspend fun QuickAddController.ready(): QuickAddUi.Ready = ui.first { it is QuickAddUi.Ready } as QuickAddUi.Ready
 
@@ -550,8 +558,110 @@ class QuickAddControllerTest {
         h.controller.decide(REQUEST, BookingConflictDecision.CONFIRM)
         assertNull(h.controller.ready().message)
         h.controller.save()
-        assertEquals(mapOf(REQUEST to BookingConflictDecision.CONFIRM), saver.saved.single().decisions)
+        assertEquals(mapOf(REQUEST to BookingConflictAnswer(BookingConflictDecision.CONFIRM, listOf("B-9"))), saver.saved.single().decisions)
         assertEquals(1, h.closed.size)
+    }
+
+    // MARK: - An answer holds for the bookings it was given for (RULEBOOK §5, 1.200.1, P964)
+
+    private fun later(yes: Boolean) = ScheduleBookingState.Ready(snapshot().copy(now = if (yes) 1L else 0L))
+
+    /** The day holds B-9; [later], a colleague's B-10 has come in too. */
+    private fun daySource() = Source().apply { storedIn = { if (it.now == 1L) listOf(ClashPlans.there(WEDNESDAY), ClashPlans.cameIn(WEDNESDAY)) else listOf(ClashPlans.there(WEDNESDAY)) } }
+
+    /** The day planned as the rulebook plans it. [otherwise]: what a save with nothing left to answer comes to. */
+    private fun ruled(otherwise: () -> BookingSaveReport = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) }) =
+        Saver(plan = { ClashPlans.of(it, REQUEST) }, report = { ClashPlans.report(it, REQUEST, otherwise) })
+
+    private suspend fun QuickAddController.row() = ready().check!!.rows.single()
+
+    @Test
+    fun aBookingThatComesInAfterAnAnswerIsAskedAbout() = runTest(UnconfinedTestDispatcher()) {
+        for (value in listOf(BookingConflictDecision.CONFIRM, BookingConflictDecision.REPLACE)) {
+            val source = daySource()
+            val saver = ruled()
+            val h = backgroundScope.harness(source, saver)
+            h.controller.ready()
+            h.controller.decide(REQUEST, value)
+            assertEquals(value to true, h.controller.row().let { it.decision to it.resolved })
+            source.state.value = later(true)
+            assertEquals(null to false, h.controller.row().let { it.decision to it.resolved })
+            // As with any row not answered, Save says the rulebook's heading and books nothing.
+            h.controller.save()
+            assertEquals(QuickAddMessage.Text(HEADING), h.controller.ready().message)
+            assertTrue(saver.saved.isEmpty())
+            h.controller.decide(REQUEST, value)
+            h.controller.save()
+            assertEquals(mapOf(REQUEST to BookingConflictAnswer(value, listOf("B-9", "B-10"))), saver.saved.single().decisions)
+            assertEquals(1, h.closed.size)
+        }
+    }
+
+    /** ✓ for two bookings holds when one of them goes again; ✕ whatever comes in. */
+    @Test
+    fun aBookingThatGoesAgainOrADroppedDayAsksNothing() = runTest(UnconfinedTestDispatcher()) {
+        for ((value, before) in listOf(BookingConflictDecision.CONFIRM to true, BookingConflictDecision.DROP to false)) {
+            val source = daySource().apply { state.value = later(before) }
+            val h = backgroundScope.harness(source, ruled())
+            h.controller.ready()
+            h.controller.decide(REQUEST, value)
+            source.state.value = later(!before)
+            assertEquals(if (before) listOf("B-9") else listOf("B-9", "B-10"), h.controller.row().clashBookingIds)
+            assertEquals(value to true, h.controller.row().let { it.decision to it.resolved })
+        }
+    }
+
+    /** Save waits for another page's save, and the colleague's booking comes in meanwhile: nothing is saved, and the sheet asks. */
+    @Test
+    fun aBookingThatComesInAtThePressOfSaveIsAskedAbout() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource()
+        val saver = ruled { error("booked over it") }.apply { earlier = CompletableDeferred() }
+        val h = backgroundScope.harness(source, saver)
+        h.controller.ready()
+        h.controller.decide(REQUEST, BookingConflictDecision.REPLACE)
+        h.controller.save()
+        source.state.value = later(true)
+        saver.earlier!!.complete(emptySet())
+        runCurrent()
+        val ui = h.controller.ready()
+        assertEquals(listOf(null, false, null), listOf(ui.check!!.rows.single().decision, ui.saving, ui.message))
+        assertTrue(h.closed.isEmpty())
+    }
+
+    /** ✓ on a day of annual leave was not for a booking: one that comes in is asked about. */
+    @Test
+    fun aClashThatComesInAfterLeaveWasAcceptedIsAskedAbout() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource().apply { storedIn = { if (it.now == 1L) listOf(ClashPlans.there(WEDNESDAY)) else emptyList() } }
+        val h = backgroundScope.harness(source, ruled().apply { plan = { ClashPlans.of(it, REQUEST, leave = true) } })
+        h.controller.ready()
+        h.controller.decide(REQUEST, BookingConflictDecision.CONFIRM)
+        assertEquals(BookingConflictDecision.CONFIRM, h.controller.row().decision)
+        source.state.value = later(true)
+        assertNull(h.controller.row().decision)
+    }
+
+    /** The very same booking made meanwhile leaves no row, and Save on to say so. */
+    @Test
+    fun theSameBookingMadeMeanwhileLeavesSaveToSaySo() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource().apply { storedIn = { listOf(ClashPlans.there(WEDNESDAY)) + if (it.now == 1L) listOf(ClashPlans.theSame(WEDNESDAY)) else emptyList() } }
+        val h = backgroundScope.harness(source, ruled())
+        h.controller.ready()
+        h.controller.decide(REQUEST, BookingConflictDecision.REPLACE)
+        source.state.value = later(true)
+        assertEquals(null to true, h.controller.ready().let { it.check to it.canSave })
+    }
+
+    /** RULEBOOK §37: what was answered stays after a refusal, and only a booking that has come in since is asked about. */
+    @Test
+    fun aRefusedSaveKeepsTheAnswers() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource()
+        val h = backgroundScope.harness(source, ruled { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED, closes = false)) })
+        h.controller.ready()
+        h.controller.decide(REQUEST, BookingConflictDecision.REPLACE)
+        h.controller.save()
+        assertEquals(QuickAddMessage.Text("Message notSaved") to BookingConflictDecision.REPLACE, h.controller.ready().let { it.message to it.check!!.rows.single().decision })
+        source.state.value = later(true)
+        assertNull(h.controller.row().decision)
     }
 
     @Test

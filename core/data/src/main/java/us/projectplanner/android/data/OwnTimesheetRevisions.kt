@@ -35,7 +35,7 @@ sealed interface OwnRevisionOutcome {
     /** Another press is still being answered: this one did nothing. */
     data object AlreadyRunning : OwnRevisionOutcome
 
-    /** The server refused it or it could not be sent; [message] is the platform's, if any. */
+    /** The server refused it or it could not be sent; [message] is why in the rulebook's words, if it has any. */
     data class Failed(val message: String?) : OwnRevisionOutcome
 }
 
@@ -105,7 +105,7 @@ class OwnTimesheetRevisions(
             }
             is TransactionResult.Failed ->
                 if (result.code == "unavailable") engine.offlineOnlineOnlyMessage()?.let(OwnRevisionOutcome::Offline) ?: OwnRevisionOutcome.RulesUnavailable
-                else OwnRevisionOutcome.Failed(result.message)
+                else OwnRevisionOutcome.Failed(engine.failureWords(NotSaved.CORRECTION, result))
             else -> OwnRevisionOutcome.RulesUnavailable
         }
     }

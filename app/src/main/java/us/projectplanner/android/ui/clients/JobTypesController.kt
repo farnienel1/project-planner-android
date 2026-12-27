@@ -27,7 +27,8 @@ sealed interface JobTypeProblem {
      */
     data object AlreadyThere : JobTypeProblem
     data object RulesUnavailable : JobTypeProblem
-    data class Message(val text: String) : JobTypeProblem
+    /** [said]: the same where no title says what was not done. */
+    data class Message(val text: String, val said: String = text) : JobTypeProblem
 
     /** Not deleted, a standard job type or one a job still has: the rulebook's own [title] and [text] (`jobTypeDeleteRefusal`). */
     data class Stays(val title: String, val text: String) : JobTypeProblem
@@ -81,7 +82,7 @@ class JobTypesController(
     private fun late(problem: JobTypeProblem, name: String?): LateReason = when (problem) {
         JobTypeProblem.AlreadyThere -> LateReason.Own(R.string.job_type_exists, name)
         JobTypeProblem.RulesUnavailable -> LateReason.NoRules(name)
-        is JobTypeProblem.Message -> LateReason.Words(problem.text, name)
+        is JobTypeProblem.Message -> LateReason.Words(problem.said, name)
         is JobTypeProblem.Stays -> LateReason.Words("${problem.title}. ${problem.text}")
     }
 
@@ -156,7 +157,7 @@ class JobTypesController(
         JobTypeSave.NothingToSave -> nothing
         JobTypeSave.RulesUnavailable -> JobTypeProblem.RulesUnavailable
         is JobTypeSave.OnlineOnly -> JobTypeProblem.Message(result.message)
-        is JobTypeSave.Failed -> JobTypeProblem.Message(result.message)
+        is JobTypeSave.Failed -> JobTypeProblem.Message(result.message, result.said)
         is JobTypeSave.Stays -> JobTypeProblem.Stays(result.title, result.message)
     }
 }

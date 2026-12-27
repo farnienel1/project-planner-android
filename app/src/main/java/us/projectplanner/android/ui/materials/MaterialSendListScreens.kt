@@ -696,7 +696,7 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
         IconTile(Icons.Rounded.Check, PPFamily.Sites, size = 58.dp, lifted = true)
         Spacer(Modifier.height(16.dp))
         Text(
-            stringResource(if (sent.type == MaterialRequestType.Quote) R.string.materials_email_quote_sent else R.string.materials_email_order_placed),
+            stringResource(sent.type.sentTitle),
             style = MaterialTheme.typography.headlineSmall, fontFamily = PPFont.Rounded, fontWeight = FontWeight.Bold, color = PPInk.Ink,
             textAlign = TextAlign.Center, modifier = Modifier.testTag("materialsSendConfirmation.headline"),
         )

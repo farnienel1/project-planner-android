@@ -51,7 +51,7 @@ sealed interface AmountEditOutcome {
      */
     data object SignedCopyNeeded : AmountEditOutcome
 
-    /** The server refused it or it could not be sent; [message] is Firestore's. */
+    /** The server refused it or it could not be sent; [message] is why in plain words. */
     data class Failed(val message: String) : AmountEditOutcome
 }
 
@@ -132,7 +132,7 @@ class TimesheetEntryAmountEditor(
             is TransactionResult.Failed -> if (result.code == "unavailable") {
                 engine.offlineOnlineOnlyMessage()?.let(AmountEditOutcome::Offline) ?: AmountEditOutcome.RulesUnavailable
             } else {
-                AmountEditOutcome.Failed(result.message)
+                AmountEditOutcome.Failed(engine.failureWords(NotSaved.TIMESHEET, result))
             }
         }
     }

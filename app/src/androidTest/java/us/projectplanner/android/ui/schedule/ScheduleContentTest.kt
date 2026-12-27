@@ -505,7 +505,8 @@ class ScheduleContentTest {
     /** iOS `schedulingWeekOverviewSection`: one card of 18 round the days, everybody booked and the firms, none for each. */
     @Test fun theJobGridIsOneCardRoundEverybody() {
         var ui by mutableStateOf(grid())
-        rule.setContent { JobSchedulingContent(ui, onClose = {}, onShift = {}) }
+        var online by mutableStateOf(true)
+        rule.setContent { WithSignal(online) { JobSchedulingContent(ui, onClose = {}, onShift = {}) } }
         rule.assertCornerRadius("jobgrid.grid", 18.dp)
         ui = fullGrid()
         rule.waitForIdle()
@@ -520,6 +521,20 @@ class ScheduleContentTest {
         ui = grid().copy(people = emptyList(), peopleUnread = NotRead.FAILED)
         rule.waitForIdle()
         rule.onNode(hasTestTag("jobgrid.empty") and hasAnyAncestor(hasTestTag("jobgrid.grid"))).assertTextEquals("Could not load this list")
+        // Row 1784: the firms' bookings on their own.
+        rule.onNodeWithTag("jobgrid.subcontractors.unread").assertDoesNotExist()
+        ui = grid().copy(people = emptyList(), subcontractors = emptyList(), subcontractorsUnread = NotRead.FAILED)
+        rule.waitForIdle()
+        rule.onNode(hasTestTag("jobgrid.empty") and hasAnyAncestor(hasTestTag("jobgrid.grid"))).assertTextEquals("No operatives or managers booked this week")
+        rule.onNodeWithTag("jobgrid.page").performScrollToNode(hasTestTag("jobgrid.subcontractors.unread"))
+        rule.onNode(hasTestTag("jobgrid.subcontractors.unread") and hasAnyAncestor(hasTestTag("jobgrid.grid"))).assertTextEquals("Could not load this list")
+        // None here and no answer yet: a company that books no firms would read it on every week without a signal.
+        ui = grid().copy(subcontractors = emptyList(), subcontractorsUnread = NotRead.WAITING)
+        for (signal in listOf(true, false)) {
+            online = signal
+            rule.waitForIdle()
+            rule.onNodeWithTag("jobgrid.subcontractors.unread").assertDoesNotExist()
+        }
     }
 
     /** Known issue #797: a booking this person may not make has no card, where iOS fades it with no word of why. */

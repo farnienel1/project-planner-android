@@ -231,7 +231,7 @@ class HealthSafetyUploadContentTest {
         }
         says(HsUploadOutcome.UploadFailed, "Couldn’t upload the RAMS file. Check your connection and try again.")
         says(HsUploadOutcome.LinkFailed, "The file uploaded but its link could not be created. Check your connection and try again.")
-        says(HsUploadOutcome.Failed("Missing permissions."), "Your change was not saved. Missing permissions. Try again.")
+        says(HsUploadOutcome.Failed("Check your connection and try again."), "Your change was not saved. Check your connection and try again.")
         says(HsUploadOutcome.RulesUnavailable, "Couldn't load the rules — try again")
         rule.onNodeWithTag("hsUpload.outcome.ok").performClick()
         assertEquals(listOf("ok"), pressed)

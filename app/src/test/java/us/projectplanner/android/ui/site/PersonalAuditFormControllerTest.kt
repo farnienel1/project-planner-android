@@ -729,7 +729,7 @@ class PersonalAuditFormControllerTest {
             r.form.close()
             r.sink.held!!.single()(if (refused) IllegalStateException("Missing or insufficient permissions.") else null)
             runCurrent()
-            val expected = if (refused) listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.", "Site audit · Mill Lane")) else emptyList()
+            val expected = if (refused) listOf<LateReason>(LateReason.Words("This audit could not be saved. Try again.", "Site audit · Mill Lane")) else emptyList()
             // One saved is said only when its page has gone; closed by the person, it is in their list.
             val saved = listOf<LateReason>(LateReason.Warning(R.string.site_audit_saved, "Site audit · Mill Lane")).takeIf { modelGone && !refused }
             assertEquals("model gone $modelGone, refused $refused", saved ?: expected, said)
@@ -758,7 +758,7 @@ class PersonalAuditFormControllerTest {
             if (waited) advanceTimeBy(20_000)
             r.sink.held!!.single()(if (refused) IllegalStateException("Missing or insufficient permissions.") else null)
             runCurrent()
-            assertEquals(case, listOf(if (refused) LateReason.Words("Missing or insufficient permissions.", "Site audit · Mill Lane") else LateReason.Warning(R.string.site_audit_saved, "Site audit · Mill Lane")), said.toList())
+            assertEquals(case, listOf(if (refused) LateReason.Words("This audit could not be saved. Try again.", "Site audit · Mill Lane") else LateReason.Warning(R.string.site_audit_saved, "Site audit · Mill Lane")), said.toList())
             assertFalse("$case: its copy goes with it", picked.exists())
             assertEquals("$case: written once", 1, r.sink.sets.size)
         }

@@ -36,6 +36,7 @@ import us.projectplanner.android.data.LeaveAdjustPreview
 import us.projectplanner.android.data.LeaveAdjustResult
 import us.projectplanner.android.data.LeaveAdjustWords
 import us.projectplanner.android.data.LeaveRecordWords
+import us.projectplanner.android.data.NotSaved
 import us.projectplanner.android.data.PersonLeaveBookResult
 import us.projectplanner.android.data.PersonLeaveBooker
 import us.projectplanner.android.data.PersonLeaveData
@@ -506,8 +507,8 @@ class PersonLeaveViewModel @Inject constructor(
                 withContext(NonCancellable) { write() }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                PersonLeaveBookResult.Failed(e.message)
+            } catch (_: Exception) {
+                PersonLeaveBookResult.Failed(if (removing) NotSaved.LEAVE_REMOVE else if (changed) NotSaved.LEAVE_CHANGE else null)
             }
             if (removing) Feedback.play(removalFeedbackFor(result)) else Feedback.saved(bookFeedbackFor(result))
             bookSaving.value = false
@@ -541,8 +542,8 @@ class PersonLeaveViewModel @Inject constructor(
                 withContext(NonCancellable) { adjuster.save(basis, name, sent.first, sent.second) { late -> hear(late, sent) } }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                LeaveAdjustResult.Failed(e.message)
+            } catch (_: Exception) {
+                LeaveAdjustResult.Failed(null)
             }
             show(result, sent)
         }

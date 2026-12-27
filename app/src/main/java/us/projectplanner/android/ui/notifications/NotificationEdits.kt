@@ -17,7 +17,7 @@ data class NotificationsEdit(
     val pendingLabel: String? = null,
     /** True after a save that was queued offline. */
     val savedOffline: Boolean = false,
-    /** The "Not saved" alert's reason (Firestore's or the rulebook's); null when no alert. */
+    /** The "Not saved" alert's reason (the rulebook's); null when no alert. */
     val alert: String? = null,
     /** The "Not saved" alert for rules that could not be loaded ("Couldn't load the rules — try again"). */
     val rulesUnavailable: Boolean = false,

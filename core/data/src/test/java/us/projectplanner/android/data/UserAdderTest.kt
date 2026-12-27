@@ -74,6 +74,8 @@ class UserAdderTest {
             }
             // What the server's copy says of a save whose answer was lost (1.186.0); the real one is `LostAnswerRulesTest`'s.
             if (hit == null && function == "newRecordSaveOutcome") return RuleAnswer.Value(cannedWriteRules.getValue(function)(args))
+            // Why a save was refused (1.200.0); the real one is `FailureReasonRulesTest`'s.
+            if (hit == null && (function == "serverErrorReason" || function == "failureMessage")) return RuleAnswer.Value(cannedWriteRules.getValue(function)(args))
             // The rulebook's sentence (1.194.2); the packed one is read on the emulator (`AddUserRulesTest`).
             if (hit == null && constant && function == "EMAIL_ALREADY_USED_MESSAGE") return RuleAnswer.Value(JsonPrimitive(EMAIL_ALREADY_USED))
             // Stand-ins for the two claim rules (1.172.0, P61) with this class's company and emails; the real ones are
@@ -1201,7 +1203,7 @@ class UserAdderTest {
     fun anInvitationRefusedLateIsToldAndNothingFollows() = runTest {
         val s = setup(first = lateRules())
         s.pressWithoutAnAnswer { s.addWithVat() }.invoke(Refusal("permission-denied", "NOT ALLOWED"))
-        assertEquals(listOf<Pair<String, Any>>("Nia New" to AddUserResult.Failed("NOT ALLOWED")), s.heard.all)
+        assertEquals(listOf<Pair<String, Any>>("Nia New" to AddUserResult.Failed("Couldn't add this person. The server refused it.")), s.heard.all)
         assertTrue(s.sink.batches.size == 1 && s.sink.sets.isEmpty() && s.emails.sent.isEmpty() && s.notices.rows.isEmpty())
         // The answer is known: the next press is a new try.
         assertNotEquals(AddUserResult.Failed(UserAdder.NOT_CONFIRMED_MESSAGE), s.adder.invite(session(), context(privatePay = true), invite(vat = "GB1"), nameConfirmed = false))
@@ -1236,7 +1238,7 @@ class UserAdderTest {
         for (error in listOf(null, Refusal("permission-denied", "NOT ALLOWED"))) {
             val s = setup(first = upgradeAnswers() + lateRules())
             s.pressWithoutAnAnswer { s.ask() }.invoke(error)
-            val told = if (error == null) AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1")) else AppAccessResult.Refused("NOT ALLOWED")
+            val told = if (error == null) AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1")) else AppAccessResult.Refused("Couldn't give app access. The server refused it.")
             assertEquals(listOf<Pair<String, Any>>("Gus Ghost" to told), s.heard.all)
             assertEquals(if (error == null) listOf(Triple("org1", "nia@x.test", "id1")) else emptyList(), s.emails.sent)
             assertEquals(1, s.sink.batches.size)

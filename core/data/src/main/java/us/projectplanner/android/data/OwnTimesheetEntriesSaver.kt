@@ -125,7 +125,7 @@ sealed interface OwnEntryOutcome {
     /** Another change to the sheet is still being saved: this press did nothing. */
     data object AlreadySaving : OwnEntryOutcome
 
-    /** The server refused it or it could not be sent; [message] is the platform's, if any. Nothing written. */
+    /** The server refused it or it could not be sent; [message] is why in the rulebook's words, if it has any. Nothing written. */
     data class Failed(val message: String?) : OwnEntryOutcome
 
     /** The change was sent and no answer came back: it may or may not be saved. */
@@ -276,7 +276,7 @@ class OwnTimesheetEntriesSaver(
             val draft = engine.ownEntryDraft(entry, latest, latestKept + uploaded, session.timeZone) ?: return@once OwnEntryOutcome.RulesUnavailable
             val row = draft.entry ?: return@once OwnEntryOutcome.Refused(draft.error)
             inTransaction = true
-            handOver { commit(session, request, entry, isNew, uploads) { rows -> rows.replaced(entry.id, row) } }
+            handOver { commit(session, request, entry, isNew, uploads, NotSaved.CLAIM) { rows -> rows.replaced(entry.id, row) } }
         } finally {
             // Refused, failed or cancelled (Cancel mid-upload) before anything was sent: what was uploaded goes.
             if (!inTransaction && uploads.isNotEmpty()) {
@@ -289,7 +289,7 @@ class OwnTimesheetEntriesSaver(
     /** Delete: the entry goes, and its evidence while Storage still allows it (`timesheetEntryEvidenceToDelete`). */
     suspend fun delete(session: Session, request: OwnEntriesRequest, entry: OwnEntryRef): OwnEntryOutcome = once { handOver ->
         held(session, request)?.let { return@once it }
-        handOver { commit(session, request, entry, isNew = false, uploads = emptyList()) { rows -> rows.filter { it.text("id") != entry.id } } }
+        handOver { commit(session, request, entry, isNew = false, uploads = emptyList(), NotSaved.CLAIM_DELETE) { rows -> rows.filter { it.text("id") != entry.id } } }
     }
 
     /**
@@ -303,7 +303,7 @@ class OwnTimesheetEntriesSaver(
             val exported = engine.textConstant("TIMESHEET_EXPORTED_EXTRAS_MESSAGE") ?: return@once OwnEntryOutcome.RulesUnavailable
             val draft = engine.textConstant(TIMESHEET_REVISION_DRAFT_REFUSED) ?: return@once OwnEntryOutcome.RulesUnavailable
             handOver {
-                transact(session, request, Runs()) { fresh ->
+                transact(session, request, Runs(), NotSaved.CLAIM) { fresh ->
                     val sheet = fresh.sheet
                     other = null
                     val note = sheet.text("managerNote").orEmpty()
@@ -359,11 +359,12 @@ class OwnTimesheetEntriesSaver(
     }
 
     private suspend fun commit(
-        session: Session, request: OwnEntriesRequest, entry: OwnEntryRef, isNew: Boolean, uploads: List<String>, change: (List<JsonObject>) -> List<JsonObject>,
+        session: Session, request: OwnEntriesRequest, entry: OwnEntryRef, isNew: Boolean, uploads: List<String>, sentence: String,
+        change: (List<JsonObject>) -> List<JsonObject>,
     ): OwnEntryOutcome {
         val runs = Runs()
         val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return OwnEntryOutcome.RulesUnavailable.also { files.discardUploads(session, uploads) }
-        val outcome = transact(session, request, runs) { fresh -> entryChange(session, request, entry, isNew, gone, runs, fresh, change) }
+        val outcome = transact(session, request, runs, sentence) { fresh -> entryChange(session, request, entry, isNew, gone, runs, fresh, change) }
         when (outcome) {
             is OwnEntryOutcome.Saved -> {
                 runs.change?.let { (before, after) -> declined.changed(session, ChangedTimesheetEntries(request.personId, request.startDayKey, request.currency, before, after)) }
@@ -376,8 +377,9 @@ class OwnTimesheetEntriesSaver(
         return outcome
     }
 
+    /** [sentence]: what the page says before the server's reason ([NotSaved]). */
     private suspend fun transact(
-        session: Session, request: OwnEntriesRequest, runs: Runs, edit: suspend TransactionWriter.(Fresh) -> Edit,
+        session: Session, request: OwnEntriesRequest, runs: Runs, sentence: String, edit: suspend TransactionWriter.(Fresh) -> Edit,
     ): OwnEntryOutcome {
         val subjectId = (engine.timesheetDocumentSubjectId(request.documentId) ?: return OwnEntryOutcome.RulesUnavailable).ifBlank { request.personId }
         val at = nowMs()
@@ -397,7 +399,7 @@ class OwnTimesheetEntriesSaver(
             step is Step.Refused -> OwnEntryOutcome.Refused(step.message)
             result !is TransactionResult.Failed -> OwnEntryOutcome.RulesUnavailable
             result.code == "unavailable" -> engine.offlineOnlineOnlyMessage()?.let(OwnEntryOutcome::Offline) ?: OwnEntryOutcome.RulesUnavailable
-            else -> OwnEntryOutcome.Failed(result.message)
+            else -> OwnEntryOutcome.Failed(engine.failureWords(sentence, result))
         }
     }
 

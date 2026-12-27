@@ -51,9 +51,11 @@ class AccountTypeSyncStateRulesTest {
         assertEquals(AccountTypeSyncState(true, "manager", "manager", null), engine.accountTypeSyncState(subject(), "org-a", mapOf("U1" to "manager")))
     }
 
-    @Test fun noMembersEntryIsOnlyAMismatchForAnAdmin() = runTest {
+    /** 1.200.0 (§11): somebody who joined by an invitation has no entry, an admin too; a membership that says otherwise still counts. */
+    @Test fun noMembersEntryAloneIsNoMismatch() = runTest {
         assertEquals(AccountTypeSyncState(true, "manager", null, null), engine.accountTypeSyncState(subject(), "org-a", emptyMap()))
-        assertEquals(AccountTypeSyncState(false, "admin", null, "admin"), engine.accountTypeSyncState(admin, "org-a", emptyMap()))
+        assertEquals(AccountTypeSyncState(true, "admin", null, null), engine.accountTypeSyncState(admin, "org-a", emptyMap()))
+        assertEquals(AccountTypeSyncState(false, "admin", null, "admin"), engine.accountTypeSyncState(admin, "org-a", emptyMap(), membershipRole = "manager"))
     }
 
     @Test fun noMembersMapFlagsNobody() = runTest {

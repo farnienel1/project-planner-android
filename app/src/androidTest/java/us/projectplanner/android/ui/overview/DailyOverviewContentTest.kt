@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.overview
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertTextContains
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +28,7 @@ import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.offline.QueuedBookingChange
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showAtNormalTextOn
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
@@ -148,6 +153,27 @@ class DailyOverviewContentTest {
         show(OverviewUi.Ready(view().copy(jobs = emptyList(), unbookedNames = emptyList(), unbookedCount = 0, empty = true, bookingsUnread = NotRead.FAILED)))
         rule.onNodeWithTag("dailyOverview.bookings.notRead").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("dailyOverview.empty").assertDoesNotExist()
+    }
+
+    /** Row 1784: the firms' bookings could not be read. Said under the day's bookings, and in place of "No bookings". */
+    @Test fun aDayWhoseFirmsBookingsWereNotReadSaysSo() {
+        var shown by mutableStateOf(view().copy(subcontractorBookingsUnread = NotRead.FAILED))
+        var online by mutableStateOf(true)
+        rule.setContent { WithSignal(online) { Column(Modifier.verticalScroll(rememberScrollState())) { OverviewBody(shown) } } }
+        rule.onNodeWithText("Sub contractor bookings").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("dailyOverview.subcontractorBookings.notRead").performScrollTo().assertIsDisplayed()
+        shown = shown.copy(jobs = emptyList(), unbookedNames = emptyList(), unbookedCount = 0, empty = true)
+        rule.waitForIdle()
+        rule.onNodeWithTag("dailyOverview.subcontractorBookings.notRead").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("dailyOverview.empty").assertDoesNotExist()
+        // None here and no answer yet: a company that books no firms would read it on every day without a signal.
+        for ((unread, signal) in listOf(NotRead.WAITING to false, NotRead.WAITING to true, null to true)) {
+            shown = shown.copy(subcontractorBookingsUnread = unread)
+            online = signal
+            rule.waitForIdle()
+            rule.onNodeWithText("Sub contractor bookings").assertDoesNotExist()
+            rule.onNodeWithTag("dailyOverview.empty").performScrollTo().assertIsDisplayed()
+        }
     }
 
     @Test fun theDayPickerAndCloseCallBack() {

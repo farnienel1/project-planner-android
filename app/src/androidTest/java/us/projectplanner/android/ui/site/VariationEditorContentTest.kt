@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.data.NotRead
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsFocused
@@ -524,6 +526,24 @@ class VariationEditorContentTest {
         rule.onNodeWithTag("variations.add.off").assertIsDisplayed()
     }
 
+    private val numberingWords = "Variation numbering settings did not load. Check the connection and reload before adding variations."
+
+    /** Row 1783: the tracker's settings could not be read, so the next number is not known. Not here yet, the form opens and waits. */
+    @Test fun addIsOffWhenTheTrackersSettingsCouldNotBeRead() {
+        var why by mutableStateOf<NotRead?>(NotRead.FAILED)
+        var online by mutableStateOf(true)
+        rule.setContent { WithSignal(online) { VariationsListContent(PageState.Ready(page().copy(trackerUnread = why)), "all", onFilter = {}, onBack = {}, onOpen = {}) } }
+        rule.onNodeWithTag("variations.add").assertIsNotEnabled()
+        rule.onNodeWithTag("variations.add.off").assertTextEquals(numberingWords)
+        for ((unread, signal) in listOf(NotRead.WAITING to true, NotRead.WAITING to false, null to false)) {
+            why = unread
+            online = signal
+            rule.waitForIdle()
+            rule.onNodeWithTag("variations.add").assertIsEnabled()
+            rule.onNodeWithTag("variations.add.off").assertDoesNotExist()
+        }
+    }
+
     @Test fun whoeverMayNotSeeVariationsHasNoAdd() {
         rule.setContent { VariationsListContent(PageState.Ready(page().copy(allowed = false)), "all", onFilter = {}, onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("variations.add").assertDoesNotExist()
@@ -650,6 +670,12 @@ class VariationEditorContentTest {
         rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(page(jobStoredName = null)), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
             rule.onNodeWithTag("variations.add").assertIsDisplayed()
             rule.onNodeWithText("Add variation", useUnmergedTree = true).assertTextNotCut()
+            rule.onNodeWithTag("variations.add.off").assertUsable().assertTextNotCut()
+        }
+    }
+
+    @Test fun whyAddWaitsForTheTrackerFitsUnderEachCondition() {
+        rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(page().copy(trackerUnread = NotRead.FAILED)), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
             rule.onNodeWithTag("variations.add.off").assertUsable().assertTextNotCut()
         }
     }

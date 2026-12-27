@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -32,6 +33,8 @@ import org.junit.Test
 import us.projectplanner.android.data.AskedBooking
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.ui.booking.BreakWarning
+import us.projectplanner.android.ui.booking.ClashPlans
+import us.projectplanner.android.ui.booking.NOTHING_TO_SAVE
 import us.projectplanner.android.ui.booking.Segment
 import us.projectplanner.android.ui.booking.TimeField
 import us.projectplanner.android.ui.booking.Timeline
@@ -65,6 +68,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookLabourDraft
 import us.projectplanner.android.rulebook.BookLabourQuickSlot
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingSavePlan
@@ -113,6 +117,7 @@ class BookLabourModelTest {
             "BOOKING_TIME_SLOTS" to JsonArray(listOf("FULL DAY", "AM", "PM", "CUSTOM HOURS").map(::JsonPrimitive)),
             "offlineAvailability" to JsonPrimitive("onlineOnly"),
             "timesheetChangeDayLabel" to JsonPrimitive("Wed 16 Dec"),
+            "bookingSaveOutcome" to Json.parseToJsonElement(NOTHING_TO_SAVE),
             "WEEKEND_WEEKDAY_MIX_MESSAGE" to JsonPrimitive(MIX),
             "SECOND_BOOKING_ADD_LABEL" to JsonPrimitive("Add booking"),
             "SECOND_BOOKING_CANCEL_LABEL" to JsonPrimitive("Cancel"),
@@ -234,7 +239,11 @@ class BookLabourModelTest {
         /** `allowedTimeSlotsOnDay` over every day (the data layer keeps the slots every day offers). */
         var offered: List<String>? = listOf("FULL DAY", "AM", "PM", "CUSTOM")
         var mixed: Boolean? = false
-        val inputs = mutableListOf<Triple<BookLabourPlace, ScheduleHoursChoice, Map<String, String>>>()
+        val inputs = mutableListOf<Triple<BookLabourPlace, ScheduleHoursChoice, Map<String, BookingConflictAnswer>>>()
+        /** The bookings a snapshot holds. */
+        var storedIn: (BookLabourSnapshot) -> List<BookingSaveExisting> = {
+            listOf(BookingSaveExisting("B-9", "bookings", "OP-1", DAY, "AM", null, null, locationId = "job-1", mayDelete = true))
+        }
         /** The snapshot each of [inputs] was read from. */
         val inputSnapshots = mutableListOf<BookLabourSnapshot>()
         /** What the clock page asked `bookLabourOperativeDraft` for (person, hours set); [draftAnswers] false: no answer. */
@@ -288,7 +297,7 @@ class BookLabourModelTest {
             people: List<BookLabourCandidate>,
             place: BookLabourPlace,
             hours: ScheduleHoursChoice,
-            decisions: Map<String, String>,
+            decisions: Map<String, BookingConflictAnswer>,
             saver: BookingSaving,
         ): BookingSaveInput {
             inputs += Triple(place, hours, decisions)
@@ -303,7 +312,7 @@ class BookLabourModelTest {
                         locationType = place.locationType, locationId = place.job?.let { (it["id"] as JsonPrimitive).content },
                     )
                 },
-                existing = listOf(BookingSaveExisting("B-9", "bookings", "OP-1", DAY, "AM", null, null, locationId = "job-1", mayDelete = true)),
+                existing = storedIn(snapshot),
                 decisions = decisions,
                 booker = session.user,
             )
@@ -383,7 +392,7 @@ class BookLabourModelTest {
     /** Ann's clash with B-9, decided as [input] says. */
     private fun clash(input: BookingSaveInput): BookingSavePlanRow {
         val id = BookLabourModel.requestId(ann.userId, DAY)
-        val decision = input.decisions[id]
+        val decision = input.decisions[id]?.value
         return BookingSavePlanRow(id, "OP-1", DAY, listOf("B-9"), emptyList(), replaceOffered = false, replaceRefs = emptyList(), decision = decision, resolved = decision != null)
     }
 
@@ -397,6 +406,10 @@ class BookLabourModelTest {
         model.start()
         return Harness(model, closed)
     }
+
+    /** A button of a row of "Check these days", as the page passes it: with the bookings the row shows. */
+    private fun BookLabourModel.decide(requestId: String, value: String) =
+        decide(requestId, BookingConflictAnswer(value, check.value!!.rows.first { it.requestId == requestId }.clashBookingIds))
 
     private suspend fun BookLabourModel.ready(): BookLabourUi.Ready = ui.first { it is BookLabourUi.Ready } as BookLabourUi.Ready
 
@@ -677,13 +690,13 @@ class BookLabourModelTest {
         h.model.bookChecked()
         advanceUntilIdle()
         assertNull(h.model.check.value)
-        assertEquals(mapOf(id to BookingConflictDecision.CONFIRM), saver.saved.single().decisions)
+        assertEquals(mapOf(id to BookingConflictAnswer(BookingConflictDecision.CONFIRM, listOf("B-9"))), saver.saved.single().decisions)
         assertEquals(listOf(true), h.closed)
     }
 
-    /** "Check these days" open on Ann's clash, with a rulebook that now takes a second to answer. */
-    private suspend fun TestScope.slowCheck(): Harness {
-        val saver = Saver(plan = { plan(listOf(clash(it))) }, report = { BookingSaveReport(CONFIRMED) })
+    /** "Check these days" open on Ann's clash ([rows]), with a rulebook that now takes a second to answer. */
+    private suspend fun TestScope.slowCheck(rows: (BookingSaveInput) -> List<BookingSavePlanRow> = { listOf(clash(it)) }): Harness {
+        val saver = Saver(plan = { plan(rows(it)) }, report = { BookingSaveReport(CONFIRMED) })
         val h = backgroundScope.harness(Source(snapshot()), saver)
         h.model.ready()
         h.model.tapPerson(ann.userId)
@@ -701,7 +714,7 @@ class BookLabourModelTest {
 
     @Test
     fun twoQuickAnswersOnCheckTheseDaysAreBothKept() = runTest(UnconfinedTestDispatcher()) {
-        val h = slowCheck()
+        val h = slowCheck { input -> clash(input).let { row -> listOf(row, input.decisions["another-row"]?.value.let { row.copy(requestId = "another-row", decision = it, resolved = it != null) }) } }
         val id = BookLabourModel.requestId(ann.userId, DAY)
         h.model.decide(id, BookingConflictDecision.CONFIRM)
         h.model.decide("another-row", BookingConflictDecision.CONFIRM)
@@ -709,7 +722,7 @@ class BookLabourModelTest {
         runCurrent()
         val check = h.model.check.value
         assertNotNull(check)
-        assertEquals(mapOf(id to BookingConflictDecision.CONFIRM, "another-row" to BookingConflictDecision.CONFIRM), check!!.decisions)
+        assertEquals(mapOf(id to BookingConflictDecision.CONFIRM, "another-row" to BookingConflictDecision.CONFIRM), check!!.rows.associate { it.requestId to it.decision })
         assertTrue(check.canBook)
     }
 
@@ -721,6 +734,280 @@ class BookLabourModelTest {
         advanceTimeBy(2_000)
         runCurrent()
         assertNull(h.model.check.value)
+    }
+
+    // MARK: - An answer holds for the bookings it was given for (RULEBOOK §5, 1.200.1, P964)
+
+    private val annsRow = BookLabourModel.requestId(ann.userId, DAY)
+
+    /** The day as it opens (B-9); [later]: a colleague's B-10 has come in too, and Ann is off the list of the unbooked. */
+    private fun day(later: Boolean, people: List<BookLabourCandidate> = if (later) listOf(max) else listOf(ann, max)) =
+        BookLabourState.Ready(snapshot(people).copy(now = if (later) 1L else 0L, jobs = listOf(job, two)))
+
+    private fun daySource() = Source(snapshot().copy(jobs = listOf(job, two))).apply { storedIn = { if (it.now == 1L) listOf(ClashPlans.there(DAY), ClashPlans.cameIn(DAY)) else listOf(ClashPlans.there(DAY)) } }
+
+    /** Ann's day planned as the rulebook plans it; Max's is free. [otherwise]: what a save with nothing left to answer comes to. */
+    private fun ruled(otherwise: () -> BookingSaveReport = { BookingSaveReport(CONFIRMED) }): Saver {
+        fun annIn(input: BookingSaveInput) = input.requests.any { it.requestId == annsRow }
+        return Saver(
+            plan = { if (annIn(it)) ClashPlans.of(it, annsRow) else plan() },
+            report = { if (annIn(it)) ClashPlans.report(it, annsRow, otherwise) else BookingSaveReport(CONFIRMED) },
+        )
+    }
+
+    private fun BookLabourModel.row() = check.value!!.rows.single()
+
+    @Test
+    fun aBookingThatComesInAfterAnAnswerIsAskedAbout() = runTest(UnconfinedTestDispatcher()) {
+        for (value in listOf(BookingConflictDecision.CONFIRM, BookingConflictDecision.REPLACE)) {
+            val source = daySource()
+            val saver = ruled()
+            val h = backgroundScope.harness(source, saver)
+            bookAnnOnTheJob(h)
+            h.model.decide(annsRow, value)
+            advanceUntilIdle()
+            assertEquals(value to true, h.model.row().decision to h.model.check.value!!.canBook)
+            source.state.value = day(later = true)
+            advanceUntilIdle()
+            assertEquals("asked again, for the same person", listOf(ann.name, null, false), h.model.row().let { listOf(it.personName, it.decision, it.resolved) })
+            assertFalse(h.model.check.value!!.canBook)
+            h.model.bookChecked()
+            advanceUntilIdle()
+            assertTrue(saver.saved.isEmpty())
+            h.model.decide(annsRow, value)
+            advanceUntilIdle()
+            assertEquals(value to true, h.model.row().decision to h.model.check.value!!.canBook)
+            h.model.bookChecked()
+            advanceUntilIdle()
+            assertEquals(mapOf(annsRow to BookingConflictAnswer(value, listOf("B-9", "B-10"))), saver.saved.single().decisions)
+            assertEquals(listOf(true), h.closed)
+        }
+    }
+
+    /** ✓ for two bookings holds when one of them goes again; ✕ whatever comes in. */
+    @Test
+    fun aBookingThatGoesAgainOrADroppedDayAsksNothing() = runTest(UnconfinedTestDispatcher()) {
+        for ((value, before) in listOf(BookingConflictDecision.CONFIRM to true, BookingConflictDecision.DROP to false)) {
+            val source = daySource().apply { state.value = day(later = before, people = listOf(ann, max)) }
+            val h = backgroundScope.harness(source, ruled())
+            bookAnnOnTheJob(h)
+            h.model.decide(annsRow, value)
+            advanceUntilIdle()
+            source.state.value = day(later = !before)
+            advanceUntilIdle()
+            assertEquals(if (before) listOf("B-9") else listOf("B-9", "B-10"), h.model.row().clashBookingIds)
+            assertEquals(value to true, h.model.row().decision to h.model.row().resolved)
+        }
+    }
+
+    /** "Book" waits for another page's save, and the colleague's booking comes in meanwhile: nothing is saved, and the list asks. */
+    @Test
+    fun aBookingThatComesInAtThePressOfBookIsAskedAbout() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource()
+        val saver = ruled()
+        val h = backgroundScope.harness(source, saver)
+        bookAnnOnTheJob(h)
+        h.model.decide(annsRow, BookingConflictDecision.REPLACE)
+        advanceUntilIdle()
+        saver.hold = CompletableDeferred()
+        bookMaxToTheOffice(backgroundScope.harness(Source(snapshot()), saver))
+        h.model.bookChecked()
+        advanceUntilIdle()
+        assertNull(h.model.check.value)
+        source.state.value = day(later = true)
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("B-9", "B-10") to null, h.model.row().let { it.clashBookingIds to it.decision })
+        assertFalse(h.model.check.value!!.canBook)
+        assertFalse(h.model.ready().saving)
+        assertNull(h.model.alert.value)
+        assertEquals(emptyList<Boolean>(), h.closed)
+    }
+
+    /** RULEBOOK §37: what was answered stays after a refusal, and only a booking that has come in since is asked about. */
+    @Test
+    fun aRefusedSaveKeepsTheAnswers() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource()
+        val saver = ruled { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Refused")) }
+        val h = backgroundScope.harness(source, saver)
+        suspend fun pressSave() { h.model.clockSave(); advanceUntilIdle() }
+        bookAnnOnTheJob(h)
+        h.model.decide(annsRow, BookingConflictDecision.REPLACE)
+        advanceUntilIdle()
+        h.model.bookChecked()
+        advanceUntilIdle()
+        h.model.alertDone()
+        pressSave()
+        assertNull("not asked again", h.model.check.value)
+        assertEquals(listOf("B-9"), saver.saved.last().decisions.getValue(annsRow).bookingIds)
+        assertEquals(2, saver.saved.size)
+        h.model.alertDone()
+
+        source.state.value = day(later = true)
+        advanceUntilIdle()
+        pressSave()
+        assertEquals("the new one is", null, h.model.row().decision)
+        assertEquals(2, saver.saved.size)
+        // Cancel forgets: the next press asks from the start.
+        source.state.value = day(later = false)
+        advanceUntilIdle()
+        assertEquals(BookingConflictDecision.REPLACE, h.model.row().decision)
+        h.model.cancelCheck()
+        pressSave()
+        assertEquals(null, h.model.row().decision)
+        assertEquals(2, saver.saved.size)
+    }
+
+    /** Other hours are another booking: what was answered for the first is not taken for it. */
+    @Test
+    fun otherHoursAfterARefusalAreAskedAboutAfresh() = runTest(UnconfinedTestDispatcher()) {
+        val saver = ruled { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Refused")) }
+        val h = backgroundScope.harness(daySource(), saver)
+        bookAnnOnTheJob(h)
+        h.model.decide(annsRow, BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        h.model.bookChecked()
+        advanceUntilIdle()
+        h.model.alertDone()
+        h.model.clockEnd(15 * 60)
+        advanceUntilIdle()
+        h.model.clockSave()
+        advanceUntilIdle()
+        assertEquals(null, h.model.row().decision)
+        assertEquals(1, saver.saved.size)
+    }
+
+    /** ✕ was for Ann beside Max. Ann alone is another booking: she is asked about, not dropped unseen. */
+    @Test
+    fun otherPeopleAfterARefusalAreAskedAboutAfresh() = runTest(UnconfinedTestDispatcher()) {
+        fun rows(input: BookingSaveInput) = if (input.requests.any { it.requestId == annsRow }) listOf(clash(input)) else emptyList()
+        val saver = Saver(plan = { plan(rows(it)) }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Refused")) })
+        val h = backgroundScope.harness(Source(snapshot()), saver)
+        suspend fun office() {
+            h.model.openOther()
+            advanceUntilIdle()
+            h.model.pickLocation("office")
+            advanceUntilIdle()
+            h.model.pickSlot("AM")
+            advanceUntilIdle()
+        }
+        suspend fun people() {
+            while (h.model.ready().step != BookLabourStep.People) { h.model.back(); advanceUntilIdle() }
+        }
+        suspend fun both() {
+            h.model.selectAll()
+            advanceUntilIdle()
+            h.model.continueWithSelected()
+            advanceUntilIdle()
+            office()
+        }
+        h.model.ready()
+        h.model.toggleMultiSelect()
+        advanceUntilIdle()
+        both()
+        h.model.decide(annsRow, BookingConflictDecision.DROP)
+        advanceUntilIdle()
+        h.model.bookChecked()
+        advanceUntilIdle()
+        h.model.alertDone()
+        assertEquals(1, saver.saved.size)
+
+        people()
+        h.model.toggleMultiSelect()
+        advanceUntilIdle()
+        h.model.tapPerson(ann.userId)
+        advanceUntilIdle()
+        office()
+        assertEquals("Ann alone is asked about", null, h.model.row().decision)
+        assertEquals(1, saver.saved.size)
+    }
+
+    /** A colleague makes the very same booking while the list is open: the rulebook's words for it, as at the press, and nothing is saved. */
+    @Test
+    fun theSameBookingMadeMeanwhileClosesTheListWithTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
+        for (answered in listOf(false, true)) {
+            val source = daySource().apply { storedIn = { listOf(ClashPlans.there(DAY)) + if (it.now == 1L) listOf(ClashPlans.theSame(DAY)) else emptyList() } }
+            val saver = ruled()
+            val h = backgroundScope.harness(source, saver)
+            bookAnnOnTheJob(h)
+            if (answered) h.model.decide(annsRow, BookingConflictDecision.REPLACE)
+            advanceUntilIdle()
+            source.state.value = day(later = true)
+            advanceUntilIdle()
+            assertNull(h.model.check.value)
+            val said = ((h.model.alert.value as BookLabourAlert.Outcome).report.outcome as BookingSaveOutcome.Finished).text
+            assertEquals(BookingSaveOutcomeText.NOTHING_TO_SAVE to "Nothing new to save. These people are already booked at these times.", said.kind to said.message)
+            assertTrue(saver.saved.isEmpty() && h.closed.isEmpty())
+            h.model.alertDone(closes = said.closesScreen)
+            advanceUntilIdle()
+            assertEquals(listOf(true), h.closed)
+        }
+    }
+
+    /** The clashing booking goes again before it is answered: the booking waits for "Book", it is not made by itself. */
+    @Test
+    fun aClashThatGoesBeforeItIsAnsweredWaitsForBook() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource().apply { storedIn = { if (it.now == 1L) emptyList() else listOf(ClashPlans.there(DAY)) } }
+        val saver = ruled()
+        val h = backgroundScope.harness(source, saver)
+        bookAnnOnTheJob(h)
+        source.state.value = day(later = true)
+        advanceUntilIdle()
+        assertEquals(0 to true, h.model.check.value!!.let { it.rows.size to it.canBook })
+        assertTrue(saver.saved.isEmpty())
+        h.model.bookChecked()
+        advanceUntilIdle()
+        assertEquals(1 to listOf(true), saver.saved.size to h.closed)
+    }
+
+    /** ✓ on a day of annual leave was not for a booking: one that comes in is asked about. */
+    @Test
+    fun aClashThatComesInAfterLeaveWasAcceptedIsAskedAbout() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource().apply { storedIn = { if (it.now == 1L) listOf(ClashPlans.there(DAY)) else emptyList() } }
+        val saver = Saver(plan = { ClashPlans.of(it, annsRow, leave = true) }, report = { BookingSaveReport(CONFIRMED) })
+        val h = backgroundScope.harness(source, saver)
+        bookAnnOnTheJob(h)
+        assertNotNull(h.model.row().leave)
+        h.model.decide(annsRow, BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        assertEquals(BookingConflictDecision.CONFIRM to true, h.model.row().decision to h.model.check.value!!.canBook)
+        source.state.value = day(later = true)
+        advanceUntilIdle()
+        assertEquals(listOf(null, "Already booked · AM · C1 One", false), listOf(h.model.row().decision, h.model.row().clashDetail, h.model.check.value!!.canBook))
+        h.model.decide(annsRow, BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        assertTrue(h.model.check.value!!.canBook)
+    }
+
+    /** Several people, and one of them is booked by a colleague while the list is open: said as Save says it, for the list has no row for it. */
+    @Test
+    fun somebodyOfSeveralBookedMeanwhileClosesTheListWithTheRulebooksWords() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource()
+        val h = backgroundScope.harness(source, Saver(
+            plan = { input ->
+                if (input.existing.size == 1) plan(listOf(clash(input)))
+                else plan(blocks = listOf(MultiPersonBookingBlock(max.userId, max.name, listOf(DAY), "Already booked that day")))
+            },
+            report = { error("nothing is saved") },
+        ))
+        h.model.ready()
+        h.model.toggleMultiSelect()
+        advanceUntilIdle()
+        h.model.selectAll()
+        advanceUntilIdle()
+        h.model.continueWithSelected()
+        advanceUntilIdle()
+        h.model.openOther()
+        advanceUntilIdle()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        assertNotNull(h.model.check.value)
+        source.state.value = day(later = true)
+        advanceUntilIdle()
+        assertNull(h.model.check.value)
+        assertEquals(BookLabourAlert.Blocked(listOf("Max Mo"), "Already booked that day"), h.model.alert.value)
     }
 
     /** The feedback played while [run] runs. */
@@ -855,7 +1142,7 @@ class BookLabourModelTest {
      */
     @Test
     fun aPartlyRefusedPartyKeepsThePageAndTheNextPressBooksTheRest() = runTest(UnconfinedTestDispatcher()) {
-        val problem = outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Max is on leave")
+        val problem = outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Max Mo: On leave. Already saved: Ann Ay. The rest were not saved.")
         val source = Source(snapshot())
         val planned = mutableListOf<SavedHere?>()
         val saver = Saver(plan = { planned += it.savedHere; plan() }, report = { BookingSaveReport(CONFIRMED) })
@@ -896,6 +1183,18 @@ class BookLabourModelTest {
         assertEquals("the plan knows them", listOf(null, listOf("B-1")), planned.map { it?.bookings?.map { b -> b.documentId } })
         assertEquals("and the save", listOf("B-1"), saver.saved.last().savedHere?.bookings?.map { it.documentId })
         assertEquals(listOf(true), h.closed)
+    }
+
+    /** What closes the page is the rulebook's answer: this page has no exception of its own for a partly saved party (1.200.0). */
+    @Test
+    fun aPartlySavedPartyClosesOnlyWhenTheRulebookSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        for (does in listOf(true, false)) {
+            val problem = BookingSaveOutcome.Finished(BookingSaveOutcomeText(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "T", "M", clearsSelection = does, closesScreen = does))
+            val h = backgroundScope.harness(Source(snapshot()), Saver(plan = { plan() }, report = { BookingSaveReport(problem) }))
+            bookMaxToTheOffice(h)
+            h.model.alertDone(closes = (h.model.alert.value as BookLabourAlert.Outcome).report.outcome.closesScreen)
+            assertEquals(if (does) listOf(true) else emptyList<Boolean>(), h.closed)
+        }
     }
 
     /** Back after a partly refused save: the page below is told something was booked. */
@@ -1146,7 +1445,7 @@ class BookLabourModelTest {
         advanceUntilIdle()
         assertEquals(listOf(listOf(max.name), listOf(ann.name)), namesSaved(saver))
         assertEquals("job-1", saver.saved.last().requests.single().locationId)
-        assertEquals(mapOf(id to BookingConflictDecision.CONFIRM), saver.saved.last().decisions)
+        assertEquals(mapOf(id to BookingConflictAnswer(BookingConflictDecision.CONFIRM, listOf("B-9"))), saver.saved.last().decisions)
     }
 
     /** The same when the list itself only opens once the earlier save has ended, with the page already on somebody else. */
@@ -2244,12 +2543,13 @@ class BookLabourModelTest {
         const val MIX = "Weekends cannot be booked alongside Weekdays. Make your weekday booking first then weekend separately."
 
         /**
-         * A finished save as `bookingSaveOutcome` answers it (1.125.0, P187): every kind but `notSaved` clears the choices
-         * and closes the screen (the app keeps the page for `savedWithProblem` too, RULEBOOK §37, 1.199.0).
+         * A finished save as `bookingSaveOutcome` answers it (1.200.0, §37): every kind but `notSaved` and `savedWithProblem`
+         * clears the choices and closes the screen.
          */
-        fun outcome(kind: String, title: String, message: String) = BookingSaveOutcome.Finished(
-            BookingSaveOutcomeText(kind, title, message, clearsSelection = kind != BookingSaveOutcomeText.NOT_SAVED, closesScreen = kind != BookingSaveOutcomeText.NOT_SAVED),
-        )
+        fun outcome(kind: String, title: String, message: String) =
+            (kind != BookingSaveOutcomeText.NOT_SAVED && kind != BookingSaveOutcomeText.SAVED_WITH_PROBLEM).let { closes ->
+                BookingSaveOutcome.Finished(BookingSaveOutcomeText(kind, title, message, clearsSelection = closes, closesScreen = closes))
+            }
 
         const val TITLE = "Another booking this day"
         const val MESSAGE = "You already have:\n• AM — C1 One\n\nAdd: PM?"

@@ -239,7 +239,9 @@ class TimesheetRevisionsTest {
         val (refused, sink) = rig()
         sink.docs[draftPath] = storedDraft
         sink.transactionErrors += Refusal("permission-denied")
-        assertTrue((refused.send(session, draft) as RevisionOutcome.Stopped).outcome is ManagerSaveOutcome.Failed)
+        assertEquals(RevisionOutcome.Stopped(ManagerSaveOutcome.Failed("The revision could not be sent. The server refused it.")), refused.send(session, draft))
+        sink.transactionErrors += Refusal("permission-denied")
+        assertEquals(RevisionOutcome.Stopped(ManagerSaveOutcome.Failed("Failed to create the revision. The server refused it.")), refused.create(session, exported))
         nothingWritten("refused", sink)
         sink.transactionErrors += Refusal("unavailable")
         assertEquals(RevisionOutcome.Stopped(ManagerSaveOutcome.Offline("Connect to the internet to change this")), refused.send(session, draft))

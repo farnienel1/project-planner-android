@@ -41,6 +41,7 @@ import us.projectplanner.android.data.write.PendingWrites
 import us.projectplanner.android.data.write.Refusal
 import us.projectplanner.android.rulebook.ReplaceSignedQuestion
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.BookingConflictDecision
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 
@@ -55,6 +56,7 @@ class BookingSaverTest {
         const val CONFIRMED = BookingSaveOutcomeText.CONFIRMED
         const val PENDING_SYNC = BookingSaveOutcomeText.PENDING_SYNC
         const val SAVED_WITH_PROBLEM = BookingSaveOutcomeText.SAVED_WITH_PROBLEM
+        const val BOB_NOT_ANN_SAVED = "Bob: This booking could not be saved. Already saved: Ann. The rest were not saved."
         const val NOT_SAVED = BookingSaveOutcomeText.NOT_SAVED
         const val NOTHING_TO_SAVE = BookingSaveOutcomeText.NOTHING_TO_SAVE
     }
@@ -169,7 +171,9 @@ class BookingSaverTest {
                 otMultiplierOverride = (o["otMultiplierOverride"] as? JsonPrimitive)?.doubleOrNull,
             )
         }
-        val decisions = c.getValue("decisions").jsonObject.mapValues { it.value.jsonPrimitive.content }
+        val decisions = c.getValue("decisions").jsonObject.mapValues { (_, given) ->
+            BookingConflictAnswer(given.jsonObject.text("value")!!, given.jsonObject.getValue("bookingIds").jsonArray.map { it.jsonPrimitive.content })
+        }
         return BookingSaveInput(requests, existing, decisions, booker, notices = if (notify) noticeContext else null)
     }
 
@@ -616,7 +620,7 @@ class BookingSaverTest {
         openOrganization = "o2"
         val (saver, store) = saver(engine())
         val report = saver.save(session, input("TWO_PEOPLE"))
-        assertOutcome(NOT_SAVED, report.outcome, constant("BOOKING_ORGANIZATION_CHANGED_MESSAGE"))
+        assertOutcome(NOT_SAVED, report.outcome, "Ann; Bob: " + constant("BOOKING_ORGANIZATION_CHANGED_MESSAGE"))
         assertTrue(sink.written.isEmpty())
         assertTrue(store.entries.value.isEmpty())
         assertNull(report.notices)
@@ -625,7 +629,9 @@ class BookingSaverTest {
         sink.onUpdate = { openOrganization = "o2" }
         val (again, _) = saver(engine())
         val second = again.save(session, input("TWO_PEOPLE"))
-        assertOutcome(SAVED_WITH_PROBLEM, second.outcome, constant("BOOKING_ORGANIZATION_CHANGED_MESSAGE"))
+        assertOutcome(SAVED_WITH_PROBLEM, second.outcome)
+        val words = (second.outcome as BookingSaveOutcome.Finished).text.message
+        assertTrue(words, words.startsWith("Bob: You switched company while saving.") && words.endsWith("Already saved: Ann. The rest were not saved."))
         assertEquals(1, sink.sets.size)
     }
 
@@ -633,7 +639,7 @@ class BookingSaverTest {
         sink.onUpdate = { signedIn = "u2" }
         val (saver, store) = saver(engine())
         val report = saver.save(session, input("TWO_PEOPLE"))
-        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "This booking could not be saved.")
+        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, BOB_NOT_ANN_SAVED)
         assertEquals(listOf("organizations/o1/bookings/ID-2"), sink.sets.map { it.first })
         assertTrue(store.entries.value.isEmpty())
         assertTrue("nobody is there to tell", report.accountChanged)
@@ -709,6 +715,34 @@ class BookingSaverTest {
         assertFalse(outcome.clearsSelection)
     }
 
+    /** §5, 1.200.1 (P964): B-8 came in after ✓ or Replace was given for B-9. Nothing is booked over it, nothing is removed, and the page gets the row back. */
+    @Test fun aBookingThatCameInAfterTheAnswerIsAskedAbout() = runTest {
+        for (case in listOf("CONFIRMED_THEN_ANOTHER", "REPLACED_THEN_ANOTHER")) {
+            val (saver, store) = saver(engine())
+            val outcome = saver.save(session, input(case)).outcome as BookingSaveOutcome.NotReady
+            assertEquals(listOf("B-9", "B-8") to null, outcome.plan.rows.single().let { it.clashBookingIds to it.decision })
+            assertEquals(listOf("r1"), outcome.plan.unresolvedRequestIds)
+            assertTrue(sink.written.isEmpty() && store.entries.value.isEmpty())
+        }
+    }
+
+    /** The answers stay after a refused day (§37): the day the page has saved is no question, and the refused one keeps its own. */
+    @Test fun aDayThePageHasSavedIsNoQuestionWhenTheAnswersStay() = runTest {
+        val monday = input("TWO_PEOPLE").requests.first()
+        val (saver, _) = saver(engine())
+        val plan = saver.plan(
+            input("CLASH_TWO").copy(
+                requests = listOf(monday, monday.copy(requestId = "r3", dayKey = "2026-12-15")),
+                existing = listOf(annsBooking(), input("CLASH_TWO").existing.first().copy(id = "B-5", dayKey = "2026-12-15")),
+                decisions = mapOf("r1" to BookingConflictAnswer("replace", listOf("B-9")), "r3" to BookingConflictAnswer("replace", listOf("B-5"))),
+                savedHere = SavedHere(listOf(SavedHere.Booking(monday, "ID-2")), setOf("U-1"), null),
+            ),
+            "Europe/London", "G-NEW",
+        )!!
+        assertEquals(listOf(Triple("r3", "replace", true)), plan.rows.map { Triple(it.requestId, it.decision, it.resolved) })
+        assertTrue(plan.canBook)
+    }
+
     /** Ended before anything was written: the one booking it holds is named, and of several none (some may be booked already). */
     @Test fun aSaveThatEndedBeforeAnythingWasWrittenNamesItsOneBooking() = runTest {
         val (saver, _) = saver(engine("bookingSavePlan" to { _ -> JsonPrimitive("not a plan") }))
@@ -758,7 +792,7 @@ class BookingSaverTest {
             if (a[0].jsonObject.text("id") == "ID-3") Json.parseToJsonElement("""{"ok":false,"errors":["missing_project"]}""") else first
         }))
         val report = saver.save(session, input("TWO_PEOPLE"))
-        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, constant("BOOKING_NOT_SAVED_MESSAGE"))
+        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, BOB_NOT_ANN_SAVED)
         assertEquals(listOf("organizations/o1/bookings/ID-2"), sink.sets.map { it.first })
     }
 
@@ -769,10 +803,17 @@ class BookingSaverTest {
         val (saver, _) = saver(engine("bookingSaveOutcome" to { a -> asked = a; answer }))
         saver.save(session, input("TWO_PEOPLE").copy(notListed = "Someone left."))
         assertEquals(
-            Json.parseToJsonElement("""[{"status":"saved"},{"status":"saved"},{"status":"refused","message":"Someone left."}]"""),
+            Json.parseToJsonElement("""[{"status":"saved","label":"Ann"},{"status":"saved","label":"Bob"},{"status":"refused","message":"Someone left."}]"""),
             asked!![0].jsonObject["results"],
         )
         assertEquals(listOf("organizations/o1/bookings/ID-2", "organizations/o1/bookings/ID-3"), sink.sets.map { it.first })
+        // One person is left of those picked: the press was for several, so they are named too.
+        val one = input("TWO_PEOPLE").let { it.copy(requests = it.requests.take(1), notListed = "Someone left.") }
+        saver(engine("bookingSaveOutcome" to { a -> asked = a; answer }), newIds = listOf("G-NEW", "ID-2")).first.save(session, one)
+        assertEquals(
+            Json.parseToJsonElement("""[{"status":"saved","label":"Ann"},{"status":"refused","message":"Someone left."}]"""),
+            asked!![0].jsonObject["results"],
+        )
     }
 
     // MARK: - Offline
@@ -923,12 +964,12 @@ class BookingSaverTest {
         val (saver, _) = saver(engine())
         val report = saver.save(session, input("TWO_PEOPLE"))
         val outcome = report.outcome
-        assertOutcome(NOT_SAVED, outcome, "refused: permission-denied")
+        assertOutcome(NOT_SAVED, outcome, "Ann; Bob: The server refused it.")
         assertFalse(outcome.clearsSelection)
         assertFalse(outcome.closesScreen)
         assertNull(report.notices)
         assertTrue(told.isEmpty())
-        assertEquals("each of them is named", input("TWO_PEOPLE").requests.map { AskedBooking(it.personName, it.dayKey) }, report.notSaved)
+        assertEquals("each of them is named", listOf("Ann", "Bob").map { AskedBooking(it, "2026-12-14", label = it) }, report.notSaved)
     }
 
     @Test fun oneSavedOneRefusedIsSavedWithAProblemAndOnlyTheKeptPersonIsTold() = runTest {
@@ -937,14 +978,40 @@ class BookingSaverTest {
         }
         val (saver, _) = saver(engine())
         val report = saver.save(session, input("TWO_PEOPLE"))
-        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "refused: permission-denied")
-        assertFalse("somebody was refused: what was chosen stays (RULEBOOK §37, 1.199.0)", report.outcome.clearsSelection)
+        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "Bob: The server refused it. Already saved: Ann. The rest were not saved.")
+        assertFalse("somebody was refused: what was chosen stays (RULEBOOK §37, 1.200.0)", report.outcome.clearsSelection)
         assertFalse("and so does the page", report.outcome.closesScreen)
         assertEquals(BookingRequestResult.Saved, report.results["r1"])
         assertTrue(report.results["r2"] is BookingRequestResult.NotSaved)
-        assertEquals("only the refused one is named", listOf(AskedBooking(input("TWO_PEOPLE").requests[1].personName, "2026-12-14")), report.notSaved)
+        assertEquals("only the refused one is named", listOf(AskedBooking("Bob", "2026-12-14", label = "Bob")), report.notSaved)
         report.notices!!.join()
         assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"), listOf("ID-2"))), told.single().people)
+    }
+
+    /** RULEBOOK §37, 1.200.0: with several days each booking is named with its day, in the rulebook's words for it. */
+    @Test fun aRefusedDayOfSeveralIsNamedWithItsDay() = runTest {
+        sink.onUpdate = { path ->
+            sink.answerAtOnce = if (path.endsWith("ID-3")) Result.failure(Refusal("permission-denied")) else Result.success(Unit)
+        }
+        val report = saver(engine()).first.save(session, input("ONE_PERSON_TWO_DAYS"))
+        assertOutcome(
+            SAVED_WITH_PROBLEM, report.outcome,
+            "Ann — Tue 15 Dec: The server refused it. Already saved: Ann — Mon 14 Dec. The rest were not saved.",
+        )
+        assertEquals(listOf(AskedBooking("Ann", "2026-12-15", label = "Ann — Tue 15 Dec")), report.notSaved)
+        // No words for a day: nobody is named, rather than Ann as both saved and refused.
+        var asked: JsonArray? = null
+        val (silent, _) = saver(engine("timesheetChangeDayLabel" to { _ -> JsonNull }, "bookingSaveOutcome" to { a -> asked = a; JsonNull }))
+        silent.save(session, input("ONE_PERSON_TWO_DAYS"))
+        assertEquals(listOf(null, null), asked!![0].jsonObject.getValue("results").jsonArray.map { it.jsonObject["label"] })
+    }
+
+    /** What closes a page is the rulebook's answer alone: a partly saved change of one booking still does (`edit`). */
+    @Test fun aPartlySavedOutcomeDoesWhatTheRulebookAnswers() {
+        for (does in listOf(true, false)) {
+            val outcome = BookingSaveOutcome.Finished(BookingSaveOutcomeText(SAVED_WITH_PROBLEM, "T", "M", clearsSelection = does, closesScreen = does))
+            assertEquals(does to does, outcome.clearsSelection to outcome.closesScreen)
+        }
     }
 
     /** Ann saved as [id], Bob refused by the server: what the page's next press starts from. */
@@ -1031,8 +1098,61 @@ class BookingSaverTest {
         val first = annSavedBobRefused(saver)
         val same = input("TWO_PEOPLE")
         val report = saver.save(session, same.copy(requests = same.requests.take(1), notListed = "Someone left.", savedHere = first.savedHere))
-        assertOutcome(NOT_SAVED, report.outcome, "Someone left.")
+        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "Someone left. Already saved: Ann. The rest were not saved.")
+        assertEquals("nobody is saved by this press", emptyMap<String, BookingRequestResult>(), report.results)
         assertEquals(first.savedHere, report.savedHere)
+    }
+
+    /**
+     * RULEBOOK §37, 1.200.0: three people, and the server refuses somebody at three presses. Each time the words name who was refused
+     * and everybody saved, also by an earlier press. Nothing else counts those again: the results, the notices and the group are the
+     * press's own, and a press that refuses nobody speaks of its own people alone.
+     */
+    @Test fun everyPressThatRefusesSomebodyNamesAllWhoAreSaved() = runTest {
+        val refused = mutableSetOf("ID-3", "ID-4")
+        sink.onUpdate = { path ->
+            sink.answerAtOnce = if (path.substringAfterLast('/') in refused) Result.failure(Refusal("permission-denied")) else Result.success(Unit)
+        }
+        var asked: List<JsonElement?> = emptyList()
+        val pack = engine()
+        val rules = engine("bookingSaveOutcome" to { a ->
+            asked = a[0].jsonObject.getValue("results").jsonArray.map { it.jsonObject["label"] }
+            pack.answers.getValue("bookingSaveOutcome")(a)
+        })
+        val (saver, _) = saver(rules, newIds = listOf("G-NEW", "ID-2", "ID-3", "ID-4", "G-NEW", "ID-3", "ID-4", "G-NEW", "ID-4", "G-NEW", "ID-4"))
+        val all = input("THREE_PEOPLE")
+        val first = saver.save(session, all)
+        assertOutcome(SAVED_WITH_PROBLEM, first.outcome, "Bob; Cal: The server refused it. Already saved: Ann. The rest were not saved.")
+
+        refused -= "ID-3"
+        val second = saver.save(session, all.copy(savedHere = first.savedHere))
+        assertOutcome(SAVED_WITH_PROBLEM, second.outcome, "Cal: The server refused it. Already saved: Ann; Bob. The rest were not saved.")
+        assertEquals("Ann was not saved by this press", setOf("r2", "r3"), second.results.keys)
+        assertEquals(listOf(AskedBooking("Cal", "2026-12-14", label = "Cal")), second.notSaved)
+
+        val third = saver.save(session, all.copy(savedHere = second.savedHere))
+        assertOutcome(SAVED_WITH_PROBLEM, third.outcome, "Cal: The server refused it. Already saved: Ann; Bob. The rest were not saved.")
+        assertFalse(third.outcome.closesScreen || third.outcome.clearsSelection)
+        assertEquals(setOf("r3"), third.results.keys)
+        assertNull("nobody was booked, so nobody is told", third.notices)
+        assertEquals("what the page has saved is as it was", second.savedHere, third.savedHere)
+
+        // A press the phone stops itself says it too.
+        online.value = false
+        val offline = saver(engine("offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") })).first
+        assertOutcome(
+            SAVED_WITH_PROBLEM, offline.save(session, all.copy(savedHere = third.savedHere)).outcome,
+            "Connect to the internet to change this. Already saved: Ann; Bob. The rest were not saved.",
+        )
+        online.value = true
+
+        refused.clear()
+        val last = saver.save(session, all.copy(savedHere = third.savedHere))
+        assertOutcome(CONFIRMED, last.outcome)
+        assertEquals("nobody was refused: nothing is said of the others", listOf(JsonPrimitive("Cal")), asked)
+        listOf(first, second, last).forEach { it.notices!!.join() }
+        assertEquals("each is told once", listOf(listOf("U-1"), listOf("U-2"), listOf("U-3")), told.map { save -> save.people.map { it.bookedPersonId } })
+        assertEquals("one group", setOf<Any?>("G-NEW"), sink.sets.map { it.second["bookingGroupId"] }.toSet())
     }
 
     /** A colleague moves the booking just saved onto the refused day: it counts there as any other, and nothing is booked over it. */
@@ -1146,6 +1266,21 @@ class BookingSaverTest {
         val outcome = saver.save(session, input("CLASH_REPLACE")).outcome as BookingSaveOutcome.Finished
         assertEquals(NOT_SAVED, outcome.text.kind)
         assertTrue(outcome.rulesUnavailable)
+    }
+
+    /** "Couldn't load the rules" takes the place of the words, so never of words that say who was refused and who is saved. */
+    @Test fun noRulesHidesNobodyWhoWasRefusedOrSaved() = runTest {
+        val noRules = BookingRequestResult.NotSaved(null, rulesUnavailable = true)
+        suspend fun of(vararg results: BookingRequestResult) =
+            bookingSaveOutcomeOf(engine(), results.toList(), false, if (results.size > 1) listOf("Ann", "Bob") else emptyList()) as BookingSaveOutcome.Finished
+        val kept = of(BookingRequestResult.Saved, noRules)
+        assertOutcome(SAVED_WITH_PROBLEM, kept, "Bob: This booking could not be saved. Already saved: Ann. The rest were not saved.")
+        assertFalse(kept.rulesUnavailable)
+        val worded = of(noRules, BookingRequestResult.NotSaved("The server refused it."))
+        assertOutcome(NOT_SAVED, worded, "Ann: This booking could not be saved. Bob: The server refused it.")
+        assertFalse(worded.rulesUnavailable)
+        assertTrue("nothing kept and nothing to say", of(noRules).rulesUnavailable)
+        assertFalse("refused, and not for want of the rules", of(BookingRequestResult.NotSaved(null)).rulesUnavailable)
     }
 
     @Test fun noRefusalWordsIsRulesUnavailableBeforeAnythingIsWritten() = runTest {

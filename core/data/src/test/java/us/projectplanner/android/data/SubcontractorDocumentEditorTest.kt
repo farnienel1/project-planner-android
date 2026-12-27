@@ -245,7 +245,7 @@ class SubcontractorDocumentEditorTest {
         val r = rig()
         r.sink.transactionErrors.addLast(Refusal("permission-denied"))
         val first = r.editor.upload(session, "s1", "insurance", pdf(), "Cover.pdf", null)
-        assertTrue(first is DocumentOutcome.Failed)
+        assertEquals(DocumentOutcome.Failed("This document could not be saved. The server refused it."), first)
         assertEquals(listOf(newFile), r.store.deletes)
 
         val kept = rig()
@@ -353,6 +353,13 @@ class SubcontractorDocumentEditorTest {
         assertEquals(DocumentOutcome.Saved, gone.editor.remove(session, "s1", "rams", document.copy(id = "zz")))
         assertTrue(gone.sink.committedUpdates.isEmpty())
         assertTrue(gone.store.deletes.isEmpty())
+    }
+
+    @Test
+    fun aRefusedRemovalSaysTheDocumentWasNotRemovedAndWhy() = runTest {
+        val r = rig().apply { sink.transactionErrors.addLast(Refusal("permission-denied")) }
+        assertEquals(DocumentOutcome.Failed("The document could not be removed. The server refused it."), r.editor.remove(session, "s1", "rams", document))
+        assertTrue(r.store.deletes.isEmpty())
     }
 
     /** Two uploads that start in one millisecond: two files, two entries, never the one in the other's place. */

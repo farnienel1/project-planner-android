@@ -148,7 +148,7 @@ sealed interface MaterialLineSave {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : MaterialLineSave
 
-    /** The server refused it or it could not be sent; [message] is Firestore's or the rulebook's (deleted elsewhere). */
+    /** The server refused it or it could not be sent; [message] is in the rulebook's words (deleted elsewhere). */
     data class Failed(val message: String) : MaterialLineSave
 
     /**
@@ -303,7 +303,7 @@ class MaterialLineEditor(
                 val message = engine.textConstant(MISSING_MESSAGE) ?: return MaterialLineSave.RulesUnavailable
                 return MaterialLineSave.Failed(message)
             }
-            is DocumentRead.Failed -> return MaterialLineSave.Failed(read.error.localizedMessage?.ifBlank { null } ?: RETRY_MESSAGE)
+            is DocumentRead.Failed -> return MaterialLineSave.Failed(engine.failureReasonOrRetry(read.error))
         }
         when (engine.canManageMaterialLines(session.uid, session.userDocument, session.email, listOf(stored))?.single()) {
             null -> return MaterialLineSave.RulesUnavailable

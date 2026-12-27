@@ -24,6 +24,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseHolidays
 import us.projectplanner.android.rulebook.parseUserDocument
 import us.projectplanner.android.rulebook.permissionLevelOf
+import us.projectplanner.android.rulebook.serverErrorReason
 import us.projectplanner.android.rulebook.timesheetDocumentId
 import us.projectplanner.android.rulebook.timesheetLoadedSheet
 import java.time.Instant
@@ -132,6 +133,7 @@ class VisitingApproverRulesEmulatorTest {
     /** Olly's signed sheet with an expense on it, kept without its bookings, as an app before 1.47.0 left one: decided with no page of his labour. */
     @Test fun theyDecideOnATimesheetHere() = runBlocking<Unit> {
         val r = rig()
+        val refused = engine.serverErrorReason("permission-denied")!!.value!!
         for ((who, role, start) in listOf(Triple(manager, "manager", "2026-05-01"), Triple(admin, "admin", "2026-06-01"), Triple(stranger, "manager", "2026-07-01"))) {
             val end = start.dropLast(2) + "15"
             val at = mapOf("__seconds" to Instant.parse("${start}T12:00:00Z").epochSecond)
@@ -148,7 +150,7 @@ class VisitingApproverRulesEmulatorTest {
             val reviewer = TimesheetEntryReviewer(engine, r.writer(who.db), OfflineGate(engine), MutableStateFlow(true))
             val outcome = reviewer.decide(here(who, role), request, TimesheetEntryKinds.EXPENSE, "EXP-1", TimesheetEntryDecisions.DECLINED)
             val expense = (olly.db.document(path).get().await().get("expenseEntries") as List<*>).single() as Map<*, *>
-            if (who == stranger) assertTrue("not their line manager: $outcome", (outcome as? EntryReviewOutcome.Failed)?.message.orEmpty().contains("PERMISSION_DENIED"))
+            if (who == stranger) assertTrue("not their line manager: $outcome", (outcome as? EntryReviewOutcome.Failed)?.message.orEmpty().contains(refused))
             else assertEquals(role, EntryReviewOutcome.Saved, outcome)
             assertEquals(role, if (who == stranger) "pending" else "declined", expense["managerDecision"])
         }

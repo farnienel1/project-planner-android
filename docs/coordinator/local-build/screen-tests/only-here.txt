@@ -113,3 +113,6 @@ DeadlineChangeScreensTest.reschedulesCalendarIsWholeOnEveryPhone
 DeadlineChangeScreensTest.rescheduleHasItsCalendarOnThePage
 # One more that fails here and passed on GitHub's emulator (commit af25895f, 26 Dec 2026):
 MaterialLineEditContentTest.anotherLinesCalendarIsItsOwnAfterAndroidEndedTheApp
+# Two more that never settle here and passed on GitHub's emulator (commit 8be21d12, 27 Dec 2026):
+LeaveDecisionsContentTest.aDeclineThatWasNotSavedKeepsTheReason
+LeaveDecisionsContentTest.cancelIsOffWhileADeclineIsOnItsWay

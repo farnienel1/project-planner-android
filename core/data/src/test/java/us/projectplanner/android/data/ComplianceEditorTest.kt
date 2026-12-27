@@ -45,7 +45,7 @@ class ComplianceEditorTest {
         /** True: a put never finishes (until cancelled). */
         var hang = false
         override suspend fun put(path: String, file: File, contentType: String) {
-            if (failPut) throw IllegalStateException("Storage refused")
+            if (failPut) throw storageRefused()
             puts += path
             if (hang) awaitCancellation()
         }
@@ -283,7 +283,7 @@ class ComplianceEditorTest {
         val r = rig()
         r.sink.transactionErrors.addLast(Refusal("permission-denied"))
         linked = false
-        assertEquals(ComplianceOutcome.Failed("refused: permission-denied"), r.editor.add(session, "insurance", details, pdf()))
+        assertEquals(ComplianceOutcome.Failed("This document could not be saved. The server refused it."), r.editor.add(session, "insurance", details, pdf()))
         assertEquals(listOf(docPath), r.reader.asked)
         assertEquals(listOf(newPath), r.store.deletes)
 
@@ -320,7 +320,7 @@ class ComplianceEditorTest {
     fun aFailedUploadWritesNothing() = runTest {
         val r = rig()
         r.store.failPut = true
-        assertEquals(ComplianceOutcome.Failed("Storage refused"), r.editor.add(session, "insurance", details, pdf()))
+        assertEquals(ComplianceOutcome.Failed("This document could not be saved. The server refused it."), r.editor.add(session, "insurance", details, pdf()))
         assertEquals(0, r.sink.transactionRuns)
         assertEquals("it may have landed all the same, its answer lost", listOf(newPath), r.store.deletes)
     }
@@ -412,6 +412,13 @@ class ComplianceEditorTest {
         removeGone = true
         assertEquals(ComplianceOutcome.Saved, r.editor.remove(session, "insurance", "e1"))
         assertTrue(r.sink.committedMerges.isEmpty())
+        assertTrue(r.store.deletes.isEmpty())
+    }
+
+    @Test
+    fun aRefusedRemovalSaysTheDocumentIsStillThereAndWhy() = runTest {
+        val r = rig().apply { sink.transactionErrors.addLast(Refusal("permission-denied")) }
+        assertEquals(ComplianceOutcome.Failed("The document could not be removed. The server refused it."), r.editor.remove(session, "insurance", "e1"))
         assertTrue(r.store.deletes.isEmpty())
     }
 

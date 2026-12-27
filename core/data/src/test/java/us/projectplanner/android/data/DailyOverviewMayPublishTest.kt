@@ -109,9 +109,11 @@ class DailyOverviewMayPublishTest {
     /** The bookings from the server, the managers' list still the phone's own empty one until [managers] changes. */
     private inner class Listener(private val labour: PlannedRows) : PlannedListener {
         val managers = MutableStateFlow(PlannedRows(emptyList(), fromCache = true, failedSources = 0))
+        val firms = MutableStateFlow(server())
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = when (queries.first().collection) {
             "bookings" -> flowOf(labour)
             "managerSiteBookings" -> managers
+            "subcontractorBookings" -> firms
             "projects" -> flowOf(server(StoredDocument("job-1", obj("jobNumber" to "P1"))))
             else -> flowOf(server())
         }
@@ -146,6 +148,20 @@ class DailyOverviewMayPublishTest {
         runCurrent()
         assertEquals(true, (shown.state as DailyOverviewState.Ready).unbookedKnown)
         assertEquals(obj("bookingsLoading" to false, "bookingCount" to 1, "managerLoading" to false, "managerBookingCount" to 0), engine.asked.last())
+    }
+
+    /** Row 1784. The firms' bookings failed, or have not come: the day shows at once, as before, and says that they are not in it. */
+    @Test fun firmsBookingsThatWereNotReadAreSaidAndNotWaitedFor() = runTest {
+        val listener = Listener(server(booking))
+        val shown = show(Engine(), listener)
+        fun said() = (shown.state as DailyOverviewState.Ready).subcontractorBookingsUnread
+        assertEquals("the server says there are none", null, said())
+        for ((failed, why) in listOf(0 to NotRead.WAITING, 1 to NotRead.FAILED)) {
+            listener.firms.value = PlannedRows(emptyList(), fromCache = true, failedSources = failed)
+            runCurrent()
+            assertEquals(why, said())
+            assertEquals("nobody's booking waits for them", true, (shown.state as DailyOverviewState.Ready).mayPublish)
+        }
     }
 
     /** No booking of either kind here yet: still loading. A day without any of those that came shows, as on the website. */

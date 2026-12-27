@@ -389,6 +389,7 @@ internal fun problemText(problem: ComplianceProblem): String = when (problem) {
     ComplianceProblem.RulesUnavailable -> stringResource(R.string.engine_failed)
     ComplianceProblem.ChooseFile -> stringResource(R.string.compliance_choose_file_first)
     is ComplianceProblem.SaveFailed -> problem.message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.compliance_not_saved)
+    ComplianceProblem.ZipFailed -> stringResource(R.string.compliance_zip_failed)
     is ComplianceProblem.ZipTooMany -> stringResource(R.string.compliance_zip_too_many, problem.max)
     is ComplianceProblem.ZipNotDownloaded -> stringResource(R.string.compliance_zip_not_downloaded, problem.title)
     is ComplianceProblem.ZipCannotOpen -> stringResource(R.string.compliance_zip_cannot_open, problem.title)

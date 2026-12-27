@@ -122,6 +122,7 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.OverviewTitle
 import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
@@ -259,8 +260,8 @@ fun VariationTrackerScreen(viewModel: VariationTrackerViewModel, session: Sessio
         ),
     )
     number?.let { sheet ->
-        val labels = (state as? SiteState.Ready)?.value?.tracker?.labels ?: return@let
-        VariationNumberSheet(sheet, labels, onType = controller::typeNumber, onCancel = controller::closeNumber, onSave = controller::saveNumber, onKeep = controller::keepNumber)
+        val shown = (state as? SiteState.Ready)?.value?.tracker ?: return@let
+        VariationNumberSheet(sheet, shown.labels, canSave = shown.base != null, onType = controller::typeNumber, onCancel = controller::closeNumber, onSave = controller::saveNumber, onKeep = controller::keepNumber)
     }
 }
 
@@ -316,6 +317,11 @@ internal fun VariationTrackerContent(
                 item { EmptyCard(stringResource(R.string.variations_not_allowed), "variationTracker.notAllowed") }
                 return@stateItems
             }
+            val unread = ready.trackerUnread
+            if (t == null && unread != null) {
+                item { NotReadCard(unread, "variationTracker", record = true) }
+                return@stateItems
+            }
             if (t == null) {
                 // The tracker was turned off while the page was open (iOS: the list's Tracker button goes away).
                 item { EmptyCard(stringResource(R.string.variation_tracker_off), "variationTracker.off") }
@@ -323,7 +329,8 @@ internal fun VariationTrackerContent(
             }
             // iOS `canDrag`, `busy` apart: the controls stay in their places, greyed, while a change saves.
             val canMove = t.base != null && !t.orderLocked && gate == ActionGate.Enabled
-            item { InfoCard(t, gate, busy, canMove, calls.onUnlock) }
+            // Its settings have not come yet: said in place of "Drag an open variation…", as nothing can be moved before they have.
+            item { if (unread != null) NotReadCard(unread, "variationTracker", record = true) else InfoCard(t, gate, busy, canMove, calls.onUnlock) }
             message?.let { m -> item { MessageBanner(m, t.labels.reopen, canReopen = canMove && !busy, calls.onReopen, calls.onDismiss) } }
             item { GroupTitle(stringResource(R.string.variation_tracker_group)) }
             item { TrackerRows(moving ?: t.rows, t, canMove, busy, list, calls) }
@@ -660,19 +667,24 @@ private fun TrackerStatus(row: VariationTrackerRow, colour: Color) =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VariationNumberSheet(
-    ui: NumberChangeUi, labels: VariationTrackerLabels, onType: (String) -> Unit, onCancel: () -> Unit, onSave: (Boolean) -> Unit, onKeep: () -> Unit,
+    ui: NumberChangeUi, labels: VariationTrackerLabels, canSave: Boolean, onType: (String) -> Unit, onCancel: () -> Unit, onSave: (Boolean) -> Unit, onKeep: () -> Unit,
 ) {
     val saving by rememberUpdatedState(ui.saving)
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || !saving })
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = sheet) {
-        VariationNumberBody(ui, labels, onType, onCancel, onSave)
+        VariationNumberBody(ui, labels, onType, onCancel, onSave, canSave)
     }
     ui.question?.let { VariationReuseDialog(it, labels, onUse = { onSave(true) }, onKeep = onKeep) }
 }
 
-/** The sheet's content, on its own so a screen test can draw it without the sheet's window. */
+/**
+ * The sheet's content, on its own so a screen test can draw it without the sheet's window. [canSave]: the tracker's settings are read;
+ * while they are read again (the page came back) Save waits, greyed.
+ */
 @Composable
-internal fun VariationNumberBody(ui: NumberChangeUi, labels: VariationTrackerLabels, onType: (String) -> Unit, onCancel: () -> Unit, onSave: (Boolean) -> Unit) {
+internal fun VariationNumberBody(
+    ui: NumberChangeUi, labels: VariationTrackerLabels, onType: (String) -> Unit, onCancel: () -> Unit, onSave: (Boolean) -> Unit, canSave: Boolean = true,
+) {
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -680,7 +692,7 @@ internal fun VariationNumberBody(ui: NumberChangeUi, labels: VariationTrackerLab
         // Cancel and Save on one line, the title under them, so large text wraps whole words only.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             TextButton(onClick = onCancel, enabled = !ui.saving, modifier = Modifier.testTag("variationNumberChange.cancel")) { Text(stringResource(R.string.variation_editor_cancel)) }
-            TextButton(onClick = { onSave(false) }, enabled = !ui.saving, modifier = Modifier.testTag("variationNumberChange.save")) {
+            TextButton(onClick = { onSave(false) }, enabled = canSave && !ui.saving, modifier = Modifier.testTag("variationNumberChange.save")) {
                 if (ui.saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else Text(stringResource(R.string.variation_editor_save), fontWeight = FontWeight.Bold)
             }

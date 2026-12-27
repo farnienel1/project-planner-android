@@ -48,11 +48,21 @@ object BookingConflictDecision {
 }
 
 /**
+ * An answer on a "Check these days" row with the bookings it was given for (`BookingConflictAnswer`, RULEBOOK §5, 1.200.1):
+ * [value] one of [BookingConflictDecision], [bookingIds] the row's [BookingSavePlanRow.clashBookingIds] as shown when the button
+ * was pressed. Whether it still holds is the plan's (`bookingConflictAnswerHolds`): one that does not is asked again.
+ */
+data class BookingConflictAnswer(val value: String, val bookingIds: List<String>) {
+    internal fun json() = JsonObject(mapOf("value" to JsonPrimitive(value), "bookingIds" to JsonArray(bookingIds.map(::JsonPrimitive))))
+}
+
+/**
  * One row of the plan that needs a decision (`BookingSavePlanRow`): the request overlaps a booking ([clashBookingIds],
  * an orange row) or falls on annual leave ([leave], a purple row).
  *
  * @property replaceOffered `bookingReplaceOffer` offers Replace; [replaceRefs] the bookings it would remove.
- * @property decision the decision the plan kept (one of [BookingConflictDecision]), or null.
+ * @property decision the answer that holds for the bookings there now (one of [BookingConflictDecision]), or null: what the row
+ *   shows as chosen, whatever was pressed before (1.200.1).
  * @property resolved false until the row has a decision the plan allows.
  */
 data class BookingSavePlanRow(
@@ -182,11 +192,12 @@ internal fun readBookingSavePlan(answer: JsonElement?): BookingSavePlan? {
  * request and `otMultiplierOverride` to each existing booking, and the answer's `everyClashingDayDropped`): what one
  * booking save writes. [input] is built by the caller
  * (core/data `BookingSaver`): each request one person on one organisation day, the people's existing bookings around
- * those days, the decision per row, the booker, the leave and roster, the organisation's IANA zone and working hours,
- * and a new upper-case group id. Null when the engine had no answer. iOS twin: not yet (iOS hand-off v1.123.0).
+ * those days, the booker, the leave and roster, the organisation's IANA zone and working hours, and a new upper-case group id.
+ * [decisions]: the booker's answer per `requestId`, always sent with the bookings it was given for (1.200.1, P964), so a booking
+ * that came in after it is asked about. Null when the engine had no answer. iOS twin: not yet (iOS hand-off v1.123.0).
  */
-suspend fun RulebookEngine.bookingSavePlan(input: JsonObject): BookingSavePlan? =
-    readBookingSavePlan(call("bookingSavePlan", args(input)).valueOrNull())
+suspend fun RulebookEngine.bookingSavePlan(input: JsonObject, decisions: Map<String, BookingConflictAnswer>): BookingSavePlan? =
+    readBookingSavePlan(call("bookingSavePlan", args(JsonObject(input + ("decisions" to JsonObject(decisions.mapValues { it.value.json() }))))).valueOrNull())
 
 /**
  * `isSameBookingRequest(a, b)` (1.20.2): true when [a] and [b] (`BookingRequestIdentityInput`: `personId`, `dayKey`,

@@ -81,8 +81,11 @@ sealed interface ComplianceProblem {
     /** Add or Replace without a file: iOS "Choose a file.". */
     data object ChooseFile : ComplianceProblem
 
-    /** The server refused or the save failed: the platform's [message], else iOS "This document could not be saved. Try again.". */
+    /** The save failed: why, after the page's own sentence ([us.projectplanner.android.data.NotSaved]), else iOS "This document could not be saved. Try again.". */
     data class SaveFailed(val message: String?) : ComplianceProblem
+
+    /** The zip could not be written on this phone (no space left): web "The zip could not be made.", with what helps. */
+    data object ZipFailed : ComplianceProblem
 
     /** More ticked than the zip takes: iOS / web "Choose up to N documents.". */
     data class ZipTooMany(val max: Int) : ComplianceProblem
@@ -207,7 +210,7 @@ class ComplianceController(
         is ComplianceProblem.SaveFailed ->
             problem.message?.takeIf { it.isNotBlank() }?.let { LateReason.Words(it, about) } ?: LateReason.Own(R.string.compliance_not_saved, about)
         ComplianceProblem.PhotoUnreadable -> LateReason.Own(R.string.upload_photo_unreadable, about)
-        is ComplianceProblem.ZipTooMany, is ComplianceProblem.ZipNotDownloaded, is ComplianceProblem.ZipCannotOpen, null -> null
+        ComplianceProblem.ZipFailed, is ComplianceProblem.ZipTooMany, is ComplianceProblem.ZipNotDownloaded, is ComplianceProblem.ZipCannotOpen, null -> null
     }
 
     private var saving: Job? = null
@@ -557,7 +560,7 @@ class ComplianceController(
                     is ComplianceZipOutcome.TooLarge -> it.copy(zipping = false, problem = ComplianceProblem.Words(outcome.message))
                     is ComplianceZipOutcome.NotDownloaded -> it.copy(zipping = false, problem = ComplianceProblem.ZipNotDownloaded(outcome.title))
                     is ComplianceZipOutcome.CannotOpen -> it.copy(zipping = false, problem = ComplianceProblem.ZipCannotOpen(outcome.title))
-                    is ComplianceZipOutcome.Failed -> it.copy(zipping = false, problem = ComplianceProblem.SaveFailed(outcome.message))
+                    ComplianceZipOutcome.Failed -> it.copy(zipping = false, problem = ComplianceProblem.ZipFailed)
                 }
             }
         }

@@ -31,8 +31,11 @@ sealed interface JobTypeSave {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : JobTypeSave
 
-    /** Refused, or it could not be sent; [message] is the rulebook's (a name that may not be added, no permission) or Firestore's. */
-    data class Failed(val message: String) : JobTypeSave
+    /**
+     * Refused, or it could not be sent; [message] is the rulebook's: a name that may not be added, no permission, or why the server refused it
+     * ([us.projectplanner.android.rulebook.serverErrorReason]). [said]: the same where no title says what was not done, so that comes first.
+     */
+    data class Failed(val message: String, val said: String = message) : JobTypeSave
 
     /** Not deleted: a standard job type, or one a job still has (`jobTypeDeleteRefusal`), in the rulebook's words. Nothing was written. */
     data class Stays(val title: String, val message: String) : JobTypeSave
@@ -84,7 +87,7 @@ class JobTypesEditor(
     override suspend fun add(session: Session, name: String, shown: List<String>): JobTypeSave {
         val refusal = engine.jobTypeNameRefusal(name, shown) ?: return JobTypeSave.RulesUnavailable
         refusal.value?.let { return JobTypeSave.Failed(it) }
-        return change(session, add = listOf(name))
+        return change(session, NotSaved.JOB_TYPE_ADD, add = listOf(name))
     }
 
     override suspend fun remove(session: Session, name: String, jobs: Live?): JobTypeSave {
@@ -96,10 +99,10 @@ class JobTypesEditor(
         val onJobs = engine.jobTypesRecoveredFromJobs(read.stored) ?: return JobTypeSave.RulesUnavailable
         val refusal = engine.jobTypeDeleteRefusal(name, onJobs) ?: return JobTypeSave.RulesUnavailable
         refusal.value?.let { return JobTypeSave.Stays(it.title, it.message) }
-        return change(session, remove = listOf(name))
+        return change(session, NotSaved.JOB_TYPE_DELETE, remove = listOf(name))
     }
 
-    private suspend fun change(session: Session, add: List<String> = emptyList(), remove: List<String> = emptyList()): JobTypeSave {
+    private suspend fun change(session: Session, sentence: String, add: List<String> = emptyList(), remove: List<String> = emptyList()): JobTypeSave {
         blocked()?.let { return it }
         val documentId = engine.textConstant(DOCUMENT_ID)?.takeIf { it.isNotBlank() } ?: return JobTypeSave.RulesUnavailable
         val path = "organizations/${session.organizationId}/settings/$documentId"
@@ -123,8 +126,8 @@ class JobTypesEditor(
             is TransactionResult.Committed -> if (result.value) JobTypeSave.Saved else JobTypeSave.NothingToSave
             TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> JobTypeSave.RulesUnavailable
             is TransactionResult.Failed ->
-                if (result.code != PERMISSION_DENIED) JobTypeSave.Failed(result.message)
-                else engine.textConstant(PERMISSION_MESSAGE)?.let(JobTypeSave::Failed) ?: JobTypeSave.RulesUnavailable
+                if (result.code != PERMISSION_DENIED) JobTypeSave.Failed(result.message, engine.failureWords(sentence, result))
+                else engine.textConstant(PERMISSION_MESSAGE)?.let { JobTypeSave.Failed(it) } ?: JobTypeSave.RulesUnavailable
         }
     }
 

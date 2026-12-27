@@ -736,8 +736,8 @@ class PayViewModel @Inject constructor(
                 is OwnEntryOutcome.Saved -> null
                 is OwnEntryOutcome.Offline -> outcome.message
                 OwnEntryOutcome.RulesUnavailable -> context.getString(R.string.engine_failed)
-                is OwnEntryOutcome.Refused -> outcome.message ?: context.getString(R.string.pay_claims_failed)
-                is OwnEntryOutcome.Failed -> outcome.message?.takeIf(String::isNotBlank) ?: context.getString(R.string.pay_claims_failed)
+                is OwnEntryOutcome.Refused -> outcome.message ?: context.getString(R.string.pay_claims_delete_failed)
+                is OwnEntryOutcome.Failed -> outcome.message?.takeIf(String::isNotBlank) ?: context.getString(R.string.pay_claims_delete_failed)
                 OwnEntryOutcome.Unconfirmed -> context.getString(R.string.pay_entry_unconfirmed)
                 OwnEntryOutcome.AlreadySaving -> null
             }

@@ -61,7 +61,7 @@ sealed interface UploadOutcome {
 
     data object RulesUnavailable : UploadOutcome
 
-    /** Storage refused or failed it; [message] is the platform's. Nothing is stored. */
+    /** Storage refused or failed it; [message] is why in the rulebook's words, null when it has none. Nothing is stored. */
     data class Failed(val message: String?) : UploadOutcome
 }
 
@@ -296,7 +296,7 @@ class StorageUploader(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            UploadOutcome.Failed(e.message)
+            UploadOutcome.Failed(engine.failureReason(e))
         }
     }
 

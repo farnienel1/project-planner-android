@@ -104,7 +104,7 @@ class OwnTimesheetRevisionsTest {
 
     @Test fun aRefusalOfTheServersIsSaidAndASignalThatWentIsOffline() = runTest {
         val refused = rig().apply { sink.transactionErrors.addLast(Refusal("permission-denied")) }
-        assertTrue(refused.revisions.start(session, base) is OwnRevisionOutcome.Failed)
+        assertEquals(OwnRevisionOutcome.Failed("The update could not be made. The server refused it."), refused.revisions.start(session, base))
         val cut = rig().apply { sink.transactionErrors.addLast(Refusal("unavailable")) }
         assertEquals(OwnRevisionOutcome.Offline("Connect to the internet to change this"), cut.revisions.start(session, base))
     }

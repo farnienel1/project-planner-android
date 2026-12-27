@@ -444,6 +444,7 @@ class HealthSafetyContentTest {
             ToolboxRemindOutcome.Offline("Connect to the internet to change this") to "Connect to the internet to change this",
             ToolboxRemindOutcome.RulesUnavailable to "Couldn't load the rules — try again",
             ToolboxRemindOutcome.Failed("") to "The reminder was not sent. Try again.",
+            ToolboxRemindOutcome.Failed("Check your connection and try again.") to "The reminder was not sent. Check your connection and try again.",
         )
         var shown by mutableStateOf<ToolboxRemindOutcome>(ToolboxRemindOutcome.NobodyPending)
         rule.setContent { RemindOutcomeAlert(shown, onClose = {}) }
@@ -455,8 +456,8 @@ class HealthSafetyContentTest {
     }
 
     @Test fun aRemovalThatWasNotSavedIsSaid() {
-        rule.setContent { RemoveOutcomeAlert(IssueRemoveOutcome.Failed("permission-denied"), onClose = {}) }
-        rule.onNodeWithText("Your change was not saved. permission-denied Try again.").assertExists()
+        rule.setContent { RemoveOutcomeAlert(IssueRemoveOutcome.Failed("Check your connection and try again."), onClose = {}) }
+        rule.onNodeWithText("Your change was not saved. Check your connection and try again.").assertExists()
     }
 
     /** The rulebook's own sentence is said alone: nothing before it, and no "Try again". */

@@ -61,7 +61,7 @@ class PayeClaimEditorTest {
         /** The 1-based put that lands in Storage but whose success answer is lost to a Cancel at the same moment. */
         var landsAsCancelled: Int? = null
         override suspend fun put(path: String, file: File, contentType: String) {
-            if (failPut == puts.size + 1) throw IllegalStateException("Storage refused")
+            if (failPut == puts.size + 1) throw storageRefused()
             if (landsAsCancelled == puts.size + 1) {
                 puts += path
                 throw kotlinx.coroutines.CancellationException("Cancel landed as the upload finished")
@@ -471,8 +471,10 @@ class PayeClaimEditorTest {
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_9.jpg"), r.store.deletes)
         // Someone else's item: nothing deleted.
         val other = rig()
-        assertTrue(other.editor.delete(session, "expense", obj("id" to "e2", "userId" to "u2")) is ClaimOutcome.Failed)
+        assertEquals("never \"could not be saved\"", ClaimOutcome.Failed("Could not delete it. Try again."), other.editor.delete(session, "expense", obj("id" to "e2", "userId" to "u2")))
         assertTrue(other.sink.committed.isEmpty())
+        val refused = rig().apply { sink.transactionErrors.addLast(Refusal("permission-denied")) }
+        assertEquals(ClaimOutcome.Failed("Could not delete it. The server refused it."), refused.editor.delete(session, "expense", obj("id" to "e1", "userId" to "u1")))
     }
 
     @Test
@@ -567,7 +569,7 @@ class PayeClaimEditorTest {
         val r = rig()
         r.store.failPut = 2
         val outcome = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo(), photo(), photo()), obj(), emptyList(), "GBP")
-        assertEquals(ClaimOutcome.Failed("Storage refused"), outcome)
+        assertEquals(ClaimOutcome.Failed("This could not be saved. The server refused it."), outcome)
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.puts)
         // The failed upload's path was recorded before it started, so it is tried too (that delete is harmless).
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg", "organizations/org1/payeClaims/u1/u1_2.jpg"), r.store.deletes)

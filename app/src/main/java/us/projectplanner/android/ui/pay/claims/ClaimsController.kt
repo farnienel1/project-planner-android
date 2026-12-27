@@ -143,7 +143,7 @@ enum class ClaimCard { DETAILS, DATES, APPROVER, AMOUNT, EVIDENCE }
 
 /** What a claim page tells the person after an action. The screen words each one. */
 sealed interface ClaimNotice {
-    /** The rulebook's (or the platform's) words, shown as they are. */
+    /** The rulebook's words, or the page's own sentence with the reason after it, shown as they are. */
     data class Text(val message: String) : ClaimNotice
 
     /** "Couldn't load the rules — try again" with Try again. */
@@ -274,9 +274,9 @@ class ClaimsController(
         return plan
     }
 
-    /** Approve: the plan made again from the latest claims, its writes in one batch, then its message ("Approved 1 of 2."). */
+    /** Approve: the plan made again from the latest claims, its writes in one batch, then its message ("Approved 1 of 2."). Not while some may be [PayeClaims.missing]. */
     fun approve(claims: PayeClaims) {
-        if (_ui.value.busy || _ui.value.plan == null) return
+        if (_ui.value.busy || _ui.value.plan == null || claims.missing != null) return
         val decisions = _ui.value.decisions
         _ui.update { it.copy(busy = true, notice = null) }
         scope.launch {
@@ -346,9 +346,9 @@ class ClaimsController(
         }
     }
 
-    /** Generate report: save the frozen copy, then draw the saved copy and hand it to the share sheet. */
+    /** Generate report: save the frozen copy, then draw the saved copy and hand it to the share sheet. Not while some may be [PayeClaims.missing]: the saved copy would be short. */
     fun generate(claims: PayeClaims, kind: String, start: String, end: String, words: ClaimWords) {
-        if (_ui.value.busy) return
+        if (_ui.value.busy || claims.missing != null) return
         val currency = claims.currency ?: return
         _ui.update { it.copy(busy = true, notice = null) }
         val visit = visits

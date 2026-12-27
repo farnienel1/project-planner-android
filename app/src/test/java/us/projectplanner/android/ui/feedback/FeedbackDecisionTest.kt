@@ -8,6 +8,7 @@ import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.SubcontractorSaveReport
 import us.projectplanner.android.data.HsUploadOutcome
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.data.AskedBooking
 import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.data.CatalogueSave
@@ -373,5 +374,7 @@ class FeedbackDecisionTest {
         assertEquals(FeedbackEvent.ACTION_REFUSED, FeedbackDecision.bookingSave(firm))
         assertNull("a sub contractor's booking too", FeedbackDecision.bookingSave(firm.copy(accountChanged = true)))
         assertNull("not known yet: neither saved nor refused", FeedbackDecision.bookingSave(firm.copy(notKnown = "NOT KNOWN")))
+        val another = firm.copy(notKnown = "NOT KNOWN", notSaved = listOf(AskedBooking("Acme Roofing", "2026-12-15")))
+        assertEquals("another day was refused, and the page says so", FeedbackEvent.ACTION_REFUSED, FeedbackDecision.bookingSave(another))
     }
 }

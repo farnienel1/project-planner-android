@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.offline.SyncSummaryBooking
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
+import us.projectplanner.android.rulebook.BookingConflictAnswer
 import us.projectplanner.android.rulebook.PersonDayHours
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.ScheduleQuickAddTarget
@@ -59,7 +60,7 @@ interface ScheduleQuickAddSource {
         dayKey: String,
         hours: ScheduleHoursChoice,
         notes: String?,
-        decisions: Map<String, String>,
+        decisions: Map<String, BookingConflictAnswer>,
         saver: BookingSaving,
     ): BookingSaveInput?
 }
@@ -145,7 +146,7 @@ class ScheduleQuickAddData(
         dayKey: String,
         hours: ScheduleHoursChoice,
         notes: String?,
-        decisions: Map<String, String>,
+        decisions: Map<String, BookingConflictAnswer>,
         saver: BookingSaving,
     ): BookingSaveInput? {
         // Never a plan on bookings that do not reach the day yet (the sheet waits for [covered] first).

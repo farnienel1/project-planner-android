@@ -24,6 +24,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.CompanyClaims
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlannedRows
@@ -108,6 +109,8 @@ class LocalReminderPlannerTest {
     private val jobs = MutableStateFlow<Live?>(live("""{"id":"j-1","collection":"projects","siteName":"Lancelot Place"}""", """{"id":"j-other","collection":"smallWorks"}"""))
     private val viewer = MutableStateFlow<ViewerState>(ViewerState.Ready(ReadViewer(obj("""{"ids":["u-pat","old-pat"]}"""), emptyList(), null, enforcedReads = false, operativeOwnLeave = false)))
 
+    private val claims = MutableStateFlow<CompanyClaims>(CompanyClaims.Read(mapOf("pat@here.test" to "u-pat")))
+
     private fun live(vararg items: String, server: Boolean = true) = Live.Rows(items.map(::obj), fromCache = !server, failedSources = 0)
 
     private val session = Session("u-pat", null, "org1", "Acme", "Europe/London", "manager", JsonObject(emptyMap()), JsonObject(emptyMap()))
@@ -117,7 +120,7 @@ class LocalReminderPlannerTest {
 
     private fun TestScope.plan(engine: CannedEngine = CannedEngine(answers), scope: CoroutineScope = backgroundScope): Map<ReminderKind, List<LocalReminder>> {
         val plans = mutableMapOf<ReminderKind, List<LocalReminder>>()
-        val sources = ReminderSources(user, organization, users, operatives, jobs, viewer)
+        val sources = ReminderSources(user, organization, users, operatives, jobs, viewer, claims)
         val planner = LocalReminderPlanner(engine, listener, session, sources, { it.text("siteName").orEmpty() }, { now })
         scope.launch {
             planner.plans.collect {
@@ -190,6 +193,31 @@ class LocalReminderPlannerTest {
         assertEquals("R-OP", input.getValue("operatives").jsonArray.single().jsonObject.text("id"))
         assertEquals("Europe/London", input.text("timeZone"))
         assertEquals(JsonPrimitive(now), input["nowMs"])
+    }
+
+    /** 1.200.0 (§13): an entry on the address this company gave somebody is reminded of too. */
+    @Test fun theCompanysEmailClaimsGoWithTheQuestionOnceTheyAreRead() = runTest {
+        fun sent() = asked.last { it.first == "qualificationExpiryReminders" }.second[0].jsonObject["emailClaims"]
+        claims.value = CompanyClaims.Loading
+        val plans = plan()
+        assertNull("nothing is said while they are on their way: the ones already set stay", plans[ReminderKind.QUALIFICATION])
+        assertFalse(asked.any { it.first == "qualificationExpiryReminders" })
+        claims.value = CompanyClaims.Read(mapOf("pat@here.test" to "u-pat"))
+        settle()
+        assertEquals(1, plans.getValue(ReminderKind.QUALIFICATION).size)
+        assertEquals(obj("""{"pat@here.test":"u-pat"}"""), sent())
+        claims.value = CompanyClaims.RulesUnavailable
+        assertNull("the ones already set stay", plan()[ReminderKind.QUALIFICATION])
+    }
+
+    /** Claims that do not come hold no reminder back for ever. */
+    @Test fun withoutTheEmailClaimsTheRemindersAreSetAfterAWhile() = runTest {
+        claims.value = CompanyClaims.Loading
+        val plans = plan()
+        advanceTimeBy(LocalReminderPlanner.CLAIMS_WAIT_MS)
+        runCurrent()
+        assertEquals(1, plans.getValue(ReminderKind.QUALIFICATION).size)
+        assertNull(asked.last { it.first == "qualificationExpiryReminders" }.second[0].jsonObject["emailClaims"])
     }
 
     @Test fun deadlinesAreThePersonsOwnOnTheJobsThatNameThem() = runTest {

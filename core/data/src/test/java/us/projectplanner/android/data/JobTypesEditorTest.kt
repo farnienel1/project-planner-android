@@ -185,6 +185,15 @@ class JobTypesEditorTest {
         assertEquals(JobTypeSave.Failed(NO_PERMISSION), editor(sink).add(session, "Roofing", listOf("CAT A")))
     }
 
+    /** Under a title the reason alone; in the form, which has none, what was not done comes first. */
+    @Test fun aSaveThatDidNotGoSaysWhatWasNotDoneAndWhy() = runTest {
+        val sink = stored("CAT A").apply { transactionErrors += Refusal("unavailable") }
+        val reason = "Check your connection and try again."
+        assertEquals(JobTypeSave.Failed(reason, "Could not add job type. $reason"), editor(sink).add(session, "Roofing", listOf("CAT A")))
+        sink.transactionErrors += Refusal("aborted")
+        assertEquals(JobTypeSave.Failed("Please try again.", "Could not delete job type. Try again."), editor(sink).remove(session, "CAT A", noJobs))
+    }
+
     @Test fun withoutAnAnswerNothingIsWritten() = runTest {
         for (silent in listOf("jobTypeNameRefusal", "offlineAvailability", "JOB_TYPES_DOCUMENT_ID", "parseJobTypesDocument", "jobTypesChangeWriteFields", "syncWriteAllowed", "writeMetadataFields")) {
             val sink = stored("CAT A")

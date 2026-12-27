@@ -169,7 +169,7 @@ class OwnLeaveChanger(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            WriteResult.Failed(e.message ?: e.javaClass.simpleName)
+            engine.writeThrew(e)
         }
         return outcome(result)
     }
@@ -240,17 +240,17 @@ class OwnLeaveChanger(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            WriteResult.Failed(e.message ?: e.javaClass.simpleName)
+            engine.writeThrew(e)
         }
     }
 
-    private fun outcome(result: WriteResult): LeaveChangeResult = when (result) {
+    private suspend fun outcome(result: WriteResult): LeaveChangeResult = when (result) {
         WriteResult.Saved -> LeaveChangeResult.Saved(pendingSync = false)
         WriteResult.PendingSync -> LeaveChangeResult.Saved(pendingSync = true)
         WriteResult.NothingToWrite -> LeaveChangeResult.NothingToChange
         is WriteResult.Refused -> LeaveChangeResult.Refused(result.message)
         WriteResult.RulesUnavailable, WriteResult.NotAllowed -> LeaveChangeResult.RulesUnavailable
-        is WriteResult.Failed -> LeaveChangeResult.Failed(result.message)
+        is WriteResult.Failed -> LeaveChangeResult.Failed(engine.failureWords(NotSaved.LEAVE_CHANGE, result))
     }
 
     /**

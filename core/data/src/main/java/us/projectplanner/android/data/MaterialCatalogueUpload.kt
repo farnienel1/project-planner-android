@@ -89,8 +89,8 @@ sealed interface CatalogueUploadOutcome {
 
     /**
      * A batch was refused, could not be sent or was not confirmed: [written] of [total] writes and deletes are confirmed
-     * by the server (the batches before it, each all or nothing), the rest were not made. [message] is Firestore's or
-     * the rulebook's reason when there is one; the screen words [reason] otherwise.
+     * by the server (the batches before it, each all or nothing), the rest were not made. [message] is
+     * why in the rulebook's words when there are any; the screen words [reason] otherwise.
      */
     data class Stopped(
         val written: Int,
@@ -299,8 +299,8 @@ class CatalogueUploadRunner(private val upload: CatalogueUploading, private val 
                 CatalogueUploadOutcome.Stopped(
                     if (last.phase == CatalogueUploadPhase.Preparing) 0 else last.completed,
                     if (last.phase == CatalogueUploadPhase.Preparing) 0 else last.total,
-                    // No words of its own: the screen says "Please try again." (a string resource).
-                    e.localizedMessage?.ifBlank { null },
+                    // The error's own words are for developers: the screen says "Please try again." (a string resource).
+                    message = null,
                 )
             }
             _run.value = Run.Finished(org, session.uid, mode, outcome)

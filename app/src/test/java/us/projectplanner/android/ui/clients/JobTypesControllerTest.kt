@@ -108,6 +108,16 @@ class JobTypesControllerTest {
         assertEquals(JobTypeProblem.RulesUnavailable, c.ui.value.addProblem)
     }
 
+    /** A title says what was not done; the form and the app's own message have none, so there it comes first. */
+    @Test fun whatWasNotDoneIsSaidWhereNoTitleSaysIt() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(FakeEditing().apply { answers += JobTypeSave.Failed("The server refused it.", "Could not add job type. The server refused it.") })
+        c.openAdd()
+        c.type("Roofing")
+        c.add()
+        assertEquals(JobTypeProblem.Message("The server refused it.", "Could not add job type. The server refused it."), c.ui.value.addProblem)
+        assertEquals(LateReason.Words("Could not add job type. The server refused it.", null), c.failed.first())
+    }
+
     /** iOS's Done is never greyed out: a slow save does not hold the person in the form, and a late refusal still says so. */
     @Test fun doneDuringASaveClosesTheFormAndALateFailureStillSaysSo() = runTest(UnconfinedTestDispatcher()) {
         val slow = CompletableDeferred<JobTypeSave>()

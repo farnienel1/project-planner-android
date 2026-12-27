@@ -314,7 +314,7 @@ class VariationTrackerTest {
         sink.docs[path] = json("""{"orderLocked":true}""")
         sink.transactionErrors.addLast(Refusal("permission-denied"))
         val result = actions().unlockOrder("j1")
-        assertTrue(result is TrackerUnlockResult.Failed)
+        assertEquals(TrackerUnlockResult.Failed("The order was not unlocked. The server refused it."), result)
         assertTrue(sink.committedUpdates.isEmpty())
     }
 

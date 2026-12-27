@@ -69,7 +69,7 @@ sealed interface LeaveDecisionAlert {
      */
     data object Removed : LeaveDecisionAlert
 
-    /** Offline, somebody else decided or changed it first, or the server refused it: [message] the rulebook's or Firestore's words. */
+    /** Offline, somebody else decided or changed it first, or the server refused it: [message] the rulebook's words. */
     data class Failed(val message: String) : LeaveDecisionAlert
 
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */

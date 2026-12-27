@@ -151,9 +151,9 @@ class JobVisibilityContentTest {
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
     }
 
-    @Test fun aFailedSaveShowsFirestoresMessage() {
-        rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}, error = VisibilityError.Failed("permission-denied")) }
-        rule.onNodeWithText("Couldn't save this change: permission-denied. Please try again.").assertIsDisplayed()
+    @Test fun aFailedSaveSaysWhyAfterItsOwnSentence() {
+        rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}, error = VisibilityError.Failed("The server refused it.")) }
+        rule.onNodeWithText("Couldn't save this change. The server refused it.").assertIsDisplayed()
     }
 
     /** Launch checklist 6.7: the largest text, dark mode and a small phone. */

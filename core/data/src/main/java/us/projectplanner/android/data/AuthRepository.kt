@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import us.projectplanner.android.rulebook.RulebookEngine
 
 /** Who is signed in, as far as the screens need to know. */
 data class SignedInUser(val uid: String, val email: String?, val emailVerified: Boolean)
@@ -42,7 +43,7 @@ sealed interface PasswordChangeResult {
      */
     data class SessionExpired(val message: String) : PasswordChangeResult
 
-    /** Firebase refused it (for example a wrong current password); [message] is Firebase's sentence. */
+    /** Firebase refused it (for example a wrong current password); [message] is the app's sentence with the rulebook's reason. */
     data class Failed(val message: String) : PasswordChangeResult
 }
 
@@ -52,11 +53,15 @@ sealed interface PasswordChangeResult {
  */
 class AuthRepository(
     private val auth: FirebaseAuth,
+    /** The reason after a sentence that something failed (`serverErrorReason`, `failureMessage`). */
+    private val engine: RulebookEngine,
     /**
      * Runs before every sign-out with the uid still signed in: removes this phone's push token from that account
      * (`PushTokenRegistrar.removeBeforeSignOut`, bounded by `WRITE_TIMINGS.signOutCleanupSeconds`; it never throws).
      */
     private val signOutCleanup: suspend (uid: String) -> Unit = {},
+    /** Told of each refusal: the error's class and code, never its words or an address. */
+    private val log: (String) -> Unit = {},
 ) : SignInEmailAccount {
     /** The uid signed in right now, or null. For checks made outside any page (known issue #128's late clean-up). */
     val currentUid: String? get() = auth.currentUser?.uid
@@ -93,8 +98,8 @@ class AuthRepository(
      * Change password (parity A21), as iOS `FirebaseBackend.changePassword`: reauthenticate with the email and the
      * current password, then Firebase Auth `updatePassword`. Online only (`account.password`): the page asks first.
      * The new password's length is the rulebook's (`passwordPolicyError`), checked by the page before this is called;
-     * anything else is whatever Firebase Auth enforces, and its sentence is shown. An expired session is said, and the page
-     * signs out.
+     * anything else is whatever Firebase Auth enforces, said as [presentedMessage] says it. An expired session is said, and the
+     * page signs out.
      */
     suspend fun changePassword(currentPassword: String, newPassword: String): PasswordChangeResult {
         val user = auth.currentUser ?: return PasswordChangeResult.Failed(NOT_SIGNED_IN)
@@ -108,10 +113,11 @@ class AuthRepository(
         } catch (_: FirebaseNetworkException) {
             PasswordChangeResult.Offline
         } catch (e: Exception) {
+            log(refusedLine("change password", e))
             if (isSessionExpired(e)) {
                 PasswordChangeResult.SessionExpired(SESSION_EXPIRED)
             } else {
-                PasswordChangeResult.Failed(e.localizedMessage?.trim()?.ifEmpty { null } ?: CHANGE_PASSWORD_FAILED)
+                PasswordChangeResult.Failed(presentedMessage(engine, e, CHANGE_PASSWORD_FAILED))
             }
         }
     }
@@ -130,7 +136,8 @@ class AuthRepository(
         } catch (_: FirebaseNetworkException) {
             AuthResult.Offline
         } catch (e: Exception) {
-            AuthResult.Failed(newEmailMessage(e))
+            log(refusedLine("new sign-in email", e))
+            AuthResult.Failed(newEmailMessage(engine, e))
         }
     }
 
@@ -161,7 +168,8 @@ class AuthRepository(
     } catch (_: FirebaseNetworkException) {
         AuthResult.Offline
     } catch (e: Exception) {
-        AuthResult.Failed(presentedMessage(e, fallback))
+        log(refusedLine(if (fallback == RESET_FAILED) "reset link" else "sign-in", e))
+        AuthResult.Failed(presentedMessage(engine, e, fallback))
     }
 
     companion object {
@@ -183,47 +191,52 @@ class AuthRepository(
         /** iOS `changePassword` with no signed-in user ("No user signed in"). */
         const val NOT_SIGNED_IN = "No user signed in"
 
-        /** Only when Firebase gives no sentence of its own (iOS shows Firebase's `localizedDescription`). */
-        const val CHANGE_PASSWORD_FAILED = "Couldn't change your password. Try again."
+        /** The reason, when there is one, comes after it ([presentedMessage]). No "Try again": too weak a password fails each time. */
+        const val CHANGE_PASSWORD_FAILED = "Couldn't change your password."
 
-        /** Only when Firebase gives no sentence of its own (iOS shows Firebase's `localizedDescription`). */
-        const val NEW_EMAIL_FAILED = "Couldn't change your sign-in email. Try again."
+        /** As [CHANGE_PASSWORD_FAILED]: an address in use, or that is no address, fails each time. */
+        const val NEW_EMAIL_FAILED = "Couldn't change your sign-in email."
 
         /** The website's words (`CHANGE_EMAIL_RECENT_LOGIN_MESSAGE`): Firebase takes a new address only soon after a sign-in, and the person is still signed in. */
         const val NEW_EMAIL_SIGN_IN_AGAIN = "For your security, sign out and sign in again, then change your email."
 
         /**
          * Why Firebase did not send the link to a new address: the sign-in is too old ([SESSION_EXPIRED], as Change password
-         * says it), else Firebase's own sentence (the address is another account's, or is none).
+         * says it), else as [presentedMessage]. The rulebook has no reason for an address that is another account's, or is none (proposal P966).
          */
-        fun newEmailMessage(error: Exception): String = when {
+        suspend fun newEmailMessage(engine: RulebookEngine, error: Exception): String = when {
             error is FirebaseAuthRecentLoginRequiredException || (error as? FirebaseAuthException)?.errorCode == "ERROR_REQUIRES_RECENT_LOGIN" -> NEW_EMAIL_SIGN_IN_AGAIN
             isSessionExpired(error) -> SESSION_EXPIRED
-            else -> presentedMessage(error, NEW_EMAIL_FAILED)
+            else -> presentedMessage(engine, error, NEW_EMAIL_FAILED)
         }
 
         /** iOS `SignInAuthError.accountDoesNotExist`. */
         const val ACCOUNT_DOES_NOT_EXIST = "This account does not exist."
 
-        /** iOS `AuthenticationView` when Firebase gave no message. */
+        /** The website's words too (`formatLoginError`); without a reason of the rulebook's. */
         const val SIGN_IN_FAILED = "Sign in failed. Please check your email/password and try again."
 
-        /** Only when Firebase gives no sentence of its own (iOS shows Firebase's `localizedDescription`). */
-        const val RESET_FAILED = "Couldn't send the reset link. Try again."
+        /** [SIGN_IN_FAILED] where a reason follows, which says what to do itself ("Too many tries. Wait a few minutes, then try again."). */
+        private const val SIGN_IN_FAILED_BECAUSE = "Sign in failed."
+
+        /** As [NEW_EMAIL_FAILED]. */
+        const val RESET_FAILED = "Couldn't send the reset link."
 
         /**
          * iOS `SignInAuthError.presentedMessage`: a missing account, and the "invalid credential" answer Firebase gives
          * for a missing account or a wrong password when email-enumeration protection is on, both read "This account
-         * does not exist."; anything else keeps Firebase's own sentence.
+         * does not exist."; anything else is [fallback], the page's own sentence, with the rulebook's reason after it (RULEBOOK
+         * §36, `failureMessage`). Never Firebase's own sentence, which iOS still shows.
          */
-        fun presentedMessage(error: Exception, fallback: String): String {
+        suspend fun presentedMessage(engine: RulebookEngine, error: Exception, fallback: String): String {
             val code = (error as? FirebaseAuthException)?.errorCode
             // Sign-in only: iOS `SignInAuthError` isn't used for password reset.
             if (fallback == SIGN_IN_FAILED && (error is FirebaseAuthInvalidUserException && code == "ERROR_USER_NOT_FOUND" ||
                     code == "ERROR_INVALID_CREDENTIAL")) {
                 return ACCOUNT_DOES_NOT_EXIST
             }
-            return error.localizedMessage?.trim()?.ifEmpty { null } ?: fallback
+            val reason = engine.failureReason(error) ?: return fallback
+            return engine.failureSentence(if (fallback == SIGN_IN_FAILED) SIGN_IN_FAILED_BECAUSE else fallback, reason)
         }
     }
 }

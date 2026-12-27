@@ -305,7 +305,7 @@ private fun SignerRow(signer: HsSignerView, tag: String, onTakeOff: (() -> Unit)
 }
 
 /**
- * iOS's alert for a removal that was not saved (`vm.errorMessage`: "Your change was not saved. {reason} Try again."), or
+ * iOS's alert for a removal that was not saved (`vm.errorMessage`), with the reason in the place of "Try again.", or
  * "Couldn't load the rules — try again". Nothing removed (another phone took it off first, and this page does not show it
  * yet) says "Your change was not saved. Try again." rather than nothing. A refusal in the rulebook's
  * words is said alone. Saved shows nothing.

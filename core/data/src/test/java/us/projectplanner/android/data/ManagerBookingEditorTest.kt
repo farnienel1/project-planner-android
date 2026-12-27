@@ -262,6 +262,10 @@ class ManagerBookingEditorTest {
         refused.sink.transactionErrors += Refusal("permission-denied")
         assertEquals(ManagerSaveOutcome.Refused("You can't change this booking from the timesheet."), refused.remover.remove(session, request, removal))
         refused.nothingHappened()
+        val failed = rig()
+        failed.sink.transactionErrors += Refusal("aborted")
+        assertEquals(ManagerSaveOutcome.Failed("Could not change the booking. Try again."), failed.remover.remove(session, request, removal))
+        failed.nothingHappened()
     }
 
     /** The sheet cannot hold the change (web and iOS write the booking alone): the reviewer is told it goes back to the person. */
