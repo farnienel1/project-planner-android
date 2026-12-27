@@ -91,6 +91,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.FormManager
 import us.projectplanner.android.data.JobFormInput
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.MapPoint
 import us.projectplanner.android.ui.clients.clientEditorHost
@@ -640,6 +641,7 @@ private fun ClassificationCard(ui: JobFormUi.Ready, actions: JobFormActions) {
             placeholder = stringResource(if (ui.creating) R.string.job_form_choose_client else R.string.job_form_select_client),
             required = ui.creating,
             options = ui.clients.map { it.id to it.name },
+            unread = ui.clientsUnread,
             tag = "jobForm.client",
             more = stringResource(R.string.job_form_create_client),
             onMore = actions.onCreateClient,
@@ -651,6 +653,7 @@ private fun ClassificationCard(ui: JobFormUi.Ready, actions: JobFormActions) {
             value = ui.input.jobType.takeIf { it.isNotEmpty() },
             placeholder = stringResource(if (ui.creating) R.string.job_form_select_job_type else R.string.job_form_select_type),
             options = ui.jobTypes.map { it to it },
+            unread = ui.jobTypesUnread,
             tag = "jobForm.jobType",
             more = stringResource(R.string.job_form_manage_job_types),
             onMore = actions.onManageJobTypes,
@@ -658,7 +661,7 @@ private fun ClassificationCard(ui: JobFormUi.Ready, actions: JobFormActions) {
     }
 }
 
-/** iOS `clientMenuRow` / `jobTypeMenuRow`: the row opens a menu of [options] (`id` to label), then [more]. */
+/** iOS `clientMenuRow` / `jobTypeMenuRow`: the row opens a menu of [options] (`id` to label), then [more]; [unread]: the list was not read, said first. */
 @Composable
 private fun MenuRow(
     icon: ImageVector,
@@ -669,6 +672,7 @@ private fun MenuRow(
     placeholder: String,
     required: Boolean = false,
     options: List<Pair<String, String>>,
+    unread: NotRead?,
     tag: String,
     more: String,
     onMore: () -> Unit,
@@ -694,6 +698,10 @@ private fun MenuRow(
             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(20.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.testTag("$tag.menu")) {
+            if (unread != null) Text(
+                stringResource(if (unread == NotRead.FAILED) R.string.list_not_read_failed else R.string.list_not_read),
+                fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp).testTag("$tag.notRead"),
+            )
             options.forEach { (id, text) ->
                 DropdownMenuItem(
                     text = { Text(text) },

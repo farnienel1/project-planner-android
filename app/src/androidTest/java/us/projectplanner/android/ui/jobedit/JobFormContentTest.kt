@@ -220,6 +220,17 @@ class JobFormContentTest {
         rule.onNodeWithTag("jobForm.pickSheet.noCandidates").assertDoesNotExist()
     }
 
+    /** Known issue #1410: the menus were only shorter for clients and job types this phone never read. */
+    @Test fun aMenuWhoseListWasNotReadSaysSo() {
+        show(ready(creating = true).copy(clients = emptyList(), clientsUnread = NotRead.WAITING, jobTypesUnread = NotRead.FAILED))
+        rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.jobType"))
+        rule.onNodeWithTag("jobForm.client").performClick()
+        rule.onNodeWithTag("jobForm.client.notRead").assertTextEquals("Not loaded yet")
+        rule.onNodeWithTag("jobForm.client.more").performClick()
+        rule.onNodeWithTag("jobForm.jobType").performClick()
+        rule.onNodeWithTag("jobForm.jobType.notRead").assertTextEquals("Could not load this list")
+    }
+
     @Test fun thePickSheetHandsBackTheTicks() {
         show(ready(creating = false))
         rule.onNodeWithTag("jobForm.page").performScrollToNode(hasTestTag("jobForm.managers.add"))
