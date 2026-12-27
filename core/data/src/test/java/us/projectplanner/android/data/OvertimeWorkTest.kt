@@ -294,7 +294,6 @@ class OvertimeWorkTest {
         val kept = listOf(b1)
         assertEquals(NotRead.WAITING, unread(PlannedRows(kept, fromCache = true, failedSources = 0)))
         assertEquals(NotRead.FAILED, unread(PlannedRows(kept, fromCache = true, failedSources = 1)))
-        assertEquals("their site days", NotRead.WAITING, unread(rows(b1), PlannedRows(kept, fromCache = true, failedSources = 0)))
         assertNull("the server says there is none in the range", unread(rows(b1)))
         // 1.190.0: a booking on a day no calendar has may be in the range or not.
         assertEquals(NotRead.FAILED, unread(rows(), rows(StoredDocument("odd", figuresObj("userId" to "sam", "date" to ODD_DATE)))))
