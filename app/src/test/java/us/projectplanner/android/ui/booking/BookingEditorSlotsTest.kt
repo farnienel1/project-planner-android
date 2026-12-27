@@ -80,7 +80,7 @@ class BookingEditorSlotsTest {
                 "weekendBookingNotes" -> byKey("notes", day(args, 1))
                 "bookingWheelTimes" -> byKey("wheel", "${text(args[0])}|${text(args[1])}")
                 "bookingOnSiteHours" -> byKey("onSite", "${text(args[0])}|${text(args[1])}")
-                "payrollHoursResult" -> base["result"]!!
+                "payrollHoursResult" -> base["result"]!!.also { counted += times(args[0].jsonObject["booking"]!!.jsonObject.let { b -> JsonObject(b + ("isBreakRemoved" to b["timeSlot"]!!)) }) }
                 "payrollMultipliedHours" -> base["multiplied"]!!
                 "bookingHoursCountText" -> base["count"]!!
                 "saveHoursLabel" -> base["save"]!!
@@ -108,6 +108,9 @@ class BookingEditorSlotsTest {
         "bookingOnSiteHours" -> mapOf("""["07:20","16:00"]""" to """{"hours":8.67,"text":"8.67h on site"}""", """["07:20","17:00"]""" to """{"hours":9.67,"text":"9.67h on site"}""")[args.toString()]?.let(Json::parseToJsonElement)
         else -> null
     }
+
+    /** The hours every figure was asked for: start, end and slot word. */
+    private val counted = mutableListOf<String>()
 
     private val requests = mutableListOf<BookingEditRequest?>()
 
@@ -389,6 +392,16 @@ class BookingEditorSlotsTest {
         assertEquals("9.67h on site", c.ui.value.glance?.onSiteHours)
     }
 
+    /** A Morning is paid 4h by its slot; 07:30 to 12:00 as custom hours is 4.5h (the page showed that before). */
+    @Test fun aHalfDaysFiguresAreItsSlots() = runTest {
+        val c = editor("am")
+        assertEquals(setOf("null-null-AM"), counted.toSet())
+        counted.clear()
+        c.setEnd(13 * 60)
+        advanceUntilIdle()
+        assertEquals("$counted", setOf("CUSTOM_HOURS"), counted.map { it.substringAfterLast('-') }.toSet())
+    }
+
     // MARK: - Midnight as a finish (1.166.0, owner 24 Dec)
 
     /** A stored finish of 24:00 opens the finish wheel on 24:00, not 23:45, and stays 24:00 when only the start moves. */
@@ -572,6 +585,9 @@ class BookingEditorSlotsTest {
         assertEquals(EditorMessage.RulesUnavailable, c.ui.value.error)
         assertEquals(emptyList<BookingEditRequest?>(), requests)
         assertNull(c.ui.value.breakWarning)
+        assertTrue("a Full day's figures are for what it would save", c.ui.value.rulesUnavailable)
+        c.selectSlot("CUSTOM")
+        advanceUntilIdle()
         assertNotNull(c.ui.value.timeline)
     }
 

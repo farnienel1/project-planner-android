@@ -318,9 +318,11 @@ class ManagerBookingEditorTest {
         val r = rig()
         val hours = r.opens(standard)
         val typed = HoursTyped("07:00", "18:00", breakRemoved = false, rate = null)
-        assertEquals("£200.0", r.remover.preview(session, hours, typed)!!.value)
+        val revised = r.remover.preview(session, hours, typed)!!.value!!
+        assertEquals("£200.0", revised.amount)
         val alone = input("timesheetPayrollLines")["bookings"]!!.jsonArray.single().jsonObject
         assertEquals("the hours as they would be saved", JsonPrimitive("18:00"), alone["workEndTime"])
+        assertEquals("the sheet's figures are for the same hours", listOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved").associateWith { alone[it] ?: JsonNull }, revised.hours)
         assertEquals("the lines' own amounts, before any decision", JsonPrimitive("raw"), input("timesheetTotals")["extrasMode"])
         r.nothingHappened()
         val refused = rig(answers("timesheetReviewBookingEditWrites" to json("""{"ok":false,"error":"Choose times that differ."}""")))

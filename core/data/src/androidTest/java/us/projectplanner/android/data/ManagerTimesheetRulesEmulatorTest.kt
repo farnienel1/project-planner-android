@@ -543,7 +543,7 @@ class ManagerTimesheetRulesEmulatorTest {
         assertEquals(ManagerSaveOutcome.Refused(engine.textConstant("TIMESHEET_REVIEW_BOOKING_REFUSED_MESSAGE")!!), changeHours(mo, page.request, standard, shorter))
         val open = editing(pat) { (it.hours(session(pat), page.request, standard) as BookingHoursAsked.Open).hours to it }
         assertEquals(listOf("07:30", "19:00", false, false), open.first.run { listOf(start, end, breakRemoved, overtimeLine) })
-        assertEquals("the hours as they are are what the page pays", page.totals!!.labour, open.second.preview(session(pat), open.first, HoursTyped("07:30", "19:00", breakRemoved = false, rate = null))!!.value)
+        assertEquals("the hours as they are are what the page pays", page.totals!!.labour, open.second.preview(session(pat), open.first, HoursTyped("07:30", "19:00", breakRemoved = false, rate = null))!!.value!!.amount)
         assertEquals("the same hours are not saved again", ManagerSaveOutcome.Saved, changeHours(pat, page.request, standard, HoursTyped("07:30", "19:00", breakRemoved = false, rate = null)))
         assertNull(fields(sam, id)["reviewerBookingEdits"])
 
