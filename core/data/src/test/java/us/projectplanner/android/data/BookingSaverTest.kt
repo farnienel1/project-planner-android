@@ -923,7 +923,7 @@ class BookingSaverTest {
         val (saver, _) = saver(engine())
         val report = saver.save(session, input("TWO_PEOPLE"))
         val outcome = report.outcome
-        assertOutcome(NOT_SAVED, outcome, "refused: permission-denied")
+        assertOutcome(NOT_SAVED, outcome, "The server refused it.")
         assertFalse(outcome.clearsSelection)
         assertFalse(outcome.closesScreen)
         assertNull(report.notices)
@@ -937,7 +937,7 @@ class BookingSaverTest {
         }
         val (saver, _) = saver(engine())
         val report = saver.save(session, input("TWO_PEOPLE"))
-        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "refused: permission-denied")
+        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "The server refused it.")
         assertFalse("somebody was refused: what was chosen stays (RULEBOOK §37, 1.199.0)", report.outcome.clearsSelection)
         assertFalse("and so does the page", report.outcome.closesScreen)
         assertEquals(BookingRequestResult.Saved, report.results["r1"])

@@ -183,7 +183,7 @@ class ToolboxSignerTest {
         sink.answerAtOnce = Result.failure(Refusal("invalid-argument", OVER_THE_LIMIT))
         assertEquals(ToolboxSignOutcome.PageFull("PAGE FULL"), signer().sign(session, request))
         sink.answerAtOnce = Result.failure(Refusal("invalid-argument", "Unsupported field value"))
-        assertEquals("the code alone does not say it", ToolboxSignOutcome.Failed("Unsupported field value"), signer().sign(session, request))
+        assertEquals("the code alone does not say it", ToolboxSignOutcome.Failed("Please try again."), signer().sign(session, request))
         online.value = false
         sink.answerAtOnce = null
         val signer = signer()
@@ -225,7 +225,7 @@ class ToolboxSignerTest {
         }
         assertTrue("somebody else", told("u2").isEmpty())
         assertTrue("another job's page", told("u1", "another").isEmpty())
-        assertEquals(listOf(ToolboxSignOutcome.LateFailed("refused: permission-denied")), told("u1"))
+        assertEquals(listOf(ToolboxSignOutcome.LateFailed("The server refused it.")), told("u1"))
         assertTrue(told("u1").isEmpty())
     }
 
@@ -320,7 +320,7 @@ class ToolboxSignerTest {
         assertEquals(setOf(PendingSignature("I1", "S1")), signer.unconfirmed.value)
         sink.finish!!(Refusal("permission-denied"))
         testScheduler.runCurrent()
-        assertEquals(listOf(ToolboxSignOutcome.LateFailed("refused: permission-denied")), told)
+        assertEquals(listOf(ToolboxSignOutcome.LateFailed("The server refused it.")), told)
         assertTrue(signer.unconfirmed.value.isEmpty())
     }
 

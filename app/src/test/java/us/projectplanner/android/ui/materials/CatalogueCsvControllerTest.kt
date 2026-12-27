@@ -220,13 +220,13 @@ class CatalogueCsvControllerTest {
         assertEquals(1, events.size)
     }
 
-    @Test fun aShareThatFailsSaysWhy() = runTest {
-        val files = Files().apply { error = IOException("No space left on device") }
+    @Test fun aShareThatFailsIsSaidInTheAppsWords() = runTest {
+        val files = Files().apply { error = IOException("/data/user/0/csv: open failed: ENOSPC (No space left on device)") }
         val c = controller(files = files)
         val events = shared(c)
         c.download(CsvDownload.Template)
         advanceUntilIdle()
-        assertEquals(CsvAlert.ImportError("No space left on device"), c.alert.value)
+        assertEquals(CsvAlert.NotMade, c.alert.value)
         assertTrue(events.isEmpty())
         assertFalse(c.busy.value)
     }

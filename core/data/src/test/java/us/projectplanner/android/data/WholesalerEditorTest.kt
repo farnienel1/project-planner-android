@@ -272,7 +272,7 @@ class WholesalerEditorTest {
 
     @Test fun aRefusedEditSaysWhy() = runTest {
         val sink = server().apply { transactionErrors.add(Refusal("unavailable")) }
-        assertEquals(WholesalerSave.Failed("refused: unavailable"), editor(engine(), sink).save(session, opened, bolt.copy(trade = "Electrical")))
+        assertEquals(WholesalerSave.Failed("Check your connection and try again."), editor(engine(), sink).save(session, opened, bolt.copy(trade = "Electrical")))
         assertNothingWritten("refused", sink)
         val left = bolt.copy(contacts = listOf(WholesalerContactInput("n9", "Bob", "", "", isPrimary = true)))
         val engine = engine()

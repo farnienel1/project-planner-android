@@ -326,9 +326,9 @@ class SubcontractorFirmEditContentTest {
     }
 
     @Test fun notSavedSaysWho() {
-        var alert by mutableStateOf(FirmNotSaved("Missing or insufficient permissions.", "Dee Dale"))
+        var alert by mutableStateOf(FirmNotSaved("Check your connection and try again.", "Dee Dale"))
         rule.setContent { FirmNotSavedDialog(alert) {} }
-        rule.onNodeWithTag("firmEditor.notSaved.message").assertTextEquals("Dee Dale was not saved. Missing or insufficient permissions. Try again.")
+        rule.onNodeWithTag("firmEditor.notSaved.message").assertTextEquals("Dee Dale was not saved. Check your connection and try again.")
         alert = FirmNotSaved(null)
         rule.onNodeWithTag("firmEditor.notSaved.message").assertTextEquals("Couldn't load the rules — try again")
     }

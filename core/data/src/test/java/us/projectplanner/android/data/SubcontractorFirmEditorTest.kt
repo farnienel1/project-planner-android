@@ -258,7 +258,7 @@ class SubcontractorFirmEditorTest {
             Triple(SubcontractorFirmSave.Failed("you no longer have permission"), server()) { editor(engine(), it).save(session("operative"), opened, moved) },
             Triple(offline, server()) { editor(engine(), it, online = false).save(manager, opened, moved) },
             Triple(SubcontractorFirmSave.Failed("This was deleted on another device."), server(firm = null)) { editor(engine(), it).save(manager, opened, moved) },
-            Triple(SubcontractorFirmSave.Failed("refused: unavailable"), server().apply { transactionErrors.add(Refusal("unavailable")) }) { editor(engine(), it).save(manager, opened, moved) },
+            Triple(SubcontractorFirmSave.Failed("Check your connection and try again."), server().apply { transactionErrors.add(Refusal("unavailable")) }) { editor(engine(), it).save(manager, opened, moved) },
         )) {
             assertEquals(expected, run(sink))
             assertNothingWritten("$expected", sink)

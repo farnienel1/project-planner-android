@@ -233,7 +233,7 @@ class MaterialCatalogueUploadTest {
         val stopped = result as CatalogueUploadOutcome.Stopped
         assertEquals(0, stopped.written)
         assertEquals(4, stopped.total)
-        assertEquals("refused: permission-denied", stopped.message)
+        assertEquals("The server refused it.", stopped.message)
     }
 
     @Test fun anUpdateOfAnItemDeletedMeanwhileIsTheRulebooksRefusal() = runTest {
@@ -293,7 +293,7 @@ class MaterialCatalogueUploadTest {
         // The second batch (the last 60 writes and every delete) is refused.
         sink.onUpdate = { if (sink.batches.size == 1) sink.answerAtOnce = Result.failure(Refusal("permission-denied")) }
         val result = upload(bigEngine(), sink, Reads(CatalogueRead.Found(bigServerDocs))).save(session(), bigRows, 0, 0, CatalogueUploadMode.Replace) {}
-        assertEquals(CatalogueUploadOutcome.Stopped(500, 610, "refused: permission-denied"), result)
+        assertEquals(CatalogueUploadOutcome.Stopped(500, 610, "The server refused it."), result)
         // Only the first batch went: writes, no delete. The stored items are all still there.
         assertTrue(sink.batches[0].none { it is SinkOp.DeleteDoc })
         assertEquals(500, sink.batches[0].size)

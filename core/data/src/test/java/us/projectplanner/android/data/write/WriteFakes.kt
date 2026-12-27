@@ -358,7 +358,7 @@ internal val cannedMemberDetails: Map<String, (JsonArray) -> JsonElement> = mapO
     },
 )
 
-internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
+internal val cannedWriteRules: Map<String, (JsonArray) -> JsonElement> = cannedReasons + mapOf(
     *cannedMemberDetails.toList().toTypedArray(),
     "syncWriteAllowed" to { a -> JsonPrimitive(a[0].jsonPrimitive.content in setOf("userAction", "offlineReplay")) },
     "writeMetadataFields" to { a ->
