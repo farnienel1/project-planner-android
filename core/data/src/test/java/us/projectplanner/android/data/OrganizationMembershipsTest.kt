@@ -190,6 +190,7 @@ class OrganizationMembershipsTest {
                 queried.await()
                 return reader.serverThenCache(path)
             }
+            override suspend fun serverThenCacheEvenRefused(path: String) = serverThenCache(path)
         }
         val asked = object : MembershipQueries {
             override suspend fun listedIn(uid: String) = listed.also { queried.complete(Unit) }

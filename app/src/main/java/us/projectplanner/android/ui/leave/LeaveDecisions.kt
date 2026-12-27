@@ -178,10 +178,12 @@ class LeaveDecisionsController(
         _decline.value = null
     }
 
-    /** The sheet's "Decline": closes it and declines with the reason typed (blank clears the note, the rulebook's rule). */
+    /**
+     * The sheet's "Decline": declines with the reason typed (blank clears the note, the rulebook's rule). The sheet stays, its
+     * button grey, until the answer is here ([run]): the reason typed is not lost with a decision that was not saved.
+     */
     fun confirmDecline() {
         val draft = _decline.value ?: return
-        _decline.value = null
         run(draft.id, LeaveDecision.Decline(draft.reason), draft.seen)
     }
 
@@ -215,6 +217,8 @@ class LeaveDecisionsController(
                 _ui.update { it.copy(busyId = null) }
             }
             Feedback.play(feedback(result, decision))
+            // Declined, or no longer to be decided as it was shown: the sheet has nothing left to ask.
+            if (result == LeaveDecisionResult.Saved || result is LeaveDecisionResult.Closed) _decline.update { open -> open.takeUnless { it?.id == id } }
             val said = alertFor(result, decision)
             if (visit == tapped || said !is LeaveDecisionAlert.Done) _alert.value = said
         }

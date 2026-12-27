@@ -67,7 +67,7 @@ jobs:
           test -s app/build/outputs/mapping/releaseCheck/mapping.txt
       - name: Start it on a phone emulator, offline
         # API 36 with Google APIs, as rulebook-parity and app-ui-tests: its WebView is new enough for the rule engine.
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         # The backstop for a hang the script's own time limits don't catch.
         timeout-minutes: 25
         with:

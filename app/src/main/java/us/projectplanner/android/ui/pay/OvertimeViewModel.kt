@@ -11,7 +11,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import us.projectplanner.android.R
+import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.BookingCancelledNotifier
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.OvertimeActions
 import us.projectplanner.android.data.OvertimeChoices
 import us.projectplanner.android.data.OvertimeWork
@@ -39,6 +42,7 @@ class OvertimeViewModel @Inject constructor(
     private val cancelled: BookingCancelledNotifier,
     private val savedReports: SavedOvertimeReads,
     private val fetcher: StoredFileFetcher,
+    private val auth: AuthRepository,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     private var opened: String? = null
@@ -63,7 +67,15 @@ class OvertimeViewModel @Inject constructor(
         )
         val pay = PayData(engine, org, shared.listener, session, scope, platformConfig = shared.platformConfigSnapshots)
         val work = OvertimeWork(engine, pay, org, shared.listener, session)
-        val actions = OvertimeActions(engine, session, writer, records, offlineGate, connectivity.isOnline, cancelled = cancelled, savedReports = savedReports)
+        val actions = OvertimeActions(
+            engine, session, writer, records, offlineGate, connectivity.isOnline, cancelled = cancelled, savedReports = savedReports,
+            late = { why -> shared.lateRefusals.refusedFor(session, why) },
+            // Not under "Change not saved": it may well be saved.
+            lateUnconfirmed = { about ->
+                shared.lateRefusals.refusedFor(session, LateReason.Warning(R.string.pay_overtime, "$about\n${context.getString(R.string.server_wait_not_confirmed)}"))
+            },
+            signedInUid = { auth.currentUid },
+        )
         return OvertimeController(engine, OvertimeChoices(engine), actions, scope, work.page(person, start, end), connectivity.isOnline)
             .also {
                 opened = key

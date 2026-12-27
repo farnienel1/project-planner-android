@@ -1,7 +1,9 @@
 package us.projectplanner.android.data
 
 import java.io.File
+import java.io.SyncFailedException
 import java.nio.file.Files
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -127,5 +129,22 @@ class SiteAuditDraftStoreTest {
         val full = File(folder, "full").apply { writeText("not a folder") }
         assertFalse(SiteAuditDraftStore({ full }).save(pat, draft("A1")))
         assertNull(SiteAuditDraftStore({ full }).load(pat, "A1"))
+    }
+
+    /** Known issue #1730: a kept copy is on the disk before it takes the old one's place; one that does not reach it leaves the old one. */
+    @Test fun aCopyIsOnTheDiskBeforeItTakesTheOldOnesPlace() = runTest {
+        store().save(pat, draft("A1"))
+        val place = folder.walkTopDown().first { it.name == "draft.json" }
+        var full = false
+        val seen = mutableListOf<Pair<Boolean, Boolean>>()
+        val store = SiteAuditDraftStore({ folder }, Dispatchers.Unconfined) {
+            if (full) throw SyncFailedException("No space left on device")
+            seen += ("\"updatedAtMs\":2" in place.readText()) to ("\"updatedAtMs\":2" in File(place.path + ".tmp").readText())
+        }
+        assertTrue(store.save(pat, draft("A1", at = 2)))
+        assertEquals("the old one still there, the new one whole", listOf(false to true), seen)
+        full = true
+        assertFalse(store.save(pat, draft("A1", at = 3)))
+        assertEquals(2L, store.load(pat, "A1")!!.updatedAtMs)
     }
 }

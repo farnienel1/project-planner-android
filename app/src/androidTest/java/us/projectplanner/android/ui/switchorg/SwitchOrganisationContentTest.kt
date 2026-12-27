@@ -160,6 +160,12 @@ class SwitchOrganisationContentTest {
         rule.onNodeWithText(text(R.string.switch_org_not_a_member)).assertIsDisplayed()
     }
 
+    @Test fun aListThatWasNotReadIsNotNoCompanies() {
+        show(SwitchOrganisationUi(rows = emptyList(), text = words, notRead = true))
+        rule.onNodeWithText(text(R.string.list_not_read_failed)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.switch_org_empty_title)).assertDoesNotExist()
+    }
+
     @Test fun aRefusedSwitchSaysTheRulebooksWords() {
         show(SwitchOrganisationUi(rows = listOf(home), text = words, refusal = "Email info@projectplanner.us to unlock this organisation."))
         scrollTo("switchOrganisation.error")

@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -189,10 +190,17 @@ class ComplianceEditor(
         val today = todayKey(session) ?: return ComplianceOutcome.RulesUnavailable
         checkDetails(section, details, today)?.let { return it }
         val docPath = engine.orgComplianceDocumentPath(session.organizationId) ?: return ComplianceOutcome.RulesUnavailable
-        val uploadedAt = nowMs()
+        val uploadedAt = uploader.momentFor(nowMs())
+        // The path is noted before its bytes are sent: an upload that lands as it is stopped, or whose answer is lost, is in
+        // Storage all the same, so it is deleted again (as `SubcontractorDocumentEditor`).
         var started: String? = null
-        val uploaded = uploader.uploadUnlessStalled(ORG_COMPLIANCE_DOCUMENT_KIND, source, onStarting = { started = it }) { extension ->
-            engine.orgComplianceStoragePath(session.organizationId, session.uid, uploadedAt, extension)?.value
+        val uploaded = try {
+            uploader.uploadUnlessStalled(ORG_COMPLIANCE_DOCUMENT_KIND, source, onStarting = { started = it }) { extension ->
+                engine.orgComplianceStoragePath(session.organizationId, session.uid, uploadedAt, extension)?.value
+            }
+        } catch (e: CancellationException) {
+            discardStalled(started) { uploader.deleteEach(listOf(it)) }
+            throw e
         }
         val (path, type) = when (uploaded) {
             null -> {
@@ -202,7 +210,10 @@ class ComplianceEditor(
             is UploadOutcome.Uploaded -> uploaded.path to uploaded.contentType
             is UploadOutcome.Refused -> return ComplianceOutcome.Refused(uploaded.message)
             UploadOutcome.RulesUnavailable -> return ComplianceOutcome.RulesUnavailable
-            is UploadOutcome.Failed -> return ComplianceOutcome.Failed(uploaded.message)
+            is UploadOutcome.Failed -> {
+                discardStalled(started) { uploader.deleteEach(listOf(it)) }
+                return ComplianceOutcome.Failed(uploaded.message)
+            }
         }
         // From here the new object exists. Until the transaction is sent, any way out (a refusal, no answer, the person
         // closing the form) deletes it; once sent, it may still land, so it is kept unless the server says it is unlinked.

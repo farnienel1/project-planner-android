@@ -55,11 +55,13 @@ import us.projectplanner.android.rulebook.LeavePhoneRow
 import us.projectplanner.android.rulebook.LeavePick
 import us.projectplanner.android.rulebook.LeaveRowStatus
 import us.projectplanner.android.rulebook.OwnLeaveRowAction
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.TeamLeaveTile
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackDecision
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.nav.StartsAgain
+import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.data.Session
 import java.time.LocalDate
@@ -475,7 +477,7 @@ class AnnualLeaveViewModel @Inject constructor(
         }
         .startedAgain(asked) { it == BookPreviewUi.Unavailable }
 
-    /** `OFFLINE_PENDING_SYNC_LABEL`, read once the page opens; null until then or without an answer (no badge). */
+    /** `OFFLINE_PENDING_SYNC_LABEL`, asked from the page's first opening until it answers ([askPendingLabel]); null until then (no badge). */
     private val pendingLabel = MutableStateFlow<String?>(null)
     private val organizationId = MutableStateFlow<String?>(null)
 
@@ -507,7 +509,7 @@ class AnnualLeaveViewModel @Inject constructor(
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
         organizationId.value = session.organizationId
-        viewModelScope.launch { pendingLabel.value = shared.engine.offlinePendingSyncLabel() }
+        askPendingLabel(shared.engine)
         val org = shared.organization(session)
         open(
             AnnualLeaveData(
@@ -515,6 +517,11 @@ class AnnualLeaveViewModel @Inject constructor(
                 queue = outbox.entries,
             ),
         )
+    }
+
+    /** The "Pending sync" word, asked until the rulebook answers, or at once on a Try again: missed once, no row said it until the app was opened again. */
+    internal fun askPendingLabel(engine: RulebookEngine) {
+        viewModelScope.launch { pendingLabel.value = askUntilAnswered({}, asked) { engine.offlinePendingSyncLabel() } }
     }
 
     internal fun open(reads: AnnualLeaveReads) {

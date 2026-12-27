@@ -1,20 +1,31 @@
 package us.projectplanner.android.ui.shell
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.InboxRow
+import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 
 /**
  * [BookingToastTracker] against iOS `NotificationService.processBookingToasts`, `primeLocalAlertDedup` and
  * `advanceLastProcessedNotificationDate`. The booking type is the rulebook's `BOOKING_CREATED_NOTICE_TYPE` answer
  * ("booking_created", the fixture value); no rule is worked out here.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class BookingToastTrackerTest {
     private val booked = "booking_created"
 
@@ -97,5 +108,59 @@ class BookingToastTrackerTest {
         inbox.value = AccountLoad.Ready(listOf(row("b", 200), row("a", 100)))
         runCurrent()
         assertEquals(listOf("Booked a"), toasts)
+    }
+
+    /** Known issue #1722: the engine was being rebuilt when the app opened, and no booking was said until it was opened again. */
+    @Test fun anEngineSilentTheFirstTimeIsAskedAgainAndTheBookingIsStillSaid() = runTest {
+        val engine = SilentOnce()
+        val inbox = MutableStateFlow<AccountLoad<List<InboxRow>>>(AccountLoad.Ready(listOf(row("old", 100))))
+        val toasts = mutableListOf<String>()
+        val kept = mutableListOf<Long>()
+        backgroundScope.launch {
+            raiseBookingToasts(engine, asked = null, inbox, { true }, BookingToastTracker(100), onCutoff = { kept += it }, onToast = { toasts += it })
+        }
+        runCurrent()
+        assertEquals(1, engine.asked)
+        // The booking comes while there is still no answer: nothing is said on a guess.
+        inbox.value = AccountLoad.Ready(listOf(row("new", 200), row("old", 100)))
+        runCurrent()
+        assertEquals(emptyList<String>(), toasts)
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertEquals(2, engine.asked)
+        assertEquals(listOf("Booked new"), toasts)
+        assertEquals(listOf(200L), kept)
+        // It has its answer: it is not asked any more, and the next booking is said as ever.
+        advanceTimeBy(120_000)
+        inbox.value = AccountLoad.Ready(listOf(row("next", 300), row("new", 200), row("old", 100)))
+        runCurrent()
+        assertEquals(2, engine.asked)
+        assertEquals(listOf("Booked new", "Booked next"), toasts)
+    }
+
+    @Test fun aTryAgainAsksForTheBookingsTypeAtOnce() = runTest {
+        val engine = SilentOnce()
+        val tryAgain = MutableSharedFlow<Unit>()
+        val toasts = mutableListOf<String>()
+        backgroundScope.launch {
+            raiseBookingToasts(engine, tryAgain, MutableStateFlow(AccountLoad.Ready(listOf(row("new", 200)))), { true }, BookingToastTracker(100), onCutoff = {}, onToast = { toasts += it })
+        }
+        runCurrent()
+        assertEquals(emptyList<String>(), toasts)
+        tryAgain.emit(Unit)
+        runCurrent()
+        assertEquals(listOf("Booked new"), toasts)
+    }
+
+    /** Has no answer the first time it is asked, then the rulebook's `BOOKING_CREATED_NOTICE_TYPE`. */
+    private inner class SilentOnce : RulebookEngine {
+        var asked = 0
+        override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            assertEquals("BOOKING_CREATED_NOTICE_TYPE", function)
+            return if (++asked == 1) RuleAnswer.NoAnswer("restarting") else RuleAnswer.Value(JsonPrimitive(booked))
+        }
+        override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
     }
 }

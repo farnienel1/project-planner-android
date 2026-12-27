@@ -66,6 +66,41 @@ class ListTripsTest {
         assertThrows(IllegalArgumentException::class.java) { runBlocking { idle.batchInTrips(listOf(RuleCall("f", JsonArray(emptyList()))), perTrip = 0) } }
     }
 
+    /** A list that counts how often it is walked through. */
+    private class Walked(private val rows: List<JsonElement>) : List<JsonElement> by rows {
+        var walks = 0
+        override fun iterator(): Iterator<JsonElement> {
+            walks++
+            return rows.iterator()
+        }
+    }
+
+    /**
+     * Known issue #1757: a person's sixty leave records each carry the whole staff list. Failed before: it was walked through once for
+     * each record, on the main thread.
+     */
+    @Test fun anArgumentEveryCallCarriesIsMeasuredOnce() = runBlocking<Unit> {
+        val staff = Walked(people(100))
+        val all = JsonArray(staff)
+        val engine = TripEngine { JsonNull }
+        engine.batchInTrips((0 until 60).map { RuleCall("f", JsonArray(listOf(obj("id" to "h$it"), all))) }, perTrip = 9)
+        assertEquals("once for all sixty", 1, staff.walks)
+        assertEquals(listOf(9, 9, 9, 9, 9, 9, 6), engine.trips.map { it.size })
+    }
+
+    /** The same trips as when each call was measured by itself: by the characters of all it carries, the shared argument counted in each. */
+    @Test fun aSharedArgumentStillCountsInEveryCall() = runBlocking<Unit> {
+        // As it is counted: a text and 3, a list and 2. Each call: its own 1,000, the shared 398,998 and the list, 400,000 in all.
+        suspend fun split(own: Int): List<Int> {
+            val shared = JsonArray(listOf(text("x".repeat(398_993))))
+            val engine = TripEngine { JsonNull }
+            engine.batchInTrips((0 until 11).map { RuleCall("f", JsonArray(listOf(text("y".repeat(own - 3)), shared))) })
+            return engine.trips.map { it.size }
+        }
+        assertEquals("five are exactly the most a trip carries", listOf(5, 5, 1), split(own = 1_000))
+        assertEquals("one character more, and a trip holds four", listOf(4, 4, 3), split(own = 1_001))
+    }
+
     /** A trip with fewer answers than calls is no answer for each of its calls, never answers read against the wrong calls. */
     @Test fun aShortTripIsNoAnswerForEachOfItsCalls() = runBlocking<Unit> {
         val answers = TripEngine(short = 1) { JsonPrimitive(1) }.batchInTrips((0 until 3).map { RuleCall("f", JsonArray(emptyList())) })

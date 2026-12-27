@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -295,7 +297,7 @@ class JobSchedulingViewModel @Inject constructor(
                 gate.value = Gate.Locked
                 return@launch
             }
-            val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries)
+            val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries, online = connectivity.isOnline)
             data.value = Sources(
                 grid = JobScheduleData(engine, sources, shared.bankHolidays, buildsOn = Dispatchers.Default),
                 quick = ScheduleQuickAddData(engine, sources, ScheduleBookingData(engine, sources, shared.bankHolidays, jobId, collection)),
@@ -347,13 +349,22 @@ class JobSchedulingViewModel @Inject constructor(
     /** Shows the week holding [dayKey] (after Schedule booking saved, iOS `onBooked`: the first day booked). */
     fun showWeekOf(dayKey: String) {
         if (session == null) return
-        show(dayKey)
+        inTurn { show(dayKey) }
+    }
+
+    /** Week changes run one after another, as Daily Overview's days, so two quick taps on the arrow move two weeks. */
+    private val weekTurns = Mutex()
+
+    private fun inTurn(change: suspend () -> Unit) {
+        visits.scope.launch { weekTurns.withLock { change() } }
     }
 
     /** The week before or after. */
     fun shift(weeks: Int) {
-        val current = week.value ?: return
-        visits.scope.launch { engine.addCalendarDayKeys(current, 7 * weeks)?.let(::show) }
+        inTurn {
+            val current = week.value ?: return@inTurn
+            engine.addCalendarDayKeys(current, 7 * weeks)?.let(::show)
+        }
     }
 
     private fun show(dayKey: String) {
@@ -361,7 +372,8 @@ class JobSchedulingViewModel @Inject constructor(
         val session = session ?: return
         visits.scope.launch {
             val answer = engine.organizationWeek(dayKey, session.timeZone) ?: return@launch
-            neededDays.value = (answer["dayKeys"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
+            // Another week may be shown by now: its own days are asked for.
+            if (week.value == dayKey) neededDays.value = (answer["dayKeys"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
         }
     }
 

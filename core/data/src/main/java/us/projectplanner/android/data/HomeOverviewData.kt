@@ -332,6 +332,7 @@ class HomeOverviewData(
      * The warnings count for the Warnings chip and an admin's Warnings figure: the Warnings page's own scan
      * ([WarningsData], active rows), only for people who may open Warnings (`canViewStaffWarnings`). While it runs,
      * the days it reads are asked for ([need]). iOS reads the scan the app keeps (`WarningsService.warningCount`).
+     * A scan that gave no number is started again by Home's refresh and Try again ([PlannedListener.retryAsks]).
      */
     private val warnings: Flow<HomeWarningsCount> = combine(org.viewer, attempts) { viewer, _ -> viewer }
         .mapLatest { viewer ->
@@ -353,6 +354,7 @@ class HomeOverviewData(
             )
         }
         .onStart { emit(HomeWarningsCount.Scanning) }
+        .startedAgain(listener.retryAsks) { it == HomeWarningsCount.Unavailable }
         .distinctUntilChanged()
 
     /**

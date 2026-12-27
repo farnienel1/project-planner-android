@@ -349,8 +349,9 @@ class OvertimeWork(
                 incomplete = (rows.drop(2).take(2) + labourRows + siteRows).any { it.failedSources > 0 },
             ), rangeReports, copy),
             offline = b.offline || offline,
-            // No line is "no overtime" only once the bookings were read (known issue 1410).
-            unread = if (items.isEmpty()) notReadAmong(labourRows, siteRows) else null,
+            // No line is "no overtime" only once the bookings were read (known issue 1410). Other pages keep some days of theirs
+            // here, so some bookings on this phone are not all of them (row 1763).
+            unread = if (items.isEmpty()) missingNotReadAmong(labourRows, siteRows) else null,
         )
     }
 

@@ -1,6 +1,8 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -10,12 +12,15 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
+import us.projectplanner.android.data.write.LookBy
 import us.projectplanner.android.data.write.NewRecordSave
 import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.TransactionResult
 import us.projectplanner.android.data.write.TransactionWriter
 import us.projectplanner.android.data.write.WriteResult
+import us.projectplanner.android.data.write.afterwardsScope
+import us.projectplanner.android.data.write.storedAfterAll
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.rulebook.OfflineRefusalDecision
@@ -46,6 +51,7 @@ import us.projectplanner.android.rulebook.overtimeReportEarlyWarning
 import us.projectplanner.android.rulebook.overtimeReportSnapshot
 import us.projectplanner.android.rulebook.overtimeRequestRecipients
 import us.projectplanner.android.rulebook.overtimeRequestSubmittedMessage
+import us.projectplanner.android.rulebook.overtimeRequestTitle
 import us.projectplanner.android.rulebook.overtimeRequestWithdrawWriteFields
 import us.projectplanner.android.rulebook.overtimeRequestWriteFields
 import us.projectplanner.android.rulebook.overtimeRequestsSuperseded
@@ -99,7 +105,8 @@ sealed interface OvertimeWriteResult {
  * - **Send for approval** ([send], the person, online only `overtime.send`): `overtimeSubmitLines` → the request lines;
  *   `overtimeRequestWriteFields` → the new `overtimeRequests/{id}` (+ server `createdAt`, Q28) and, in the SAME batch,
  *   `overtimeRequestWithdrawWriteFields` (+ server `withdrawnAt`) for each pending request `overtimeRequestsSuperseded`
- *   names. Then `overtime_request_submitted` to `overtimeRequestRecipients`, words `overtimeRequestSubmittedMessage`.
+ *   names. Then, once the server has it, `overtime_request_submitted` to `overtimeRequestRecipients`, words
+ *   `overtimeRequestSubmittedMessage`: also when it answers after the wait. Refused by then, [late] hears it.
  * - **Withdraw** ([withdraw], the person, `overtime.withdraw`): `overtimeRequestWithdrawWriteFields` + server `withdrawnAt`.
  * - **Return overtime** ([returnRequest], the line manager or an admin, `overtime.decide`): each line's booking is
  *   read first and one this viewer may not read is left out (`offlineDeleteRefusalDecision` of the read's error); then
@@ -134,6 +141,14 @@ class OvertimeActions(
     private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
     /** The saved reports as the server has them, read again before one is made. */
     private val savedReports: SavedOvertimeReads = SavedOvertimeReads.None,
+    /** Why a request that was said to wait for the server was refused after all: the app says it ([LateRefusals.refusedFor]). */
+    private val late: (LateReason) -> Unit = {},
+    /** The same when nobody can say whether the server has it: the request's title. */
+    private val lateUnconfirmed: (about: String) -> Unit = {},
+    /** The account signed in now; null: not checked. */
+    private val signedInUid: (() -> String?)? = null,
+    /** Outlives the page: a late answer is followed here. */
+    private val afterwards: CoroutineScope = afterwardsScope(),
 ) {
     private val zone = session.timeZone
     private val orgId = session.organizationId
@@ -191,10 +206,27 @@ class OvertimeActions(
         }
         val requestId = newId()
         ops += BatchWrite.SetDocument(path(REQUESTS, requestId), create, withMetadata = true, serverTimeFields = listOf(CREATED_AT))
-        val result = writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION)
+        val result = writer.batch(ops, session.uid, SyncWriteTrigger.USER_ACTION, onSettledAfterTimeout = { error -> afterwards.launch { answeredLate(page, requestId, create, error) } })
         val outcome = outcome(result, requestId)
-        if (outcome is OvertimeWriteResult.Saved || outcome is OvertimeWriteResult.PendingSync) notifySubmitted(page, requestId)
+        if (outcome is OvertimeWriteResult.Saved) notifySubmitted(page, requestId)
         return outcome
+    }
+
+    /** The server's answer to a request that was "Pending sync": the managers hear of one it has, the person of one it refused. */
+    private suspend fun answeredLate(page: OvertimePage, requestId: String, create: JsonObject, error: Throwable?) {
+        val stored = writer.storedAfterAll(engine, error, path(REQUESTS, requestId), create, LookBy("userId", session.uid))
+        if (stored == true) {
+            // A notice is written by whoever is signed in: not by somebody else.
+            if (signedInUid == null || signedInUid.invoke() == session.uid) notifySubmitted(page, requestId)
+            return
+        }
+        val about = engine.overtimeRequestTitle(page.rangeStart, page.rangeEnd) ?: page.rangeTitle
+        if (stored == null) return lateUnconfirmed(about)
+        late(when (val refused = writer.outcomeOf(error ?: return)) {
+            is WriteResult.Refused -> LateReason.Words(refused.message, about)
+            is WriteResult.Failed -> LateReason.Words(refused.message, about)
+            else -> LateReason.NoRules(about)
+        })
     }
 
     // MARK: - Withdraw

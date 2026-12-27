@@ -10,6 +10,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -120,6 +122,26 @@ class MaterialsSendEmailContentTest {
         show(ready.copy(sending = true, pressed = MaterialRequestType.Order))
         rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsNotEnabled().assertTextEquals("Sending…")
         rule.onNodeWithTag("materialsSendList.quote").assertIsNotEnabled().assertTextEquals("Quote")
+    }
+
+    /** The email goes as it was when the button was pressed: the one-off boxes are off until it has gone, or did not. */
+    @Test fun theOneOffBoxesAreOffWhileItSends() {
+        val typed = ready.copy(name = "One Off", email = "one@other.test", pending = OneOffRecipient("pending", "One Off", "one@other.test"))
+        var email by mutableStateOf(typed.copy(sending = true, pressed = MaterialRequestType.Order))
+        rule.setContent { Page(email, ticked, online = true) }
+        val held = listOf("materialsSendList.nameForEmailGreeting", "materialsSendList.email", "materialsSendList.add")
+        fun reach(tag: String) = rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
+        held.forEach { reach(it).assertIsNotEnabled() }
+        email = typed
+        held.forEach { reach(it).assertIsEnabled() }
+    }
+
+    /** The two letters of a wholesaler stand whole in their tile at the largest text too. */
+    @Test fun aWholesalersLettersAreNotCut() {
+        rule.showUnderEachCondition(content = { Page(ready, ticked, online = true) }) { _ ->
+            rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag("materialsSendList.wholesaler.w1"))
+            rule.onNode(hasText("TE") and hasAnyAncestor(hasTestTag("materialsSendList.wholesaler.w1")), useUnmergedTree = true).assertTextNotCut()
+        }
     }
 
     @Test fun plainTextSaysSo() {
@@ -250,6 +272,18 @@ class MaterialsSendEmailContentTest {
         rule.onNodeWithTag("materialsSendConfirmation.headline").assertTextEquals("Quote sent")
         rule.onNodeWithTag("materialsSendConfirmation.detail").assertTextEquals("Sent to 1 recipient · 2 items")
         rule.onNodeWithTag("materialsSendConfirmation.refused").assertDoesNotExist()
+        rule.onNodeWithTag("materialsSendConfirmation.notRecorded").assertDoesNotExist()
+    }
+
+    /** The server refused the record or a line's status: it went all the same, and must not be sent again. */
+    @Test fun aSendThatCouldNotBeSavedSaysSoBesideSent() {
+        show(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, itemCount = 1, recipientCount = 2, recorded = false)))
+        rule.onNodeWithTag("materialsSendConfirmation.headline").assertTextEquals("Order placed")
+        rule.onNodeWithTag("materialsSendConfirmation.notRecorded").assertTextEquals(
+            "The email was sent, but it could not be saved here. The list may still say Draft, or the history may not show it. Do not send it again.",
+        )
+        rule.onNodeWithTag("materialsSendConfirmation.done").performClick()
+        assertEquals(1, dones)
     }
 
     /** Web's words for the addresses the email service refused (`MaterialsSendListSheet.tsx`, owner decision 3 Nov). */
@@ -272,8 +306,9 @@ class MaterialsSendEmailContentTest {
     }
 
     @Test fun theSentPageStaysUsableUnderEachCondition() {
-        rule.showUnderEachCondition(content = { Page(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, 2, 1, listOf("one@other.test"))), ticked, online = true) }) { _ ->
+        rule.showUnderEachCondition(content = { Page(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, 2, 1, listOf("one@other.test"), recorded = false)), ticked, online = true) }) { _ ->
             rule.onNodeWithTag("materialsSendConfirmation.refused").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("materialsSendConfirmation.notRecorded").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.headline").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.detail").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.done").assertUsable()

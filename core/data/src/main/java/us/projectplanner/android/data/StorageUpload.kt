@@ -103,6 +103,20 @@ class StorageUploader(
     /** Where the file's first bytes are read ([Dispatchers.IO]; tests may run it in place). */
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    private val named = HashSet<Long>()
+
+    /**
+     * The moment (UTC ms) a new file is named with: [nowMs], or the next one that no other file has had since the app was opened. A
+     * stored name is the person and the millisecond (`storedFileObjectName`), so of two files that start in one the second would take
+     * the first's place, and the clean-up of the one would delete the other. The whole app has one uploader, so this holds between
+     * pages too.
+     */
+    fun momentFor(nowMs: Long): Long = synchronized(named) {
+        var moment = nowMs
+        while (!named.add(moment)) moment++
+        moment
+    }
+
     /**
      * The pick-time check of [source] for upload [kind] (`STORED_FILE_KINDS`). Reads only the file's first bytes, on
      * [Dispatchers.IO]. A file that is gone or cannot be read (e.g. swept from a cache) is checked as an empty file, so

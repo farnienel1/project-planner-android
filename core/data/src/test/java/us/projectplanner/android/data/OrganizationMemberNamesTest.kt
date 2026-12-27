@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -48,6 +49,7 @@ class OrganizationMemberNamesTest {
     )
 
     private class Listener : PlannedListener {
+        override val retryAsks = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
         val users = MutableStateFlow<PlannedRows?>(null)
         val names = MutableStateFlow<PlannedRows?>(null)
         val asked = mutableListOf<String>()
@@ -74,6 +76,21 @@ class OrganizationMemberNamesTest {
         val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1_800_000_000_000 })
         backgroundScope.launch { org.users.collect { live -> out += (live as? Live.Rows)?.items?.map { it.text("firstName") } ?: live } }
         return out
+    }
+
+    /** Where the names are kept had no answer: a pull or Try again asks it again (known issue #1733). Fails without the fix. */
+    @Test fun aPullAsksForTheNamesAgain() = runTest {
+        val now = answers.toMutableMap()
+        val place = now.remove("MEMBER_NAMES_COLLECTION")!!
+        val seen = seen(CannedEngine(now))
+        listener.users.value = roster
+        listener.names.value = rows(StoredDocument("sam", obj("firstName" to "Sammy")))
+        runCurrent()
+        assertEquals(listOf("Samuel", "Ann"), seen.last())
+        now["MEMBER_NAMES_COLLECTION"] = place
+        listener.retryAsks.tryEmit(Unit)
+        runCurrent()
+        assertEquals(listOf("Sammy", "Ann"), seen.last())
     }
 
     @Test fun theRosterTakesThisCompanysNamesAsTheyArriveAndChange() = runTest {

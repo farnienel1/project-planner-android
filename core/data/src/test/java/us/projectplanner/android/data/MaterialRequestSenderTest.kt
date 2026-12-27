@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -28,6 +29,9 @@ import org.junit.Test
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.Refusal
+import us.projectplanner.android.data.write.SinkOp
+import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
@@ -101,7 +105,7 @@ class MaterialRequestSenderTest {
 
     private var ids = 0
 
-    private fun sender(engine: Canned, sink: FakeSink, transport: MaterialEmailTransport, online: Boolean = true, log: (String) -> Unit = {}) = MaterialRequestSender(
+    private fun sender(engine: Canned, sink: WriteSink, transport: MaterialEmailTransport, online: Boolean = true, log: (String) -> Unit = {}) = MaterialRequestSender(
         engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), transport, MutableStateFlow(online),
         newId = { if (ids++ == 0) "r1" else "r$ids" }, nowMs = { now }, log = log,
     )
@@ -373,6 +377,126 @@ class MaterialRequestSenderTest {
         assertEquals(listOf("2no lengths", "10no"), recordLines.map { it["quantityText"] })
         assertEquals("u1", record["updatedBy"])
         assertEquals("android", record["updatedFrom"])
+    }
+
+    /**
+     * A server that answers each write by itself: [refuses] gives the code it refuses a write of these documents with, null when
+     * it takes it. Not [answering], it keeps every answer until [answerNow].
+     */
+    private class Server(private var answering: Boolean = true, private val refuses: (List<String>) -> String? = { null }) : WriteSink by FakeSink() {
+        /** The documents of each write handed over, in order, and of those the server took. */
+        val handed = mutableListOf<List<String>>()
+        val taken = mutableListOf<String>()
+        private val waiting = mutableListOf<() -> Unit>()
+
+        private fun write(paths: List<String>, onComplete: (Throwable?) -> Unit) {
+            handed += paths
+            val answer = {
+                val code = refuses(paths)
+                if (code == null) taken += paths
+                onComplete(code?.let { Refusal(it) })
+            }
+            if (answering) answer() else waiting += answer
+        }
+
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = write(listOf(path), onComplete)
+        override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = write(listOf(path), onComplete)
+        override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = write(ops.map { it.path }, onComplete)
+
+        fun answerNow() {
+            answering = true
+            waiting.toList().also { waiting.clear() }.forEach { it() }
+        }
+    }
+
+    private val record = "organizations/org1/materialSendRecords/r1"
+    private fun line(id: String) = "organizations/org1/materials/$id"
+
+    /** How the rulebook reads a refusal (`editOfMissingDocumentIsRefused`): "not-found" is a document that is gone. */
+    private val readsRefusals = listOf(true, false).flatMap { create -> listOf("not-found", "permission-denied").map { create to it } }.map { (create, code) ->
+        JsonObject(mapOf(
+            "function" to JsonPrimitive("editOfMissingDocumentIsRefused"), "answer" to JsonPrimitive(!create && code == "not-found"),
+            "args" to JsonArray(listOf(JsonObject(mapOf("isCreate" to JsonPrimitive(create), "exists" to JsonNull, "code" to JsonPrimitive(code))))),
+        ))
+    } + JsonObject(mapOf("function" to JsonPrimitive("EDIT_OF_MISSING_DOCUMENT_MESSAGE"), "args" to JsonArray(emptyList()), "answer" to JsonPrimitive("Deleted on another device.")))
+
+    /**
+     * The email went and the signal dropped: all of it is with Firestore at once, the record first, so it goes out later even if
+     * the app is closed now, and the page waits once. Failed before: 40 waits one after the other, and the record after them.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun aLongOrderIsHandedOverAtOnceAndWaitedForOnce() = runTest {
+        for (count in listOf(40, 501)) {
+            ids = 0
+            val many = List(count) { i -> JsonObject(lines[i % 2] + ("id" to JsonPrimitive("m$i"))) }
+            val manysRecord = recordWith { row ->
+                val two = row["lines"]!!.jsonArray.map { it.jsonObject }
+                mapOf("lines" to JsonArray(List(count) { i -> JsonObject(two[i % 2] + ("materialId" to JsonPrimitive("m$i"))) }))
+            }
+            val engine = engine(more = listOf(manysRecord))
+            val server = Server(answering = false)
+            val started = currentTime
+            val sending = async { sender(engine, server, FakeTransport(sentAnswer)).send(session, input().copy(lines = many)) }
+            testScheduler.runCurrent()
+            assertEquals(engine.missed.toString(), listOf(record) + many.map { line(it["id"]!!.jsonPrimitive.content) }, server.handed.flatten())
+            assertEquals("as few writes as Firestore's batches allow", if (count == 40) listOf(1, 40) else listOf(1, 500, 1), server.handed.map { it.size })
+            assertEquals("held by Firestore is not refused", MaterialSendResult.Sent(2, count), sending.await())
+            assertEquals("one wait", 1_000, currentTime - started)
+        }
+    }
+
+    /** The email has gone all the same, and what was not refused is stored. Failed before: only a line in the phone's log. */
+    @Test fun whatTheServerRefusesIsSaidBesideSent() = runTest {
+        for ((refused, stored) in listOf("/" to emptyList<String>(), record to listOf(line("m1"), line("m2")), "/materials/" to listOf(record), line("m1") to listOf(record, line("m2")))) {
+            ids = 0
+            val server = Server { paths -> "permission-denied".takeIf { paths.any { refused in it } } }
+            val result = sender(engine(more = readsRefusals), server, FakeTransport(sentAnswer)).send(session, input())
+            assertEquals(refused, MaterialSendResult.Sent(2, 2, recorded = false), result)
+            assertEquals(refused, stored, server.taken)
+        }
+    }
+
+    /** Somebody deleted a line of the list while the email went: a batch is refused whole for it, and the record and the other lines are stored all the same. */
+    @Test fun aLineDeletedMeanwhileTakesNothingWithIt() = runTest {
+        val server = Server { paths -> "not-found".takeIf { line("m1") in paths } }
+        val result = sender(engine(more = readsRefusals), server, FakeTransport(sentAnswer)).send(session, input())
+        assertEquals("it has no status to change", MaterialSendResult.Sent(2, 2), result)
+        assertEquals(listOf(record, line("m2")), server.taken)
+    }
+
+    /** The same answers once the page has stopped waiting: a line that is gone takes nothing with it, and a real refusal is told. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun aRefusalAfterTheWaitIsToldToo() = runTest {
+        for ((code, told) in listOf("not-found" to 0, "permission-denied" to 1)) {
+            ids = 0
+            val late = mutableListOf<MaterialSendInput>()
+            val server = Server(answering = false) { paths -> code.takeIf { line("m1") in paths } }
+            val engine = engine(more = readsRefusals)
+            val s = MaterialRequestSender(
+                engine, FirestoreWriter(engine, server, PendingWrites(), waitMillis = 1_000), FakeTransport(sentAnswer), MutableStateFlow(true),
+                newId = { "r1" }, nowMs = { now }, lateRefused = { _, input -> late += input }, later = CoroutineScope(coroutineContext),
+            )
+            assertEquals(code, MaterialSendResult.Sent(2, 2), s.send(session, input()))
+            assertTrue(code, late.isEmpty())
+            server.answerNow()
+            testScheduler.runCurrent()
+            assertEquals(code, listOf(record, line("m2")), server.taken)
+            assertEquals(code, List(told) { input() }, late)
+        }
+    }
+
+    /** Something unexpected while a late refusal is dealt with is logged, by its kind only. Failed before: it ended the app. */
+    @Test fun aSurpriseInALateAnswerIsLogged() = runTest {
+        val logged = CompletableDeferred<String>()
+        val server = Server(answering = false) { "permission-denied" }
+        val engine = engine(more = readsRefusals)
+        val s = MaterialRequestSender(
+            engine, FirestoreWriter(engine, server, PendingWrites(), waitMillis = 1_000), FakeTransport(sentAnswer), MutableStateFlow(true),
+            newId = { "r1" }, nowMs = { now }, log = { if ("late answer" in it) logged.complete(it) }, lateRefused = { _, _ -> error("organizations/org1") },
+        )
+        s.send(session, input())
+        server.answerNow()
+        assertEquals("materials/send: a late answer was not dealt with: IllegalStateException", logged.await())
     }
 
     /** Which stored fields are moments is the rulebook's answer (P404): one it does not name is stored as it came. */

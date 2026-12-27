@@ -105,9 +105,12 @@ data class WhatsAppUi(
 
 /**
  * The Send list's choices (iOS `selectedMaterialIds`, `selectedContactIds`). [touched]: the person has changed a line's
- * tick; until then every line shown is ticked, also lines the server adds after the page opened.
+ * tick; [whole]: the ticks were set on the server's list. From either on they are the person's: a line that comes later is
+ * shown without a tick. Until then (the phone's own copy, which may miss lines) every line shown is ticked.
  */
-data class SendListSelection(val lineIds: Set<String> = emptySet(), val contactIds: Set<String> = emptySet(), val touched: Boolean = false)
+data class SendListSelection(
+    val lineIds: Set<String> = emptySet(), val contactIds: Set<String> = emptySet(), val touched: Boolean = false, val whole: Boolean = false,
+)
 
 /** The lines "Draft ready to send" ticks, as the Send list's page address carries them (no document id has a "/"); none is none, not every line. */
 internal fun materialLinesArg(lineIds: List<String>): String = lineIds.joinToString("/")
@@ -171,8 +174,11 @@ data class ResendReviewUi(
 /**
  * iOS `MaterialsSendConfirmationView` (sent; a queued send does not exist on Android: the email is online only).
  * [refused]: the addresses the email service refused, named on the page as web's `MaterialsSendListSheet` names them.
+ * Not [recorded]: the server refused the record of it or a line's new status ([MaterialSendResult.Sent.recorded]).
  */
-data class SendConfirmation(val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int, val refused: List<String> = emptyList())
+data class SendConfirmation(
+    val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int, val refused: List<String> = emptyList(), val recorded: Boolean = true,
+)
 
 /**
  * The Send list's email part (iOS `MaterialsSendListSheet`'s one-off rows, plain-text switch, Quote and Order).
@@ -277,12 +283,20 @@ class MaterialSendListController(
         }
     }
 
+    /**
+     * The email is on its way. Nothing is typed or picked meanwhile: it goes as it was when Quote or Order was pressed, and the
+     * list closes once it is sent.
+     */
+    private val held: Boolean get() = _email.value.sending
+
     fun setOneOffName(value: String) {
+        if (held) return
         _email.update { it.copy(name = value) }
         readTyped()
     }
 
     fun setOneOffEmail(value: String) {
+        if (held) return
         _email.update { it.copy(email = value) }
         readTyped()
     }
@@ -332,6 +346,7 @@ class MaterialSendListController(
 
     /** "Add": the typed row joins the list, in place of one with its address, and the fields clear; a fourth is refused in the rulebook's words. */
     fun addOneOff() {
+        if (held) return
         val ui = _email.value
         scope.launch {
             val read = typed(ui, newId())
@@ -347,11 +362,12 @@ class MaterialSendListController(
     }
 
     fun removeOneOff(id: String) {
+        if (held) return
         _email.update { ui -> ui.copy(added = ui.added.filterNot { it.id == id }, oneOffs = ui.oneOffs.filterNot { it.id == id }) }
         readTyped()
     }
 
-    fun setPlainText(on: Boolean) = _email.update { it.copy(plainText = on) }
+    fun setPlainText(on: Boolean) = _email.update { if (it.sending) it else it.copy(plainText = on) }
 
     fun dismissSendError() = _email.update { it.copy(error = null) }
 
@@ -399,11 +415,15 @@ class MaterialSendListController(
             deliveryAt = deliveryAt(list),
         )
         _email.update { it.copy(sending = true, pressed = type, job = list.siteName.trim().ifEmpty { list.jobNumber }, error = null) }
+        val picking = deliveryWork?.takeIf { it.isActive }
         scope.launch {
+            // A day or time picked just before the press: the email waits for the rulebook's answer, and never carries the one before.
+            picking?.join()
+            if (picking != null && picking === pickedDelivery && _delivery.value.failed) return@launch stop(MaterialSendResult.RulesUnavailable)
             // A typed address goes too, without Add; one too many is said and nothing is sent (RULEBOOK §28).
             val typed = typed(ui) ?: return@launch stop(MaterialSendResult.RulesUnavailable)
             typed.tooMany?.let { return@launch stop(MaterialSendResult.Refused(it)) }
-            val input = ticked.copy(recipients = ticked.recipients + typed.rows.map { MaterialSendRecipient(it.name, it.email, null) })
+            val input = ticked.copy(recipients = ticked.recipients + typed.rows.map { MaterialSendRecipient(it.name, it.email, null) }, deliveryAt = deliveryAt(list))
             val refused = sending.check(s, input)
             if (refused != null) return@launch stop(refused)
             // The rulebook ignores blank ids, so a ticked wholesaler the reader gave no id cannot be counted: two of them
@@ -474,6 +494,7 @@ class MaterialSendListController(
             ui.review != null -> LateReason.Own(R.string.materials_email_review_left, ui.job)
             // It went, but not to everybody: only the closed page's confirmation would have named them.
             ui.sent?.refused?.isNotEmpty() == true -> LateReason.Own(R.string.materials_email_refused_late, ui.job, ui.sent.refused.joinToString(", "))
+            ui.sent?.recorded == false -> LateReason.Own(R.string.materials_email_not_recorded, ui.job)
             else -> null
         }
     }
@@ -483,7 +504,8 @@ class MaterialSendListController(
         dismissSendError()
         dismissOneWholesaler()
         cancelReview()
-        _email.update { it.copy(sent = null) }
+        // Two things to say of one send are said one after the other.
+        _email.update { ui -> ui.copy(sent = ui.sent?.takeIf { !it.recorded && it.refused.isNotEmpty() }?.copy(refused = emptyList())) }
     }
 
     private fun stop(result: MaterialSendResult) = _email.update { it.copy(sending = false, error = result) }
@@ -492,7 +514,7 @@ class MaterialSendListController(
         val result = sending.send(s, input)
         Feedback.saved(FeedbackOutcomes.materialEmail(result))
         _email.update {
-            if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount, result.refused))
+            if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount, result.refused, result.recorded))
             else it.copy(sending = false, error = result)
         }
     }
@@ -514,11 +536,15 @@ class MaterialSendListController(
 
     /**
      * Every line shown is ticked (iOS `.task`: `selectedMaterialIds = all` when the sheet opens), or only those of [ticked],
-     * each time the list changes, until the person changes a line's tick; after that their choice is kept.
+     * once: on the first list the server has answered ([MaterialSendList.linesRead]), and on the phone's own copy before it. After
+     * that, or once the person changes a tick, no tick changes by itself: a line a colleague adds waits for the person's own.
      */
     fun listReady(list: MaterialSendList) {
         latest = list
-        _selection.update { s -> if (s.touched) s else s.copy(lineIds = list.lines.mapNotNull { it.text("id") }.filter { ticked == null || it in ticked }.toSet()) }
+        _selection.update { s ->
+            if (s.touched || s.whole) s
+            else s.copy(lineIds = list.lines.mapNotNull { it.text("id") }.filter { ticked == null || it in ticked }.toSet(), whole = list.linesRead)
+        }
         if (_delivery.value.at == null) readDelivery(list.deliveryAt)
     }
 
@@ -528,6 +554,8 @@ class MaterialSendListController(
     /** The required delivery editor's state; starts on the list's default (`defaultMaterialDeliveryRequiredAt`). */
     val delivery: StateFlow<DeliveryUi> = _delivery
     private var deliveryWork: Job? = null
+    /** The last [deliveryWork] that is a day or time the person picked, not a reading of the delivery there is. */
+    private var pickedDelivery: Job? = null
 
     /** The delivery a send uses (iOS `requiredDeliveryAt`): the editor's, else the list's default. */
     fun deliveryAt(list: MaterialSendList): String = _delivery.value.at ?: list.deliveryAt
@@ -546,15 +574,18 @@ class MaterialSendListController(
 
     /** "Try again" under the editor: reads the kept delivery again. */
     fun retryDelivery() {
+        if (held) return
         readDelivery(_delivery.value.at ?: return)
     }
 
     private fun moveDelivery(next: suspend () -> String?) {
+        if (held) return
         deliveryWork?.cancel()
         deliveryWork = scope.launch {
             val at = next()
             if (at == null) _delivery.update { it.copy(failed = true) } else read(at)
         }
+        pickedDelivery = deliveryWork
     }
 
     private fun readDelivery(at: String) {
@@ -581,9 +612,9 @@ class MaterialSendListController(
         }
     }
 
-    fun toggleLine(id: String) = _selection.update { s -> s.copy(lineIds = if (id in s.lineIds) s.lineIds - id else s.lineIds + id, touched = true) }
+    fun toggleLine(id: String) = _selection.update { s -> if (held) s else s.copy(lineIds = if (id in s.lineIds) s.lineIds - id else s.lineIds + id, touched = true) }
 
-    fun toggleContact(id: String) = _selection.update { s -> s.copy(contactIds = if (id in s.contactIds) s.contactIds - id else s.contactIds + id) }
+    fun toggleContact(id: String) = _selection.update { s -> if (held) s else s.copy(contactIds = if (id in s.contactIds) s.contactIds - id else s.contactIds + id) }
 
     /** The ticked lines in the list's order (iOS `materials.filter { selectedMaterialIds.contains($0.id) }`). */
     fun selectedLines(list: MaterialSendList): List<JsonObject> = list.lines.filter { it.text("id") in _selection.value.lineIds }

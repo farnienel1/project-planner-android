@@ -50,6 +50,7 @@ import us.projectplanner.android.ui.booking.PendingSyncMark
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LastUpdatedLabel
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.theme.PPColor
@@ -93,7 +94,7 @@ internal fun OverviewBody(
         SectionHeader(stringResource(R.string.overview_by_project))
         view.jobs.forEach { job -> JobCardView(view, job, onEditRow, onOpenJob) }
     }
-    if (view.empty) NoBookings()
+    if (view.bookingsUnread != null) NotReadCard(view.bookingsUnread, "dailyOverview.bookings") else if (view.empty) NoBookings()
 }
 
 /** iOS `unbookedLabourRevampCard`: the rulebook's names ("Name (missing 8h)") in its order, on a red-edged card. */

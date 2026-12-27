@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.jobedit
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -7,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -18,6 +20,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.ClientEditing
@@ -305,14 +308,108 @@ class JobFormViewModelTest {
         }
     }
 
-    /** No answers but [texts] and [progress] (`jobFormRequiredProgress`). */
+    /** Somebody at the form of [job] (null: a new project), who gets [kept] back. */
+    private fun TestScope.opened(engine: NoAnswers, job: JsonObject? = null, kept: String? = null, uid: String = "u1", company: String = "org1"): JobFormViewModel {
+        val editor = JobEditor(
+            engine, FirestoreWriter(engine, NoWrites, PendingWrites()), OfflineGate(engine), MutableStateFlow(true),
+            JobCreatedNotices { error("nothing is saved here") }, backgroundScope,
+        )
+        return JobFormViewModel(editor, NoClients).also { model ->
+            models += model
+            // As the page: what was kept is given back as it is drawn, before it opens.
+            kept?.let(model::reopen)
+            assertEquals("it waits", kept, model.filled())
+            model.session = Session(uid, "a@x.test", company, "Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+            model.readWhile(MutableStateFlow(true), MutableStateFlow<JobFormState>(JobFormState.Ready(context(job))), engine)
+            backgroundScope.launch { model.ui.collect {} }
+        }
+    }
+
+    private val models = mutableListOf<JobFormViewModel>()
+
+    private fun keeps(test: suspend TestScope.(NoAnswers) -> Unit) = runTest(UnconfinedTestDispatcher()) {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            test(NoAnswers().apply { texts["jobFormDefaultEndDay"] = "2027-01-15" })
+        } finally {
+            endAll(models)
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun JobFormViewModel.shown() = (ui.value as JobFormUi.Ready).input
+
+    /** Android closed the app behind the phone's maps: a new job's form was empty again (finding of 27 Dec). */
+    @Test fun aNewJobComesBackAsItWasTyped() = keeps { engine ->
+        val first = opened(engine)
+        assertNull("nobody has touched it", first.filled())
+        first.edit { full }
+        first.locationMode(pin = true)
+        first.edit { it.copy(latitude = 51.5, longitude = -0.1) }
+        val kept = first.filled()!!
+        val again = opened(engine, kept = kept)
+        assertEquals(first.shown(), again.shown())
+        assertEquals("and once more", kept, again.filled())
+        again.edit { it.copy(latitude = null, longitude = null) }
+        again.locationMode(pin = false)
+        assertEquals("the address put aside for the pin too", "1 High St", again.shown().addressLine1)
+        // The phone was only turned: the open form stays.
+        again.reopen(kept)
+        assertEquals("1 High St", again.shown().addressLine1)
+    }
+
+    /** An edit goes on from the job it was opened on, as a form left open does: what somebody else changed since is not written back. */
+    @Test fun anEditComesBackOnTheJobItWasOpenedOnAndIsNotKeptOnceSaved() = keeps { engine ->
+        fun job(town: String) = JsonObject(mapOf("id" to JsonPrimitive("job1"), "siteName" to JsonPrimitive("High Street"), "townCity" to JsonPrimitive(town)))
+        val first = opened(engine, job("London"))
+        first.edit { it.copy(siteName = "High Road") }
+        val again = opened(engine, job("Leeds"), kept = first.filled())
+        assertEquals("High Road" to "London", again.shown().run { siteName to townCity })
+        engine.texts["offlineAvailability"] = "onlineOnly"
+        engine.progress = JsonObject(mapOf(
+            "missing" to JsonArray(emptyList()), "filled" to JsonPrimitive(7), "total" to JsonPrimitive(7), "firstError" to JsonNull, "complete" to JsonPrimitive(true),
+        ))
+        engine.saved = JsonObject(mapOf(
+            "set" to JsonObject(emptyMap()), "remove" to JsonArray(emptyList()), "timestampFields" to JsonArray(emptyList()), "serverTimeFields" to JsonArray(emptyList()),
+            "changed" to JsonPrimitive(false),
+        ))
+        val answers = CompletableDeferred<Unit>().also { engine.slow = it }
+        again.save()
+        assertNull("not while it is saved: it could be saved twice", again.filled())
+        answers.complete(Unit)
+        assertEquals("London", (engine.stored?.get("townCity") as? JsonPrimitive)?.content)
+        assertTrue(again.closed.value)
+        assertNull("nor once it is saved", again.filled())
+    }
+
+    @Test fun aKeptJobGoesToNobodyElseAndOneThatCannotBeReadIsDropped() = keeps { engine ->
+        val kept = opened(engine).also { it.edit { full } }.filled()!!
+        val others = listOf(opened(engine, kept = kept, uid = "u2"), opened(engine, kept = kept, company = "org2"), opened(engine, kept = "not a form"), opened(engine, kept = """{"input":{}}"""))
+        for (other in others) {
+            assertEquals("", other.shown().siteName)
+            assertNull(other.filled())
+        }
+    }
+
+    /** No answers but [texts], [progress] (`jobFormRequiredProgress`) and [saved] (`jobSaveFields`). */
     private class NoAnswers : RulebookEngine {
         val texts = mutableMapOf<String, String>()
+        var saved: JsonObject? = null
+        /** The job [saved] was asked with, as it was opened. */
+        var stored: JsonObject? = null
+        var slow: CompletableDeferred<Unit>? = null
         var progress: JsonObject? = null
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
-        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
-            (if (function == "jobFormRequiredProgress") progress else texts[function]?.let { JsonPrimitive(it) })?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: $function")
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            slow?.await()
+            val answer = when (function) {
+                "jobFormRequiredProgress" -> progress
+                "jobSaveFields" -> saved.also { stored = args[0] as? JsonObject }
+                else -> texts[function]?.let { JsonPrimitive(it) }
+            }
+            return answer?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: $function")
+        }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
     }
 

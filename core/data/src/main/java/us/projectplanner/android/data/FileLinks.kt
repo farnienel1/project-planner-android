@@ -21,6 +21,14 @@ fun interface FileLinks {
 }
 
 /**
+ * The link of a file that has just gone up to [path], or null when none has come within [SENT_LINK_MILLIS]: Storage itself goes on
+ * trying for minutes once the signal has dropped (known issue #1748). A failure is thrown, as [FileLinks.downloadUrl] throws it.
+ */
+internal suspend fun FileLinks.ofSentFile(path: String): String? = withTimeoutOrNull(SENT_LINK_MILLIS) { downloadUrl(path) }
+
+private const val SENT_LINK_MILLIS = 15_000L
+
+/**
  * The download link Storage gives now for the file that a stored download [link] is of (iOS
  * `ProfilePhotoAvatar.currentDownloadURL`): the same file sent again gets a new link, so an older copy of it no longer
  * opens. The Storage SDK reads the file out of the link itself. Null for a link that is not to this app's Storage, and

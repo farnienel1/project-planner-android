@@ -38,11 +38,13 @@ jobs:
       # Every part runs to its end, so one run shows every failure.
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     env:
       # Must be the number of entries in `shard` above; "Every part of the tests is here" below fails otherwise.
-      SHARDS: 8
+      SHARDS: 10
     # The whole suite took about 50 minutes on one emulator (1,322 tests, 23 Dec 2026). A hung test still ends here.
+    # Ten parts since 27 Dec 2026: with eight, a part had about 400 tests and a slow machine was cut off at 40 minutes
+    # after 397 of them, none failed.
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -60,7 +62,7 @@ jobs:
         # Before the emulator starts, so the emulator isn't idling while Gradle compiles.
         run: ./gradlew --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
       - name: The app's screen tests on an emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 36
           target: google_apis

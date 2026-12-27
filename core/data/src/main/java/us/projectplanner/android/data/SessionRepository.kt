@@ -252,7 +252,7 @@ class SessionRepository(
     private suspend fun checkSwitch(uid: String, target: String): SwitchCheck {
         val id = engine.organizationIdFromValue(JsonPrimitive(target)).orNoAnswer()
         if (id.isEmpty()) return SwitchCheck.NotFound
-        val userData = when (val read = reader.serverThenCache("users/$uid")) {
+        val userData = when (val read = reader.serverThenCacheEvenRefused("users/$uid")) {
             is DocumentRead.Found -> FirestoreJson.document(read.data)
             DocumentRead.Missing -> JsonObject(emptyMap())
             is DocumentRead.Failed -> return SwitchCheck.Unreadable
@@ -393,7 +393,7 @@ class SessionRepository(
         val uid = user.uid
 
         // 2. The account.
-        val userData = when (val read = reader.serverThenCache("users/$uid")) {
+        val userData = when (val read = reader.serverThenCacheEvenRefused("users/$uid")) {
             is DocumentRead.Found -> FirestoreJson.document(read.data)
             DocumentRead.Missing -> JsonObject(emptyMap())
             is DocumentRead.Failed -> return SessionGate.Unreadable()
@@ -437,7 +437,7 @@ class SessionRepository(
         // answer, the longer read, then this phone's copy.
         val organizationRead: DocumentRead? =
             if (organizationId.isEmpty()) null
-            else probed[organizationId]?.organization.fromServer() ?: reader.serverThenCache(organizationPath(organizationId))
+            else probed[organizationId]?.organization.fromServer() ?: reader.serverThenCacheEvenRefused(organizationPath(organizationId))
         val organizationData = (organizationRead as? DocumentRead.Found)?.data
         val organization = organizationData?.let { FirestoreJson.document(it) }
         // Only when somebody signs in or switches, as iOS: a company already open is not closed over another company's trial,

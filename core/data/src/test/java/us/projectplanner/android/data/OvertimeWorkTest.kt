@@ -143,7 +143,11 @@ class OvertimeWorkTest {
     }
 
     /** [saved]: this person's reports as the server has them when one is generated; null: it does not answer. */
-    private fun actions(w: World, online: Boolean = true, engine: RulebookEngine = w.engine, saved: () -> List<StoredDocument>? = { emptyList() }): Writes {
+    private fun actions(
+        w: World, online: Boolean = true, engine: RulebookEngine = w.engine, late: (LateReason) -> Unit = {}, signedIn: () -> String? = { w.session.uid },
+        unconfirmed: (String) -> Unit = {},
+        saved: () -> List<StoredDocument>? = { emptyList() },
+    ): Writes {
         val sink = FakeSink()
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         var id = 0
@@ -152,6 +156,7 @@ class OvertimeWorkTest {
             finished(engine), w.session, writer,
             NewRecordSaver(engine, writer, CoroutineScope(Dispatchers.Unconfined), newId = { "new-${++id}" }), OfflineGate(engine), MutableStateFlow(online),
             nowMs = { NOW }, newId = { "new-${++id}" }, newNoticeId = { "NOTICE-${++notice}" }, savedReports = { _, _ -> saved() },
+            late = late, lateUnconfirmed = unconfirmed, signedInUid = signedIn, afterwards = CoroutineScope(Dispatchers.Unconfined),
         )
         return Writes(sink, actions)
     }
@@ -290,6 +295,11 @@ class OvertimeWorkTest {
         assertEquals(NotRead.WAITING, unread(PlannedRows(none, fromCache = true, failedSources = 0)))
         assertEquals(NotRead.FAILED, unread(PlannedRows(none, fromCache = true, failedSources = 1)))
         assertEquals("their site days", NotRead.WAITING, unread(rows(), PlannedRows(none, fromCache = true, failedSources = 0)))
+        // Row 1763: other pages keep some days of theirs on this phone, which says nothing of this range.
+        val kept = listOf(b1)
+        assertEquals(NotRead.WAITING, unread(PlannedRows(kept, fromCache = true, failedSources = 0)))
+        assertEquals(NotRead.FAILED, unread(PlannedRows(kept, fromCache = true, failedSources = 1)))
+        assertNull("the server says there is none in the range", unread(rows(b1)))
         // 1.190.0: a booking on a day no calendar has may be in the range or not.
         assertEquals(NotRead.FAILED, unread(rows(), rows(StoredDocument("odd", figuresObj("userId" to "sam", "date" to ODD_DATE)))))
     }
@@ -359,6 +369,35 @@ class OvertimeWorkTest {
         assertEquals("2026-11-26", first["dayKey"])
         assertEquals("SERVER_TIME", first["createdAt"])
         assertNull(first["updatedFrom"])
+    }
+
+    /**
+     * No answer in time: "Pending sync", and the managers hear of the request once the server has it, never of one it refused: then the
+     * person does. Fails without the cure: they were told at once, and a refusal was told to nobody.
+     */
+    @Test fun theManagersHearOfASlowRequestOnlyOnceTheServerHasIt() = runTest {
+        val w = world("sam", OvertimeCanned.engine(given = listOf("newRecordSaveOutcome", "editOfMissingDocumentIsRefused").associateWith { cannedWriteRules.getValue(it) }))
+        val p = page(w, "sam", emptyList())
+        val choices = JsonObject(mapOf("b1" to choice("tick"), "b2" to choice("cross")))
+        val refusal = Refusal("permission-denied", "NOT ALLOWED")
+        for (case in listOf("yes", "no", "stored, its answer lost", "yes, somebody else signed in", "refused, and cannot be looked for")) {
+            val heard = mutableListOf<LateReason>()
+            val unconfirmed = mutableListOf<String>()
+            var signedIn = "sam"
+            val writes = actions(w, late = { heard += it }, signedIn = { signedIn }, unconfirmed = { unconfirmed += it })
+            fun told() = writes.sink.sets.filter { it.first.contains("/notifications/") }.map { it.second["userId"] }
+            writes.sink.answerAtOnce = null
+            assertEquals(OvertimeWriteResult.PendingSync, writes.actions.send(p, choices, null))
+            assertEquals(case, emptyList<Any?>(), told())
+            writes.sink.answerAtOnce = Result.success(Unit)
+            if (case.startsWith("stored")) writes.sink.onServer["organizations/o1/overtimeRequests/new-1"] = JsonObject(mapOf("userId" to JsonPrimitive("sam")))
+            if (case.endsWith("signed in")) signedIn = "lee"
+            if (case.endsWith("looked for")) writes.sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
+            writes.sink.finish!!(if (case.startsWith("yes")) null else refusal)
+            assertEquals(case, if (case == "yes" || case.startsWith("stored")) listOf("lee", "ann") else emptyList(), told())
+            assertEquals(case, if (case == "no") listOf(LateReason.Words("NOT ALLOWED", "Overtime request · 26 Nov – 25 Dec")) else emptyList(), heard)
+            assertEquals(case, if (case.endsWith("looked for")) listOf("Overtime request · 26 Nov – 25 Dec") else emptyList(), unconfirmed)
+        }
     }
 
     @Test fun sendWithdrawsTheRequestItReplacesInTheSameBatch() = runTest {

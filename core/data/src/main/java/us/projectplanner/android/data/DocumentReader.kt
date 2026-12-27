@@ -25,10 +25,19 @@ sealed interface DocumentRead {
 /** Single-document reads, timed like iOS. Reading only: what a field means is the rulebook's job. */
 interface DocumentReader {
     /**
-     * The server copy, else this phone's cached copy. iOS reads `users/{uid}` and `organizations/{id}` this way, with
-     * an 8-second server limit.
+     * The server copy, else this phone's cached copy when the server gave no answer: no connection, or none within 8 seconds.
+     * A read the server refused stays refused ([DocumentRead.Failed.refused]), whatever the copy says.
      */
     suspend fun serverThenCache(path: String): DocumentRead
+
+    /**
+     * [serverThenCache], but this phone's copy also counts after a refusal. Only for who the person signed in is and which
+     * companies are theirs, which the rulebook judges itself (RULEBOOK §14: a cached membership counts at any age), for
+     * whether a notice this phone wrote is there already, and for whether a claim still names a photo this phone sent up
+     * (the read of a claim that is gone is refused). Never for what a page shows. A reader that takes no copy after a refusal
+     * answers as [serverThenCache].
+     */
+    suspend fun serverThenCacheEvenRefused(path: String): DocumentRead = serverThenCache(path)
 
     /** The server copy only. iOS `sessionProbeDocument`: [PROBE_LIMIT], and a timeout is a failed read. */
     suspend fun serverOnly(path: String): DocumentRead
@@ -38,39 +47,38 @@ interface DocumentReader {
     }
 }
 
-class FirestoreDocumentReader(
-    private val db: FirebaseFirestore,
+class FirestoreDocumentReader internal constructor(
     private val serverLimit: Duration = 8.seconds,
     private val probeLimit: Duration = DocumentReader.PROBE_LIMIT,
     /** The cache is on this phone; it answers in milliseconds or not at all. */
     private val cacheLimit: Duration = 2.seconds,
+    /** The document at a path as the server, or this phone's cache, has it; throws when that source has no answer. */
+    private val get: suspend (path: String, source: Source) -> DocumentRead,
 ) : DocumentReader {
-    override suspend fun serverThenCache(path: String): DocumentRead {
-        val ref = db.document(path)
-        val server = attempt(serverLimit) { ref.get(Source.SERVER).await() }
-        server.getOrNull()?.let { return it.toRead(fromCache = false) }
-        val cached = attempt(cacheLimit) { ref.get(Source.CACHE).await() }
-        cached.getOrNull()?.let { return it.toRead(fromCache = true) }
-        return DocumentRead.Failed(server.exceptionOrNull() ?: IllegalStateException("no copy of $path"))
+    constructor(db: FirebaseFirestore) : this(get = { path, source -> db.document(path).get(source).await().toRead(fromCache = source == Source.CACHE) })
+
+    override suspend fun serverThenCache(path: String): DocumentRead = read(path, copyWhenRefused = false)
+
+    override suspend fun serverThenCacheEvenRefused(path: String): DocumentRead = read(path, copyWhenRefused = true)
+
+    private suspend fun read(path: String, copyWhenRefused: Boolean): DocumentRead {
+        val server = attempt(serverLimit) { get(path, Source.SERVER) }
+        if (server !is DocumentRead.Failed || (server.refused && !copyWhenRefused)) return server
+        val cached = attempt(cacheLimit) { get(path, Source.CACHE) }
+        return if (cached is DocumentRead.Failed) server else cached
     }
 
-    override suspend fun serverOnly(path: String): DocumentRead {
-        val ref = db.document(path)
-        val server = attempt(probeLimit) { ref.get(Source.SERVER).await() }
-        return server.getOrNull()?.toRead(fromCache = false)
-            ?: DocumentRead.Failed(server.exceptionOrNull() ?: IllegalStateException("no answer for $path"))
-    }
+    override suspend fun serverOnly(path: String): DocumentRead = attempt(probeLimit) { get(path, Source.SERVER) }
 
-    private fun DocumentSnapshot.toRead(fromCache: Boolean): DocumentRead =
-        if (exists()) DocumentRead.Found(data.orEmpty(), fromCache) else DocumentRead.Missing
-
-    /** Runs [block] with a time limit. A failure or timeout is a result; only the caller's own cancellation is thrown. */
-    private suspend fun <T : Any> attempt(limit: Duration, block: suspend () -> T): Result<T> = try {
-        withTimeoutOrNull(limit) { block() }?.let { Result.success(it) }
-            ?: Result.failure(TimeoutException("took longer than $limit"))
+    /** Runs [block] with a time limit. A failure or timeout is an answer; only the caller's own cancellation is thrown. */
+    private suspend fun attempt(limit: Duration, block: suspend () -> DocumentRead): DocumentRead = try {
+        withTimeoutOrNull(limit) { block() } ?: DocumentRead.Failed(TimeoutException("took longer than $limit"))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Result.failure(e)
+        DocumentRead.Failed(e)
     }
 }
+
+private fun DocumentSnapshot.toRead(fromCache: Boolean): DocumentRead =
+    if (exists()) DocumentRead.Found(data.orEmpty(), fromCache) else DocumentRead.Missing

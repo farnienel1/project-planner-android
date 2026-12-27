@@ -8,6 +8,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
+import us.projectplanner.android.rulebook.NewRecordOutcome
+import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.newRecordSaveOutcome
 
 /**
  * A save the server did not answer within [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS] (known issue #128). Firestore
@@ -61,6 +65,21 @@ class LateServerAnswer {
 
     /** Waits until the server answers the held write. */
     suspend fun await(): Throwable? = done.await()
+}
+
+/**
+ * Whether a held batch is on the server, as told by its new document of [fields] at [path] (its writes are applied together or
+ * not at all). [error] null: confirmed. Refused, it is looked for ([by]): Firestore sends a write again when its answer was lost,
+ * and the second one can be refused although the first was stored (RULEBOOK §1, `newRecordSaveOutcome`). Null: nobody can say (it
+ * could not be looked for, or the rulebook gave no answer), which is never told as a refusal.
+ */
+suspend fun FirestoreWriter.storedAfterAll(engine: RulebookEngine, error: Throwable?, path: String, fields: JsonObject, by: LookBy? = null): Boolean? {
+    if (error == null) return true
+    return when (engine.newRecordSaveOutcome(fields, serverCopy(path, by))) {
+        NewRecordOutcome.SAVED, NewRecordOutcome.OTHER_SAVED -> true
+        NewRecordOutcome.NOT_SAVED -> false
+        NewRecordOutcome.UNKNOWN, null -> null
+    }
 }
 
 /**

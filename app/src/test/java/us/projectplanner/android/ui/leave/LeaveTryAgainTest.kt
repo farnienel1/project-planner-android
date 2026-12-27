@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonArray
@@ -61,7 +63,9 @@ import us.projectplanner.android.rulebook.LeavePageList
 import us.projectplanner.android.rulebook.LeavePersonPageLists
 import us.projectplanner.android.rulebook.LeavePhoneList
 import us.projectplanner.android.rulebook.LeavePhoneLists
+import us.projectplanner.android.rulebook.LeavePhoneRow
 import us.projectplanner.android.rulebook.LeaveTeamRow
+import us.projectplanner.android.rulebook.OwnLeaveRowAction
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -276,6 +280,35 @@ class LeaveTryAgainTest {
         retries.askAndWait()
         assertTrue(engine.times("leaveRequestCheck") > before)
         assertEquals("the pick stays", listOf("2026-12-29"), model.ready().book!!.chips.map { it.dayKey })
+    }
+
+    /** Known issue #1722: the "Pending sync" word was asked for once as the app opened; missed then, a queued request's row never said it. */
+    @Test fun thePendingSyncWordIsAskedForUntilItIsAnswered() = runTest(UnconfinedTestDispatcher()) {
+        val record = JsonObject(mapOf("id" to JsonPrimitive("H1")))
+        val row = LeavePhoneRow("H1", "Tue 29 Dec", "Full day", "pending", "Pending approval", "amber", OwnLeaveRowAction.NONE, "", "")
+        val queued = leave(figures).copy(mine = listOf(LeaveRecordRow(record, 1.0, pendingSync = true)), lists = LeavePhoneLists(noLeave, noLeave.copy(rows = listOf(row))))
+        fun model() = annualLeave(object : AnnualLeaveReads by Reads(figures) {
+            override fun state(monthOffset: Int, teamMonthOffset: Int): Flow<AnnualLeaveState> = MutableStateFlow(queued)
+        }).also { it.askPendingLabel(engine) }
+        val label = "OFFLINE_PENDING_SYNC_LABEL"
+        val waits = model()
+        assertEquals(1, engine.times(label))
+        assertNull("no word is guessed", waits.ready().requests.single().pendingSync)
+        engine.answers[label] = JsonPrimitive("Pending sync")
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertEquals("Pending sync", waits.ready().requests.single().pendingSync)
+        val asked = engine.times(label)
+        advanceTimeBy(120_000)
+        runCurrent()
+        assertEquals("it has its answer", asked, engine.times(label))
+        // A Try again asks at once.
+        engine.answers.remove(label)
+        val again = model()
+        assertNull(again.ready().requests.single().pendingSync)
+        engine.answers[label] = JsonPrimitive("Pending sync")
+        retries.askAndWait()
+        assertEquals("Pending sync", again.ready().requests.single().pendingSync)
     }
 
     // MARK: - A person's leave

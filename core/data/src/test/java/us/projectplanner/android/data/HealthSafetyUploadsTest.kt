@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
@@ -289,6 +291,20 @@ class HealthSafetyUploadsTest {
         assertEquals("the third answer is used", HsUploadOutcome.Saved, save())
     }
 
+    /** Known issue #1748: the signal drops once the file is up; Storage itself would go on trying for minutes, each of the three times. */
+    @Test fun aLinkThatNeverComesIsGivenUp() = runTest {
+        var asked = 0
+        links = { asked++; awaitCancellation() }
+        // Beside the test: the save cannot be stopped by then, so a link without a limit would hold the test up for ever.
+        val saving = backgroundScope.async { save() }
+        testScheduler.advanceTimeBy(45_000)
+        assertFalse("three times 15 seconds", saving.isCompleted)
+        testScheduler.runCurrent()
+        assertTrue("and no longer", saving.isCompleted)
+        assertEquals(HsUploadOutcome.LinkFailed, saving.await())
+        assertEquals(listOf(3, listOf(ramsFile), 0), listOf(asked, store.deletes, sink.transactionRuns))
+    }
+
     @Test fun cancellingTheUploadDeletesWhatLanded() = runTest {
         store.hang = true
         val job = launch { save() }
@@ -383,5 +399,14 @@ class HealthSafetyUploadsTest {
             assertEquals("the sent file is deleted again", listOf(ramsFile), store.deletes)
         }
         assertTrue(sink.committedMerges.isEmpty())
+    }
+
+    /** Two documents that start in one millisecond are two files. */
+    @Test fun twoFilesOfOneMillisecondAreTwoFiles() = runTest {
+        sink.docs[path] = obj("ramsDocuments" to listOf<Any>())
+        val both = uploads()
+        save(with = both)
+        save(rams.copy(id = "NEW2"), with = both)
+        assertEquals(listOf(ramsFile, ramsFile.replace("_5000", "_5001")), store.puts)
     }
 }

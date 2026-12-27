@@ -48,7 +48,8 @@ class MainMenuDetailsData(
 /**
  * [MainMenuDetailsData]'s answer for one set of lists: Loading until every list and the viewer answered (rows from the
  * phone's cache count, as iOS's stores show what they hold), RulesUnavailable when one of them or the rulebook had no
- * answer, else `mainMenuRowDetails`' words. [timeZone] is the organisation's.
+ * answer, else `mainMenuRowDetails`' words. A row whose list was not read ([NotRead]) shows no detail: "0 on file" would be a
+ * guess. [timeZone] is the organisation's.
  */
 class MainMenuDetailsBuilder(
     private val engine: RulebookEngine,
@@ -76,7 +77,16 @@ class MainMenuDetailsBuilder(
             referenceIso = DailyOverviewInput.iso(nowMs()),
             timeZone = timeZone,
         )) ?: return MenuDetails.RulesUnavailable
-        return MenuDetails.Ready(answer)
+        return MenuDetails.Ready(answer.filterKeys { row ->
+            when (row) {
+                "clients" -> clients
+                "projects" -> jobs.copy(items = jobs.jobsOfKind("projects"))
+                "small_works" -> jobs.copy(items = jobs.jobsOfKind("smallWorks"))
+                "operatives", "qualifications" -> operatives
+                "managers" -> managers
+                else -> null
+            }?.notRead() == null
+        })
     }
 
     /**

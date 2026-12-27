@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.switchorg
 
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -67,12 +68,19 @@ class SwitchOrganisationViewModelTest {
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
     }
 
-    private object NoDocuments : DocumentReader, MembershipQueries {
+    /** Whether the server answers which companies there are. */
+    private var failing = false
+
+    private inner class Failing : MembershipQueries {
+        private fun read() = if (failing) QueryRead.Failed(IOException()) else QueryRead.Found(emptyList())
+        override suspend fun listedIn(uid: String): QueryRead = read()
+        override suspend fun createdBy(uid: String): QueryRead = read()
+        override suspend fun memberships(uid: String): QueryRead = read()
+    }
+
+    private object NoDocuments : DocumentReader {
         override suspend fun serverThenCache(path: String): DocumentRead = DocumentRead.Missing
         override suspend fun serverOnly(path: String): DocumentRead = DocumentRead.Missing
-        override suspend fun listedIn(uid: String): QueryRead = QueryRead.Found(emptyList())
-        override suspend fun createdBy(uid: String): QueryRead = QueryRead.Found(emptyList())
-        override suspend fun memberships(uid: String): QueryRead = QueryRead.Found(emptyList())
     }
 
     private val unread = UnreadSwitchRefusal()
@@ -85,7 +93,7 @@ class SwitchOrganisationViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val engine = Engine(mutableSetOf(*silent))
         val model = SwitchOrganisationViewModel(
-            OrganizationMemberships(engine, NoDocuments, NoDocuments, { null }) { 0L }, request, OfflineGate(engine),
+            OrganizationMemberships(engine, NoDocuments, Failing(), { null }) { 0L }, request, OfflineGate(engine),
             object : Connectivity { override val isOnline = MutableStateFlow(true) }, unread,
         )
         try {
@@ -109,6 +117,19 @@ class SwitchOrganisationViewModelTest {
             assertEquals(question, false to listOf("Acme"), model.shown())
             assertEquals(question, false, model.ui.value.refreshing)
         }
+    }
+
+    /** "No organisations found" only when the server said so: a read that failed says that it did. */
+    @Test fun aListTheServerDidNotGiveIsNotNoCompanies() = page { model, _ ->
+        assertEquals(false, model.ui.value.notRead)
+        failing = true
+        model.refresh()
+        runCurrent()
+        assertEquals(true, model.ui.value.notRead)
+        failing = false
+        model.refresh()
+        runCurrent()
+        assertEquals(false, model.ui.value.notRead)
     }
 
     /** One answer of the two is not enough: nobody knows yet whether a company may be opened. */

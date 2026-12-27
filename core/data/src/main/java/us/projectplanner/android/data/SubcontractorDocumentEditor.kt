@@ -151,7 +151,7 @@ class SubcontractorDocumentEditor(
         gateOutcome()?.let { return it }
         val org = session.organizationId
         val uid = session.uid
-        val ms = nowMs()
+        val ms = uploader.momentFor(nowMs())
         // The path is recorded before its bytes are sent: an upload that finishes as Cancel lands can lose its
         // success answer, yet the object is in Storage (as `PayeClaimEditor`). A cancelled upload deletes it again.
         var started: String? = null

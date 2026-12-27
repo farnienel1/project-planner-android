@@ -230,6 +230,7 @@ class OrganizationSessionUserTest {
                 delay(8_000)
                 return reader.serverThenCache(path)
             }
+            override suspend fun serverThenCacheEvenRefused(path: String) = serverThenCache(path)
         }
         val ready = OrganizationSessionUser(CannedEngine(rules), slow).load("u1", "orgB", home, orgB) as OrganizationSessionUser.Result.Ready
         assertEquals(16_000L, currentTime)

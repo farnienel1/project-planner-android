@@ -354,4 +354,13 @@ class SubcontractorDocumentEditorTest {
         assertTrue(gone.sink.committedUpdates.isEmpty())
         assertTrue(gone.store.deletes.isEmpty())
     }
+
+    /** Two uploads that start in one millisecond: two files, two entries, never the one in the other's place. */
+    @Test
+    fun twoDocumentsOfOneMillisecondAreTwoFiles() = runTest {
+        val r = rig()
+        repeat(2) { r.editor.upload(session, "s1", "insurance", pdf(), "Cover.pdf", null) }
+        assertEquals(listOf(newFile, newFile.replace("_1000", "_1001")), r.store.puts)
+        assertEquals(r.store.puts, builderInputs.map { it["entry"]!!.jsonObject.str("path") })
+    }
 }

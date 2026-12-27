@@ -34,7 +34,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.isWeekendDayKeys
 import us.projectplanner.android.rulebook.leaveDayKinds
 import us.projectplanner.android.rulebook.leaveDaysInRange
-import us.projectplanner.android.rulebook.leaveDecisionRequester
+import us.projectplanner.android.rulebook.leaveDecisionRequesterEach
 import us.projectplanner.android.rulebook.leaveOperativeRowIdForAccount
 import us.projectplanner.android.rulebook.leaveRecordsForAccount
 import us.projectplanner.android.rulebook.parseAnnualLeaveDefaults
@@ -198,6 +198,20 @@ internal fun LeavePayRecords.adjustmentsFor(access: Flow<PersonBalanceAccess?>):
             }
         }
 
+/**
+ * The ids of [records] the viewer may remove: `canDecideLeave` on each record's `leaveDecisionRequester` (iOS `canDecide`). A record
+ * that names nobody is not one of them. Every question carries the whole [roster], and one person's records nearly all name the same
+ * requester: whose they are is asked together, and whether the viewer may decide once for each different person, not once a record
+ * (sixty records were a hundred and twenty trips, at every turn of the month). Null when the engine had no answer.
+ */
+internal suspend fun removableLeaveIds(engine: RulebookEngine, viewer: JsonObject, records: List<JsonObject>, roster: List<JsonObject>): Set<String>? {
+    val named = records.mapNotNull { record -> record.text("id")?.let { it to record } }
+    val requesters = engine.leaveDecisionRequesterEach(named.map { it.second }, roster) ?: return null
+    val may = HashMap<JsonObject, Boolean>()
+    for (who in requesters.mapNotNull { it.value }.distinct()) may[who] = engine.canDecideLeave(viewer, who, roster) ?: return null
+    return named.zip(requesters) { (id, _), requester -> id.takeIf { requester.value?.let(may::get) == true } }.filterNotNull().toSet()
+}
+
 /** What a person's leave page reads: [PersonLeaveData], or a stand-in in its tests. */
 interface PersonLeaveReads {
     /** Somebody pressed Try again ([PlannedListener.retryAsks]), for what the page itself asks the rulebook. */
@@ -325,7 +339,7 @@ class PersonLeaveData(
 
     /** The region's bank holidays, loaded on their own (as Annual leave's): the page never waits for Nager.Date. */
     private val holidays: StateFlow<BankHolidayYears> = bankHolidays
-        .watch(organizationDocument, holidayYears)
+        .watch(organizationDocument, holidayYears, asked = org.asked)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
     override fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState> {
@@ -468,12 +482,7 @@ class PersonLeaveData(
         val subject = account ?: JsonObject(mapOf("id" to JsonPrimitive(id), "email" to (person["email"] ?: JsonNull)))
         val may = engine.canBookLeaveFor(viewer, subject, users) ?: return null
         val operativeId = if (account == null) id else (engine.leaveOperativeRowIdForAccount(account, operatives) ?: return null).value
-        val removable = records.mapNotNull { record ->
-            val recordId = record.text("id") ?: return@mapNotNull null
-            val requester = engine.leaveDecisionRequester(record, users) ?: return null
-            val who = requester.value ?: return@mapNotNull null
-            if (engine.canDecideLeave(viewer, who, users) ?: return null) recordId else null
-        }.toSet()
+        val removable = removableLeaveIds(engine, viewer, records, users) ?: return null
         return PersonLeaveBookBasis(
             organizationId = session.organizationId,
             uid = session.uid,
@@ -488,6 +497,7 @@ class PersonLeaveData(
             mayBook = may,
             actor = users.firstOrNull { it.text("id") == session.uid } ?: session.user,
             removable = removable,
+            personName = leavePersonName(person),
         )
     }
 

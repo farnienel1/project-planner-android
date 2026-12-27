@@ -66,11 +66,12 @@ class PushTapInbox @Inject constructor() {
     private val pending = MutableStateFlow<Map<String, String>?>(null)
     val taps: StateFlow<Map<String, String>?> = pending.asStateFlow()
 
+    /** Extras that Android cannot read are no tap: the app opens as it would without them. */
     fun offer(extras: Bundle?) {
         if (extras == null) return
         // Firebase also adds number extras (`google.sent_time`); only text values can be payload fields.
         @Suppress("DEPRECATION")
-        val raw = extras.keySet().mapNotNull { key -> (extras.get(key) as? String)?.let { key to it } }.toMap()
+        val raw = runCatching { extras.keySet().mapNotNull { key -> (extras.get(key) as? String)?.let { key to it } }.toMap() }.getOrNull() ?: return
         offer(raw)
     }
 

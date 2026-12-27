@@ -64,7 +64,7 @@ sealed interface OwnSave {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : OwnSave
 
-    /** The server refused it, or it could not be sent. [message] is Firestore's or the rulebook's. */
+    /** The server refused it, or it could not be sent or kept to be sent. [message] is Firestore's or the rulebook's. */
     data class Failed(val message: String) : OwnSave
 
     /**
@@ -414,6 +414,8 @@ class OwnAccountWriter(
             OutboxStore.EnqueueResult.Queued -> OwnSave.Queued to id
             OutboxStore.EnqueueResult.RulesUnavailable -> OwnSave.RulesUnavailable to null
             OutboxStore.EnqueueResult.OnlineOnly -> onlineOnly() to null
+            // The phone could not keep it (no space left, say): not saved, and what was typed stays on the page.
+            OutboxStore.EnqueueResult.NotKept -> OwnSave.Failed(NOT_SENT) to null
         }
     }
 

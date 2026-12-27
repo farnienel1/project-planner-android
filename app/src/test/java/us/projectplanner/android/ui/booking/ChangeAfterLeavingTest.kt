@@ -63,6 +63,7 @@ import us.projectplanner.android.ui.schedule.GridEditRouting
 import us.projectplanner.android.ui.schedule.JobSchedulingViewModel
 import us.projectplanner.android.ui.schedule.MyScheduleViewModel
 import java.io.File
+import java.time.LocalDate
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
@@ -97,6 +98,9 @@ class ChangeAfterLeavingTest {
     /** Whether the person may change the booking is answered ([may]) only once [slow] is completed. [silent]: what has no answer. */
     private class Engine(private val may: Boolean, private val silent: Set<String>) : RulebookEngine {
         val slow = CompletableDeferred<Unit>()
+
+        /** The days whose week was asked for: each week the grid was told to show. */
+        val weeks = mutableListOf<String>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
@@ -119,6 +123,8 @@ class ChangeAfterLeavingTest {
             "offlineAvailability" -> JsonPrimitive(OfflineAvailability.ALLOWED_OFFLINE)
             "bookingDeleteFingerprint" -> JsonPrimitive("bookings|b1")
             "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-09")
+            "addCalendarDayKeys" -> { slow.await(); JsonPrimitive(LocalDate.parse((args[0] as JsonPrimitive).content).plusDays((args[1] as JsonPrimitive).content.toLong()).toString()) }
+            "organizationWeekDayKeys" -> { weeks += (args[0] as JsonPrimitive).content; return RuleAnswer.NoAnswer("not needed here") }
             "bookingDeleteSignedTimesheetWarning" -> JsonPrimitive("This day is on a signed timesheet.")
             // bookingSaveText.ts: the refused one's own message, else the plain one.
             "bookingSaveOutcome" -> JsonObject(mapOf<String, JsonElement>(
@@ -226,6 +232,18 @@ class ChangeAfterLeavingTest {
         rig.engine.slow.complete(Unit)
         runCurrent()
         return rig
+    }
+
+    /** Known issue #1718: the arrows, with a rulebook that answers late. */
+    @Test fun twoQuickTapsOnTheGridsArrowMoveTwoWeeks() = runTest {
+        val rig = Rig(this)
+        rig.grid.startVisit(session, "1", MutableStateFlow(true))
+        rig.grid.showWeekOf("2026-12-09")
+        rig.grid.shift(1)
+        rig.grid.shift(1)
+        rig.engine.slow.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("2026-12-09", "2026-12-16", "2026-12-23"), rig.engine.weeks)
     }
 
     @Test fun aSaveRefusedOnTheGridIsSaidOverTheAppOnceItsPageIsLeft() = runTest {

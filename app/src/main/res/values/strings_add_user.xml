@@ -136,4 +136,8 @@
     <string name="add_user_done">Done</string>
     <string name="add_user_add">Add</string>
     <string name="add_user_add_operative">Add operative</string>
+    <!-- Android's own words, as Edit user's "Enter these again": Android closed the app behind another one; pay and tax numbers are never kept with the page. -->
+    <string name="add_user_not_kept_message">The app closed while you were adding this person. These are private, so what you entered for them was not kept: %1$s. Everything else is still here.</string>
+    <string name="add_user_not_kept_basis">Day or hourly</string>
+    <string name="add_user_not_kept_rate">Rate</string>
 </resources>

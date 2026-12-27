@@ -20,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.offline.QueuedBookingChange
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.PhoneCondition
@@ -140,6 +141,13 @@ class DailyOverviewContentTest {
         show(OverviewUi.Ready(view().copy(jobs = emptyList(), unbookedNames = emptyList(), unbookedCount = 0, empty = true)))
         rule.onNodeWithTag("dailyOverview.empty").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("No bookings").assertIsDisplayed()
+    }
+
+    /** One of the booking lists could not be read: "No bookings" would be a guess. */
+    @Test fun aDayWhoseBookingsWereNotReadNeverSaysNoBookings() {
+        show(OverviewUi.Ready(view().copy(jobs = emptyList(), unbookedNames = emptyList(), unbookedCount = 0, empty = true, bookingsUnread = NotRead.FAILED)))
+        rule.onNodeWithTag("dailyOverview.bookings.notRead").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("dailyOverview.empty").assertDoesNotExist()
     }
 
     @Test fun theDayPickerAndCloseCallBack() {

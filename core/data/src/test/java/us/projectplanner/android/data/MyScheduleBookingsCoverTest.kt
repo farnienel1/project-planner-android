@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -23,6 +24,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.cannedWorkDocuments
 import us.projectplanner.android.rulebook.EngineState
@@ -69,16 +71,19 @@ class MyScheduleBookingsCoverTest {
         val trips = mutableListOf<List<String>>()
         /** What one test needs beside the answers below, or in their place. */
         val extra = mutableMapOf<String, (JsonArray) -> JsonElement>()
-        fun tripsWith(function: String) = trips.count { function in it }
+        fun tripsWith(function: String) = synchronized(trips) { trips.count { function in it } }
         /** Where each function was asked from: the dispatcher of whoever asked. */
         val askedOn = mutableMapOf<String, MutableSet<ContinuationInterceptor?>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.also { asked ->
-            trips += asked.map(RuleCall::function)
             val on = currentCoroutineContext()[ContinuationInterceptor]
-            asked.forEach { askedOn.getOrPut(it.function) { mutableSetOf() } += on }
+            // Home's scan asks from a thread of its own.
+            synchronized(trips) {
+                trips += asked.map(RuleCall::function)
+                asked.forEach { askedOn.getOrPut(it.function) { mutableSetOf() } += on }
+            }
         }.map { c ->
             if (c.function in missing) RuleAnswer.NoAnswer("turned off: ${c.function}")
             else (extra[c.function]?.invoke(c.args) ?: answer(c.function, c.args))?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: ${c.function}").also { println(it) }
@@ -185,6 +190,7 @@ class MyScheduleBookingsCoverTest {
 
     /** What each booking download, by the day it starts at, has answered so far. Nothing yet: no rows. */
     private inner class Listener : PlannedListener {
+        override val retryAsks = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
         val labour = MutableStateFlow(mapOf("2026-12-24" to server(friday)))
         val managers = MutableStateFlow<Map<String, PlannedRows>?>(null)
         /** The jobs stored in `projects` and in `smallWorks`. */
@@ -654,6 +660,48 @@ class MyScheduleBookingsCoverTest {
             backgroundScope.launch { rig.jobSchedule.week("job-1", "2026-12-24", "projects").collect { shown = it } }
             runCurrent()
             assertEquals(rule, JobScheduleState.RulesUnavailable, shown)
+        }
+    }
+
+    /**
+     * Known issues #1731 and #1732: the bank holidays and the clash approvals are kept behind the page, so "Try again" and a pull
+     * showed the same missing answer again. Fails without the fix.
+     */
+    @Test fun tryAgainAsksForWhatThePageKeepsBehindIt() = runTest {
+        for (rule in listOf("parseCompanyDetails", "bankHolidayNagerCountry", "bankHolidaysForRegion", "warningResolutionRecords", "resolvedWarningKeys")) {
+            val rig = Rig(this)
+            rig.engine.missing += rule
+            rig.show("2026-12-24")
+            assertEquals(rule, MyScheduleState.RulesUnavailable, rig.shown)
+            val before = rig.engine.tripsWith(rule)
+            advanceTimeBy(600_000)
+            assertEquals("$rule: never by itself", before, rig.engine.tripsWith(rule))
+
+            rig.engine.missing.clear()
+            rig.listener.retryAsks.tryEmit(Unit)
+            runCurrent()
+            assertEquals(rule, listOf("fri"), rig.bookings)
+        }
+    }
+
+    /** Home's Warnings chip: a scan that gave no number is started again when Home is pulled down. Fails without the fix. */
+    @Test fun homesWarningsAreScannedAgain() = runTest {
+        for (rule in listOf("canViewStaffWarnings", "parseWarningsSortDirection")) {
+            val rig = Rig(this)
+            rig.engine.extra["canViewStaffWarnings"] = { JsonPrimitive(true) }
+            rig.engine.extra["parseWarningsSortDirection"] = { JsonPrimitive("asc") }
+            rig.engine.missing += rule
+            backgroundScope.launch { rig.home.figures.collect { } }
+            runCurrent()
+            val before = rig.engine.tripsWith(rule)
+            advanceTimeBy(600_000)
+            assertEquals("$rule: never by itself", before, rig.engine.tripsWith(rule))
+            assertEquals(rule, 0, rig.engine.tripsWith("parseWarningDetection"))
+
+            rig.engine.missing.clear()
+            rig.listener.retryAsks.tryEmit(Unit)
+            runCurrent()
+            assertTrue("$rule: the scan runs", rig.engine.tripsWith("parseWarningDetection") > 0)
         }
     }
 

@@ -26,6 +26,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,16 +157,28 @@ private fun DecisionButton(
     }
 }
 
+/** As long as other saves wait for the server before the page says so. */
+private const val DECLINE_WAIT_MS = 15_000L
+
 /**
  * iOS `declineDraft` sheet: "Decline request", whose request and when, an optional reason, Cancel and Decline (greyed
- * out offline, iOS `.disabled(!smartCache.isOnline)`).
+ * out offline, iOS `.disabled(!smartCache.isOnline)`). [sending]: already on its way, so Cancel would take
+ * nothing back; after [DECLINE_WAIT_MS] the sheet can be closed all the same, and the answer is told over the page.
  */
 @Composable
 internal fun DeclineRequestDialog(
-    draft: DeclineDraft, enabled: Boolean, onReason: (String) -> Unit, onCancel: () -> Unit, onConfirm: () -> Unit, noteHint: String? = null,
+    draft: DeclineDraft, enabled: Boolean, onReason: (String) -> Unit, onCancel: () -> Unit, onConfirm: () -> Unit, noteHint: String? = null, sending: Boolean = false,
 ) {
+    var waited by remember(sending) { mutableStateOf(false) }
+    LaunchedEffect(sending) {
+        if (sending) {
+            delay(DECLINE_WAIT_MS)
+            waited = true
+        }
+    }
+    val mayClose = !sending || waited
     AlertDialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = { if (mayClose) onCancel() },
         title = { Text(stringResource(R.string.leave_decline_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -182,7 +197,7 @@ internal fun DeclineRequestDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, modifier = Modifier.testTag("leave.decline.cancel")) { Text(stringResource(R.string.cancel)) }
+            TextButton(onClick = onCancel, enabled = mayClose, modifier = Modifier.testTag("leave.decline.cancel")) { Text(stringResource(R.string.cancel)) }
         },
         confirmButton = {
             TextButton(onClick = onConfirm, enabled = enabled, modifier = Modifier.testTag("leave.decline.confirm")) {
@@ -307,6 +322,11 @@ internal fun LeaveDecisionDialogs(controller: LeaveDecisionsController, toast: B
     val ui by controller.ui.collectAsStateWithLifecycle()
     val draft by controller.decline.collectAsStateWithLifecycle()
     val alert by controller.alert.collectAsStateWithLifecycle()
-    draft?.let { DeclineRequestDialog(it, enabled = ui.enabled, onReason = controller::changeReason, onCancel = controller::cancelDecline, onConfirm = controller::confirmDecline, noteHint = ui.noteHint) }
+    draft?.let {
+        DeclineRequestDialog(
+            it, enabled = ui.enabled, onReason = controller::changeReason, onCancel = controller::cancelDecline, onConfirm = controller::confirmDecline,
+            noteHint = ui.noteHint, sending = ui.busyId == it.id,
+        )
+    }
     LeaveDecisionAlertDialog(alert, controller::alertShown, toast)
 }

@@ -184,6 +184,22 @@ class ClaimFormDialogTest {
         }
     }
 
+    /** The claim this page was left with is still being added: that is all there is, with Cancel; Add in the bar is off. */
+    @Test fun whileAnEarlierClaimIsBeingAddedThereIsNothingToFillIn() {
+        val fake = FakeForm(form().copy(waitsForEarlier = true, fields = ClaimFields(title = "Tiling", from = "2026-12-01", to = "2026-12-01", approver = "mia", amount = "10")))
+        show(fake)
+        rule.onNodeWithTag("pay.claims.form.waits").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.form.details").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.form.save").assertDoesNotExist()
+        rule.onNodeWithTag("pay.claims.form.saveTop").assertIsNotEnabled()
+        rule.onNodeWithTag("pay.claims.form.cancel").assertIsEnabled()
+        // Sent, with no answer yet: the note its own form shows.
+        fake.ui = fake.ui.copy(earlierWait = ServerWaitState.WAITING)
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.claims.form.waits.waitingForServer").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.form.details").assertDoesNotExist()
+    }
+
     /** With no save under way and no wait, the same evidence can be removed too. */
     @Test fun withNoSaveOrWaitEvidenceCanBeRemoved() {
         val fake = FakeForm(form(withEvidence = true))

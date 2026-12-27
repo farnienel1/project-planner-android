@@ -38,9 +38,12 @@ class NotSyncedOpener @Inject constructor() {
         pending.value = false
     }
 
-    /** A launch [intent] from the "Not synced" notification: it asks to open the page and is not a push tap. */
+    /**
+     * A launch [intent] from the "Not synced" notification: it asks to open the page and is not a push tap. One whose extras
+     * can't be read (see [us.projectplanner.android.ui.push.PushTapInbox.offer]) is not from it.
+     */
     fun offer(intent: Intent?): Boolean {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_NOT_SYNCED, false) != true) return false
+        if (runCatching { intent?.getBooleanExtra(EXTRA_OPEN_NOT_SYNCED, false) }.getOrNull() != true) return false
         request()
         return true
     }

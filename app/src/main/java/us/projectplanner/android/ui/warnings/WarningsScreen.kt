@@ -351,7 +351,8 @@ internal fun WarningsContent(
                         is NoticeRow -> {
                             val card = r.cards.byRow[row.key]
                             if (card == null) {
-                                item(key = "n-${row.key}") { NoticeRowView(row) }
+                                // A notice that comes twice is drawn once, as its card is and as it counts: two items with one key stop the app.
+                                if (drawn.add("n-${row.key}")) item(key = "n-${row.key}") { NoticeRowView(row) }
                             } else if (drawn.add(card.key)) {
                                 item(key = "c-${card.key}") { NoticeCardView(card, r, actions) }
                             }

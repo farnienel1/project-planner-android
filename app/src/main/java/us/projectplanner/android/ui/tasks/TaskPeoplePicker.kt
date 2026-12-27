@@ -74,7 +74,7 @@ internal fun AssigneesCard(ui: TaskFormUi, onOpen: () -> Unit, onTogglePerson: (
     val operatives = ui.operatives.on(ui.draft.operativeIds)
     PPCard(radius = 16.dp, tag = "taskForm.assignees") {
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).padding(14.dp).testTag("taskForm.people.open"),
+            Modifier.fillMaxWidth().clickable(enabled = !ui.busy, role = Role.Button, onClick = onOpen).padding(14.dp).testTag("taskForm.people.open"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(PPInk.BlueTint), contentAlignment = Alignment.Center) {
@@ -91,17 +91,17 @@ internal fun AssigneesCard(ui: TaskFormUi, onOpen: () -> Unit, onTogglePerson: (
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = PPInk.Ink3)
         }
-        PickedRows(managers, "taskForm.picked.manager") { onTogglePerson(true, it) }
-        PickedRows(operatives, "taskForm.picked.operative") { onTogglePerson(false, it) }
+        PickedRows(managers, "taskForm.picked.manager", enabled = !ui.busy) { onTogglePerson(true, it) }
+        PickedRows(operatives, "taskForm.picked.operative", enabled = !ui.busy) { onTogglePerson(false, it) }
     }
 }
 
 @Composable
-private fun PickedRows(people: List<PersonChoice>, tag: String, onRemove: (String) -> Unit) = people.forEachIndexed { index, person ->
+private fun PickedRows(people: List<PersonChoice>, tag: String, enabled: Boolean, onRemove: (String) -> Unit) = people.forEachIndexed { index, person ->
     RowDivider(start = 14.dp)
     Row(Modifier.fillMaxWidth().padding(start = 14.dp).testTag("$tag.$index"), verticalAlignment = Alignment.CenterVertically) {
         Text(person.name, fontSize = 14.sp, color = PPInk.Ink, autoSize = WholeWordsAutoSize(14.sp, minScale = 1f, lines = Int.MAX_VALUE), modifier = Modifier.weight(1f))
-        IconButton(onClick = { onRemove(person.id) }, modifier = Modifier.testTag("$tag.$index.remove")) {
+        IconButton(onClick = { onRemove(person.id) }, enabled = enabled, modifier = Modifier.testTag("$tag.$index.remove")) {
             Icon(Icons.Rounded.Close, contentDescription = spokenFor(stringResource(R.string.task_edit_remove_item), person.name), tint = PPInk.RedText)
         }
     }

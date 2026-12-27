@@ -139,15 +139,36 @@ class MaterialSendListControllerTest {
         assertEquals(emptySet<String>(), none.selection.value.lineIds)
     }
 
+    /** The page opens on the phone's own copy, which may miss lines: what the server's list adds to it is ticked too. */
     @Test fun linesTheServerAddsAreTickedUntilATickIsChanged() = runTest {
         val c = MaterialSendListController(engine(), this, sender)
-        c.listReady(list.copy(lines = list.lines.take(1)))
+        c.listReady(list.copy(lines = list.lines.take(1), linesRead = false))
         assertEquals(setOf("m1"), c.selection.value.lineIds)
         c.listReady(list)
         assertEquals(setOf("m1", "m2"), c.selection.value.lineIds)
         c.toggleLine("m2")
         c.listReady(list)
         assertEquals(setOf("m1"), c.selection.value.lineIds)
+    }
+
+    /** iOS sets the ticks once, as the sheet opens: a line a colleague adds after that is not sent unseen. */
+    @Test fun aLineThatComesWhileTheListIsOpenIsNotTicked() = runTest {
+        val c = MaterialSendListController(engine(), this, sender)
+        c.listReady(list.copy(lines = list.lines.take(1)))
+        c.listReady(list)
+        assertEquals(setOf("m1"), c.selection.value.lineIds)
+        assertEquals(listOf("m1"), c.selectedLines(list).map { it["id"]!!.jsonPrimitive.content })
+        c.toggleLine("m2")
+        assertEquals("the person can still tick it", setOf("m1", "m2"), c.selection.value.lineIds)
+    }
+
+    /** A colleague changes a line, and the server's list comes only then: what was taken off stays off. */
+    @Test fun aTickTakenOffStaysOffWhenALineIsChanged() = runTest {
+        val c = MaterialSendListController(engine(), this, sender)
+        c.listReady(list.copy(linesRead = false))
+        c.toggleLine("m1")
+        c.listReady(list.copy(lines = list.lines.map { JsonObject(it + ("quantityText" to JsonPrimitive("99"))) }))
+        assertEquals(setOf("m2"), c.selection.value.lineIds)
     }
 
     @Test fun theLastRowStaysWhileTheNextIsWorkedOut() = runTest {
@@ -657,6 +678,7 @@ class MaterialSendListControllerTest {
             MaterialSendResult.RulesUnavailable to LateReason.NoRules(job),
             MaterialSendResult.Sent(1, 2) to null,
             MaterialSendResult.Sent(1, 2, listOf("bob@w.test", "ann@w.test")) to LateReason.Own(R.string.materials_email_refused_late, job, "bob@w.test, ann@w.test"),
+            MaterialSendResult.Sent(1, 2, recorded = false) to LateReason.Own(R.string.materials_email_not_recorded, job),
         )
         for ((result, why) in said) {
             val c = emailController(FakeEmail(result = result))
@@ -670,6 +692,21 @@ class MaterialSendListControllerTest {
             c.failedTold()
             assertNull(c.failed.first())
         }
+    }
+
+    /** An address refused and the send not recorded: the sent page has both, and the app says one after the other. */
+    @Test fun aSendWithTwoThingsToSaySaysBoth() = runTest {
+        val c = emailController(FakeEmail(result = MaterialSendResult.Sent(1, 2, listOf("bob@w.test"), recorded = false)))
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(SendConfirmation(MaterialRequestType.Quote, itemCount = 2, recipientCount = 1, refused = listOf("bob@w.test"), recorded = false), c.email.value.sent)
+        for (id in listOf(R.string.materials_email_refused_late, R.string.materials_email_not_recorded)) {
+            assertEquals(id, (c.failed.first() as LateReason.Own).id)
+            c.failedTold()
+        }
+        assertNull(c.failed.first())
     }
 
     /** Press, Back, and only then the answer: said once over the app, and never while the page is open. */
@@ -704,6 +741,40 @@ class MaterialSendListControllerTest {
         runCurrent()
         assertEquals(listOf<LateReason>(LateReason.Own(R.string.materials_email_not_sent, list.siteName, "bad address")), said)
         assertNull(c.email.value.error)
+    }
+
+    /** The email goes as it was when Quote was pressed and the list closes once it is sent, so nothing is typed or ticked meanwhile. */
+    @Test fun nothingIsTypedOrTickedWhileTheEmailIsOnItsWay() = runTest {
+        val answer = CompletableDeferred<MaterialSendResult>()
+        val email = object : MaterialEmailSending by FakeEmail() {
+            override suspend fun send(session: Session, input: MaterialSendInput): MaterialSendResult = answer.await()
+        }
+        val c = MaterialSendListController(engine(), this, sender, email, session).also { it.listReady(list) }
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertTrue(c.email.value.sending)
+        val before = Triple(c.email.value, c.selection.value, c.delivery.value)
+        fun change(words: String) {
+            c.setOneOffName(words)
+            c.setOneOffEmail("$words@other.test")
+            c.setPlainText(true)
+            c.toggleLine("m1")
+            c.toggleContact("c2")
+            c.setDeliveryTime(9 * 60)
+        }
+        change("late")
+        c.addOneOff()
+        advanceUntilIdle()
+        assertEquals("not on the list, as it would not be sent", before, Triple(c.email.value, c.selection.value, c.delivery.value))
+        answer.complete(MaterialSendResult.EmailRefused("bad address"))
+        advanceUntilIdle()
+        c.dismissSendError()
+        change("after")
+        assertEquals("after an email that did not go it can be changed again", listOf("after", "after@other.test"), c.email.value.let { listOf(it.name, it.email) })
+        assertEquals(setOf("m2") to setOf("c1", "c2"), c.selection.value.run { lineIds to contactIds })
+        assertTrue(c.email.value.plainText)
     }
 
     /** An order to two wholesalers, stopped once its page was left. */
@@ -968,6 +1039,33 @@ class MaterialSendListControllerTest {
         advanceUntilIdle()
         assertEquals("2026-12-14T13:45:00.000Z", email.sent.single().deliveryAt)
         assertEquals("2026-12-14T13:45:00.000Z", c.deliveryAt(list))
+    }
+
+    /** A day picked and Quote pressed at once: the email waits for that day. Without an answer nothing goes, as it would carry the day before. */
+    @Test fun aDeliveryPickedJustBeforeThePressGoesWithIt() = runTest {
+        val email = FakeEmail()
+        val c = emailController(email)
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.setDeliveryDay("2026-12-14")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals("2026-12-14T08:00:00.000Z", email.sent.single().deliveryAt)
+
+        val unsent = FakeEmail()
+        val silent = emailController(unsent, engine = engine(setOf("materialDeliveryInstant")))
+        advanceUntilIdle()
+        silent.toggleContact("c1")
+        silent.setDeliveryDay("2026-12-14")
+        silent.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(MaterialSendResult.RulesUnavailable, silent.email.value.error)
+        assertTrue(unsent.sent.isEmpty() && !silent.email.value.sending)
+        // Said on the form by now: pressed again, the delivery it shows goes, as before.
+        silent.dismissSendError()
+        silent.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(list.deliveryAt, unsent.sent.single().deliveryAt)
     }
 
     @Test fun noRulebookAnswerKeepsTheDeliveryAndSaysSo() = runTest {

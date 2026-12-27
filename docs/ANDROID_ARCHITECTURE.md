@@ -72,12 +72,12 @@ project-planner-android/
 
 **What it does:**
 1. **Starts once, in the background, at app launch.** Warm-up takes about 0.6–0.7 s on the emulator [Certain]. Screens wait on a `ready` state and show a short loading state; there is never a fallback number.
-2. **Checks the pack before loading.** The script's sha256 must equal the `.sha256` file and the manifest's `bundleSha256`. Then, inside the engine, `rulebookStamp()` must equal the mirrored `RULEBOOK.md` version and sha. On any mismatch the engine refuses to start and the app shows "Couldn't load the rules". [Recommended: stricter than iOS, which only checks in tests]
+2. **Checks the pack before loading**, while the phone connects to WebView (side by side since 27 Dec; nothing is loaded unless the check passed). The script's sha256 must equal the `.sha256` file and the manifest's `bundleSha256`. Then, inside the engine, `rulebookStamp()` must equal the mirrored `RULEBOOK.md` version and sha. On any mismatch the engine refuses to start and the app shows "Couldn't load the rules". [Recommended: stricter than iOS, which only checks in tests]
 3. **One sandbox, one long-lived isolate**, created with a heap limit.
 4. **Calls work like iOS `callJSON`:** a JSON array goes in, JSON text comes out, built as `ProjectPlannerCanonical[fn].apply(null, args)`. [Certain: same as iOS]
 5. **`suspend` functions.** Every call is asynchronous, with a per-call timeout. Trips to the isolate go one at a time, in the order asked (`RuleTurns`), and a trip's time starts when its turn comes, so a slow page never costs another page its answer.
 6. **Batching is built in.** `engine.batch { … }` sends many calls in one evaluation (0.2 ms per call against about 1.2 ms one at a time) [Certain]. A screen asks for everything it needs in one batch.
-7. **Recovery.** If the sandbox or isolate dies (an out-of-memory error kills the whole sandbox [Certain]): reconnect, reload, retry the call **once**. If it still fails, the call returns "no answer" and the screen shows "Couldn't load the rules — try again". **Never a guessed value.**
+7. **Recovery.** If the sandbox or isolate dies (an out-of-memory error kills the whole sandbox [Certain]): reconnect (up to three tries, 1 and 3 seconds apart, since 27 Dec), reload, retry the call **once**. If it still fails, the call returns "no answer" and the screen shows "Couldn't load the rules — try again", and tries again once on each return to the app. **Never a guessed value.**
 8. **A small result cache** for pure functions, keyed by function name + sha256 of the arguments, like iOS's 64-entry memo, and limited in size (2,000 answers or 500,000 characters since 26 Dec: My Schedule alone asks more than 64).
 9. **Dates are passed exactly as each iOS wrapper passes them:**
    - ISO-8601 UTC text for moments;
@@ -141,7 +141,7 @@ project-planner-android/
   - the audit and its photos are kept on disk until saved (§29);
   - photos upload 3 at a time, with a 60 s stall timeout;
   - Retry and Discard.
-- **Sign-out:** a chosen sign-out warns about unsent items and offers to sync first. Then it clears the outbox, caches and drafts; a forced sign-out keeps them, as iOS does.
+- **Sign-out:** a chosen sign-out warns about unsent items and offers to sync first. Then it clears the outbox and the drafts.
 
 ## 7. Push and notifications
 
@@ -187,7 +187,7 @@ project-planner-android/
 - **Logs:** release builds strip debug logging; no personal data in logs.
 - **Release shrinking:** R8. No keep rules needed (wave 8 slice 1): the engine bridge passes text, kotlinx.serialization and the libraries ship their own rules; `app/proguard-rules.pro` says why. CI builds release and `releaseCheck` on every PR.
 - **Secrets:** nothing secret in the repo. The keystore and passwords stay out of git; Play App Signing holds the release key.
-- **Sign-out:** clears every organisation-scoped cache, listener, Room table and DataStore key.
+- **Sign-out:** stops every listener. What a chosen sign-out clears is in §6.
 
 ## 11. Repository, CI and the sync
 

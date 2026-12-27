@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.annualLeaveBalance
 import us.projectplanner.android.rulebook.canSelfBookAnnualLeave
 import us.projectplanner.android.rulebook.holidayRequestCreateDocument
 import us.projectplanner.android.rulebook.holidayRequestRanges
+import us.projectplanner.android.rulebook.lateRefusalMessage
 import us.projectplanner.android.rulebook.leaveDaysText
 import us.projectplanner.android.rulebook.leavePicksSummary
 import us.projectplanner.android.rulebook.leaveRequesterName
@@ -357,7 +358,10 @@ class LeaveRequester(
                 ?: return stopped(basis, saved, pendingSync = true, LeaveRequestResult.Failed(null))
             // Held before the entry exists, so its replay always finds the notice to release (iOS
             // `notifyHolidayRequestSubmittedWhenSynced(pendingSync: true)` after `queueCreate`, which can't replay meanwhile).
-            if (!basis.selfBooks) tellApprovers(notice(basis, planned), pendingSync = true)
+            // A phone that cannot hold it does not keep the request either: sent later, nobody would be told of it.
+            if (!basis.selfBooks && !tellApprovers(notice(basis, planned), pendingSync = true)) {
+                return stopped(basis, saved, pendingSync = true, notKept())
+            }
             val entry = OutboxEntry(
                 id = newId(),
                 actionId = QUEUE_ACTION,
@@ -368,21 +372,12 @@ class LeaveRequester(
                 payload = json.encodeToJsonElement(DocumentCreatePayload.serializer(), payload) as JsonObject,
                 createdAtMs = now(),
             )
-            // A queue file that cannot be written is a failed save, never a crash with the notice left held.
-            var notWritten: String? = null
-            val queued = try {
-                outbox.enqueue(entry)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                notWritten = e.message ?: e.javaClass.simpleName
-                null
-            }
+            val queued = outbox.enqueue(entry)
             if (queued != OutboxStore.EnqueueResult.Queued) {
                 // Nothing will be sent, so nobody is told.
                 notices.settled(id, org, confirmed = false)
                 val problem = when (queued) {
-                    null -> LeaveRequestResult.Failed(notWritten)
+                    OutboxStore.EnqueueResult.NotKept -> notKept()
                     OutboxStore.EnqueueResult.OnlineOnly -> onlineOnly()
                     else -> LeaveRequestResult.RulesUnavailable
                 }
@@ -416,16 +411,22 @@ class LeaveRequester(
         return LeaveRequestResult.PartlySent(basis.selfBooks, pendingSync, dayKeys, problem)
     }
 
-    /** Notices are best effort: one that fails never undoes or holds back the save (iOS `try?`). */
-    private suspend fun tellApprovers(notice: DeferredLeaveNotice, pendingSync: Boolean) {
-        try {
-            notices.leaveRequested(notice, pendingSync)
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // As iOS: the request is saved; its notice is not retried.
-        }
+    /**
+     * Notices are best effort: one that fails never undoes a save already made (iOS `try?`), and is not retried. False when it
+     * failed, for a request that is not queued yet ([queue]).
+     */
+    private suspend fun tellApprovers(notice: DeferredLeaveNotice, pendingSync: Boolean): Boolean = try {
+        notices.leaveRequested(notice, pendingSync)
+        true
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
     }
+
+    /** The phone could not keep it (no space left, say): the rulebook's words for a change not saved (`LATE_REFUSAL_MESSAGE`). */
+    private suspend fun notKept(): LeaveRequestResult =
+        engine.lateRefusalMessage()?.let { LeaveRequestResult.Failed(it) } ?: LeaveRequestResult.RulesUnavailable
 
     private suspend fun onlineOnly(): LeaveRequestResult =
         engine.offlineOnlineOnlyMessage()?.let { LeaveRequestResult.OnlineOnly(it) } ?: LeaveRequestResult.RulesUnavailable

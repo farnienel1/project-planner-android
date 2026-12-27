@@ -772,6 +772,53 @@ class TaskEditControllerTest {
         assertEquals(1, editing.proofs.size)
     }
 
+    /**
+     * Files can take minutes to go up on site, and the page closes once the task is saved: what was typed meanwhile showed on the
+     * page and was never sent. Nothing changes until the answer; after a failed save all of it can be changed again.
+     */
+    @Test fun nothingIsTypedThatWillNotBeSentWhileTheFilesGoUp() = runTest {
+        for (form in listOf("complete", "new", "edit")) {
+            val step = form == "complete"
+            val editing = FakeEditing()
+            val c = withFiles(editing)
+            if (step) c.openComplete(task, isAssignee = true) else if (form == "new") c.openNew(board(), "J1") else c.openEdit(board(), task)
+            runCurrent()
+            pick(c, "one.jpg")
+            fun typed(words: String) {
+                if (step) return c.changeNotes(words)
+                c.change(c.form.value!!.draft.copy(title = words))
+                c.pickDue(if (words == "late") "2026-12-24" else "2026-12-12")
+                c.togglePerson(manager = true, "m1")
+                c.addItem()
+                c.changeItem(c.form.value!!.draft.items.last().id, words)
+                if (words == "late") c.removeItem(c.form.value!!.draft.items.first().id)
+            }
+            fun shown(): Any = if (step) c.complete.value!!.let { it.notes to it.ticks } else c.form.value!!.draft
+            typed("before")
+            runCurrent()
+            val before = shown()
+            uploads.holds["one.jpg"] = CompletableDeferred()
+            if (step) c.completeTask() else c.saveForm()
+            runCurrent()
+            assertTrue(form, c.files!!.uploading)
+            typed("late")
+            if (step) c.toggleTick("i1") else c.toggleFormTick("i1")
+            runCurrent()
+            assertEquals("$form: not on the page, as it would not be sent", before, shown())
+            uploads.holds.remove("one.jpg")!!.complete(AttachmentOutcome.Failed())
+            runCurrent()
+            assertEquals(form, TaskAlert.Failed("not uploaded"), c.alert.value)
+            c.dismissAlert()
+            assertEquals("$form: a failed save keeps what was typed", before, shown())
+            if (step) c.changeNotes("after") else c.change(c.form.value!!.draft.copy(title = "after"))
+            editing.answers += TaskSave.Saved
+            if (step) c.completeTask() else c.saveForm()
+            runCurrent()
+            val sent = if (step) editing.completed.single().second else (editing.created + editing.updated.map { it.second }).single().title
+            assertEquals("$form: and it can be changed again", "after", sent)
+        }
+    }
+
     /** Known issue #815: the page closed with New task open. What was typed goes; a save on its way, its file included, does not. */
     @Test fun oncePageClosesItsSheetsGoUnlessTheyAreBeingSaved() = runTest {
         val editing = FakeEditing()

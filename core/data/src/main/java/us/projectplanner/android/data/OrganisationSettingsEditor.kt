@@ -1197,7 +1197,7 @@ class OrganisationSettingsEditor(
             is CompanyLogoChange.Upload -> {
                 val up = uploader ?: return SettingsSave.RulesUnavailable
                 val l = links ?: return SettingsSave.RulesUnavailable
-                val now = nowMs()
+                val now = up.momentFor(nowMs())
                 // The path is heard just before the bytes go (as the claims do), so a Discard landing as the upload
                 // finishes, when its success answer can be lost, still deletes the new file.
                 var started: String? = null
@@ -1206,7 +1206,7 @@ class OrganisationSettingsEditor(
                         engine.companyLogoStoragePath(session.organizationId, session.uid, change.source.fileName, now)
                     }
                 } catch (e: CancellationException) {
-                    started?.let { withContext(NonCancellable) { up.deleteEach(listOf(it)) } }
+                    discardStalled(started) { up.deleteEach(listOf(it)) }
                     throw e
                 }
                 val path = when (uploaded) {
@@ -1217,12 +1217,16 @@ class OrganisationSettingsEditor(
                     }
                     is UploadOutcome.Refused -> return SettingsSave.Invalid(uploaded.message)
                     UploadOutcome.RulesUnavailable -> return SettingsSave.RulesUnavailable
-                    is UploadOutcome.Failed -> return SettingsSave.Failed(uploaded.message.orEmpty(), LOGO_UPLOAD_FAILED_CODE)
+                    is UploadOutcome.Failed -> {
+                        // It may still have landed (a lost answer).
+                        discardStalled(started) { up.deleteEach(listOf(it)) }
+                        return SettingsSave.Failed(uploaded.message.orEmpty(), LOGO_UPLOAD_FAILED_CODE)
+                    }
                 }
                 var sent = false
                 try {
                     val link = try {
-                        l.downloadUrl(path)
+                        l.ofSentFile(path) ?: return SettingsSave.Failed(engine.uploadStalledWords(change.source.fileName).orEmpty(), LOGO_UPLOAD_FAILED_CODE)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

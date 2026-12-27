@@ -148,7 +148,7 @@ class HealthSafetyUploads(
         }
         val ids = engine.healthSafetyDocumentIds(jobId, isSmallWorks)?.ifEmpty { null } ?: return HsUploadOutcome.RulesUnavailable
         if (session.organizationId.isBlank() || ids.any { it.isBlank() || '/' in it }) return HsUploadOutcome.Failed(null)
-        val ms = nowMs()
+        val ms = if (file == null) nowMs() else uploader.momentFor(nowMs())
         val input = input(session, document, ms) ?: return HsUploadOutcome.RulesUnavailable
         if (document is HsNewDocument.Talk) talkFileRefusal(file)?.let { return it }
         val paths = ids.map { siteDocumentPath(session.organizationId, "settings", it) }
@@ -319,11 +319,11 @@ class HealthSafetyUploads(
         return outcome
     }
 
-    /** The file's link, asked for up to [LINK_TRIES] times, as iOS (`uploadHealthSafetyFile`). Null: none. */
+    /** The file's link, asked for up to [LINK_TRIES] times, as iOS (`uploadHealthSafetyFile`), each with a time limit ([ofSentFile]). Null: none. */
     private suspend fun link(path: String): String? {
         repeat(LINK_TRIES) {
             try {
-                links.downloadUrl(path).takeIf { url -> url.isNotBlank() }?.let { url -> return url }
+                links.ofSentFile(path)?.takeIf { url -> url.isNotBlank() }?.let { url -> return url }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

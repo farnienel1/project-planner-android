@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import us.projectplanner.android.data.HomeChips
 import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.HomeOverviewData
@@ -73,16 +75,21 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
 
     fun open(session: Session, shared: SessionDataViewModel) {
         if (data.value != null) return
-        engine = shared.engine
-        uid = session.uid
         data.value = HomeOverviewData(
             shared.engine, shared.organization(session), shared.listener, session, viewModelScope,
-            watchHolidays = { organization, years -> shared.bankHolidays.watch(organization, years) },
+            watchHolidays = { organization, years -> shared.bankHolidays.watch(organization, years, asked = shared.listener.retryAsks) },
             chosenMetrics = stored,
             need = { days -> shared.need("home.warnings", days) },
             online = shared.isOnline,
             buildsOn = Dispatchers.Default,
         )
+        open(shared.engine, session.uid)
+    }
+
+    /** [open]'s part for the figures this phone keeps (tests open it alone). */
+    internal fun open(engine: RulebookEngine, uid: String) {
+        this.engine = engine
+        this.uid = uid
         loadStored()
     }
 
@@ -120,13 +127,21 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
         _draft.value = null
     }
 
+    /** One ⊕ at a time, as [us.projectplanner.android.ui.schedule.MultiDayPicker]: two quick ones both count, and Save waits for them. */
+    private val turns = Mutex()
+
     /** ⊕ on a metric: the rulebook keeps the list (`homeOverviewChosenMetrics`: once each, at most its maximum). */
     fun addMetric(id: String) {
         val engine = engine ?: return
-        val current = _draft.value ?: return
         viewModelScope.launch {
-            val next = engine.homeOverviewChosenMetrics(current + id) ?: return@launch
-            _draft.update { draft -> if (draft == current) next else draft }
+            turns.withLock {
+                while (true) {
+                    val current = _draft.value ?: return@withLock
+                    val next = engine.homeOverviewChosenMetrics(current + id) ?: return@withLock
+                    // One taken off while the rulebook answered: ask again about the list as it is now.
+                    if (_draft.compareAndSet(current, next)) return@withLock
+                }
+            }
         }
     }
 
@@ -137,11 +152,15 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
 
     /** Save: kept on this phone only (iOS `UserDefaults`), so nothing can fail; the figures follow at once. */
     fun saveCustomise() {
-        val ids = _draft.value ?: return
-        val key = storageKey.value ?: return
-        metricsStore.set(key, ids)
-        stored.value = HomeStoredChoice.Loaded(ids)
-        _draft.value = null
-        Feedback.saved(SaveFeedback.SavedHaptic)
+        viewModelScope.launch {
+            turns.withLock {
+                val ids = _draft.value ?: return@withLock
+                val key = storageKey.value ?: return@withLock
+                metricsStore.set(key, ids)
+                stored.value = HomeStoredChoice.Loaded(ids)
+                _draft.value = null
+                Feedback.saved(SaveFeedback.SavedHaptic)
+            }
+        }
     }
 }

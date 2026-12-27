@@ -238,4 +238,36 @@ class StorageUploaderTest {
             assertEquals(silent, LogoPhotoCheck.RulesUnavailable, StorageUploader(engine, FakeStore()).picks("health_safety").photo(heic))
         }
     }
+
+    // MARK: - The moment a file is named with
+
+    /** Two files that start in one millisecond would else have one name, and the second would take the first's place. */
+    @Test fun noTwoFilesAreNamedWithOneMoment() {
+        val uploader = StorageUploader(CannedEngine(answers()), FakeStore())
+        assertEquals(listOf(1000L, 1001L, 1002L, 5000L), listOf(1000L, 1000L, 1001L, 5000L).map(uploader::momentFor))
+        assertEquals("the phone's clock was put back: the time it is now, not an hour ahead", 900L, uploader.momentFor(900L))
+        val given = java.util.concurrent.ConcurrentLinkedQueue<Long>()
+        List(8) { Thread { repeat(200) { given += uploader.momentFor(7000L) } } }.onEach { it.start() }.forEach { it.join() }
+        assertEquals(1600, given.toSet().size)
+    }
+
+    /** Price work and expenses go up from two places, both into the person's one folder: a claim's page and their own timesheet. */
+    @Test fun aClaimsPhotoAndATimesheetsNeverShareAName() = runTest {
+        val engine = CannedEngine(answers(mapOf(
+            "payeClaimEvidencePath" to { a -> a[0].jsonObject.let { JsonPrimitive("claims/${it["userId"]!!.jsonPrimitive.content}_${it["unixMs"]!!.jsonPrimitive.long}") } },
+            "payeClaimEvidenceWriteFields" to { a -> a[0] },
+        )))
+        val store = FakeStore()
+        val app = StorageUploader(engine, store)
+        val session = Session(
+            uid = "u1", email = null, organizationId = "org1", organizationName = "Acme", timeZone = "Europe/London", permissionLevel = "operative",
+            user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
+        )
+        val kept = mutableListOf<String>()
+        for (files in List(2) { ClaimEvidenceFiles(engine, app, nowMs = { 1000L }, signedInUid = null) }) {
+            files.upload(session, PendingClaimEvidence(UploadSource(file(*jpeg), "a.jpg", "image/jpeg", photo = false), "Photo", "photo"), kept)
+        }
+        assertEquals(listOf("claims/u1_1000", "claims/u1_1001"), store.puts.map { it.first })
+        assertEquals("each save's clean-up knows its own file", store.puts.map { it.first }, kept)
+    }
 }

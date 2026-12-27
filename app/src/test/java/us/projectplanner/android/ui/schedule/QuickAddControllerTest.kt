@@ -31,6 +31,7 @@ import us.projectplanner.android.data.BookingSaveOutcome
 import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaveRequest
 import us.projectplanner.android.data.BookingSaving
+import us.projectplanner.android.data.AskedBooking
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.QuickAddPerson
@@ -314,6 +315,50 @@ class QuickAddControllerTest {
         assertEquals(listOf(QuickAddClosed(null)), h.closed)
     }
 
+    /** Known issue #1724: each letter of the notes had the save plan, the breakdown and the day's hours worked out again. */
+    @Test
+    fun aLetterTypedInNotesAsksForNothing() = runTest(UnconfinedTestDispatcher()) {
+        val asked = mutableListOf<String>()
+        val rules = rules()
+        val counting = object : RulebookEngine by rules {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = rules.call(function, args, memo).also { asked += function }
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
+        }
+        val source = Source()
+        var plans = 0
+        val saver = Saver(plan = { plans++; plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) })
+        val h = backgroundScope.harness(source, saver, engine = counting)
+        val opened = h.controller.ready()
+        fun figures() = listOf(asked.size, asked.count { it == "bookingHoursBreakdownDays" }, plans, source.inputs.size, source.dayHoursAsked.size)
+        val before = figures()
+        assertEquals("the sheet itself was worked out once", listOf(1, 1, 1, 1), before.drop(1))
+        for (text in listOf("L", "La", "Lad", "Ladder")) {
+            h.controller.notes(text)
+            assertEquals(opened.copy(notes = text), h.controller.ui.value)
+        }
+        assertEquals(before, figures())
+        // Another slot is worked out, and the notes stay on it.
+        h.controller.select("CUSTOM")
+        assertEquals(2, plans)
+        val custom = h.controller.ready()
+        assertEquals("CUSTOM" to "Ladder", custom.selected to custom.notes)
+    }
+
+    /** Save straight after the last letter: the notes stored are the last typed, though the sheet was not worked out again for them. */
+    @Test
+    fun theNotesSavedAreTheLastTyped() = runTest {
+        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.CONFIRMED, closes = true)) })
+        val h = backgroundScope.harness(saver = saver)
+        runCurrent()
+        h.controller.notes("Bring")
+        runCurrent()
+        h.controller.notes("Bring ladder")
+        h.controller.save()
+        runCurrent()
+        assertEquals("Bring ladder", saver.saved.single().requests.single().notes)
+        assertEquals(listOf(QuickAddClosed(null)), h.closed)
+    }
+
     @Test
     fun aSecondTapOnSaveWhileSavingWritesNothingMore() = runTest(UnconfinedTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
@@ -387,7 +432,7 @@ class QuickAddControllerTest {
             val refusals = mutableListOf<LateReason>()
             var open = true
             val gate = CompletableDeferred<Unit>()
-            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(kind, closes = kind == BookingSaveOutcomeText.CONFIRMED)) }, gate = gate)
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(kind, closes = kind == BookingSaveOutcomeText.CONFIRMED), notSaved = listOf(AskedBooking("Max", "2026-12-16"))) }, gate = gate)
             val visit = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job]))
             val h = visit.harness(saver = saver, pageOpen = { open }, refusedAfterLeaving = { refusals += it })
             h.controller.ready()
@@ -401,7 +446,7 @@ class QuickAddControllerTest {
             runCurrent()
             assertEquals(case, 1, saver.saved.size)
             val said = left != "stays" && kind == BookingSaveOutcomeText.NOT_SAVED
-            assertEquals(case, if (said) listOf<LateReason>(LateReason.Words("Message $kind")) else emptyList(), refusals)
+            assertEquals(case, if (said) listOf<LateReason>(LateReason.Words("Message $kind", "Max, Wed 16 Dec")) else emptyList(), refusals)
             if (left == "stays" && kind == BookingSaveOutcomeText.NOT_SAVED) assertEquals(QuickAddMessage.Text("Message $kind"), h.controller.ready().message)
         }
     }

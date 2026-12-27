@@ -113,6 +113,7 @@ import us.projectplanner.android.data.WholesalerEditor
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
+import us.projectplanner.android.ui.components.LettersTile
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPCard
@@ -244,7 +245,7 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
-    // Each list the page shows ticks its lines (the drafts alone from "Draft ready to send") until the person changes a tick.
+    // Ticks its lines (the drafts alone from "Draft ready to send") until the server's list is here or the person changes a tick.
     LaunchedEffect(c) { viewModel.list.collect { state -> (state as? ReadState.Ready)?.let { c.listReady(it.value) } } }
     val selection by c.selection.collectAsState()
     val needsRecipient by c.needsRecipient.collectAsState()
@@ -525,6 +526,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                 OutlinedTextField(
                     value = email.name,
                     onValueChange = actions.onName,
+                    enabled = !email.sending,
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.materials_email_name_hint)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, capitalization = KeyboardCapitalization.Sentences),
@@ -533,6 +535,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                 OutlinedTextField(
                     value = email.email,
                     onValueChange = actions.onEmail,
+                    enabled = !email.sending,
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.materials_email_email_hint)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.None),
@@ -553,7 +556,7 @@ private fun OneOffSection(email: SendEmailUi, actions: SendEmailActions, onTypin
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = actions.onAdd, enabled = email.pending != null, modifier = Modifier.testTag("materialsSendList.add")) {
+                    TextButton(onClick = actions.onAdd, enabled = email.pending != null && !email.sending, modifier = Modifier.testTag("materialsSendList.add")) {
                         Text(stringResource(R.string.materials_email_add))
                     }
                 }
@@ -705,13 +708,12 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
         )
         // Web's words (owner decision 3 Nov): "Not sent to …: …". The email function gives no reason, so web's own is shown.
         if (sent.refused.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Text(
+            SentButText(
                 stringResource(R.string.materials_email_refused, sent.refused.joinToString(", "), stringResource(R.string.materials_email_refused_reason)),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("materialsSendConfirmation.refused"),
+                "materialsSendConfirmation.refused",
             )
         }
+        if (!sent.recorded) SentButText(stringResource(R.string.materials_email_not_recorded), "materialsSendConfirmation.notRecorded")
         Spacer(Modifier.height(28.dp))
         Button(
             onClick = onDone,
@@ -720,6 +722,16 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
             modifier = Modifier.testTag("materialsSendConfirmation.done"),
         ) { Text(stringResource(R.string.materials_email_done)) }
     }
+}
+
+/** What did not go with a send that went, under "Sent to …". */
+@Composable
+private fun SentButText(text: String, tag: String) {
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, textAlign = TextAlign.Center,
+        modifier = Modifier.testTag(tag),
+    )
 }
 
 @Composable
@@ -799,10 +811,7 @@ private fun WholesalerGroup(w: WholesalerUi, open: Boolean, ticked: Set<String>,
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(horizontal = 12.dp, vertical = 11.dp).testTag("materialsSendList.wholesaler.${w.id}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            w.name.take(2).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Medium, color = Color.White, textAlign = TextAlign.Center,
-            modifier = Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(PPFamily.Plan.gradient).padding(top = 8.dp),
-        )
+        LettersTile(w.name.take(2).uppercase(), 30.dp, 10.dp, RoundedCornerShape(9.dp), PPFamily.Plan.gradient, weight = FontWeight.Medium)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(w.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink)

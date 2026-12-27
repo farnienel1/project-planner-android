@@ -33,6 +33,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import us.projectplanner.android.data.UploadCheckResult
@@ -202,8 +204,13 @@ class OrgSettingsEditController(
     private val saves: OrgSettingsSaves,
     private val scope: CoroutineScope,
     /** A photo logo's redraw; without one every photo is refused (never uploaded as picked). */
-    private val logoRedraw: LogoRedraw = LogoRedraw { _, _, _ -> LogoRedrawResult.Failed },
-    /** The server's late answer for a page whose model has gone, so that there is no next visit to say it on: the app says a refusal then. */
+    private val logoRedraw: LogoRedraw,
+    /**
+     * Where a save runs, the logo's upload included: it goes on to its end when the pages' model goes with the person's access or
+     * their company ([us.projectplanner.android.ui.session.PageSends]; known issue #1695).
+     */
+    private val sendScope: CoroutineScope,
+    /** The server's answer for a page whose model has gone, so that there is no next visit to say it on: the app says a refusal then. */
     private val late: (Session, OrgSettingsSave, OrgNote) -> Unit = { _, _, _ -> },
 ) {
     private val mutable = MutableStateFlow(OrgEditState())
@@ -394,6 +401,9 @@ class OrgSettingsEditController(
     private var pickJob: Job? = null
     private var logoJob: Deferred<SettingsSave>? = null
 
+    /** The last save of Company details, which needs the picked logo until it is over. */
+    private var companySave: Job? = null
+
     /** The company's details while their address is looked up; null once the write is handed to Firestore. */
     private var detailsJob: Deferred<SettingsSave>? = null
 
@@ -466,9 +476,13 @@ class OrgSettingsEditController(
         }
     }
 
-    /** The view model is gone: a pick still being made stops, and the kept copy is deleted. */
+    /** The view model is gone: a pick still being made stops, and the kept copy is deleted; one being saved, once that save is over ([launchSave]). */
     fun release() {
         pickJob?.cancel()
+        if (companySave?.isActive != true) dropLogo()
+    }
+
+    private fun dropLogo() {
         logoJob?.cancel()
         (mutable.value.logo as? CompanyLogoChange.Upload)?.source?.file?.delete()
     }
@@ -1000,21 +1014,26 @@ class OrgSettingsEditController(
     /**
      * The logo after the details' answer [details]: only once they are saved (a refusal stops it, as iOS's `throw`);
      * while the details wait for the server the logo follows their late answer, so the page keeps one waiting note.
+     * That answer is waited for whatever happens ([followServerAnswer]); the logo goes up only as part of the save that
+     * asked for it, so not once the person has signed out.
      */
-    private suspend fun thenLogo(details: SettingsSave, logo: suspend (fallback: SettingsSave) -> SettingsSave): SettingsSave = when (details) {
-        SettingsSave.Saved, SettingsSave.NothingToSave -> logo(details)
-        is SettingsSave.WaitingForServer -> SettingsSave.WaitingForServer(
-            ServerConfirmation {
-                when (val late = details.confirmation.outcome()) {
-                    SettingsSave.Saved, SettingsSave.NothingToSave -> when (val l = logo(late)) {
-                        is SettingsSave.WaitingForServer -> l.confirmation.outcome()
-                        else -> l
+    private suspend fun thenLogo(details: SettingsSave, logo: suspend (fallback: SettingsSave) -> SettingsSave): SettingsSave {
+        val saving = currentCoroutineContext().job
+        return when (details) {
+            SettingsSave.Saved, SettingsSave.NothingToSave -> logo(details)
+            is SettingsSave.WaitingForServer -> SettingsSave.WaitingForServer(
+                ServerConfirmation {
+                    when (val late = details.confirmation.outcome()) {
+                        SettingsSave.Saved, SettingsSave.NothingToSave -> when (val l = withContext(saving) { logo(late) }) {
+                            is SettingsSave.WaitingForServer -> l.confirmation.outcome()
+                            else -> l
+                        }
+                        else -> late
                     }
-                    else -> late
-                }
-            },
-        )
-        else -> details
+                },
+            )
+            else -> details
+        }
     }
 
     /**
@@ -1068,32 +1087,51 @@ class OrgSettingsEditController(
         val generation = discards
         val asker = session
         mutable.update { it.copy(saving = page, notes = it.notes - page) }
-        scope.launch {
-            var result: SettingsSave = SettingsSave.RulesUnavailable
+        val sent = sendScope.launch {
             try {
-                result = save()
-                // iOS Organisation settings pages: `Feedback.saved(true)` / `saved(false)` once the save has its answer.
-                Feedback.saved(FeedbackOutcomes.orgSettings(result))
+                answered(page, generation, keepDraft, quietOnceLeft, asker, save)
             } finally {
-                val r = result
-                if (r is SettingsSave.WaitingForServer) {
-                    // Owner decision 17 Nov: stay on the page, locked, with the amber note until the server answers.
-                    mutable.update { it.copy(notes = it.notes + (page to OrgNote.WaitingForServer(red = false))) }
-                } else {
-                    settle(page, generation, keepDraft, r)
-                }
+                // The view model has gone meanwhile ([release]): no page has the picked logo any more. Not while a later save has it.
+                if (!scope.isActive && (companySave?.isActive != true || companySave === coroutineContext.job)) dropLogo()
             }
-            val waiting = result as? SettingsSave.WaitingForServer ?: return@launch
-            val answer = followServerAnswer(waiting.confirmation) {
-                mutable.update { now ->
-                    if (now.notes[page] is OrgNote.WaitingForServer) now.copy(notes = now.notes + (page to OrgNote.WaitingForServer(red = true))) else now
-                }
-            }
-            Feedback.saved(FeedbackOutcomes.orgSettings(answer))
-            // The model has gone with the person's access (known issue #1341). A page only left says it at its next visit.
-            if (!currentCoroutineContext().isActive) return@launch asker?.let { late(it, page, note(answer)) } ?: Unit
-            settle(page, generation, keepDraft, answer, lateAnswer = true, quietOnceLeft = quietOnceLeft)
         }
+        if (page == OrgSettingsSave.Company) companySave = sent
+    }
+
+    /** One save to its end: the answer on its page, or over the app once the pages' model has gone. */
+    private suspend fun answered(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, quietOnceLeft: Boolean, asker: Session?, save: suspend () -> SettingsSave) {
+        var result: SettingsSave = SettingsSave.RulesUnavailable
+        try {
+            result = save()
+            // iOS Organisation settings pages: `Feedback.saved(true)` / `saved(false)` once the save has its answer.
+            Feedback.saved(FeedbackOutcomes.orgSettings(result))
+        } finally {
+            val r = result
+            if (r is SettingsSave.WaitingForServer) {
+                // Owner decision 17 Nov: stay on the page, locked, with the amber note until the server answers.
+                mutable.update { it.copy(notes = it.notes + (page to OrgNote.WaitingForServer(red = false))) }
+            } else {
+                settle(page, generation, keepDraft, r)
+            }
+        }
+        val waiting = result as? SettingsSave.WaitingForServer
+        if (waiting == null) {
+            // The model has gone with the person's access (known issues #1341, #1695). A page only left says it at its next visit.
+            if (!scope.isActive) tellLate(asker, page, result)
+            return
+        }
+        val answer = followServerAnswer(waiting.confirmation) {
+            mutable.update { now ->
+                if (now.notes[page] is OrgNote.WaitingForServer) now.copy(notes = now.notes + (page to OrgNote.WaitingForServer(red = true))) else now
+            }
+        }
+        Feedback.saved(FeedbackOutcomes.orgSettings(answer))
+        if (!scope.isActive || !currentCoroutineContext().isActive) return tellLate(asker, page, answer)
+        settle(page, generation, keepDraft, answer, lateAnswer = true, quietOnceLeft = quietOnceLeft)
+    }
+
+    private fun tellLate(asker: Session?, page: OrgSettingsSave, answer: SettingsSave) {
+        asker?.let { late(it, page, note(answer)) }
     }
 
     /** The page's answer: Save comes back, the note shows it, a kept draft is cleared and the page's previews refreshed. */

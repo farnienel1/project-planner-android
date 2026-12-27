@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.payeClaimReportCaptions
 import us.projectplanner.android.rulebook.payeClaimReportRows
 import us.projectplanner.android.rulebook.siteAuditReportPageLabels
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.files.storableFileName
 import us.projectplanner.android.ui.pay.PayReportBrand
 import us.projectplanner.android.ui.pdf.asWritten
 import us.projectplanner.android.ui.pdf.linesAsWritten
@@ -257,14 +258,19 @@ class ClaimReportPdf(
             val pages = ClaimReportPages(content, logo, labels, words, sheets::next)
             pages.draw(evidence)
             sheets.finish()
-            // iOS `makeFile`'s file name: kind, the person's name dashed, the range.
-            val kind = if (content.priceWork) "price-work" else "expenses"
-            val name = report.text("userName").orEmpty().replace(" ", "-").replace("/", "-").ifEmpty { "report" }
-            val file = File(folder().apply { mkdirs() }, "$kind-$name-${report.text("rangeStart").orEmpty()}-${report.text("rangeEnd").orEmpty()}.pdf")
+            val file = File(folder().apply { mkdirs() }, claimReportFileName(report, content.priceWork))
             file.outputStream().use(document::writeTo)
             return ClaimPdf(file, listed + pages.failed)
         } finally {
             document.close()
         }
     }
+}
+
+/** iOS `makeFile`'s file name: kind, the person's name dashed, the range. One too long for the phone is cut in the name, so that both days stay. */
+internal fun claimReportFileName(report: JsonObject, priceWork: Boolean): String {
+    val kind = if (priceWork) "price-work" else "expenses"
+    val name = report.text("userName").orEmpty().replace(" ", "-").replace("/", "-").ifEmpty { "report" }
+    val range = "-${report.text("rangeStart").orEmpty()}-${report.text("rangeEnd").orEmpty()}.pdf"
+    return storableFileName("$kind-$name$range", ending = range)
 }

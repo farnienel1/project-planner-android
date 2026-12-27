@@ -1,10 +1,14 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -107,32 +111,42 @@ data class DeferredLeaveNotice(
 /**
  * The leave notices waiting for their request to reach the server, kept on the phone across launches (iOS
  * `DeferredLeaveNoticeQueue`, `UserDefaults` "deferred_leave_notices_v1"). [file] is an [OutboxFile]
- * ([us.projectplanner.android.data.offline.AtomicOutboxFile] on the phone, in memory in tests).
+ * ([us.projectplanner.android.data.offline.AtomicOutboxFile] on the phone, in memory in tests), read and written on [io].
+ * The list here is always what the file holds: it changes once the file is written, never before.
  */
-class DeferredLeaveNoticeQueue(private val file: OutboxFile) {
+class DeferredLeaveNoticeQueue(private val file: OutboxFile, private val io: CoroutineDispatcher = Dispatchers.IO) {
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(DeferredLeaveNotice.serializer())
     private val lock = Mutex()
-    private var loaded: MutableList<DeferredLeaveNotice>? = null
+    private var loaded: List<DeferredLeaveNotice>? = null
 
     /** Every waiting notice, oldest first. */
-    suspend fun all(): List<DeferredLeaveNotice> = lock.withLock { load().toList() }
+    suspend fun all(): List<DeferredLeaveNotice> = lock.withLock { load() }
 
-    /** Holds [notice], replacing one for the same record, organisation and kind (iOS `enqueue`). */
+    /**
+     * Holds [notice], replacing one for the same record, organisation and kind (iOS `enqueue`). Throws when the phone could not
+     * keep it (no space left, say): nothing is held then.
+     */
     suspend fun enqueue(notice: DeferredLeaveNotice) = lock.withLock {
-        val list = load()
-        list.removeAll { it.matches(notice.holidayId, notice.organizationId) && it.cancellation == notice.cancellation }
-        list += notice
-        save(list)
+        save(load().filterNot { it.matches(notice.holidayId, notice.organizationId) && it.cancellation == notice.cancellation } + notice)
     }
 
-    /** The notices [entityId] in [organizationId] releases, removed from the queue (iOS `take`). */
+    /**
+     * The notices [entityId] in [organizationId] releases, removed from the queue (iOS `take`). While the file cannot be written
+     * they are released all the same and stay in it: sent twice they are one row (its id is the rulebook's), kept back they
+     * would never be told.
+     */
     suspend fun take(entityId: String, organizationId: String): List<DeferredLeaveNotice> = lock.withLock {
         val list = load()
         val released = list.filter { it.matches(entityId, organizationId) }
         if (released.isNotEmpty()) {
-            list.removeAll { it.matches(entityId, organizationId) }
-            save(list)
+            try {
+                save(list - released.toSet())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Still held, as the file says.
+            }
         }
         released
     }
@@ -140,24 +154,25 @@ class DeferredLeaveNoticeQueue(private val file: OutboxFile) {
     /** [actorUid] chose to sign out: their queued requests went, so nothing held for them will be released. */
     suspend fun clear(actorUid: String) = lock.withLock {
         val list = load()
-        if (list.removeAll { it.actorUid.trim() == actorUid.trim() }) save(list)
+        val left = list.filterNot { it.actorUid.trim() == actorUid.trim() }
+        if (left.size < list.size) save(left)
     }
 
-    private fun load(): MutableList<DeferredLeaveNotice> {
-        loaded?.let { return it }
+    private suspend fun load(): List<DeferredLeaveNotice> = loaded ?: withContext(io) {
         val text = file.read()
-        val list = if (text.isNullOrBlank()) mutableListOf() else try {
-            json.decodeFromString(serializer, text).toMutableList()
+        if (text.isNullOrBlank()) emptyList() else try {
+            json.decodeFromString(serializer, text)
         } catch (e: Exception) {
             file.keepAside(text)
-            mutableListOf()
+            emptyList()
         }
-        loaded = list
-        return list
-    }
+    }.also { loaded = it }
 
-    private fun save(list: List<DeferredLeaveNotice>) {
-        file.write(json.encodeToString(serializer, list))
+    /** The file first, then the list. A page that closes meanwhile never parts the two. */
+    private suspend fun save(list: List<DeferredLeaveNotice>) = withContext(NonCancellable) {
+        val text = json.encodeToString(serializer, list)
+        withContext(io) { file.write(text) }
+        loaded = list
     }
 }
 
@@ -301,7 +316,8 @@ class BookingLeaveNotices(
 
     /**
      * The leave record [entityId] in [organizationId] settled: its held notices are sent when [confirmed], dropped when
-     * not (iOS `entryFinished` and `LeaveWriteAck.settled`). Returns at once; the work runs in [scope].
+     * not (iOS `entryFinished` and `LeaveWriteAck.settled`). Returns at once; the work runs in [scope], where nothing that
+     * fails (a full phone, say) may reach the app.
      *
      * A notice is sent only while the account that asked ([DeferredLeaveNotice.actorUid]) is the one signed in
      * ([signedInUid]): a write that settles after a sign-out or an account switch tells nobody, as a queued entry that
@@ -309,11 +325,18 @@ class BookingLeaveNotices(
      */
     override fun settled(entityId: String, organizationId: String, confirmed: Boolean) {
         scope.launch {
-            val released = queue.take(entityId, organizationId)
+            val released = try {
+                queue.take(entityId, organizationId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The file could not be read: what it holds stays in it.
+                return@launch
+            }
             if (!confirmed) return@launch
             for (notice in released) {
-                if (signedInUid()?.trim()?.takeIf { it.isNotEmpty() } != notice.actorUid.trim()) continue
                 try {
+                    if (signedInUid()?.trim()?.takeIf { it.isNotEmpty() } != notice.actorUid.trim()) continue
                     send(notice, SyncWriteTrigger.OFFLINE_REPLAY)
                 } catch (e: CancellationException) {
                     throw e
@@ -536,7 +559,9 @@ class BookingLeaveNotices(
         val id = input.text("id").orEmpty()
         if (org.isEmpty() || '/' in org || '/' in id || id.isBlank()) return NoticeReport(notWritten = 1)
         val path = "organizations/$org/$NOTIFICATIONS/$id"
-        val stored = when (reader.serverThenCache(path)) {
+        // The rules refuse this read to everybody but the person told and the admins. This phone's own copy then still says
+        // that it wrote the row before.
+        val stored = when (reader.serverThenCacheEvenRefused(path)) {
             is DocumentRead.Found -> NotificationStored.EXISTS
             DocumentRead.Missing -> NotificationStored.MISSING
             is DocumentRead.Failed -> NotificationStored.UNREADABLE

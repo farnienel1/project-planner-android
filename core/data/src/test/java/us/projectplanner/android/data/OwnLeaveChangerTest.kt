@@ -94,11 +94,12 @@ class OwnLeaveChangerTest {
         }
     }
 
-    private var lateRefusals = 0
+    /** Whose leave, in which company, each late refusal was told of. */
+    private val lateRefusals = mutableListOf<LateLeave>()
 
     private fun TestScope.changer() = OwnLeaveChanger(
         engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, backgroundScope, now = { 1_797_811_200_000L },
-        lateRefused = { lateRefusals++ },
+        lateRefused = { lateRefusals += it },
     )
 
     private val record = JsonObject(mapOf(
@@ -184,7 +185,7 @@ class OwnLeaveChangerTest {
         assertEquals(LeaveChangeResult.Saved(pendingSync = true), save.await())
         sink.finish!!(Refusal("permission-denied"))
         testScheduler.runCurrent()
-        assertEquals(1, lateRefusals)
+        assertEquals(listOf(LateLeave("uid-ann", "o1", "Ann Lee", record)), lateRefusals)
         assertEquals(listOf("requested:H1:2026-12-21-2026-12-21:cancellation=true:true", "settled:H1:o1:false"), told)
     }
 
@@ -197,7 +198,7 @@ class OwnLeaveChangerTest {
         assertEquals(LeaveChangeResult.Saved(pendingSync = true), save.await())
         sink.finish!!(Refusal("permission-denied"))
         testScheduler.runCurrent()
-        assertEquals(1, lateRefusals)
+        assertEquals(listOf(LateLeave("uid-ann", "o1", "Ann Lee", record)), lateRefusals)
     }
 
     @Test fun aSlotChangeWritesTheSlotOnlyAndTellsNobody() = runTest {
@@ -260,7 +261,7 @@ class OwnLeaveChangerTest {
         // The server refuses it later: the app's "Change not saved".
         sink.finish!!(Refusal("permission-denied"))
         testScheduler.runCurrent()
-        assertEquals(1, lateRefusals)
+        assertEquals(listOf(LateLeave("uid-ann", "o1", "Ann Lee", record)), lateRefusals)
     }
 
     @Test fun wereTheRulebookToMakeRemovalOnlineOnlyNothingIsWrittenOffline() = runTest {

@@ -44,6 +44,7 @@ class MyProfileFiguresDataTest {
         val managerBookings = MutableStateFlow<Live?>(rows(window = monday))
         val leave = MutableStateFlow<Live?>(rows())
         val tasks = MutableStateFlow<Live?>(rows())
+        val operatives = MutableStateFlow(rows())
         val needed = mutableListOf<List<String>>()
         val downloadUnanswered = MutableStateFlow(false)
         var downloadRetries = 0
@@ -51,7 +52,7 @@ class MyProfileFiguresDataTest {
             engine = engine,
             lists = MyProfileFiguresLists(
                 users = MutableStateFlow(rows(figuresObj("id" to "u1", "email" to "ann@test.example"))),
-                operatives = MutableStateFlow(rows()),
+                operatives = operatives,
                 managers = MutableStateFlow(rows()),
                 leave = leave,
                 tasks = tasks,
@@ -92,6 +93,18 @@ class MyProfileFiguresDataTest {
         r.leave.value = rows()
         r.tasks.value = rows()
         r.managerBookings.value = rows(window = monday)
+        runCurrent()
+        assertEquals(MyProfileFiguresState.Unread(), (r.state.value as MyProfileFiguresState.Ready).unread)
+    }
+
+    /** Their qualifications are on the operatives list: one that failed or never came is not "None". */
+    @Test fun qualificationsAreNotNoneWhileTheirListWasNotRead() = runTest {
+        val r = rig()
+        r.operatives.value = Live.Rows(emptyList(), fromCache = true, failedSources = 1)
+        r.answerAll()
+        runCurrent()
+        assertEquals(MyProfileFiguresState.Unread(qualifications = NotRead.FAILED), (r.state.value as MyProfileFiguresState.Ready).unread)
+        r.operatives.value = rows()
         runCurrent()
         assertEquals(MyProfileFiguresState.Unread(), (r.state.value as MyProfileFiguresState.Ready).unread)
     }

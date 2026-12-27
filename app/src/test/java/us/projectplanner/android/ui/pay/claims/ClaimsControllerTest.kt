@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.pay.claims
 
+import us.projectplanner.android.ui.session.PageSends
+import us.projectplanner.android.ui.session.SendTurn
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Job
@@ -56,6 +59,9 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.pay.ShownPages
 import java.io.File
+import us.projectplanner.android.R
+import us.projectplanner.android.data.ClaimOutcome
+import us.projectplanner.android.ui.components.ServerWaitState
 
 /**
  * The claim pages' controllers (parity A69) against hand-canned rulebook answers: the reviewer's ✓ / ✕ are planned by
@@ -435,7 +441,7 @@ class ClaimsControllerTest {
     @Test
     fun theFormOffersTheRulebooksApproversAndChecksTheDraft() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         val ui = form.ui.value!!
@@ -454,7 +460,7 @@ class ClaimsControllerTest {
     @Test
     fun aFileTheRulebookRefusesIsNotAddedAndItsWordsShow() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         val file = File.createTempFile("note", ".txt").apply { deleteOnExit(); writeText("hello") }
@@ -520,7 +526,7 @@ class ClaimsControllerTest {
     fun aPhotoThatCannotBeRedrawnIsRefusedDeletedAndNeverUploaded() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
         val asked = mutableListOf<Pair<File, String>>()
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { source, type -> asked += source.file to type; PreparedEvidence.Refused(PHOTO_UNREADABLE) }, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { source, type -> asked += source.file to type; PreparedEvidence.Refused(PHOTO_UNREADABLE) }, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         val file = pick(".jpg")
@@ -542,7 +548,7 @@ class ClaimsControllerTest {
             val engine = Engine(allowedAs(type))
             val picked = pick(".img")
             val drawn = UploadSource(pick(".jpg"), "site.jpg", "image/jpeg", true)
-            val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { _, _ -> PreparedEvidence.Ready(drawn, redrawn = true) }, photoName, NOT_CHECKED)
+            val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { _, _ -> PreparedEvidence.Ready(drawn, redrawn = true) }, photoName, NOT_CHECKED, SendTurn(this))
             form.open(null)
             advanceUntilIdle()
             form.addEvidence { PendingClaimEvidence(UploadSource(picked, "site.img", type, kind == "photo"), label, kind) }
@@ -560,7 +566,7 @@ class ClaimsControllerTest {
     fun aPhotoWithNoRulesIsHeldForTryAgain() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
         var rules = false
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { source, _ -> if (rules) PreparedEvidence.Ready(source, redrawn = false) else PreparedEvidence.RulesUnavailable }, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { source, _ -> if (rules) PreparedEvidence.Ready(source, redrawn = false) else PreparedEvidence.RulesUnavailable }, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         form.addEvidence { PendingClaimEvidence(UploadSource(pick(".jpg"), "camera.jpg", null, true), "Photo 1", "photo") }
@@ -577,7 +583,7 @@ class ClaimsControllerTest {
     fun aSiteAuditCopyIsNotRedrawn() = runTest {
         val engine = Engine(allowedAs("application/pdf"))
         var asked = false
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { _, _ -> asked = true; PreparedEvidence.Refused(PHOTO_UNREADABLE) }, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { _, _ -> asked = true; PreparedEvidence.Refused(PHOTO_UNREADABLE) }, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         val copy = pick(".pdf")
@@ -590,7 +596,7 @@ class ClaimsControllerTest {
     @Test
     fun aPickedFileOverTheCapIsRefusedBeforeItIsCopied() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         assertTrue(!form.mayCopy("big.pdf", "application/pdf", 20_000_000))
@@ -614,7 +620,7 @@ class ClaimsControllerTest {
     fun saveStaysOffWhileAPickIsStillBeingChecked() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
         val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED, SendTurn(this))
         readyPriceWork(form)
         form.addEvidence { PendingClaimEvidence(UploadSource(pick(".jpg"), "camera.jpg", null, true), "Photo 1", "photo") }
         advanceUntilIdle()
@@ -633,7 +639,7 @@ class ClaimsControllerTest {
     @Test
     fun saveStaysOffWhileTheScreenPreparesAPick() = runTest {
         val engine = Engine(answers())
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         readyPriceWork(form)
         val copied = CompletableDeferred<Unit>()
         form.addEvidence { copied.await(); null }
@@ -653,7 +659,7 @@ class ClaimsControllerTest {
     fun anEvidenceCheckWithNoAnswerShowsOnTheEvidenceCardNotAsTheFormsNotice() = runTest {
         val canned = HashMap(allowedAs("application/pdf")).apply { remove("uploadAllowed") }
         val engine = Engine(canned)
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         val file = pick(".pdf")
@@ -678,7 +684,7 @@ class ClaimsControllerTest {
     @Test
     fun aCheckBeforeCopyWithNoAnswerAsksForTheFileAgain() = runTest {
         val engine = Engine(answers() - "uploadAllowed")
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         assertTrue(!form.mayCopy("receipt.pdf", "application/pdf", 2_000))
@@ -699,7 +705,7 @@ class ClaimsControllerTest {
     @Test
     fun aPickThatArrivesAfterTheFormClosedIsDeleted() = runTest {
         val engine = Engine(allowedAs("application/pdf"))
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         form.close()
@@ -717,7 +723,7 @@ class ClaimsControllerTest {
     fun aPickThatArrivesAfterCloseNeverLandsInTheNextForm() = runTest {
         val engine = Engine(allowedAs("application/pdf"))
         val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         val file = pick(".pdf")
@@ -739,7 +745,7 @@ class ClaimsControllerTest {
     fun aCountFromBeforeTheFormOpenedNeverTouchesIt() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
         val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED, SendTurn(this))
         val earlier = CompletableDeferred<Unit>()
         form.addEvidence { earlier.await(); null }
         advanceUntilIdle()
@@ -763,7 +769,7 @@ class ClaimsControllerTest {
     @Test
     fun aPhotoStillBeingMovedIsTheFormsWhenItComes() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         readyPriceWork(form)
         fun photo(file: File) = PendingClaimEvidence(UploadSource(file, "camera.jpg", null, true), "Photo 1", "photo")
         val moved = CompletableDeferred<File>()
@@ -801,7 +807,7 @@ class ClaimsControllerTest {
     @Test
     fun aPhotoOnItsWayCanBeLetGo() = runTest {
         val engine = Engine(allowedAs("image/jpeg"))
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         readyPriceWork(form)
         val late = CompletableDeferred<File>()
         val none = CompletableDeferred<Unit>()
@@ -827,7 +833,7 @@ class ClaimsControllerTest {
         val engine = Engine(answers())
         val failed = mutableListOf<Throwable>()
         val app = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob() + CoroutineExceptionHandler { _, e -> failed += e })
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), app, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), app, asPicked, photoName, NOT_CHECKED, SendTurn(app))
         readyPriceWork(form)
         form.addEvidence { throw java.io.IOException("copy failed") }
         advanceUntilIdle()
@@ -848,7 +854,7 @@ class ClaimsControllerTest {
     @Test
     fun closingDeletesAPickHeldForTryAgain() = runTest {
         val engine = Engine(HashMap(allowedAs("application/pdf")).apply { remove("uploadAllowed") })
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         val file = pick(".pdf")
@@ -865,7 +871,7 @@ class ClaimsControllerTest {
     fun aCheckThatEndsAfterCloseDeletesItsPick() = runTest {
         val engine = Engine(allowedAs("application/pdf"))
         val cleaned = CompletableDeferred<Unit>()
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "expense", claims), this, { source, _ -> cleaned.await(); PreparedEvidence.Ready(source, redrawn = false) }, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         val file = pick(".pdf")
@@ -911,7 +917,7 @@ class ClaimsControllerTest {
             },
         )
         val store = Store().apply { gate = CompletableDeferred() }
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink(), store), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink(), store), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         form.open(item)
         advanceUntilIdle()
         form.addEvidence { pdfPick() }
@@ -966,7 +972,7 @@ class ClaimsControllerTest {
         // The test's own scope, so advanceUntilIdle runs the save (it skips backgroundScope's work). The editor's own
         // follow-up of the late answer runs in backgroundScope; the form's follows it here until the server has answered.
         val said = mutableListOf<LateReason>()
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, sink, afterwards = backgroundScope), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED) { said += it }
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, sink, afterwards = backgroundScope), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this)) { said += it }
         form.open(null)
         advanceUntilIdle()
         form.edit { it.copy(title = "Tiling") }
@@ -1020,7 +1026,7 @@ class ClaimsControllerTest {
         val engine = Engine(editAnswers())
         val store = Store().apply { gate = CompletableDeferred() }
         val work = PayeClaimFormWork(engine, editor(engine, Sink(), store), session, "priceWork", claims)
-        val first = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        val first = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         assertNull("closed: nothing to keep", first.filled())
         first.open(item)
         advanceUntilIdle()
@@ -1035,7 +1041,7 @@ class ClaimsControllerTest {
         val filled = first.filled()!!
         gone.source.file.delete()
 
-        val again = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        val again = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         assertTrue(again.reopen(filled))
         advanceUntilIdle()
         val ui = again.ui.value!!
@@ -1047,7 +1053,7 @@ class ClaimsControllerTest {
         assertTrue(ui.canSave)
 
         // Closed again before it was picked again: it still says so. The receipt picked again ends it.
-        val third = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        val third = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         assertTrue(third.reopen(again.filled()!!))
         advanceUntilIdle()
         assertEquals(1, third.ui.value!!.picksGone)
@@ -1063,7 +1069,7 @@ class ClaimsControllerTest {
         assertEquals(0, third.ui.value!!.picksGone)
 
         // Android closed the app behind that picker too, as a phone short of memory does each time: what it brings still counts.
-        val fourth = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        val fourth = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         assertTrue(fourth.reopen(behindThePicker))
         advanceUntilIdle()
         assertEquals(1, fourth.ui.value!!.picksGone)
@@ -1074,7 +1080,7 @@ class ClaimsControllerTest {
         fourth.pickerOpened()
         val behindTheNext = fourth.filled()!!
         fourth.ui.value!!.pending.last().source.file.delete()
-        val fifth = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        val fifth = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         assertTrue(fifth.reopen(behindTheNext))
         advanceUntilIdle()
         fifth.addEvidence { pdfPick() }
@@ -1096,7 +1102,7 @@ class ClaimsControllerTest {
         store.gate!!.complete(Unit)
         advanceUntilIdle()
         assertNotNull(again.filled())
-        assertTrue("what an older app kept is not guessed at", !ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED).reopen("{}"))
+        assertTrue("what an older app kept is not guessed at", !ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED, SendTurn(this)).reopen("{}"))
     }
 
     /** A form brought back when the rulebook has no approvers or evidence limit: Try again asks again and loses nothing. */
@@ -1105,7 +1111,7 @@ class ClaimsControllerTest {
         val canned = editAnswers()
         val engine = Engine(canned)
         val work = PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims)
-        val first = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        val first = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         first.open(item)
         advanceUntilIdle()
         first.edit { it.copy(title = "Tiling, day 2") }
@@ -1120,7 +1126,7 @@ class ClaimsControllerTest {
         gone.source.file.delete()
 
         val limit = canned.remove("PAYE_CLAIM_EVIDENCE_MAX")!!
-        val again = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED)
+        val again = ClaimFormController(work, this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         assertTrue(again.reopen(filled))
         advanceUntilIdle()
         assertTrue("only Try again is on the page", !again.ui.value!!.answered)
@@ -1148,7 +1154,7 @@ class ClaimsControllerTest {
         val canned = editAnswers()
         val stored = canned.remove("payeClaimEditDraft")!!
         val engine = Engine(canned)
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, Sink()), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         form.open(item)
         advanceUntilIdle()
         assertTrue(!form.ui.value!!.answered)
@@ -1171,7 +1177,7 @@ class ClaimsControllerTest {
         }
         val engine = Engine(canned)
         val sink = Sink()
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, sink, afterwards = backgroundScope), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, sink, afterwards = backgroundScope), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED, SendTurn(this))
         form.open(null)
         advanceUntilIdle()
         form.edit { it.copy(title = "Tiling") }
@@ -1182,5 +1188,211 @@ class ClaimsControllerTest {
         form.save()
         advanceUntilIdle()
         assertEquals(1, sink.sets.size)
+    }
+
+    /** What a new price work line with one PDF on it asks of the rulebook. */
+    private fun addAnswers() = HashMap(allowedAs("application/pdf")).apply {
+        put("PRICE_WORK_ITEMS_COLLECTION") { _ -> s("priceWorkItems") }
+        put("uploadFileExtension") { _ -> s("pdf") }
+        put("payeClaimEvidencePath") { _ -> s("organizations/org1/payeClaims/u2/new.pdf") }
+        put("payeClaimEvidenceWriteFields") { a -> a[0] }
+        put("priceWorkWriteFields") { _ -> obj("userId" to s("u2"), "title" to s("Tiling")) }
+    }
+
+    /**
+     * Known issue #1695: the person's access changes while the claim's file goes up. The save goes on to its end, a refusal is said once
+     * over the app with the claim's name, and the picked file is there until the upload is done with it, then gone.
+     */
+    @Test
+    fun aClaimBeingSavedGoesOnWhenItsModelGoes() = runTest {
+        val no = LateReason.Words("Missing or insufficient permissions.", "Tiling")
+        // The answer within the first wait (1 second here), or after it.
+        for (waited in listOf(false, true)) for (refused in listOf(true, false)) {
+            val case = "waited $waited, refused $refused"
+            val sink = Sink().apply { answerAtOnce = false }
+            val store = Store().apply { gate = CompletableDeferred() }
+            val engine = Engine(addAnswers())
+            val model = CoroutineScope(coroutineContext + Job())
+            val said = mutableListOf<LateReason>()
+            val form = ClaimFormController(
+                PayeClaimFormWork(engine, editor(engine, sink, store, afterwards = backgroundScope), session, "priceWork", claims), model, asPicked, photoName, NOT_CHECKED,
+                sends = SendTurn(PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler))),
+            ) { said += it }
+            form.open(null)
+            advanceUntilIdle()
+            form.edit { it.copy(title = "Tiling") }
+            val picked = pick(".pdf")
+            form.addEvidence { pdfPick(picked) }
+            advanceUntilIdle()
+            form.save()
+            runCurrent()
+            model.cancel()
+            runCurrent()
+            assertTrue("$case: the upload still needs it", picked.exists())
+            store.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals("$case: written once", 1, sink.sets.size)
+            if (waited) advanceTimeBy(2_000)
+            sink.lastAnswer!!(if (refused) IllegalStateException("Missing or insufficient permissions.") else null)
+            runCurrent()
+            assertEquals(case, listOf(if (refused) no else LateReason.Warning(R.string.variation_saved_title, "Tiling")), said)
+            assertFalse("$case: its copy goes with it", picked.exists())
+            assertEquals("$case: nothing is written twice", 1, sink.sets.size)
+        }
+    }
+
+    /** Signing out, or somebody else signed in, stops it as before: nothing is written or said, and its file goes. Cancel stops it too. */
+    @Test
+    fun aClaimBeingSavedStopsWhenItsPersonSignsOutOrCancels() = runTest {
+        for (how in listOf("signs out", "signs out, its model gone first", "cancels")) {
+            val sink = Sink()
+            val store = Store().apply { gate = CompletableDeferred() }
+            val engine = Engine(addAnswers())
+            val model = CoroutineScope(coroutineContext + Job())
+            val uid = MutableStateFlow<String?>("u1")
+            val said = mutableListOf<LateReason>()
+            val form = ClaimFormController(
+                PayeClaimFormWork(engine, editor(engine, sink, store, afterwards = backgroundScope), session, "priceWork", claims), model, asPicked, photoName, NOT_CHECKED,
+                sends = SendTurn(PageSends(uid, "u1", UnconfinedTestDispatcher(testScheduler))),
+            ) { said += it }
+            form.open(null)
+            advanceUntilIdle()
+            form.edit { it.copy(title = "Tiling") }
+            val picked = pick(".pdf")
+            form.addEvidence { pdfPick(picked) }
+            advanceUntilIdle()
+            form.save()
+            runCurrent()
+            if (how == "cancels") form.close() else {
+                if (how != "signs out") model.cancel()
+                uid.value = "u2"
+                model.cancel()
+            }
+            runCurrent()
+            store.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals(how, 0, sink.sets.size)
+            assertEquals(how, emptyList<LateReason>(), said)
+            awaitDeleted(picked)
+            model.cancel()
+        }
+    }
+
+    /**
+     * The page opened again by itself while the first claim's file still goes up: its form waits, so the same claim is not added twice.
+     * Saved, it closes; not saved, it is there to fill in. Failed before: the new form was open and empty, and a second claim was written.
+     */
+    @Test
+    fun theFormOpenedAgainWaitsForTheClaimStillGoingUp() = runTest {
+        for (refused in listOf(false, true)) {
+            val sink = Sink().apply { answerAtOnce = false }
+            val store = Store().apply { gate = CompletableDeferred() }
+            val engine = Engine(addAnswers())
+            val sends = PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler))
+            fun form(model: CoroutineScope): ClaimFormController {
+                val work = PayeClaimFormWork(engine, editor(engine, sink, store, afterwards = backgroundScope), session, "priceWork", claims)
+                return ClaimFormController(work, model, asPicked, photoName, NOT_CHECKED, sends.turn(session, work.sendKind))
+            }
+            suspend fun ClaimFormController.fill() {
+                edit { it.copy(title = "Tiling") }
+                addEvidence { pdfPick(pick(".pdf")) }
+                runCurrent()
+                save()
+                runCurrent()
+            }
+            val before = CoroutineScope(coroutineContext + Job())
+            val first = form(before)
+            first.open(null)
+            runCurrent()
+            first.fill()
+            before.cancel()
+            runCurrent()
+            val now = CoroutineScope(coroutineContext + Job())
+            val again = form(now)
+            again.open(null)
+            runCurrent()
+            assertTrue(again.ui.value!!.waitsForEarlier)
+            again.fill()
+            store.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals("refused $refused: the same claim once", 1, sink.sets.size)
+            assertTrue("until the server has answered", again.ui.value!!.waitsForEarlier)
+            sink.lastAnswer!!(if (refused) IllegalStateException("No") else null)
+            runCurrent()
+            assertEquals("refused $refused", !refused, again.ui.value!!.done)
+            assertFalse(again.ui.value!!.waitsForEarlier)
+            again.save()
+            runCurrent()
+            assertEquals("only one that was not saved is saved again", if (refused) 2 else 1, sink.sets.size)
+            now.cancel()
+        }
+    }
+
+    /** Known issue #1695: a signature that went with a timesheet's entry is said with it, its page having gone. */
+    @Test
+    fun whatThereIsToReadAboutASavedEntryIsSaidOnceItsPageHasGone() = runTest {
+        for (gone in listOf(true, false)) {
+            val answer = CompletableDeferred<ClaimOutcome>()
+            val paye = PayeClaimFormWork(Engine(addAnswers()), editor(Engine(addAnswers()), Sink()), session, "priceWork", claims)
+            val work = object : ClaimFormWork by paye {
+                override val savedNote = "Your signature was removed."
+                override suspend fun save(ui: ClaimFormUi, latest: () -> ClaimFormUi, onUpload: (done: Int, total: Int) -> Unit) = answer.await()
+            }
+            val model = CoroutineScope(coroutineContext + Job())
+            val said = mutableListOf<LateReason>()
+            val form = ClaimFormController(work, model, asPicked, photoName, NOT_CHECKED, SendTurn(PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler)))) { said += it }
+            form.open(null)
+            advanceUntilIdle()
+            form.edit { it.copy(title = "Tiling") }
+            advanceUntilIdle()
+            form.save()
+            if (gone) model.cancel()
+            answer.complete(ClaimOutcome.Saved)
+            runCurrent()
+            assertEquals("the open page shows it itself", if (gone) listOf(LateReason.Warning(R.string.variation_saved_title, "Tiling\nYour signature was removed.")) else emptyList(), said)
+            model.cancel()
+        }
+    }
+
+    /**
+     * The first claim is sent and the server has not answered: the form opened again says so as the first one did. One whose form the
+     * person had closed is not waited for: the next form is for another claim. Failed before: that form closed itself as saved.
+     */
+    @Test
+    fun theFormOpenedAgainSaysWhatTheServerIsWaitedForUnlessThePersonHadClosedIt() = runTest {
+        for (closed in listOf(false, true)) {
+            val sink = Sink().apply { answerAtOnce = false }
+            val engine = Engine(addAnswers())
+            val sends = PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler))
+            fun form(model: CoroutineScope): ClaimFormController {
+                val work = PayeClaimFormWork(engine, editor(engine, sink, afterwards = backgroundScope), session, "priceWork", claims)
+                return ClaimFormController(work, model, asPicked, photoName, NOT_CHECKED, sends.turn(session, work.sendKind))
+            }
+            val before = CoroutineScope(coroutineContext + Job())
+            val first = form(before)
+            first.open(null)
+            runCurrent()
+            first.edit { it.copy(title = "Tiling") }
+            runCurrent()
+            first.save()
+            advanceTimeBy(20_000)
+            assertTrue(first.ui.value!!.waitingForServer)
+            if (closed) first.close()
+            before.cancel()
+            runCurrent()
+            val now = CoroutineScope(coroutineContext + Job())
+            val again = form(now)
+            again.open(null)
+            runCurrent()
+            assertEquals("closed $closed", !closed, again.ui.value!!.waitsForEarlier)
+            assertEquals("closed $closed", if (closed) null else ServerWaitState.WAITING, again.ui.value!!.earlierWait)
+            advanceTimeBy(90_000)
+            assertEquals("closed $closed", if (closed) null else ServerWaitState.NOT_CONFIRMED, again.ui.value!!.earlierWait)
+            sink.lastAnswer!!(null)
+            runCurrent()
+            assertEquals("closed $closed", !closed, again.ui.value!!.done)
+            assertEquals(null, again.ui.value!!.earlierWait)
+            now.cancel()
+        }
     }
 }

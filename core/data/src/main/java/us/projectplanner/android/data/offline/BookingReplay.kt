@@ -288,7 +288,8 @@ internal class BookingReplay(
         val alert = if (kind == OfflineSyncResultKind.EDIT && reason == OfflineSyncResultReason.MISSING) engine.textConstant("BOOKING_REPLAY_REFUSED_MESSAGE")
         else engine.offlineSyncResultRows(listOf(refused.ruleInput()), payload.timeZone, entry.organizationId)?.firstOrNull()?.detail
         if (alert == null) return ReplayOutcome.NoRules
-        keep(refused)
+        // Not kept for the page (no space left, say): it stays queued and is told once it can be, as [moved] does.
+        if (!keep(refused)) return ReplayOutcome.Retry(OutboxReplayer.COULD_NOT_SEND, countsAsAttempt = false)
         return ReplayOutcome.Refused(alert)
     }
 

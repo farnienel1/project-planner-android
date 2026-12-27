@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -72,10 +73,10 @@ class ScheduleBookingMayBookTest {
         "bookableJobs" to { a -> JsonArray((a[0] as JsonArray).filter { it.jsonObject["isLive"] != JsonPrimitive(false) }) },
     )
 
-    private class Listener(private val job: JsonObject) : PlannedListener {
+    private class Listener(private val job: JsonObject, private val bookings: Flow<PlannedRows>?) : PlannedListener {
         private fun server(vararg docs: StoredDocument) = PlannedRows(docs.toList(), fromCache = false, failedSources = 0)
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-            flowOf(if (queries.first().collection == "projects") server(StoredDocument("job-1", job)) else server())
+            bookings?.takeIf { queries.first().collection == "bookings" } ?: flowOf(if (queries.first().collection == "projects") server(StoredDocument("job-1", job)) else server())
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = flowOf(server())
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = flowOf(server(StoredDocument("org-1", JsonObject(emptyMap()))))
         override fun listenDocument(path: String): Flow<PlannedRows> = flowOf(server())
@@ -88,17 +89,22 @@ class ScheduleBookingMayBookTest {
     /** The rules the last [shown] had no answer for: only the one a test takes away. */
     private var missed = emptySet<String>()
 
-    private fun TestScope.shown(job: String, rules: Map<String, (JsonArray) -> JsonElement> = this@ScheduleBookingMayBookTest.rules): ScheduleBookingState {
+    private fun TestScope.shown(job: String, rules: Map<String, (JsonArray) -> JsonElement> = this@ScheduleBookingMayBookTest.rules): ScheduleBookingState = opened(job, rules).second()
+
+    /** The wizard's data, and what it shows now. */
+    private fun TestScope.opened(
+        job: String, rules: Map<String, (JsonArray) -> JsonElement> = this@ScheduleBookingMayBookTest.rules, bookings: Flow<PlannedRows>? = null, online: Flow<Boolean> = flowOf(true),
+    ): Pair<ScheduleBookingData, () -> ScheduleBookingState> {
         val engine = CannedEngine(rules)
-        val listener = Listener(json(job))
+        val listener = Listener(json(job), bookings)
         val org = OrganizationData(engine, listener, session, flowOf(null), MutableStateFlow(listOf("2026-12-24")), backgroundScope, nowMs = { now })
-        val sources = ScheduleSources(engine, org, listener, session, backgroundScope, { now })
+        val sources = ScheduleSources(engine, org, listener, session, backgroundScope, { now }, online = online)
         val data = ScheduleBookingData(engine, sources, BankHolidays(engine, NoHolidays), "job-1", "projects")
         var state: ScheduleBookingState = ScheduleBookingState.Loading
         backgroundScope.launch { data.state().collect { state = it } }
         runCurrent()
         missed = engine.calls.toSet() - rules.keys
-        return state
+        return data to { state }
     }
 
     private fun mayBook(state: ScheduleBookingState): Boolean? = (state as? ScheduleBookingState.Ready ?: error("not ready: $state, not answered: $missed")).snapshot.bookable
@@ -106,6 +112,32 @@ class ScheduleBookingMayBookTest {
     @Test fun theWizardKnowsWhetherItsJobMayBeBooked() = runTest {
         assertEquals(true, mayBook(shown("""{"jobNumber":"J1"}""")))
         assertEquals(false, mayBook(shown("""{"jobNumber":"J1","isLive":false}""")))
+    }
+
+    /**
+     * A day before the loaded bookings: the download starts again and hands over what this phone has saved first, which for that day is
+     * nothing. Until the server has answered, "still loading", never "nobody is booked".
+     */
+    @Test fun nobodyIsFreeWhileTheServerHasNotAnsweredTheBookings() = runTest {
+        val phoneOnly = PlannedRows(emptyList(), fromCache = true, failedSources = 0)
+        val bookings = MutableStateFlow(phoneOnly)
+        val online = MutableStateFlow(true)
+        val (data, state) = opened("""{"jobNumber":"J1"}""", bookings = bookings, online = online)
+        suspend fun covered(): Boolean? {
+            runCurrent()
+            return data.covered((state() as ScheduleBookingState.Ready).snapshot, listOf("2026-12-21"))
+        }
+        assertEquals(false, covered())
+        online.value = false
+        assertEquals("no signal: what the phone holds", true, covered())
+        online.value = true
+        assertEquals(false, covered())
+        bookings.value = phoneOnly.copy(fromCache = false, serverAnswered = true)
+        assertEquals("the server has answered", true, covered())
+        bookings.value = phoneOnly
+        assertEquals(false, covered())
+        advanceTimeBy(BOOKINGS_WAIT_MS + 1)
+        assertEquals("a server that stays silent holds nobody up for good", true, covered())
     }
 
     @Test fun withoutAnAnswerItSaysSo() = runTest {

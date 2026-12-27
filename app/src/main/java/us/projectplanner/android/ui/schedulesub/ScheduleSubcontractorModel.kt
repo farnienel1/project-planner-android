@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -255,7 +257,7 @@ class ScheduleSubcontractorModel(
         snapshot = snap
         val unavailable = ScheduleSubcontractorUi.RulesUnavailable
         val quick = engine.scheduleQuickSelectOptions() ?: return unavailable
-        val month = calendar.month(d.month ?: d.days.keys.minOrNull() ?: snap.todayKey)
+        val month = calendar.month(monthOf(d, snap))
         val sorted = d.days.keys.sorted()
         val days = sorted.map { day ->
             SubDayUi(
@@ -364,6 +366,21 @@ class ScheduleSubcontractorModel(
         )
     }
 
+    /**
+     * One change of the firm, the days or their times at a time, as [us.projectplanner.android.ui.schedule.MultiDayPicker]:
+     * each is worked out from the days as they are when its turn comes, so a weekday and a weekend day tapped quickly are never
+     * each checked alone, and a late answer never undoes a newer tap. Only the rulebook is waited for inside a turn, and each
+     * of its trips has a time limit.
+     */
+    private val turns = Mutex()
+
+    private fun inTurn(change: suspend () -> Unit) {
+        scope.launch { turns.withLock { change() } }
+    }
+
+    /** [inTurn] for what is booked: nothing of it changes while it is being saved. */
+    private fun choose(change: suspend () -> Unit) = inTurn { if (!draft.value.saving) change() }
+
     // MARK: - Firm
 
     fun search(text: String) = draft.update { it.copy(search = text) }
@@ -376,18 +393,14 @@ class ScheduleSubcontractorModel(
      * picked and the days become the organisation's today alone, with the first slot the rulebook offers that day.
      * Either way the "(General)" switch is on again and nobody is ticked.
      */
-    fun selectFirm(id: String) {
-        val d = draft.value
-        if (d.saving) return
-        if (d.firmId == id) {
+    fun selectFirm(id: String) = choose {
+        if (draft.value.firmId == id) {
             draft.update { it.copy(firmId = null, general = true, people = emptyList(), days = emptyMap(), times = emptyMap(), clock = null, quick = null) }
-            return
+            return@choose
         }
-        val today = snapshot?.todayKey ?: return
-        scope.launch {
-            val slot = defaultSlot(today) ?: return@launch post(SubAlert.NotSaved(null))
-            draft.update { it.copy(firmId = id, general = true, people = emptyList(), days = mapOf(today to slot), times = emptyMap(), clock = null, quick = null, month = today) }
-        }
+        val today = snapshot?.todayKey ?: return@choose
+        val slot = defaultSlot(today) ?: return@choose post(SubAlert.NotSaved(null))
+        draft.update { it.copy(firmId = id, general = true, people = emptyList(), days = mapOf(today to slot), times = emptyMap(), clock = null, quick = null, month = today) }
     }
 
     // MARK: - Who's attending
@@ -407,57 +420,52 @@ class ScheduleSubcontractorModel(
 
     // MARK: - Dates
 
-    /** The month before ([delta] -1) or after (+1). */
-    fun showMonth(delta: Int) {
-        val ready = _ui.value as? ScheduleSubcontractorUi.Ready ?: return
-        val month = ready.month ?: return
+    /** The month before ([delta] -1) or after (+1) the one the calendar is on by then, so two quick taps move two. */
+    fun showMonth(delta: Int) = inTurn {
+        val snap = snapshot ?: return@inTurn
+        val key = monthOf(draft.value, snap)
+        val shown = (_ui.value as? ScheduleSubcontractorUi.Ready)?.month
+        val month = shown?.takeIf { key in it.firstKey..it.lastKey } ?: calendar.month(key) ?: return@inTurn
         draft.update { it.copy(month = if (delta < 0) month.previousMonthKey else month.nextMonthKey) }
     }
+
+    private fun monthOf(d: Draft, snap: ScheduleSubcontractorSnapshot) = d.month ?: d.days.keys.minOrNull() ?: snap.todayKey
 
     /**
      * A day tapped (iOS `dayButton`): a chosen day is taken off; a new one is refused when the days would mix a weekday
      * and a weekend (`bookingDaysMixWeekdayAndWeekend`, the "Date selection" alert with `WEEKEND_WEEKDAY_MIX_MESSAGE`),
      * else added with the first slot the rulebook offers that day.
      */
-    fun toggleDay(dayKey: String) {
-        if (draft.value.saving) return
-        scope.launch {
-            val d = draft.value
-            if (dayKey in d.days) {
-                draft.update { it.without(dayKey).copy(quick = null) }
-                return@launch
-            }
-            val next = (d.days.keys + dayKey).sorted()
-            val mixed = engine.bookingDaysMixWeekdayAndWeekend(next, session.timeZone) ?: return@launch post(SubAlert.NotSaved(null))
-            if (mixed) {
-                post(engine.weekendWeekdayMixMessage()?.let { SubAlert.DateSelection(it) } ?: SubAlert.NotSaved(null))
-                return@launch
-            }
-            val slot = defaultSlot(dayKey) ?: return@launch post(SubAlert.NotSaved(null))
-            // The calendar stays on the month shown when a faded day of the next month is picked, as iOS's `currentMonth`.
-            val month = d.month ?: (_ui.value as? ScheduleSubcontractorUi.Ready)?.month?.firstKey
-            draft.update { it.copy(days = it.days + (dayKey to slot), month = month, quick = null) }
+    fun toggleDay(dayKey: String) = choose {
+        val d = draft.value
+        if (dayKey in d.days) {
+            draft.update { it.without(dayKey).copy(quick = null) }
+            return@choose
         }
+        val next = (d.days.keys + dayKey).sorted()
+        val mixed = engine.bookingDaysMixWeekdayAndWeekend(next, session.timeZone) ?: return@choose post(SubAlert.NotSaved(null))
+        if (mixed) {
+            post(engine.weekendWeekdayMixMessage()?.let { SubAlert.DateSelection(it) } ?: SubAlert.NotSaved(null))
+            return@choose
+        }
+        val slot = defaultSlot(dayKey) ?: return@choose post(SubAlert.NotSaved(null))
+        // The calendar stays on the month shown when a faded day of the next month is picked, as iOS's `currentMonth`.
+        val month = d.month ?: (_ui.value as? ScheduleSubcontractorUi.Ready)?.month?.firstKey
+        draft.update { it.copy(days = it.days + (dayKey to slot), month = month, quick = null) }
     }
 
     /** ✕ on a chosen day. */
-    fun removeDay(dayKey: String) {
-        if (draft.value.saving) return
-        draft.update { it.without(dayKey) }
-    }
+    fun removeDay(dayKey: String) = choose { draft.update { it.without(dayKey) } }
 
     /** A quick-select chip (`scheduleQuickSelectDays`: working days from today, bank holidays skipped); each day's slot resets. */
-    fun quickSelect(option: ScheduleQuickSelectOption) {
-        val snap = snapshot ?: return
-        if (draft.value.saving) return
+    fun quickSelect(option: ScheduleQuickSelectOption) = choose {
+        val snap = snapshot ?: return@choose
         // The chips skip bank holidays: until both years are in, a chip could pick one (iOS has no such wait).
-        if (snap.holidayStatus != HolidayStatus.Loaded) return
-        scope.launch {
-            val days = engine.scheduleQuickSelectDays(snap.todayKey, option.days, snap.bankHolidays.dayKeys)
-                ?: return@launch post(SubAlert.NotSaved(null))
-            val slots = days.associateWith { defaultSlot(it) ?: return@launch post(SubAlert.NotSaved(null)) }
-            draft.update { it.copy(days = slots, times = emptyMap(), clock = null, quick = option.days, month = days.minOrNull()) }
-        }
+        if (snap.holidayStatus != HolidayStatus.Loaded) return@choose
+        val days = engine.scheduleQuickSelectDays(snap.todayKey, option.days, snap.bankHolidays.dayKeys)
+            ?: return@choose post(SubAlert.NotSaved(null))
+        val slots = days.associateWith { defaultSlot(it) ?: return@choose post(SubAlert.NotSaved(null)) }
+        draft.update { it.copy(days = slots, times = emptyMap(), clock = null, quick = option.days, month = days.minOrNull()) }
     }
 
     private fun Draft.without(dayKey: String) =
@@ -467,11 +475,13 @@ class ScheduleSubcontractorModel(
     fun selectSlot(dayKey: String, slot: String) {
         val ready = _ui.value as? ScheduleSubcontractorUi.Ready ?: return
         val day = ready.days.firstOrNull { it.dayKey == dayKey } ?: return
-        if (slot !in day.slots || draft.value.saving) return
-        draft.update {
-            when {
-                dayKey !in it.days || it.days[dayKey] == slot -> it
-                else -> it.without(dayKey).copy(days = it.days + (dayKey to slot))
+        if (slot !in day.slots) return
+        choose {
+            draft.update {
+                when {
+                    dayKey !in it.days || it.days[dayKey] == slot -> it
+                    else -> it.without(dayKey).copy(days = it.days + (dayKey to slot))
+                }
             }
         }
     }
@@ -491,7 +501,7 @@ class ScheduleSubcontractorModel(
     }
 
     private fun changeCustom(dayKey: String, change: (Draft) -> Draft) =
-        draft.update { if (it.saving || it.days[dayKey] != WizardSlot.CUSTOM) it else change(it) }
+        choose { draft.update { if (it.days[dayKey] != WizardSlot.CUSTOM) it else change(it) } }
 
     /** The first slot `allowedTimeSlotsOnDay` offers on [dayKey] (iOS `defaultPickerSlot`: Full day, else Custom). */
     private suspend fun defaultSlot(dayKey: String): String? = engine.allowedTimeSlotsOnDay(dayKey, session.timeZone)?.firstOrNull()
@@ -502,6 +512,8 @@ class ScheduleSubcontractorModel(
     fun confirm() {
         val ready = _ui.value as? ScheduleSubcontractorUi.Ready ?: return
         if (ready.blocked != null) return
+        // A firm, a day or times tapped just before are not answered yet: nothing is booked without them.
+        if (turns.isLocked) return
         val snap = snapshot ?: return
         val d = draft.value
         val firmId = d.firmId ?: return
@@ -526,7 +538,7 @@ class ScheduleSubcontractorModel(
             Feedback.play(FeedbackDecision.bookingSave(report))
             // This visit is over, or its page has closed: a page opened since is left alone (its own days stay, and it does
             // not close), and what was not saved is said over the app, with the reason.
-            if (isActive && pageOpen()) finished(report) else report.outcome.lateReason()?.let(refusedAfterLeaving)
+            if (isActive && pageOpen()) finished(report) else report.lateReason(engine)?.let(refusedAfterLeaving)
         }
     }
 

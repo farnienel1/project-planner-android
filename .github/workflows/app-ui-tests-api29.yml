@@ -33,10 +33,10 @@ jobs:
       # Every part runs to its end, so one run shows every failure.
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     env:
       # Must be the number of entries in `shard` above; "Every part of the tests is here" below fails otherwise.
-      SHARDS: 8
+      SHARDS: 10
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -54,7 +54,7 @@ jobs:
         # Before the emulator starts, so the emulator isn't idling while Gradle compiles.
         run: ./gradlew --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
       - name: The app's screen tests on an emulator
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: ${{ inputs.api }}
           target: google_apis

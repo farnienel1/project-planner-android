@@ -111,6 +111,7 @@ import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.map.PinPickerDialog
 import us.projectplanner.android.ui.map.WithMapTiles
 import us.projectplanner.android.ui.nav.Page
@@ -149,6 +150,8 @@ fun JobFormScreen(
     onManageJobTypes: () -> Unit = {},
     page: Page? = null,
 ) {
+    // As on Add user: Android may close the app behind another one. First, as the form starts from what it kept.
+    KeepFilledForm(now = viewModel::filled, reopen = viewModel::reopen)
     LaunchedEffect(session, jobId, kind) { viewModel.open(session, shared, jobId, kind, shared.openPages.isOpen(page)) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val closed by viewModel.closed.collectAsStateWithLifecycle()

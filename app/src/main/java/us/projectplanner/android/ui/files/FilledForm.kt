@@ -14,6 +14,7 @@ import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.serializer
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UploadSource
 
 /**
@@ -80,6 +81,14 @@ internal inline fun <reified T> T.asFilled(): String = filledJson.encodeToString
 
 /** Null when it cannot be read (kept by an older version of the app): the form then opens as new. */
 internal inline fun <reified T> readFilled(text: String?): T? = text?.let { runCatching { filledJson.decodeFromString(serializer<T>(), it) }.getOrNull() }
+
+/** Whom a form was filled in for: it goes back to that person in that company, and to nobody else. */
+@Serializable
+internal data class FilledFor(val uid: String, val organizationId: String) {
+    companion object {
+        fun of(session: Session) = FilledFor(session.uid, session.organizationId)
+    }
+}
 
 /**
  * Android can bring a page back a day or two later, so the clean-ups of picks a day old leave this file or folder alone for

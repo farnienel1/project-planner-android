@@ -8,7 +8,9 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -295,6 +297,34 @@ class MainTabsTest {
         rule.waitForIdle()
         // Projects swapped with Annual Leave, then (now under More) with Managers.
         assertEquals(listOf("annualLeave", "smallWorks", "operatives", "managers", "projects", "wholesalers", "subContractors", "settings", "help"), savedOrder)
+    }
+
+    /** Known issue #1723: without dragging, TalkBack moves a tab one place along the bar and the tabs under More, with the words of Home's quick actions. */
+    @Test fun talkBackMovesATabWithoutDragging() {
+        show()
+        fun moves(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty()
+        fun words(tag: String) = moves(tag).map { it.label }
+        fun move(tag: String, words: String) {
+            val action = moves(tag).single { it.label == words }.action
+            rule.runOnUiThread { assertTrue(action()) }
+            rule.waitForIdle()
+        }
+        assertEquals("only while editing", emptyList<String>(), words("tab.projects"))
+        startEditing()
+        assertEquals("Home never moves", emptyList<String>(), words("tab.home"))
+        assertEquals("the first has nothing before it", listOf("Move later"), words("tab.projects"))
+        assertEquals(listOf("Move earlier", "Move later"), words("tab.smallWorks"))
+        assertEquals("the last has nothing after it", listOf("Move earlier"), words("tab.help"))
+        // The last tab of the bar goes under More, and its neighbour there comes into the bar.
+        move("tab.operatives", "Move later")
+        assertEquals(listOf("projects", "smallWorks", "annualLeave", "operatives", "managers", "wholesalers", "subContractors", "settings", "help"), savedOrder)
+        // It can go on from its new place, and back.
+        move("tab.operatives", "Move later")
+        move("tab.operatives", "Move earlier")
+        move("tab.operatives", "Move earlier")
+        assertEquals(listOf("projects", "smallWorks", "operatives", "annualLeave", "managers", "wholesalers", "subContractors", "settings", "help"), savedOrder)
+        rule.onNodeWithTag("tab.edit").performClick()
+        assertEquals(emptyList<String>(), words("tab.smallWorks"))
     }
 
     @Test fun anOperativeHasNoEditCard() {

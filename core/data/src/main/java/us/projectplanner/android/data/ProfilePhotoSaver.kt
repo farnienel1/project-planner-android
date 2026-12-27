@@ -102,7 +102,7 @@ internal suspend fun mayReplaceProfilePhoto(engine: RulebookEngine, session: Ses
  * 2. the photo, already redrawn as JPEG on the phone, goes through the shared [StorageUploader] (`photoPrepareRefusal`,
  *    `uploadAllowed('profile_photo')` on its bytes, the detected type) to `profilePhotoStoragePath(orgId, personId)`, which
  *    replaces the old photo (a fixed name);
- * 3. its Storage download link is read ([FileLinks], iOS `storageRef.downloadURL()`);
+ * 3. its Storage download link is read ([FileLinks], iOS `storageRef.downloadURL()`); none in time ([ofSentFile]) is a link that failed;
  * 4. `users/{personId}` gets `profilePhotoWriteFields(url)` as a partial update: its `set` / `remove`, its `serverTimeFields`
  *    as the server time, and `writeMetadataFields(uid, 'android')` when it says so. The write waits for the server's
  *    own answer, as iOS awaits `updateData` (at most [FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS], then Pending sync).
@@ -177,7 +177,7 @@ class ProfilePhotoSaver(
 
     private suspend fun storeLink(session: Session, owner: PhotoOwner, kept: Boolean, path: String): ProfilePhotoOutcome {
         val url = try {
-            links.downloadUrl(path)
+            links.ofSentFile(path) ?: return ProfilePhotoOutcome.Failed(engine.uploadStalledWords(path.substringAfterLast('/')))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -39,6 +39,7 @@ import us.projectplanner.android.data.HsSignatureView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.HsTalkPdf
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SignaturePictureRead
 import us.projectplanner.android.data.ToolboxSignOutcome
 import us.projectplanner.android.rulebook.HealthSafetyHubStats
@@ -59,6 +60,8 @@ import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -880,7 +883,7 @@ class HealthSafetyContentTest {
         says("toolbox")
     }
 
-    /** Submit closes the page. Opened again for the same talk (the save was refused, say), it starts empty, on a turned phone too. */
+    /** The page closed: opened again for the same talk it starts empty, on a turned phone too. */
     @Test fun theSameTalkOpensEmptyAfterSubmit() {
         var open by mutableStateOf(true)
         val tester = StateRestorationTester(rule)
@@ -897,6 +900,38 @@ class HealthSafetyContentTest {
         tester.emulateSavedInstanceStateRestore()
         reach("hsSignTalk.submitSignature").assertIsNotEnabled()
         rule.onNodeWithText("Confirm you have read the talk and add your signature to submit.").assertExists()
+    }
+
+    /** Row 1765: the page closed on Submit, so a signature the server refused had to be drawn again. */
+    @Test fun aRefusedSignatureKeepsThePageAndTheDrawing() {
+        val answers = mutableListOf(CompletableDeferred<ToolboxSignOutcome>(), CompletableDeferred())
+        val sent = mutableListOf<String>()
+        var open by mutableStateOf(true)
+        var refused by mutableStateOf<ToolboxSignOutcome?>(null)
+        val signing = TalkSigning(CoroutineScope(Dispatchers.Main.immediate), { _, request -> sent += request.signatureImageBase64; answers[sent.size - 1].await() }) { refused = it }
+        val session = Session("me", null, "o1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val talk = operativePage.issues.first()
+        rule.setContent {
+            if (open) SigningTalk(signing, talk, drawnAs, onOpenFile = {}, onReportFile = {}, onSubmit = { signing.submit(session, signRequest("p1", "projects", talk, it)!!) }, onClose = { open = false })
+            refused?.let { SignOutcomeAlert(it, onClose = { refused = null }) }
+        }
+        reach("hsSignTalk.readConfirmed").performClick()
+        reach("hsSignaturePad.canvas").performTouchInput { swipe(centerLeft, centerRight) }
+        reach("hsSignTalk.submitSignature").performClick()
+        rule.onNodeWithText("Saving…").assertExists()
+        reach("hsSignTalk.submitSignature").assertIsNotEnabled()
+
+        answers[0].complete(ToolboxSignOutcome.Failed("No access."))
+        rule.onNodeWithTag("healthSafety.signOutcome.ok").assertIsDisplayed().performClick()
+        reach("hsSignTalk.submitSignature").assertIsEnabled().performClick()
+        assertEquals("the same drawing again", sent.first(), sent.last())
+        assertEquals(2, sent.size)
+        answers[1].complete(ToolboxSignOutcome.Saved)
+        rule.waitForIdle()
+        rule.onNodeWithTag("hsSignTalk.page").assertDoesNotExist()
+        // Opened again for the same talk, it stays open.
+        rule.runOnIdle { open = true }
+        reach("hsSignTalk.submitSignature").assertIsNotEnabled()
     }
 
     /** As Android keeps it when it closes the app: written out and read again, which the restoration tester does not do. */

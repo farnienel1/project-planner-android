@@ -706,4 +706,12 @@ class QualificationsEditorTest {
         assertNull(ids(PlannedRows(documents, fromCache = true, failedSources = 0)))
         assertNull(ids(PlannedRows(emptyList(), fromCache = false, failedSources = 1)))
     }
+
+    /** Two certificates that start in one millisecond are two files. */
+    @Test
+    fun twoCertificatesOfOneMillisecondAreTwoFiles() = runTest {
+        val r = rig()
+        repeat(2) { r.editor.uploadCertificate(session, "op1", "Q1", pdf()) }
+        assertEquals(listOf(newFile, newFile.replace("_1000", "_1001")), r.store.puts)
+    }
 }

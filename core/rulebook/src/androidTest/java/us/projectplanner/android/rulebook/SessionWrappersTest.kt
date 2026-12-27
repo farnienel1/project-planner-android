@@ -140,7 +140,7 @@ class SessionWrappersTest {
     }
 
     @Test fun aDeletedOrganisationIsLocked() = runTest {
-        // No deletion map: active (the rulebook sends no `locked`, read as not locked).
+        // No deletion map: active (the rulebook sends no `locked`, read as not locked; any other state without it is no answer, `OrganizationDeletionReaderTest`).
         assertEquals(OrganizationDeletion("active", false, null), engine.organizationDeletionState(null, noon))
         assertEquals(
             OrganizationDeletion("scheduled", true, 1797336000000.0),

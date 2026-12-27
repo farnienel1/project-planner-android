@@ -48,6 +48,7 @@ import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.profile.PhotoTarget
 import us.projectplanner.android.ui.profile.ProfilePhotoChange
+import us.projectplanner.android.ui.session.PageSends
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
 
@@ -91,6 +92,7 @@ class EditUserViewModel @Inject constructor(
     private val lateInvitations: LateInvitations,
     private val signUpEmails: SignUpEmailResender,
     private val ownEmail: OwnEmailChange,
+    private val sends: PageSends,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), SaysWhatFailed {
     private val controller = MutableStateFlow<EditUserController?>(null)
@@ -103,8 +105,9 @@ class EditUserViewModel @Inject constructor(
         if (!photoChange.failedTold()) controller.value?.failedTold()
     }
 
-    /** The photo's alert, until its OK. */
-    override val unread: Flow<LateReason?> get() = photoFailed
+    /** The photo's alert, until its OK; else "Check your email", until its own. */
+    override val unread: Flow<LateReason?>
+        get() = combine(photoFailed, controller.flatMapLatest { it?.unread ?: flowOf(null) }) { photo, link -> photo ?: link }
 
     private val photoFailed: Flow<LateReason?>
         get() = photoChange.failed.map { why ->
@@ -178,7 +181,7 @@ class EditUserViewModel @Inject constructor(
         )
         val state = data.state(id).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
         val stillOpen = pageOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
-        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing, asked = shared.listener.retryAsks, ownEmail = ownEmail, pageOpen = { stillOpen.value }, invitations = InvitationDetails(shared.engine, serverReads))
+        controller.value = EditUserController(viewModelScope, session, editor, EngineEditUserRules(shared.engine), state, deleter, deleteNotices, sharing, asked = shared.listener.retryAsks, ownEmail = ownEmail, pageOpen = { stillOpen.value }, invitations = InvitationDetails(shared.engine, serverReads), sends = sends.turn(session, "editUser/$id"))
             .also(kept::made)
         viewModelScope.launch { stillOpen.collect { if (!it) photoChange.leave() } }
         accountController.value = AccountActionsController(

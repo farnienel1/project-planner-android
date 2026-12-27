@@ -167,8 +167,9 @@ class DayPickersContentTest {
             }
         }
         rule.onNodeWithTag("dailyOverview.bookLabour").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals("the Unbooked labour card's button", listOf("2026-12-08"), booked) }
         rule.onNodeWithTag("dailyOverview.leaveCover.bookLabour").performScrollTo().performClick()
-        assertEquals(listOf("2026-12-08", "2026-12-08"), booked)
+        rule.runOnIdle { assertEquals("and the Half-day unbooked card's", listOf("2026-12-08", "2026-12-08"), booked) }
         // `canScheduleOperatives` says no, or gives no answer: no button.
         rule.runOnIdle { ui = OverviewUi.Ready(day.copy(canBookLabour = false)) }
         rule.onNodeWithTag("dailyOverview.bookLabour").assertDoesNotExist()

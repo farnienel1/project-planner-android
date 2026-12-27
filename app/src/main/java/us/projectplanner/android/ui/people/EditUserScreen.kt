@@ -225,7 +225,7 @@ internal fun EditUserContent(
                 EditUserPage(ui, ready, actions, onCancel, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo, reasonCut, tag)
             }
             // iOS `.safeAreaInset(edge: .bottom) { editUserSaveFooter }`: always in sight, above the keyboard too.
-            if (ready != null && ready.loaded.canEdit && ready.loaded.payNotRead == null && (ready.hasChanges || ready.blockingMessage != null || ready.rowNotice != null)) SaveBar(ready, actions, tag, barAtMost, reasonScroll)
+            if (ready != null && ready.loaded.canEdit && ready.loaded.payNotRead == null && (ready.hasChanges || ready.waitsForEarlier || ready.blockingMessage != null || ready.rowNotice != null)) SaveBar(ready, actions, tag, barAtMost, reasonScroll)
         }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
@@ -446,7 +446,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         item { SectionTitle(stringResource(R.string.edit_user_account_actions)) }
         accountActionRows(account, accountActions, tag, onLeaveReport, held = ui.payLoading)
         if (changeType) item {
-            ActionButton(Icons.Rounded.SwapHoriz, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_change_type), stringResource(R.string.edit_user_change_type_subtitle), enabled = ui.online && !ui.payLoading, chevron = true, tag = "$tag.changeUserType", onClick = actions::openTypeSheet)
+            ActionButton(Icons.Rounded.SwapHoriz, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_change_type), stringResource(R.string.edit_user_change_type_subtitle), enabled = ui.online && ui.takesChanges, chevron = true, tag = "$tag.changeUserType", onClick = actions::openTypeSheet)
         }
         if (activeAction) item {
             ActionButton(

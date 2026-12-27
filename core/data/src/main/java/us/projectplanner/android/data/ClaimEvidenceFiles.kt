@@ -47,7 +47,7 @@ internal class ClaimEvidenceFiles(
     suspend fun upload(session: Session, piece: PendingClaimEvidence, stored: MutableList<String>): Step {
         val unavailable = Step.Stop(ClaimOutcome.RulesUnavailable)
         val outcome = uploader.uploadUnlessStalled(PAYE_CLAIM_EVIDENCE_KIND, piece.source, onStarting = { stored += it }) { extension ->
-            engine.payeClaimEvidencePath(session.organizationId, session.uid, nowMs(), extension)?.value
+            engine.payeClaimEvidencePath(session.organizationId, session.uid, uploader.momentFor(nowMs()), extension)?.value
         }
         val (path, type) = when (outcome) {
             is UploadOutcome.Uploaded -> outcome.path to outcome.contentType

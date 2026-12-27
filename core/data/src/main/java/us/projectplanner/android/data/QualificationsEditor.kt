@@ -250,7 +250,7 @@ class QualificationsEditor(
      */
     suspend fun uploadCertificate(session: Session, operativeId: String, qualificationId: String, source: UploadSource): QualificationOutcome {
         gateOutcome(QUALIFICATIONS_SAVE_ACTION)?.let { return it }
-        val ms = nowMs()
+        val ms = uploader.momentFor(nowMs())
         // Recorded before its bytes are sent, so a cancelled upload that landed is deleted too ([SubcontractorDocumentEditor]).
         var started: String? = null
         val uploaded = try {

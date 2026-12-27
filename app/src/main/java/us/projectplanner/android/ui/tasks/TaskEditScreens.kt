@@ -207,14 +207,14 @@ internal fun TaskFormContent(
         item { SectionTitle(ui.word("titleLabel")) }
         item { Column {
             PPCard {
-                FormField(draft.title, ui.word("titlePlaceholder"), ui.limits["titleMax"], "taskForm.name", singleLine = true) { onChange(draft.copy(title = it)) }
+                FormField(draft.title, ui.word("titlePlaceholder"), ui.limits["titleMax"], "taskForm.name", singleLine = true, enabled = !ui.busy) { onChange(draft.copy(title = it)) }
             }
             ErrorText(ui.errors["title"], "taskForm.error.title")
         } }
         item { SectionTitle(ui.word("descriptionLabel")) }
         item {
             PPCard {
-                FormField(draft.details, ui.word("descriptionPlaceholder"), ui.limits["descriptionMax"], "taskForm.details", singleLine = false) { onChange(draft.copy(details = it)) }
+                FormField(draft.details, ui.word("descriptionPlaceholder"), ui.limits["descriptionMax"], "taskForm.details", singleLine = false, enabled = !ui.busy) { onChange(draft.copy(details = it)) }
             }
         }
         item { SectionTitle(ui.word("locationLabel")) }
@@ -232,7 +232,7 @@ internal fun TaskFormContent(
         } }
         item { SectionTitle(ui.word("dueDateLabel")) }
         item { Column {
-            PPCard(radius = 16.dp, tag = "taskForm.due", onClick = { picking = true }) {
+            PPCard(radius = 16.dp, tag = "taskForm.due", onClick = { picking = true }.takeIf { !ui.busy }) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
@@ -249,7 +249,7 @@ internal fun TaskFormContent(
         item {
             FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ui.priorities.forEach { (token, label) ->
-                    Choice(label, selected = draft.priority == token, tag = "taskForm.priority.$token") { onChange(draft.copy(priority = token)) }
+                    Choice(label, selected = draft.priority == token, tag = "taskForm.priority.$token", enabled = !ui.busy) { onChange(draft.copy(priority = token)) }
                 }
             }
         }
@@ -261,16 +261,16 @@ internal fun TaskFormContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (ui.editingId != null) FormTick(line.title, line.id in ui.ticked, enabled = !ui.busy, tag = "taskForm.item.$index.tick") { onToggleItem(line.id) }
                         Column(Modifier.weight(1f)) {
-                            FormField(line.title, stringResource(R.string.task_edit_item_placeholder), ui.limits["itemMax"], "taskForm.item.$index", singleLine = true) { onChangeItem(line.id, it) }
+                            FormField(line.title, stringResource(R.string.task_edit_item_placeholder), ui.limits["itemMax"], "taskForm.item.$index", singleLine = true, enabled = !ui.busy) { onChangeItem(line.id, it) }
                         }
-                        IconButton(onClick = { onRemoveItem(line.id) }, modifier = Modifier.testTag("taskForm.item.$index.remove")) {
+                        IconButton(onClick = { onRemoveItem(line.id) }, enabled = !ui.busy, modifier = Modifier.testTag("taskForm.item.$index.remove")) {
                             Icon(Icons.Rounded.Close, contentDescription = spokenFor(stringResource(R.string.task_edit_remove_item), line.title), tint = PPInk.Ink2)
                         }
                     }
                 }
                 if (draft.items.isNotEmpty()) RowDivider(start = 14.dp)
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAddItem).padding(16.dp).testTag("taskForm.addItem"),
+                    Modifier.fillMaxWidth().clickable(enabled = !ui.busy, role = Role.Button, onClick = onAddItem).padding(16.dp).testTag("taskForm.addItem"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
@@ -287,7 +287,7 @@ internal fun TaskFormContent(
             item { Column {
                 FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ui.statuses.forEach { status ->
-                        Choice(status, selected = draft.status == status, tag = "taskForm.status.$status") { onChange(draft.copy(status = status)) }
+                        Choice(status, selected = draft.status == status, tag = "taskForm.status.$status", enabled = !ui.busy) { onChange(draft.copy(status = status)) }
                     }
                 }
                 HelperText(ui.word("statusCompletedHint"))
@@ -397,7 +397,7 @@ internal fun TaskCompleteContent(
         item { SectionTitle(word("notesLabel")) }
         item {
             PPCard {
-                FormField(ui.notes, word("notesPlaceholder"), ui.notesMax, "taskComplete.notes", singleLine = false, onChange = onNotes)
+                FormField(ui.notes, word("notesPlaceholder"), ui.notesMax, "taskComplete.notes", singleLine = false, enabled = !ui.busy, onChange = onNotes)
             }
         }
     } }
@@ -595,7 +595,7 @@ internal fun TaskDeleteDialog(confirm: TaskDeleteConfirm, onDelete: () -> Unit, 
 }
 
 @Composable
-private fun Choice(text: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+private fun Choice(text: String, selected: Boolean, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
     // A long name wraps at spaces and hyphens; a single word too wide for a small phone at the largest text steps
     // down until it fits whole (`WholeWordsAutoSize`), never split mid-word.
     Text(
@@ -607,24 +607,29 @@ private fun Choice(text: String, selected: Boolean, tag: String, onClick: () -> 
         modifier = Modifier.clip(RoundedCornerShape(12.dp))
             .background(if (selected) PPInk.BlueTint else PPInk.Card)
             .border(if (selected) 1.5.dp else 0.5.dp, if (selected) PPInk.Blue else PPInk.Line, RoundedCornerShape(12.dp))
-            .spokenAsChosen(selected).clickable(role = Role.RadioButton, onClick = onClick)
+            .spokenAsChosen(selected).clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(tag),
     )
 }
 
+/** [enabled] is off while the form is being saved: what was typed then would not be sent. */
 @Composable
-internal fun FormField(value: String, placeholder: String, max: Int?, tag: String, singleLine: Boolean, onChange: (String) -> Unit) {
+internal fun FormField(value: String, placeholder: String, max: Int?, tag: String, singleLine: Boolean, enabled: Boolean = true, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = { onChange(if (max != null) it.take(max) else it) },
         placeholder = { Text(placeholder) },
+        enabled = enabled,
         singleLine = singleLine,
         minLines = if (singleLine) 1 else 3,
         // iOS `TextField`: a sentence starts with a capital.
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         shape = RoundedCornerShape(10.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line,
+            disabledContainerColor = PPInk.Card, disabledBorderColor = PPInk.Line, disabledTextColor = PPInk.Ink2, disabledPlaceholderColor = PPInk.Ink2,
+        ),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).spokenHint(placeholder, value).testTag(tag),
     )
 }

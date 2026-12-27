@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -480,6 +481,21 @@ class MaterialsContentTest {
         rule.onNodeWithText("PRIMARY", useUnmergedTree = true).assertTextNotCut()
     }
 
+    /** The letter in a contact's circle stands whole at the largest text, on the list and on the wholesaler's own page. */
+    @Test fun aContactsLetterIsNotCut() {
+        var detail by mutableStateOf(false)
+        val one = acme.copy(contacts = listOf(ContactUi("c1", "Quentin", "q@acme.test", true)))
+        rule.showUnderEachCondition(content = {
+            if (detail) WholesalerContent(PageState.Ready(one), onBack = {}) else WholesalersContent(PageState.Ready(listOf(one)), onBack = {}, onWholesaler = {})
+        }) { _ ->
+            for ((page, row) in listOf("wholesalers.page" to "wholesalers.row.w-acme", "wholesaler.page" to "wholesaler.contact.c1")) {
+                detail = page == "wholesaler.page"
+                rule.onNodeWithTag(page).performScrollToNode(hasTestTag(row))
+                rule.onNode(hasText("Q") and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true).assertTextNotCut()
+            }
+        }
+    }
+
     @Test fun noWholesalersYet() {
         rule.setContent { WholesalersContent(PageState.Ready(emptyList()), onBack = {}, onWholesaler = {}) }
         rule.onNodeWithText("No wholesalers yet").assertIsDisplayed()
@@ -511,9 +527,10 @@ class MaterialsContentTest {
      */
     @Test fun materialsStayUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         val sent = mutableListOf<String>()
+        val added = mutableListOf<String>()
         val ui = PageState.Ready(ready().value.copy(draftDay = "2026-12-10", cutOff = "16:00"))
         rule.showUnderEachCondition(content = {
-            JobMaterialsContent(ui, onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it }, onSendDraft = { day, _ -> sent += day })
+            JobMaterialsContent(ui, onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ }, onSend = { sent += it }, onSendDraft = { day, _ -> sent += day }, onAdd = { added += it })
         }) { condition ->
             rule.onNodeWithTag("materials.back").assertUsable()
             rule.onNodeWithTag("materials.title").assertUsable().assertTextNotCut()
@@ -532,6 +549,8 @@ class MaterialsContentTest {
             // iOS `Button("Quote/Order History")`: no line limit, no scale (MaterialsProjectListUI.swift:255–262).
             rule.onNodeWithTag("materials.history").assertUsable().assertTextMatchesIosLimit(lines = Int.MAX_VALUE, ellipsis = false, iosBreaksLongWords = true).performClick()
             rule.onNodeWithTag("materials.send").assertUsable().performClick()
+            rule.onNodeWithTag("materials.add").assertUsable().performClick()
+            rule.assertTextsNotCut("materials.add")
             listOf("m1", "m2").forEach { id ->
                 rule.onNodeWithTag("materials.page").performScrollToNode(hasTestTag("materials.line.$id"))
                 rule.onNodeWithTag("materials.line.$id").assertUsable()
@@ -552,6 +571,7 @@ class MaterialsContentTest {
         assertEquals(List(times) { 3 }, picked)
         assertEquals(times, historyOpened)
         assertEquals(List(times) { listOf("2026-12-08", "2026-12-10") }.flatten(), sent)
+        assertEquals(List(times) { "2026-12-08" }, added)
     }
 
     /**

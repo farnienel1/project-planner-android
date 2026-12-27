@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.ui.session.PageSends
+import us.projectplanner.android.ui.session.SendTurn
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import us.projectplanner.android.ui.components.ServerWaitState
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -52,6 +56,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SiteAuditPhotoSpec
 import us.projectplanner.android.ui.files.PickedFacts
 import java.io.File
+import us.projectplanner.android.R
 
 /**
  * Create Personal Site Audit's controller (parity A53, wave 7 slice 1) against hand-canned rulebook answers: the form
@@ -92,7 +97,9 @@ class PersonalAuditFormControllerTest {
 
     private class Store : ObjectStore {
         val puts = mutableListOf<String>()
-        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        /** Set: an upload waits for it. */
+        var gate: CompletableDeferred<Unit>? = null
+        override suspend fun put(path: String, file: File, contentType: String) { gate?.await(); puts += path }
         override suspend fun delete(path: String) = Unit
     }
 
@@ -142,7 +149,7 @@ class PersonalAuditFormControllerTest {
         "personalSiteAuditWriteFields" to { a -> obj("ownerUserId" to s("u1"), "items" to a[0].jsonObject["draft"]!!.jsonObject["items"]!!) },
     ) + extra
 
-    private class Rig(val form: PersonalAuditFormController, val engine: Engine, val sink: Sink, val store: Store)
+    private class Rig(val form: PersonalAuditFormController, val engine: Engine, val sink: Sink, val store: Store, val scheduler: TestCoroutineScheduler)
 
     /** The editors' `afterwards` scopes this test made, cancelled when it ends (see [cancelScopes]). */
     private val scopes = java.util.concurrent.ConcurrentLinkedQueue<CoroutineScope>()
@@ -168,6 +175,9 @@ class PersonalAuditFormControllerTest {
         keeps: Boolean = true,
         model: CoroutineScope = this,
         afterwards: CoroutineScope = afterwards(),
+        sends: CoroutineScope = model,
+        turn: SendTurn = SendTurn(sends),
+        keeping: CompletableDeferred<Unit>? = null,
     ): Rig {
         val engine = Engine(answers(extra).let { if (uploadRules) it else it - "uploadAllowed" })
         val sink = Sink()
@@ -175,11 +185,11 @@ class PersonalAuditFormControllerTest {
         val editor = PersonalSiteAuditEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites()), StorageUploader(engine, store, io = Dispatchers.Unconfined),
             OfflineGate(engine), MutableStateFlow(online), nowMs = { 5_000L }, newId = { "a1" }, afterwards = afterwards,
-            keep = { _, _, _ -> keeps },
+            keep = { _, _, _ -> keeping?.await(); keeps },
         )
         var ids = 0
-        val form = PersonalAuditFormController(engine, editor, session, model, redraw = { _, spec, stamp -> redrawHold?.await(); redrawn += spec to stamp; drawable }, unreadable = UNREADABLE, nowMs = { 1_000L }, newId = { "p${++ids}" }) { said += it }
-        return Rig(form, engine, sink, store)
+        val form = PersonalAuditFormController(engine, editor, session, model, redraw = { _, spec, stamp -> redrawHold?.await(); redrawn += spec to stamp; drawable }, unreadable = UNREADABLE, nowMs = { 1_000L }, newId = { "p${++ids}" }, sends = turn) { said += it }
+        return Rig(form, engine, sink, store, testScheduler)
     }
 
     private fun photoFile(): UploadSource {
@@ -391,7 +401,7 @@ class PersonalAuditFormControllerTest {
         val store = Store()
         val engineless = Engine(answers() - "SITE_AUDIT_FIELD_LABELS")
         val editor = PersonalSiteAuditEditor(engineless, FirestoreWriter(engineless, Sink(), PendingWrites()), StorageUploader(engineless, store), OfflineGate(engineless), MutableStateFlow(true), afterwards = afterwards())
-        val form = PersonalAuditFormController(engineless, editor, session, this, redraw = { _, _, _ -> true }, unreadable = UNREADABLE)
+        val form = PersonalAuditFormController(engineless, editor, session, this, redraw = { _, _, _ -> true }, unreadable = UNREADABLE, sends = SendTurn(this))
         form.open()
         advanceUntilIdle()
         val ui = form.ui.value!!
@@ -720,7 +730,166 @@ class PersonalAuditFormControllerTest {
             r.sink.held!!.single()(if (refused) IllegalStateException("Missing or insufficient permissions.") else null)
             runCurrent()
             val expected = if (refused) listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.", "Site audit · Mill Lane")) else emptyList()
-            assertEquals("model gone $modelGone, refused $refused", expected, said)
+            // One saved is said only when its page has gone; closed by the person, it is in their list.
+            val saved = listOf<LateReason>(LateReason.Warning(R.string.site_audit_saved, "Site audit · Mill Lane")).takeIf { modelGone && !refused }
+            assertEquals("model gone $modelGone, refused $refused", saved ?: expected, said)
+        }
+    }
+
+    /**
+     * Known issue #1695: the person's access changes while the audit's photo goes up. The save goes on to its end, a refusal is said once
+     * over the app with the audit's name, and the photo's copy is there until the upload is done with it, then gone.
+     */
+    @Test
+    fun anAuditBeingSavedGoesOnWhenItsPageGoes() = runTest {
+        val title: Map<String, (JsonArray) -> JsonElement> = mapOf("personalSiteAuditTitle" to { a -> s("Site audit · " + a[0].jsonObject["jobName"]!!.jsonPrimitive.content) })
+        for (waited in listOf(false, true)) for (refused in listOf(true, false)) {
+            val case = "waited $waited, refused $refused"
+            said.clear()
+            val model = CoroutineScope(coroutineContext + Job())
+            val r = rig(title, model = model, afterwards = backgroundScope, sends = PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler)))
+            val picked = r.fillAndSave()
+            model.cancel()
+            r.form.pageGone()
+            runCurrent()
+            assertTrue("$case: the upload still needs it", picked.exists())
+            r.store.gate!!.complete(Unit)
+            runCurrent()
+            if (waited) advanceTimeBy(20_000)
+            r.sink.held!!.single()(if (refused) IllegalStateException("Missing or insufficient permissions.") else null)
+            runCurrent()
+            assertEquals(case, listOf(if (refused) LateReason.Words("Missing or insufficient permissions.", "Site audit · Mill Lane") else LateReason.Warning(R.string.site_audit_saved, "Site audit · Mill Lane")), said.toList())
+            assertFalse("$case: its copy goes with it", picked.exists())
+            assertEquals("$case: written once", 1, r.sink.sets.size)
+        }
+    }
+
+    /**
+     * The page opened again by itself while the first audit's photo still goes up: its form waits, so the same audit is not made twice.
+     * Saved, it closes; not saved, it is there to fill in. Failed before: the new form was open and empty.
+     */
+    @Test
+    fun theFormOpenedAgainWaitsForTheAuditStillGoingUp() = runTest {
+        for (refused in listOf(false, true)) {
+            val turn = SendTurn(PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler)))
+            val before = CoroutineScope(coroutineContext + Job())
+            val first = rig(model = before, afterwards = backgroundScope, turn = turn)
+            first.fillAndSave()
+            before.cancel()
+            first.form.pageGone()
+            val now = CoroutineScope(coroutineContext + Job())
+            val again = rig(model = now, afterwards = backgroundScope, turn = turn)
+            again.fillAndSave(goesUp = false)
+            assertTrue(again.form.ui.value!!.waitsForEarlier)
+            assertEquals("nothing typed is lost: nothing can be typed", "", again.form.ui.value!!.draft.jobName)
+            first.store.gate!!.complete(Unit)
+            runCurrent()
+            assertTrue("until the server has answered", again.form.ui.value!!.waitsForEarlier)
+            first.sink.held!!.single()(if (refused) IllegalStateException("No") else null)
+            runCurrent()
+            val ui = again.form.ui.value!!
+            assertEquals("refused $refused", !refused, ui.earlierSaved)
+            assertEquals("refused $refused", refused, ui.canSave && ui.canEdit)
+            again.form.save()
+            again.store.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals("only one that was not saved is saved again", if (refused) 1 else 0, again.sink.sets.size)
+            now.cancel()
+        }
+    }
+
+    /** Kept on the phone, its page having gone meanwhile: that is said, in the form's own words. */
+    @Test
+    fun anAuditKeptOnceItsPageHasGoneIsSaid() = runTest {
+        val model = CoroutineScope(coroutineContext + Job())
+        val kept = CompletableDeferred<Unit>()
+        val title: Map<String, (JsonArray) -> JsonElement> = mapOf("personalSiteAuditTitle" to { _ -> s("Site audit · Mill Lane") }, "offlineAvailability" to { _ -> s("allowedOffline") })
+        val r = rig(title, model = model, online = false, afterwards = backgroundScope, sends = PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler)), keeping = kept)
+        r.form.open()
+        runCurrent()
+        r.form.save()
+        runCurrent()
+        model.cancel()
+        r.form.pageGone()
+        kept.complete(Unit)
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.Warning(R.string.site_audit_saved, "Site audit · Mill Lane", R.string.site_audit_kept_note)), said)
+    }
+
+    /** Signing out stops it as before, whichever of the page and the sign-out is heard first: nothing is written or said, and its photo goes. */
+    @Test
+    fun anAuditBeingSavedStopsWhenItsPersonSignsOut() = runTest {
+        for (pageFirst in listOf(false, true)) {
+            val model = CoroutineScope(coroutineContext + Job())
+            val uid = MutableStateFlow<String?>("u1")
+            val r = rig(model = model, afterwards = backgroundScope, sends = PageSends(uid, "u1", UnconfinedTestDispatcher(testScheduler)))
+            val picked = r.fillAndSave()
+            fun pageGoes() { model.cancel(); r.form.pageGone() }
+            if (pageFirst) pageGoes()
+            uid.value = null
+            if (!pageFirst) pageGoes()
+            r.store.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals("page first $pageFirst", 0, r.sink.sets.size)
+            assertEquals(emptyList<LateReason>(), said)
+            assertFalse(picked.exists())
+        }
+    }
+
+    /** The form as it is typed in, with one photo, its upload held and its write's answer held too. Answers the photo's copy. [goesUp] false: a form that waits. */
+    private fun Rig.fillAndSave(goesUp: Boolean = true): File {
+        store.gate = CompletableDeferred()
+        sink.held = mutableListOf()
+        val photo = photoFile()
+        form.open()
+        scheduler.runCurrent()
+        form.edit { it.copy(jobName = "Mill Lane") }
+        form.addPhoto(photo)
+        scheduler.runCurrent()
+        form.save()
+        scheduler.runCurrent()
+        assertEquals("held mid-upload", goesUp, form.ui.value!!.progress != null)
+        return photo.file
+    }
+
+    /**
+     * The first audit is sent and the server has not answered, which without a signal may take long: the form opened again says so as the
+     * first one did, and takes another audit meanwhile. One whose form the person had closed is not mentioned. Failed before: it waited.
+     */
+    @Test
+    fun theFormOpenedAgainIsFreeOnceTheEarlierAuditIsSent() = runTest {
+        for (closed in listOf(false, true)) {
+            val turn = SendTurn(PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler)))
+            val before = CoroutineScope(coroutineContext + Job())
+            val first = rig(model = before, afterwards = backgroundScope, turn = turn)
+            first.sink.held = mutableListOf()
+            first.form.open()
+            runCurrent()
+            first.form.edit { it.copy(jobName = "Mill Lane") }
+            runCurrent()
+            first.form.save()
+            advanceTimeBy(20_000)
+            assertEquals(ServerWaitState.WAITING, first.form.ui.value!!.serverWait)
+            if (closed) first.form.close()
+            before.cancel()
+            first.form.pageGone()
+            val now = CoroutineScope(coroutineContext + Job())
+            val again = rig(model = now, afterwards = backgroundScope, turn = turn)
+            again.form.open()
+            runCurrent()
+            assertEquals("closed $closed", if (closed) null else ServerWaitState.WAITING, again.form.ui.value!!.earlierWait)
+            again.form.edit { it.copy(jobName = "High Street") }
+            runCurrent()
+            assertTrue("another audit can be saved", again.form.ui.value!!.canSave)
+            advanceTimeBy(90_000)
+            assertEquals("closed $closed", if (closed) null else ServerWaitState.NOT_CONFIRMED, again.form.ui.value!!.earlierWait)
+            first.sink.held!!.single()(null)
+            runCurrent()
+            val ui = again.form.ui.value!!
+            assertEquals(null, ui.earlierWait)
+            assertFalse("what is typed stays", ui.earlierSaved)
+            assertEquals("High Street", ui.draft.jobName)
+            now.cancel()
         }
     }
 }

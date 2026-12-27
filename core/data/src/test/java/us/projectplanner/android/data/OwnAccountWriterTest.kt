@@ -565,4 +565,28 @@ class OwnAccountWriterTest {
         assertEquals(OwnSave.RulesUnavailable, writer(bare).saveMyWorksPicks(session, "projects", emptyList()))
         assertTrue(sink.written.isEmpty())
     }
+
+    // MARK: - A phone with no space left
+
+    /** Each own save is a failed one (the page keeps what was typed), and My list's sheet is never told it was handed over. */
+    @Test fun onAFullPhoneNoOwnChangeIsToldAsKept() = runTest {
+        online.value = false
+        file.full = true
+        val notSaved = OwnSave.Failed("This change couldn't be sent.")
+        assertEquals(notSaved, writer().saveMobileNumber(session, JsonObject(emptyMap()), "0712"))
+        assertEquals(notSaved, writer().saveNotificationToggles(session, mapOf("bookedOntoJob" to true)))
+        assertEquals(notSaved, writer().saveBillingDetails(session, vatNumber = "GB123", utrNumber = null))
+        assertEquals(notSaved, writer().saveMyWorksPicks(session, "projects", listOf("j1")) { error("handed over") })
+        assertTrue(store.entries.value.isEmpty())
+        assertTrue(sink.written.isEmpty() && sink.sets.isEmpty())
+    }
+
+    /** With a signal, behind an older one that waits: written past it the older one would land last, so it is not saved. */
+    @Test fun onAFullPhoneAnOnlineChangeBehindAWaitingOneIsNotSaved() = runTest {
+        store.enqueue(partialEntry(id = "older", set = mapOf("mobileNumber" to "0700")))
+        file.full = true
+        assertEquals(OwnSave.Failed("This change couldn't be sent."), writer().saveMobileNumber(session, JsonObject(emptyMap()), "0712"))
+        assertEquals(JsonPrimitive("0700"), store.entries.value.single().partial().set["mobileNumber"])
+        assertTrue(sink.written.isEmpty())
+    }
 }

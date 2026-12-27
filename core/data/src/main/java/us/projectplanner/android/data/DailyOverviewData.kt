@@ -140,7 +140,7 @@ class DailyOverviewData(
 
     /** The region's bank holidays, loaded on their own. */
     private val holidays: StateFlow<BankHolidayYears> = bankHolidays
-        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
+        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears, asked = org.asked)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
     /** The day [dayKey] (`YYYY-MM-DD`, an organisation day), live. */

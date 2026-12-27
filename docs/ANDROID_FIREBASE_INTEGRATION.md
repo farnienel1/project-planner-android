@@ -12,7 +12,7 @@ The design is in `docs/ANDROID_ARCHITECTURE.md` §5 (data layer) and §6 (offlin
 - Android never deploys or changes Firestore rules, indexes, Storage rules, Cloud Functions or project settings. Those come from the web repo, deployed by the owner.
 - Every write uses a rulebook write builder plus `writeMetadataFields(uid, 'android')`, as a partial update.
 - Every read goes through its rulebook reader.
-- Every cache key includes the organisation id; sign-out and organisation switch clear listeners and caches.
+- Every cache key includes the organisation id; sign-out and organisation switch stop the listeners.
 
 ## App Check
 
