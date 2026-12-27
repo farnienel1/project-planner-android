@@ -189,11 +189,11 @@ internal fun RateField(pay: EditPayUi, enabled: Boolean, actions: EditUserAction
     Text(pay.saveNote, fontSize = 11.sp, color = PPInk.Ink2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp).testTag("$tag.payBasisNote"))
 }
 
-/** iOS `dayRateHistoryChromeBlock`: newest first, the day it starts and the amount. */
+/** iOS `dayRateHistoryChromeBlock`: newest first, the day it starts and the amount. Of somebody paid by the hour it says "Previous rates", as the website. */
 @Composable
-internal fun PreviousRates(rates: List<PreviousRate>, tag: String) {
+internal fun PreviousRates(rates: List<PreviousRate>, tag: String, hourly: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag("$tag.previousRates"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.edit_user_previous_rates), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
+        Text(stringResource(if (hourly) R.string.edit_user_previous_rates_hourly else R.string.edit_user_previous_rates), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2)
         rates.forEach { rate ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(rate.day, fontSize = 11.sp, color = PPInk.Ink2)

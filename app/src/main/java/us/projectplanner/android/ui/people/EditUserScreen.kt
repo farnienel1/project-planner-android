@@ -660,7 +660,7 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
         else StaticRow(Icons.Rounded.Bolt, PPInk.RedText, PPInk.RedTint, stringResource(R.string.edit_user_trade), loaded.summary.trade, "$tag.trade")
         RowDivider(start = 58.dp)
         ui.pay?.previousRates?.takeIf { it.isNotEmpty() }?.let { rates ->
-            PreviousRates(rates, tag)
+            PreviousRates(rates, tag, hourly = ui.pay?.hourly == true)
             RowDivider(start = 58.dp)
         }
         NavigationRow(

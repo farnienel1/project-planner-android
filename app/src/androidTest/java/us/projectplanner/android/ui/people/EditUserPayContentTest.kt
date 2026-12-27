@@ -72,7 +72,7 @@ class EditUserPayContentTest {
             MobileRow(mobile, enabled, actions, "editUser")
             EmploymentRows(pay, enabled, actions, "editUser")
             RateField(pay, enabled, actions, "editUser")
-            PreviousRates(pay.previousRates, "editUser")
+            PreviousRates(pay.previousRates, "editUser", pay.hourly)
         }
     }
 
@@ -94,6 +94,15 @@ class EditUserPayContentTest {
         assertEquals(
             listOf("first Ollie", "surname Opp", "email olly.op@x.test", "mobile 07700 900123", "type paye", "rate 220", "rate 1,250.00", "rate £1,250", "rate abc"), calls,
         )
+    }
+
+    /** Somebody paid by the hour: neither the field nor the earlier rates call it a day rate. */
+    @Test fun anHourlyRateIsNeverCalledADayRate() {
+        rule.setContent { Rows(pay.copy(hourly = true)) }
+        rule.onNodeWithText("Hourly rate").assertExists()
+        rule.onNodeWithText("Previous rates").assertExists()
+        rule.onNodeWithText("Previous day rates").assertDoesNotExist()
+        rule.onNodeWithText("Day rate").assertDoesNotExist()
     }
 
     @Test fun aPersonWithNoMobileHasOptionalInTheField() {
