@@ -506,6 +506,7 @@ class OvertimeWorkTest {
         stored(writes)
         // A booking that is gone may no longer be read.
         writes.sink.refusesMissingRead = { "/bookings/" in it }
+        writes.sink.keepsMaps = true
         writes.sink.beforeTransaction = { run -> before(writes.sink, run) }
         val approve = JsonObject(mapOf("action" to JsonPrimitive("approve")))
         return writes to writes.actions.returnRequest(p, "r1", JsonObject(mapOf("b1" to approve, "b2" to approve)))
@@ -533,6 +534,20 @@ class OvertimeWorkTest {
             if (run == 4) sink.docs["organizations/o1/overtimeRequests/r1"] = JsonObject(r1.data + mapOf("status" to JsonPrimitive("approved"), "decidedBy" to JsonPrimitive("ann")))
         }
         assertFalse(result is OvertimeWriteResult.Saved)
+        assertTrue(writes.sink.committedUpdates.isEmpty())
+        assertTrue(writes.sink.sets.none { it.first.contains("/notifications/") })
+    }
+
+    /** Lee returned it on a second device meanwhile, with another decision on a line: that one stands, and this press was not saved. */
+    @Test fun aReturnWithAnotherDecisionByTheSameManagerIsNotOurs() = runTest {
+        val strike = JsonObject(mapOf("action" to JsonPrimitive("strike")))
+        val (writes, result) = returned { sink, run ->
+            if (run == 3) sink.clashes = 1
+            if (run == 4) sink.docs["organizations/o1/overtimeRequests/r1"] = JsonObject(
+                r1.data + mapOf("status" to JsonPrimitive("approved"), "decidedBy" to JsonPrimitive("lee"), "decisions" to JsonObject(mapOf("b1" to strike, "b2" to strike))),
+            )
+        }
+        assertFalse("said to be saved", result is OvertimeWriteResult.Saved)
         assertTrue(writes.sink.committedUpdates.isEmpty())
         assertTrue(writes.sink.sets.none { it.first.contains("/notifications/") })
     }

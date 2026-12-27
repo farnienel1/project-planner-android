@@ -168,6 +168,8 @@ internal class FakeSink : WriteSink {
 
     /** The documents a transaction reads, as rulebook JSON. A committed set stores [JsonObject] of its text values. */
     val docs = mutableMapOf<String, JsonObject>()
+    /** True: a map in a committed update is read back as the map it is, not as its text. */
+    var keepsMaps = false
     /** The security rules refuse a transaction's read of a document that is not there, for the paths this says yes to. */
     var refusesMissingRead: (String) -> Boolean = { false }
     /** Each committed transaction's writes: `set` with its fields, or `delete` with null. */
@@ -246,7 +248,7 @@ internal class FakeSink : WriteSink {
         // A committed update merges its fields (as text, like a set) into the stored document.
         for ((path, fields) in stagedUpdates) {
             val before = docs.getValue(path)
-            docs[path] = JsonObject(before + fields.mapValues { (_, v) -> JsonPrimitive(v?.toString()) })
+            docs[path] = JsonObject(before + fields.mapValues { (_, v) -> if (keepsMaps && v is Map<*, *>) jsonOf(v) else JsonPrimitive(v?.toString()) })
         }
         committedUpdates += stagedUpdates.toList()
         // A committed merge-set merges nested maps into the stored document (lists and values replaced), as Firestore.
