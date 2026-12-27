@@ -409,11 +409,15 @@ class MaterialSendListController(
             deliveryAt = deliveryAt(list),
         )
         _email.update { it.copy(sending = true, pressed = type, job = list.siteName.trim().ifEmpty { list.jobNumber }, error = null) }
+        val picking = deliveryWork?.takeIf { it.isActive }
         scope.launch {
+            // A day or time picked just before the press: the email waits for the rulebook's answer, and never carries the one before.
+            picking?.join()
+            if (picking != null && picking === pickedDelivery && _delivery.value.failed) return@launch stop(MaterialSendResult.RulesUnavailable)
             // A typed address goes too, without Add; one too many is said and nothing is sent (RULEBOOK §28).
             val typed = typed(ui) ?: return@launch stop(MaterialSendResult.RulesUnavailable)
             typed.tooMany?.let { return@launch stop(MaterialSendResult.Refused(it)) }
-            val input = ticked.copy(recipients = ticked.recipients + typed.rows.map { MaterialSendRecipient(it.name, it.email, null) })
+            val input = ticked.copy(recipients = ticked.recipients + typed.rows.map { MaterialSendRecipient(it.name, it.email, null) }, deliveryAt = deliveryAt(list))
             val refused = sending.check(s, input)
             if (refused != null) return@launch stop(refused)
             // The rulebook ignores blank ids, so a ticked wholesaler the reader gave no id cannot be counted: two of them
@@ -538,6 +542,8 @@ class MaterialSendListController(
     /** The required delivery editor's state; starts on the list's default (`defaultMaterialDeliveryRequiredAt`). */
     val delivery: StateFlow<DeliveryUi> = _delivery
     private var deliveryWork: Job? = null
+    /** The last [deliveryWork] that is a day or time the person picked, not a reading of the delivery there is. */
+    private var pickedDelivery: Job? = null
 
     /** The delivery a send uses (iOS `requiredDeliveryAt`): the editor's, else the list's default. */
     fun deliveryAt(list: MaterialSendList): String = _delivery.value.at ?: list.deliveryAt
@@ -556,6 +562,7 @@ class MaterialSendListController(
 
     /** "Try again" under the editor: reads the kept delivery again. */
     fun retryDelivery() {
+        if (held) return
         readDelivery(_delivery.value.at ?: return)
     }
 
@@ -566,6 +573,7 @@ class MaterialSendListController(
             val at = next()
             if (at == null) _delivery.update { it.copy(failed = true) } else read(at)
         }
+        pickedDelivery = deliveryWork
     }
 
     private fun readDelivery(at: String) {

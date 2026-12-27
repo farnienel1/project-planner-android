@@ -1205,6 +1205,23 @@ class VariationEditorControllerTest {
         assertEquals(listOf("Cable"), saving.added.single().form.materials.map { it.text("name") })
     }
 
+    /** The number is the one the form had at Save, also when the rulebook has none to give once the line added just before is there. */
+    @Test fun theNumberOfThePressIsSavedWithALineAddedJustBefore() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.setMaterial(MaterialComposer("Cable", "1", "m"))
+        assertEquals("VO-002", c.ui.number)
+        val hold = CompletableDeferred<Unit>()
+        rules.hold = hold
+        c.commitMaterial()
+        c.save()
+        rules.silent = setOf("nextVariationNumber")
+        rules.hold = null
+        hold.complete(Unit)
+        assertEquals("VO-002" to listOf("Cable"), saving.added.single().form.let { form -> form.number to form.materials.map { it.text("name") } })
+    }
+
     /** iOS: "The variation was saved. One file did not upload.", and the form stays open on the saved variation. */
     @Test fun aFileThatDoesNotGoUpKeepsTheFormOpenOnTheSavedVariation() = test {
         val c = controller()
