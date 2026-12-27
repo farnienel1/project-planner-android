@@ -5,6 +5,7 @@ import com.google.firebase.Timestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -197,12 +198,18 @@ class BookingReplayEngineTest {
         assertEquals("Deleted on another device", row.detail)
     }
 
+    /**
+     * After a refusal the writer asks the real rulebook before it answers, on another thread: the test's own clock would run past the
+     * wait for the server meanwhile, and the refusal would be a late one.
+     */
+    private suspend fun <T> onARealClock(replay: suspend () -> T): T = withContext(Dispatchers.Default) { replay() }
+
     /** 1.198.0 (P953): a new booking the server refuses is a "Not synced" row with its real reason, and the alert says the same. */
     @Test fun aRefusedNewBookingSaysItsRealReason() = runTest {
         sink.setError = "permission-denied"
         store.enqueueBookingSave(saveEntry(created("n1"), "c1"))
         val r = replayer()
-        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        assertEquals(ReplayReport(0, 0, 1), onARealClock { r.replay("u1") })
         val row = results.rows(results.records.value, "u1", zone, "o1")!!.single()
         assertEquals("You tried to book Tue 24 Nov · Full day" to "You no longer have permission", row.title to row.detail)
         assertEquals("You no longer have permission", r.refused.value.single().message)
@@ -214,7 +221,7 @@ class BookingReplayEngineTest {
         sink.updateError = "permission-denied"
         store.enqueueBookingSave(saveEntry(save("b1", isCreate = false), "e1"))
         val r = replayer()
-        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        assertEquals(ReplayReport(0, 0, 1), onARealClock { r.replay("u1") })
         val row = results.rows(results.records.value, "u1", zone, "o1")!!.single()
         assertEquals("You tried to change Tue 24 Nov · AM" to "You no longer have permission", row.title to row.detail)
         assertEquals("You no longer have permission", r.refused.value.single().message)
