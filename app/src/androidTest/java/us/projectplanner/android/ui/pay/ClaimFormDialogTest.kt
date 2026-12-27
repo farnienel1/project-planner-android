@@ -193,6 +193,11 @@ class ClaimFormDialogTest {
         rule.onNodeWithTag("pay.claims.form.save").assertDoesNotExist()
         rule.onNodeWithTag("pay.claims.form.saveTop").assertIsNotEnabled()
         rule.onNodeWithTag("pay.claims.form.cancel").assertIsEnabled()
+        // Sent, with no answer yet: the note its own form shows.
+        fake.ui = fake.ui.copy(earlierWait = ServerWaitState.WAITING)
+        rule.waitForIdle()
+        rule.onNodeWithTag("pay.claims.form.waits.waitingForServer").assertIsDisplayed()
+        rule.onNodeWithTag("pay.claims.form.details").assertDoesNotExist()
     }
 
     /** With no save under way and no wait, the same evidence can be removed too. */

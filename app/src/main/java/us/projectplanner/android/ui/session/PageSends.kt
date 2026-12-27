@@ -21,6 +21,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.ui.components.ServerWaitState
 
 /**
  * Where a file going up from a page, and the save that follows it, run: they go on to their end when another of the person's
@@ -72,6 +73,16 @@ class SendTurn(sends: CoroutineScope) : CoroutineScope by sends {
         /** It is where it belongs: on the server, or kept on this phone to be sent. */
         @Volatile var saved = false
 
+        /** Sent, with the server's answer still to come: what its form says of that. Null: not that far yet. */
+        val serverWait = MutableStateFlow<ServerWaitState?>(null)
+
+        /** The person closed the form it stands on once it was sent: the next form is for something else, and waits for nothing. */
+        @Volatile internal var closed = false
+
+        fun formClosed() {
+            if (serverWait.value != null) closed = true
+        }
+
         /** It lasts as long as [job] does, too. */
         fun runs(job: Job) {
             jobs.incrementAndGet()
@@ -92,6 +103,6 @@ class SendTurn(sends: CoroutineScope) : CoroutineScope by sends {
     /** A form of the model whose scope is [page] sends [what]; what it runs in is told with [Going.runs]. */
     fun begin(page: CoroutineScope, what: String?): Going = Going(page, what).also { new -> going.update { it + new } }
 
-    /** What another model left on its way when it went, for the form of [page] to wait for; null: nothing. */
-    fun left(page: CoroutineScope): Going? = going.value.firstOrNull { it.page !== page && !it.page.isActive }
+    /** What another model left on its way when it went, for the form of [page] to wait for, one not sent yet first; null: nothing. */
+    fun left(page: CoroutineScope): Going? = going.value.filter { it.page !== page && !it.page.isActive && !it.closed }.minByOrNull { it.serverWait.value != null }
 }

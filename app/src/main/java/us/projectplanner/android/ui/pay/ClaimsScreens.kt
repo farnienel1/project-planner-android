@@ -672,7 +672,11 @@ internal fun ClaimFormDialog(
                 }
                 // The one this page was left with is still on its way: the form comes, or closes, once it is over.
                 if (ui.waitsForEarlier) {
-                    item { ClaimNote(stringResource(if (ui.editing != null || timesheet != null) R.string.pay_claims_saving else R.string.pay_claims_adding), "pay.claims.form.waits", PPInk.Ink2) }
+                    val wait = ui.earlierWait
+                    item {
+                        if (wait != null) NoticeRow(ClaimNotice.WaitingForServer(wait), "pay.claims.form.waits")
+                        else ClaimNote(stringResource(if (ui.editing != null || timesheet != null) R.string.pay_claims_saving else R.string.pay_claims_adding), "pay.claims.form.waits", PPInk.Ink2)
+                    }
                     return@PPPage
                 }
                 // Said before anything is typed, and again beside Save. The row is always there: one that comes and goes with the

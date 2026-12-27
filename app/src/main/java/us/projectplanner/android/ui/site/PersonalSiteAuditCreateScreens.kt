@@ -287,6 +287,7 @@ internal fun PersonalSiteAuditCreateContent(
             item { AuditLine(stringResource(R.string.personal_audit_saving), "personalAuditCreate.waits", PPInk.Ink2) }
             return@PPPage
         }
+        ui.earlierWait?.let { item { ServerWaitNote(it, "personalAuditCreate.earlier", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) } }
         val enabled = ui.canEdit
         // Said before anything is typed, and again beside Save. The row is always there: one that comes and goes with the
         // signal takes the keyboard from the field being typed in.

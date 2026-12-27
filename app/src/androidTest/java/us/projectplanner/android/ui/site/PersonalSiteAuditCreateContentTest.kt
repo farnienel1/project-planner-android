@@ -35,6 +35,7 @@ import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import java.io.File
+import us.projectplanner.android.ui.components.ServerWaitState
 
 /**
  * Create Personal Site Audit (iOS `PersonalSiteAuditCreateView`) with the controller's state canned: every word on it is
@@ -184,6 +185,14 @@ class PersonalSiteAuditCreateContentTest {
         rule.onNodeWithTag("personalAuditCreate.waits").assertIsDisplayed()
         rule.onNodeWithTag("personalAuditCreate.jobName").assertDoesNotExist()
         rule.onNodeWithTag("personalAuditCreate.save").assertDoesNotExist()
+    }
+
+    /** That audit is sent, with no answer yet: the note its own form shows, over a form for another one. */
+    @Test fun anEarlierAuditWaitingForTheServerLeavesTheFormFree() {
+        show(ready.copy(earlierWait = ServerWaitState.WAITING))
+        rule.onNodeWithTag("personalAuditCreate.earlier.waitingForServer").assertIsDisplayed()
+        scrollTo("personalAuditCreate.save")
+        rule.onNodeWithTag("personalAuditCreate.save").assertIsEnabled()
     }
 
     /** 1.190.0, point 64: kept on the phone until there is a signal. The form says so, and only Done is left. */
