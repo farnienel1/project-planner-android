@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -308,6 +309,8 @@ class BookLabourModel(
     private val refusedAfterLeaving: (LateReason) -> Unit = {},
     /** Whether this visit's page is still open ([us.projectplanner.android.ui.nav.OpenPages]): Back closes it, and the save goes on. */
     private val pageOpen: () -> Boolean = { true },
+    /** The page's Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]), for the Hours sheet. */
+    private val asked: Flow<Unit>? = null,
     /** The screen closes ([booked]: a booking was saved). */
     private val onClose: (booked: Boolean) -> Unit = {},
 ) {
@@ -927,7 +930,7 @@ class BookLabourModel(
                 initial = gap?.let { ScheduleHoursChoice(word, it.first, it.second, breakRemoved = breakRemoved, rate = rate) },
                 personName = party.singleOrNull()?.name,
             )
-            _sheet.value = WizardHoursSheet(engine, session.timeZone, scope, input) { chosen ->
+            _sheet.value = WizardHoursSheet(engine, session.timeZone, scope, input, asked) { chosen ->
                 val warned = _sheet.value?.warnedThisSave == true
                 _sheet.value = null
                 if (chosen != null) book(place, chosen, warned = warned)

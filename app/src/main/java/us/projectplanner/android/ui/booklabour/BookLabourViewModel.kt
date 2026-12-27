@@ -95,6 +95,7 @@ class BookLabourViewModel @Inject constructor(
             selfBooking = selfBooking,
             refusedAfterLeaving = { why -> lateRefusals.refusedFor(session, why) },
             pageOpen = { stillOpen.value },
+            asked = shared.listener.retryAsks,
             onClose = { booked -> _closed.value = booked },
         )
         model.start()
