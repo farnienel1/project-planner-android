@@ -1,4 +1,4 @@
-# What is not finished on Android (27 December 2026, night)
+# What is not finished on Android (27 December 2026, afternoon)
 
 It comes from the notes kept while the Android app was compared with the iPhone app and the website. **Nobody has tried any of it on a real phone yet.** It replaces the list of 25 December.
 
@@ -162,6 +162,17 @@ All rare. Six questions about them wait for you in the website chat, and nothing
 | Any page, when a save or sign-in is refused | The message can be in technical words, such as the database's own; the same on the iPhone (1674) | Try again. If it says the same, send a picture of it to support | Website, P963 |
 | Reminders | They go by what the app knew when it was last opened, so one can come for a finished deadline; the same on the iPhone (666) | Open the app now and then | Nobody: the rule |
 | Reminders | They may come a few minutes late (668) | Allow for it | Nobody: ringing on the minute needs one more permission from everybody |
+
+## After the launch: found by the code audit of 27 December
+
+None of these gives a wrong figure. They were found by reading the code; nobody has met them yet.
+
+| Page | What is wrong | What to do meanwhile | Waits for |
+|---|---|---|---|
+| Book labour, Schedule a sub contractor and other booking pages | If Android closes the app in the background, what was picked and not yet saved is gone (1726) | Press Save before leaving the app | Nobody yet |
+| Long lists to tick, in a company with more than about 100 people or jobs | Every tick draws the whole list again, so a cheap phone can feel slow (1738) | Type a name in the search first | Nobody yet |
+| New client, wholesaler, catalogue item, material line, sub contractor's firm and a few more forms | They don't come back after Android closed the app (1742) | Save before leaving the app | Nobody yet |
+| The whole app, right after Android updates its web engine | [Rare] "Couldn't load the rules" can stand over the open app (1761) | Close the app and open it again | Nobody yet |
 
 # Part 2. Nothing is left to answer here
 
