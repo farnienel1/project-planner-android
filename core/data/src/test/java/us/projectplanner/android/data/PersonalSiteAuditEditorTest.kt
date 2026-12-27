@@ -375,7 +375,7 @@ class PersonalSiteAuditEditorTest {
         deletable = false
         val r = rig()
         r.store.failPut = 2
-        assertEquals(PersonalAuditOutcome.Failed("The server refused it."), r.editor.save(session, draft))
+        assertEquals(PersonalAuditOutcome.Failed("This audit could not be saved. The server refused it."), r.editor.save(session, draft))
         assertTrue(r.sink.written.isEmpty())
         assertTrue(r.store.deletes.isEmpty())
     }
@@ -386,7 +386,7 @@ class PersonalSiteAuditEditorTest {
         deletable = true
         val r = rig()
         r.store.failPut = 2
-        assertEquals(PersonalAuditOutcome.Failed("The server refused it."), r.editor.save(session, draft))
+        assertEquals(PersonalAuditOutcome.Failed("This audit could not be saved. The server refused it."), r.editor.save(session, draft))
         assertTrue(r.sink.written.isEmpty())
         assertEquals(listOf("organizations/org1/personalSiteAudits/u1/audit1/u1_1000.jpg"), r.store.puts)
         assertEquals(

@@ -346,7 +346,7 @@ class OvertimeActions(
             }
             TransactionResult.RulesUnavailable -> OvertimeWriteResult.RulesUnavailable
             TransactionResult.NotAllowed -> OvertimeWriteResult.NotAllowed
-            is TransactionResult.Failed -> OvertimeWriteResult.Failed(result.message, result.code)
+            is TransactionResult.Failed -> OvertimeWriteResult.Failed(engine.failureWords(NotSaved.CLAIM, result), result.code)
         }
     }
 
@@ -420,7 +420,7 @@ class OvertimeActions(
             }
             TransactionResult.RulesUnavailable -> rules
             TransactionResult.NotAllowed -> OvertimeWriteResult.NotAllowed
-            is TransactionResult.Failed -> OvertimeWriteResult.Failed(result.message, result.code)
+            is TransactionResult.Failed -> OvertimeWriteResult.Failed(engine.failureWords(NotSaved.CLAIM, result), result.code)
         }
     }
 
@@ -599,13 +599,13 @@ class OvertimeActions(
         return (overtimeBookingInputs(engine, parsed.first, parsed.second, jobs, zone) ?: noAnswer()).firstOrNull()
     }
 
-    private fun outcome(result: WriteResult, documentId: String?): OvertimeWriteResult = when (result) {
+    private suspend fun outcome(result: WriteResult, documentId: String?): OvertimeWriteResult = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite -> OvertimeWriteResult.Saved(documentId = documentId)
         WriteResult.PendingSync -> OvertimeWriteResult.PendingSync
         WriteResult.RulesUnavailable -> OvertimeWriteResult.RulesUnavailable
         WriteResult.NotAllowed -> OvertimeWriteResult.NotAllowed
         is WriteResult.Refused -> OvertimeWriteResult.Failed(result.message)
-        is WriteResult.Failed -> OvertimeWriteResult.Failed(result.message, result.code)
+        is WriteResult.Failed -> OvertimeWriteResult.Failed(engine.failureWords(NotSaved.CLAIM, result), result.code)
     }
 
     private fun path(collection: String, id: String) = "organizations/$orgId/$collection/$id"

@@ -241,7 +241,7 @@ class LeaveRequesterTest {
 
     @Test fun aServerRefusalIsShownAndTellsNobody() = runTest {
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        assertEquals(LeaveRequestResult.Failed("The server refused it."), requester().submit(basis(), picks))
+        assertEquals(LeaveRequestResult.Failed("Annual leave could not be booked. The server refused it."), requester().submit(basis(), picks))
         assertEquals(1, sink.batches.size)
         assertTrue(told.isEmpty())
     }
@@ -249,7 +249,7 @@ class LeaveRequesterTest {
     /** A write that could not even start: its own words ("null cannot be cast…") are for developers. */
     @Test fun aWriteThatThrowsIsSaidInPlainWords() = runTest {
         sink.throwing = IllegalStateException("Invalid document reference. Document references must have an even number of segments")
-        assertEquals(LeaveRequestResult.Failed("Please try again."), requester().submit(basis(), picks))
+        assertEquals(LeaveRequestResult.Failed("Annual leave could not be booked. Try again."), requester().submit(basis(), picks))
     }
 
     /**
@@ -258,7 +258,7 @@ class LeaveRequesterTest {
      */
     @Test fun aRequestOverSeveralRangesIsSavedWholeOrNotAtAll() = runTest {
         sink.onUpdate = { path -> if (path.endsWith("/ID-2")) sink.answerAtOnce = Result.failure(Refusal("unavailable")) }
-        assertEquals(LeaveRequestResult.Failed("Check your connection and try again."), requester().submit(basis(), picks))
+        assertEquals(LeaveRequestResult.Failed("Annual leave could not be booked. Check your connection and try again."), requester().submit(basis(), picks))
         assertEquals("nothing goes on its own", emptyList<Any>(), sink.sets)
         assertEquals(2, requested().size)
         assertTrue(told.toString(), told.isEmpty())
@@ -267,7 +267,7 @@ class LeaveRequesterTest {
     /** Known issue #1493 for the whole request: saved, its answer lost, and Firestore's second send refused. */
     @Test fun aRequestSavedWithItsAnswerLostIsSent() = runTest {
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        assertEquals("not there: refused", LeaveRequestResult.Failed("The server refused it."), requester().submit(basis(), picks))
+        assertEquals("not there: refused", LeaveRequestResult.Failed("Annual leave could not be booked. The server refused it."), requester().submit(basis(), picks))
         for (op in requested()) {
             sink.onServer[op.path] = JsonObject(op.fields.mapValues { (_, v) -> (v as? String)?.let(::JsonPrimitive) ?: JsonNull })
         }

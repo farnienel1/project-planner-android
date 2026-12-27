@@ -9,10 +9,13 @@ object NotSaved {
     /** Price work, expenses and a person's own entries and note (the app's `pay_claims_failed`; web "It could not be saved."). */
     const val CLAIM = "This could not be saved. Try again."
 
-    /** Insurance & accreditations (iOS, web; the app's `compliance_not_saved`). */
+    /** Insurance & accreditations (iOS, web; the app's `compliance_not_saved`) and a firm's documents (`subdocs_not_saved`). */
     const val COMPLIANCE = "This document could not be saved. Try again."
     /** Web `InsuranceAccreditationsPanel`. */
     const val COMPLIANCE_REMOVE = "The document could not be removed. Try again."
+
+    /** "Unlock order" on a job's variation tracker (the app's `variation_tracker_not_unlocked`). */
+    const val TRACKER_UNLOCK = "The order was not unlocked. Try again."
 
     /** A person's own site audit (the app's `personal_audit_failed`). */
     const val AUDIT = "This audit could not be saved. Try again."
@@ -31,7 +34,7 @@ object NotSaved {
     const val REVISION_CANCEL = "The revision could not be cancelled. Try again."
     const val TIMESHEET_UNDO = "The changes could not be cancelled. Try again."
 
-    /** A person's leave, from their calendar (iOS `OperativeAnnualLeaveViews`; removing it, iOS `Rulebook+OwnLeave`). */
+    /** Leave, from the person's calendar or one's own (iOS `OperativeAnnualLeaveViews`; removing it, iOS `Rulebook+OwnLeave`). */
     const val LEAVE_BOOK = "Annual leave could not be booked. Try again."
     const val LEAVE_CHANGE = "Your change was not saved. Try again."
     const val LEAVE_REMOVE = "That annual leave could not be removed. Try again."

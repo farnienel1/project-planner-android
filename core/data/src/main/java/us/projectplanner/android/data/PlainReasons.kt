@@ -55,9 +55,6 @@ suspend fun RulebookEngine.failureReason(error: Throwable?): String? = serverErr
 /** [failureReason] where words are always said: without a reason, "Please try again.". */
 internal suspend fun RulebookEngine.failureReasonOrRetry(error: Throwable?): String = failureReason(error) ?: PLEASE_TRY_AGAIN
 
-/** [failureReasonOrRetry] for a [code] known already. */
-internal suspend fun RulebookEngine.failureReasonOrRetry(code: String?): String = serverErrorReason(code)?.value ?: PLEASE_TRY_AGAIN
-
 /** The screen's own [sentence] with [reason] after it, put together by the rulebook; [sentence] alone without a reason or an answer. */
 internal suspend fun RulebookEngine.failureSentence(sentence: String, reason: String?): String =
     if (reason == null) sentence else failureMessage(sentence, reason) ?: sentence

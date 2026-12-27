@@ -473,6 +473,8 @@ class PayeClaimEditorTest {
         val other = rig()
         assertTrue(other.editor.delete(session, "expense", obj("id" to "e2", "userId" to "u2")) is ClaimOutcome.Failed)
         assertTrue(other.sink.committed.isEmpty())
+        val refused = rig().apply { sink.transactionErrors.addLast(Refusal("permission-denied")) }
+        assertEquals(ClaimOutcome.Failed("This could not be saved. The server refused it."), refused.editor.delete(session, "expense", obj("id" to "e1", "userId" to "u1")))
     }
 
     @Test
@@ -567,7 +569,7 @@ class PayeClaimEditorTest {
         val r = rig()
         r.store.failPut = 2
         val outcome = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo(), photo(), photo()), obj(), emptyList(), "GBP")
-        assertEquals(ClaimOutcome.Failed("The server refused it."), outcome)
+        assertEquals(ClaimOutcome.Failed("This could not be saved. The server refused it."), outcome)
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.puts)
         // The failed upload's path was recorded before it started, so it is tried too (that delete is harmless).
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg", "organizations/org1/payeClaims/u1/u1_2.jpg"), r.store.deletes)

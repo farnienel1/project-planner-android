@@ -658,6 +658,18 @@ class ComplianceControllerTest {
         assertNull(r.controller.ui.value.zip)
     }
 
+    /** No space left on the phone: about the zip, never "This document could not be saved". */
+    @Test
+    fun aZipThatCannotBeWrittenIsSaidOfTheZip() = runTest {
+        val r = rig()
+        File(tmp, "share").writeText("a file where the folder should be")
+        r.controller.toggle(pl)
+        r.controller.downloadZip(onePage)
+        advanceUntilIdle()
+        assertEquals(ComplianceProblem.ZipFailed, r.controller.ui.value.problem)
+        assertFalse(r.controller.ui.value.zipping)
+    }
+
     /** Known issue #1547: big files on a weak signal take as long as they need, so leaving the page stops them. */
     @Test
     fun closingThePageStopsAZipOnItsWay() = runTest {

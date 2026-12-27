@@ -334,7 +334,7 @@ class LeaveRequester(
             WriteResult.PendingSync -> LeaveRequestResult.Sent(basis.selfBooks, pendingSync = true)
             is WriteResult.Refused -> LeaveRequestResult.Refused(result.message)
             WriteResult.RulesUnavailable, WriteResult.NotAllowed -> LeaveRequestResult.RulesUnavailable
-            is WriteResult.Failed -> LeaveRequestResult.Failed(result.message)
+            is WriteResult.Failed -> LeaveRequestResult.Failed(engine.failureWords(NotSaved.LEAVE_BOOK, result))
         }
     }
 
@@ -394,7 +394,7 @@ class LeaveRequester(
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
-        WriteResult.Failed(engine.failureReasonOrRetry(e))
+        engine.writeThrew(e)
     }
 
     /** [problem] when nothing was saved yet, else [LeaveRequestResult.PartlySent] naming the picks that were. */
