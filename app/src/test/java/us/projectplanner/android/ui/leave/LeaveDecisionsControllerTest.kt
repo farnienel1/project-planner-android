@@ -117,6 +117,19 @@ class LeaveDecisionsControllerTest {
         }
     }
 
+    /** The website and the iPhone kept what was typed for one person in the box for the next (audit, 27 Dec 2026): here each sheet starts empty. */
+    @Test fun aReasonTypedForOnePersonIsNeverInTheBoxForTheNext() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding()
+        val c = controller(deciding)
+        c.openDecline("h1", "Ollie Op", "18 Dec 2026")
+        c.changeReason("Busy week")
+        c.cancelDecline()
+        c.openDecline("h2", "Mia Manager", "21 Dec 2026")
+        assertEquals("", c.decline.value!!.reason)
+        c.confirmDecline()
+        assertEquals(listOf("h2" to LeaveDecision.Decline("")), deciding.decided)
+    }
+
     @Test fun cancellingTheSheetDecidesNothing() = runTest(UnconfinedTestDispatcher()) {
         val deciding = FakeDeciding()
         val c = controller(deciding)
