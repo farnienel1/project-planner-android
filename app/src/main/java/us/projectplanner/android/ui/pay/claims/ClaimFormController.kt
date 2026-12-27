@@ -128,6 +128,8 @@ data class ClaimFormUi(
     val reviewed: Boolean = false,
     /** The same kind of thing is still being saved from the page this one stands for ([us.projectplanner.android.ui.session.SendTurn]): nothing to fill in until then. */
     val waitsForEarlier: Boolean = false,
+    /** That one is sent, and the server has not answered: said as on its own form. */
+    val earlierWait: ServerWaitState? = null,
 ) {
     /** iOS shows the rulebook's message once the person has started (a name or an amount typed). */
     val shownError: String? get() = if (started) draftError else null
@@ -354,6 +356,8 @@ class ClaimFormController(
     val ui: StateFlow<ClaimFormUi?> = _ui
     private var checking: Job? = null
     private var saving: Job? = null
+    /** The send the form stands for: its own, or the one it waits for. */
+    private var stands: SendTurn.Going? = null
     /** Counts closes, so a late server answer for a closed form is not shown on the next one. */
     private var opened = 0
     /** Counts "Stop waiting", so a pick that was no longer waited for is not added when it comes. */
@@ -435,11 +439,14 @@ class ClaimFormController(
     private fun waitForEarlier() {
         val earlier = sends.left(scope) ?: return
         val form = opened
+        stands = earlier
         _ui.update { it?.copy(waitsForEarlier = true) }
         scope.launch {
+            val waits = launch { earlier.serverWait.collect { wait -> if (form == opened) _ui.update { it?.copy(earlierWait = wait) } } }
             val saved = earlier.ended()
+            waits.cancel()
             if (form != opened) return@launch
-            _ui.update { it?.copy(waitsForEarlier = false, done = saved && earlier.what == work.sends(it.editing)) }
+            _ui.update { it?.copy(waitsForEarlier = false, earlierWait = null, done = saved && earlier.what == work.sends(it.editing)) }
             if (_ui.value?.done == false) waitForEarlier()
         }
     }
@@ -455,9 +462,9 @@ class ClaimFormController(
                 when {
                     now == null || now.answered -> now
                     // Nothing was read before, so there is nothing of the person's to keep.
-                    !begun -> start.copy(waitsForEarlier = now.waitsForEarlier, done = now.done)
+                    !begun -> start.copy(waitsForEarlier = now.waitsForEarlier, earlierWait = now.earlierWait, done = now.done)
                     else -> start.copy(
-                        waitsForEarlier = now.waitsForEarlier, done = now.done,
+                        waitsForEarlier = now.waitsForEarlier, earlierWait = now.earlierWait, done = now.done,
                         fields = now.fields, kept = now.kept, pending = now.pending, picksGone = now.picksGone,
                         addingEvidence = now.addingEvidence, evidenceError = now.evidenceError, evidenceRetry = now.evidenceRetry,
                     )
@@ -474,6 +481,7 @@ class ClaimFormController(
      * document write is sent it may still land, as Firestore keeps it.
      */
     fun close() {
+        if (!gone) stands?.formClosed()
         saving?.cancel()
         deletePicks(takePicks())
     }
@@ -482,6 +490,7 @@ class ClaimFormController(
     private fun takePicks(): List<PendingClaimEvidence> {
         opened++
         saving = null
+        stands = null
         val picks = _ui.value?.pending.orEmpty() + held.map { it.piece } + removedWhileSaving
         held.clear()
         removedWhileSaving.clear()
@@ -706,6 +715,7 @@ class ClaimFormController(
         _ui.update { it?.copy(saving = 0 to ui.pending.size, notice = null) }
         val form = opened
         val going = sends.begin(scope, work.sends(ui.editing))
+        stands = going
         val sent = sends.launch {
             val outcome = try {
                 work.save(ui, latest = { _ui.value ?: ui }) { done, total -> _ui.update { it?.copy(saving = done to total) } }
@@ -745,9 +755,11 @@ class ClaimFormController(
             // Owner decision 17 Nov: stay on the form with the amber note, red after about 90 s. Followed apart from
             // the save job; the editor deals with the evidence after a late answer itself, app-wide, even once the form is closed.
             val form = opened
+            going.serverWait.value = ServerWaitState.WAITING
             _ui.update { it?.copy(saving = null, notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING)) }
             val following = sends.launch {
                 val answer = followServerAnswer(outcome.confirmation) {
+                    going.serverWait.value = ServerWaitState.NOT_CONFIRMED
                     if (form == opened) _ui.update { if (it?.notice is ClaimNotice.WaitingForServer) it.copy(notice = ClaimNotice.WaitingForServer(ServerWaitState.NOT_CONFIRMED)) else it }
                 }
                 if (answer.kept) going.saved = true

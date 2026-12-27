@@ -106,6 +106,8 @@ data class PersonalAuditFormUi(
     val serverWait: ServerWaitState? = null,
     /** An audit is still being saved from the page this one stands for ([SendTurn]): nothing to fill in until then. */
     val waitsForEarlier: Boolean = false,
+    /** That audit is sent, and the server has not answered: said as on its own form, over one that can be filled in. */
+    val earlierWait: ServerWaitState? = null,
     /** That audit was saved: the form closes, as it would have there. */
     val earlierSaved: Boolean = false,
 ) {
@@ -160,6 +162,8 @@ class PersonalAuditFormController(
 
     /** Bumped by [close]: an [addPhoto] answer for an earlier form is not added to a later one. */
     private var generation = 0
+    /** The send the form stands for: its own, or the one it waits for. */
+    private var stands: SendTurn.Going? = null
     /** Counts "Stop waiting", so a photo that was no longer waited for is not added when it comes. */
     private var stops = 0
 
@@ -212,17 +216,22 @@ class PersonalAuditFormController(
 
     /**
      * The page was opened again while its earlier audit was still being saved: this form shows that and takes nothing until it is over.
-     * Saved: it closes, with the audit in the list; not saved: it is this one's turn, and the app says why.
+     * Saved: it closes, with the audit in the list; not saved: it is this one's turn, and the app says why. Once it is sent, only the
+     * server's answer is waited for, which without a signal may take long: the form says so, and another audit can be made.
      */
     private fun waitForEarlier() {
         val earlier = sends.left(scope) ?: return
         val form = generation
+        stands = earlier
         _ui.update { it?.copy(waitsForEarlier = true) }
         scope.launch {
+            val waits = launch { earlier.serverWait.collect { wait -> if (form == generation) _ui.update { it?.copy(waitsForEarlier = wait == null, earlierWait = wait) } } }
             val saved = earlier.ended()
+            waits.cancel()
             if (form != generation) return@launch
-            _ui.update { it?.copy(waitsForEarlier = false, earlierSaved = saved) }
-            if (!saved) waitForEarlier()
+            val held = _ui.value?.waitsForEarlier == true
+            _ui.update { it?.copy(waitsForEarlier = false, earlierWait = null, earlierSaved = held && saved) }
+            if (held && !saved) waitForEarlier()
         }
     }
 
@@ -265,6 +274,8 @@ class PersonalAuditFormController(
      */
     fun close(synchronously: Boolean = false) {
         generation++
+        if (scope.isActive) stands?.formClosed()
+        stands = null
         saving?.cancel()
         saving = null
         val files = (_ui.value?.draft?.photos.orEmpty().map { it.source.file } + unplaced).distinct()
@@ -449,6 +460,7 @@ class PersonalAuditFormController(
         val draft = ui.draft
         val saved = generation
         val going = sends.begin(scope, what = null)
+        stands = going
         val sent = sends.launch {
             val outcome = try {
                 editor.save(session, draft) { step -> _ui.update { it?.copy(progress = step) } }
@@ -489,9 +501,11 @@ class PersonalAuditFormController(
             // Owner decision 17 Nov: stay on the form with the amber note, red after about 90 s. Followed apart from
             // the save job; the editor deals with the photos after a late answer itself, app-wide, even once the form is closed.
             val shown = generation
+            going.serverWait.value = ServerWaitState.WAITING
             _ui.update { it?.copy(progress = null, serverWait = ServerWaitState.WAITING) }
             val following = sends.launch {
                 val answer = followServerAnswer(outcome.confirmation) {
+                    going.serverWait.value = ServerWaitState.NOT_CONFIRMED
                     if (generation == shown) _ui.update { if (it?.serverWait != null) it.copy(serverWait = ServerWaitState.NOT_CONFIRMED) else it }
                 }
                 if (answer.isSafe) going.saved = true

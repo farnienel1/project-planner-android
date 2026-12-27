@@ -61,6 +61,7 @@ import us.projectplanner.android.ui.pay.ShownPages
 import java.io.File
 import us.projectplanner.android.R
 import us.projectplanner.android.data.ClaimOutcome
+import us.projectplanner.android.ui.components.ServerWaitState
 
 /**
  * The claim pages' controllers (parity A69) against hand-canned rulebook answers: the reviewer's ✓ / ✕ are planned by
@@ -1350,6 +1351,48 @@ class ClaimsControllerTest {
             runCurrent()
             assertEquals("the open page shows it itself", if (gone) listOf(LateReason.Warning(R.string.variation_saved_title, "Tiling\nYour signature was removed.")) else emptyList(), said)
             model.cancel()
+        }
+    }
+
+    /**
+     * The first claim is sent and the server has not answered: the form opened again says so as the first one did. One whose form the
+     * person had closed is not waited for: the next form is for another claim. Failed before: that form closed itself as saved.
+     */
+    @Test
+    fun theFormOpenedAgainSaysWhatTheServerIsWaitedForUnlessThePersonHadClosedIt() = runTest {
+        for (closed in listOf(false, true)) {
+            val sink = Sink().apply { answerAtOnce = false }
+            val engine = Engine(addAnswers())
+            val sends = PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler))
+            fun form(model: CoroutineScope): ClaimFormController {
+                val work = PayeClaimFormWork(engine, editor(engine, sink, afterwards = backgroundScope), session, "priceWork", claims)
+                return ClaimFormController(work, model, asPicked, photoName, NOT_CHECKED, sends.turn(session, work.sendKind))
+            }
+            val before = CoroutineScope(coroutineContext + Job())
+            val first = form(before)
+            first.open(null)
+            runCurrent()
+            first.edit { it.copy(title = "Tiling") }
+            runCurrent()
+            first.save()
+            advanceTimeBy(20_000)
+            assertTrue(first.ui.value!!.waitingForServer)
+            if (closed) first.close()
+            before.cancel()
+            runCurrent()
+            val now = CoroutineScope(coroutineContext + Job())
+            val again = form(now)
+            again.open(null)
+            runCurrent()
+            assertEquals("closed $closed", !closed, again.ui.value!!.waitsForEarlier)
+            assertEquals("closed $closed", if (closed) null else ServerWaitState.WAITING, again.ui.value!!.earlierWait)
+            advanceTimeBy(90_000)
+            assertEquals("closed $closed", if (closed) null else ServerWaitState.NOT_CONFIRMED, again.ui.value!!.earlierWait)
+            sink.lastAnswer!!(null)
+            runCurrent()
+            assertEquals("closed $closed", !closed, again.ui.value!!.done)
+            assertEquals(null, again.ui.value!!.earlierWait)
+            now.cancel()
         }
     }
 }

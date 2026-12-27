@@ -851,4 +851,45 @@ class PersonalAuditFormControllerTest {
         assertTrue("held mid-upload", form.ui.value!!.progress != null)
         return photo.file
     }
+
+    /**
+     * The first audit is sent and the server has not answered, which without a signal may take long: the form opened again says so as the
+     * first one did, and takes another audit meanwhile. One whose form the person had closed is not mentioned. Failed before: it waited.
+     */
+    @Test
+    fun theFormOpenedAgainIsFreeOnceTheEarlierAuditIsSent() = runTest {
+        for (closed in listOf(false, true)) {
+            val turn = SendTurn(PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler)))
+            val before = CoroutineScope(coroutineContext + Job())
+            val first = rig(model = before, afterwards = backgroundScope, turn = turn)
+            first.sink.held = mutableListOf()
+            first.form.open()
+            runCurrent()
+            first.form.edit { it.copy(jobName = "Mill Lane") }
+            runCurrent()
+            first.form.save()
+            advanceTimeBy(20_000)
+            assertEquals(ServerWaitState.WAITING, first.form.ui.value!!.serverWait)
+            if (closed) first.form.close()
+            before.cancel()
+            first.form.pageGone()
+            val now = CoroutineScope(coroutineContext + Job())
+            val again = rig(model = now, afterwards = backgroundScope, turn = turn)
+            again.form.open()
+            runCurrent()
+            assertEquals("closed $closed", if (closed) null else ServerWaitState.WAITING, again.form.ui.value!!.earlierWait)
+            again.form.edit { it.copy(jobName = "High Street") }
+            runCurrent()
+            assertTrue("another audit can be saved", again.form.ui.value!!.canSave)
+            advanceTimeBy(90_000)
+            assertEquals("closed $closed", if (closed) null else ServerWaitState.NOT_CONFIRMED, again.form.ui.value!!.earlierWait)
+            first.sink.held!!.single()(null)
+            runCurrent()
+            val ui = again.form.ui.value!!
+            assertEquals(null, ui.earlierWait)
+            assertFalse("what is typed stays", ui.earlierSaved)
+            assertEquals("High Street", ui.draft.jobName)
+            now.cancel()
+        }
+    }
 }
