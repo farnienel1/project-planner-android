@@ -22,6 +22,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -29,6 +30,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 
 /** Copying a picked file into the app: slow is waited for, silence is not, and nobody is held by a read that hangs. */
@@ -164,5 +166,30 @@ class PickedFilesTest {
         }
         withContext(Dispatchers.IO) { ended.await() }
         assertFalse(file.exists())
+    }
+
+    /** Known issue #1131: a drive that hangs in opening the file is told to stop. Failed before: it kept its thread until it answered. */
+    @Test fun aDriveThatHangsWhileItIsAskedIsToldToStop() = runBlocking {
+        val asked = CountDownLatch(1)
+        val told = CountDownLatch(1)
+        val ended = CountDownLatch(1)
+        val opening = launch(Dispatchers.Default) {
+            copyWhole({ asked.countDown(); told.await(); ended.countDown(); throw IOException("told to stop") }, letGo = told::countDown) { File(temp.root, "copy") }
+        }
+        withContext(Dispatchers.IO) { asked.await() }
+        withTimeout(10_000) { opening.cancelAndJoin() }
+        assertTrue("its thread is free", withContext(Dispatchers.IO) { ended.await(10, TimeUnit.SECONDS) })
+        assertEquals("no part is left behind", emptyList<String>(), temp.root.list().orEmpty().toList())
+    }
+
+    /** Told once it is given up, and never one that has answered. */
+    @Test fun onlyADriveThatIsGivenUpIsToldToStop() = runTest {
+        val io = StandardTestDispatcher(testScheduler)
+        var told = 0
+        assertNull(unlessItHangs(firstMs = 5_000, quietMs = 1_000, io, letGo = { told++ }) { delay(60_000); "late" })
+        assertEquals(1, told)
+        assertEquals("whole", unlessItHangs(firstMs = 5_000, quietMs = 1_000, io, letGo = { told++ }) { delay(1_000); "whole" })
+        assertNull(unlessItHangs<String>(firstMs = 5_000, quietMs = 1_000, io, letGo = { told++ }) { null })
+        assertEquals(1, told)
     }
 }
