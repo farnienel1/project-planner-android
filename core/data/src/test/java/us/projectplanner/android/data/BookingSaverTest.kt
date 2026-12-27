@@ -618,7 +618,7 @@ class BookingSaverTest {
         val document = { a: JsonArray -> filed += a[0].jsonObject.text("operativeId"); Json.parseToJsonElement("""{"ok":false,"errors":["canned"]}""") }
         val two = input("TWO_PEOPLE").copy(personContext = saverInput("PERSON_CONTEXT"))
         val people = two.requests.map { it.personId }
-        val all = CannedEngine(engine("bookingPersonIdForWrite" to filing, "bookingCreateDocument" to document).answers)
+        val all = CannedEngine(engine("bookingPersonIdForWrite" to filing, "bookingCreateDocument" to document, "bookingSaveOutcome" to { _ -> JsonNull }).answers)
         saver(all).first.save(session, two)
         assertEquals(people.map { "U-$it" }, filed)
         assertEquals(listOf(people.distinct().map { "bookingPersonIdForWrite" }), all.trips.filter { "bookingPersonIdForWrite" in it })
