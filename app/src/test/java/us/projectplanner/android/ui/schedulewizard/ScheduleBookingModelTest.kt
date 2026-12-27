@@ -167,8 +167,11 @@ open class ScheduleBookingModelTest {
             slow?.await()
             return coverage
         }
+        /** The plan takes a while to be asked for: when set, it waits for this. */
+        var planHeld: CompletableDeferred<Unit>? = null
         override suspend fun input(snapshot: ScheduleBookingSnapshot, session: Session, selection: ScheduleBookingSelection, decisions: Map<String, String>, saver: BookingSaving): BookingSaveInput? {
             inputs += selection to decisions
+            planHeld?.await()
             if (!answers) return null
             return BookingSaveInput(
                 requests = selection.people.flatMap { p ->
@@ -1540,6 +1543,95 @@ open class ScheduleBookingModelTest {
             is JsonElement -> v
             else -> error("unsupported $v")
         }
+    }
+
+    // MARK: - Select people shows a tick and a letter at once (known issue #1719)
+
+    /** Ann clashes on Monday; [asked] holds whom each plan was asked for. */
+    private fun annClashes(asked: MutableList<List<String>>) = Saver(
+        plan = { input ->
+            asked += input.requests.map { it.personName!! }.distinct()
+            plan(input, rows = if (input.requests.any { it.personId == "OP-1" }) listOf(clash(input, MONDAY)) else emptyList())
+        },
+        report = { BookingSaveReport(CONFIRMED) },
+    )
+
+    @Test
+    fun ticksAndLettersDoNotPlanEverybodyAgain() = runTest(UnconfinedTestDispatcher()) {
+        val asked = mutableListOf<List<String>>()
+        val h = backgroundScope.harness(Source().apply { existing = listOf(b9) }, annClashes(asked))
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        advanceUntilIdle()
+        val everybody = listOf(ann.name, max.name)
+        assertEquals(listOf(everybody), asked)
+        for (text in listOf("m", "ma", "max", "")) h.model.search(text)
+        for (filter in PeopleFilter.entries) h.model.filter(filter)
+        h.model.filter(PeopleFilter.ALL)
+        h.model.trade("Joiner")
+        h.model.trade("")
+        advanceUntilIdle()
+        assertEquals("no letter or filter asks for a plan", listOf(everybody), asked)
+        h.model.togglePicked(max.key)
+        h.model.search("x")
+        h.model.search("")
+        advanceUntilIdle()
+        assertEquals("a tick asks for the ticked alone", listOf(everybody, listOf(max.name)), asked)
+        assertTrue(h.model.picker.value!!.canSave)
+        h.model.togglePicked(ann.key)
+        advanceUntilIdle()
+        assertEquals(listOf(everybody, listOf(max.name), everybody), asked)
+        assertFalse(h.model.picker.value!!.canSave)
+        // A row answered changes the plan itself: asked again, for everybody and for the ticked.
+        h.model.decide(ScheduleBookingModel.requestId(ann.key, MONDAY), BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        assertEquals(5, asked.size)
+        assertTrue(h.model.picker.value!!.canSave)
+    }
+
+    @Test
+    fun aTickAndALetterShowWhileThePlanIsStillAsked() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { existing = listOf(b9) }
+        val h = backgroundScope.harness(source, annClashes(mutableListOf()))
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        advanceUntilIdle()
+        fun shown() = h.model.picker.value!!.rows.map { it.person.name to it.selected }
+        assertEquals(listOf(ann.name to false, max.name to false), shown())
+        source.planHeld = CompletableDeferred()
+        h.model.togglePicked(ann.key)
+        advanceUntilIdle()
+        assertEquals(listOf(ann.name to true, max.name to false), shown())
+        // Her row was there before the tick, and stays; Save follows once her own plan is there.
+        assertEquals(1, h.model.picker.value!!.rows.first().rows.size)
+        assertTrue(h.model.picker.value!!.canSave)
+        h.model.search("ann")
+        advanceUntilIdle()
+        assertEquals(listOf(ann.name to true), shown())
+        source.planHeld!!.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(h.model.picker.value!!.canSave)
+        assertEquals("ann", h.model.picker.value!!.search)
+    }
+
+    /** Opened again: the page waits for its own answer, never showing the last opening's. */
+    @Test
+    fun selectPeopleOpenedAgainStartsAfresh() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { existing = listOf(b9) }
+        val h = backgroundScope.harness(source, annClashes(mutableListOf()))
+        choose(h, listOf(MONDAY), listOf(max))
+        assertNull(h.model.picker.value)
+        source.planHeld = CompletableDeferred()
+        h.model.openPicker()
+        advanceUntilIdle()
+        assertNull(h.model.picker.value)
+        source.planHeld!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(false, true), h.model.picker.value!!.rows.map { it.selected })
     }
 
     // MARK: - Quick taps, with a rulebook that answers late (known issue #1718)

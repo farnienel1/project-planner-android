@@ -19,9 +19,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -345,7 +348,8 @@ class ScheduleBookingModel(
         val savedHere: SavedHere? = null,
     )
 
-    private data class Picking(val selected: List<String>, val search: String = "", val filter: PeopleFilter = PeopleFilter.ALL, val trade: String = "")
+    /** [opened]: this opening of Select people, so nothing worked out for the last one is shown on it. */
+    private data class Picking(val selected: List<String>, val search: String = "", val filter: PeopleFilter = PeopleFilter.ALL, val trade: String = "", val opened: Any = Any())
 
     private val draft = MutableStateFlow(Draft())
     private val picking = MutableStateFlow<Picking?>(null)
@@ -384,8 +388,26 @@ class ScheduleBookingModel(
             .startedAgain(asked) { it == ScheduleBookingUi.RulesUnavailable || (it is ScheduleBookingUi.Ready && (it.month == null || it.firstDayOnSiteUnavailable || it.people.any { person -> person.hoursLineUnavailable })) }
             .onEach { _ui.value = it }
             .launchIn(scope)
-        combine(source.state(), draft, picking) { state, d, p -> Triple(state, d, p) }
-            .mapLatest { (state, d, p) -> if (p == null) null else presentPicker(state, d, p) }
+        // Everybody's plan is asked for when Select people opens and when the bookings or the booking itself change; a tick, a
+        // letter of the search and the filters are laid over it, so they show at once.
+        var ticked: Ticked? = null
+        combine(source.state(), draft, picking.map { it?.opened }.distinctUntilChanged()) { state, d, opened -> Triple(state, d, opened) }
+            .mapLatest { (state, d, opened) -> opened to if (opened == null) null else everybody(state, d, opened) }
+            .combine(picking) { (opened, everybody), p -> Triple(opened, everybody, p) }
+            .transformLatest<Triple<Any?, Everybody?, Picking?>, PickerUi?> { (opened, everybody, p) ->
+                if (p == null) return@transformLatest emit(null)
+                // Opened again: nothing to show before its own answer.
+                if (opened !== p.opened) return@transformLatest
+                if (everybody == null) return@transformLatest emit(null)
+                if (ticked?.everybody?.opened !== opened) ticked = null
+                val people = everybody.snap?.people.orEmpty().filter { it.key in p.selected }
+                // "Already booked" and Save stay as they were until the ticked people's own plan is there.
+                ticked?.let { emit(pickerPage(everybody, p, it)) }
+                if (ticked?.everybody !== everybody || ticked?.people != people) {
+                    ticked = tickedOf(everybody, people)
+                    emit(ticked?.let { pickerPage(everybody, p, it) })
+                }
+            }
             .onEach { _picker.value = it }
             .launchIn(scope)
     }
@@ -850,31 +872,80 @@ class ScheduleBookingModel(
         picking.value = null
     }
 
-    private suspend fun presentPicker(state: ScheduleBookingState, d: Draft, p: Picking): PickerUi? {
-        val snap = (state as? ScheduleBookingState.Ready)?.snapshot ?: return PickerUi(p.search, p.filter, true, emptyList(), null, false, false)
+    /** What Select people shows whoever is ticked and whatever is searched for: it follows from the bookings and [draft] alone. */
+    private class Everybody(
+        /** [Picking.opened]. */
+        val opened: Any,
+        val draft: Draft,
+        /** Null: still being read. */
+        val snap: ScheduleBookingSnapshot?,
+        val trades: List<StaffTradeType> = emptyList(),
+        val shared: ScheduleHoursChoice? = null,
+        /** Whether the bookings reach the days ([ScheduleBookingSource.covered]). */
+        val covered: Boolean? = true,
+        /** The days, the hours and the bookings are there to be planned on. */
+        val planning: Boolean = false,
+        /** Everybody's rows on the chosen days by person; null with nothing planned, or no answer. */
+        val rows: Map<String, List<WizardConflictRow>>? = null,
+        /** The days ✕'d by person, as labels. */
+        val dropped: Map<String, List<String>> = emptyMap(),
+    )
+
+    /** The ticked people's own plan: whom to remove, and whether every day of theirs is decided. */
+    private class Ticked(
+        val everybody: Everybody,
+        val people: List<SchedulablePerson>,
+        val blocks: List<WizardBlock>?,
+        /** Nobody blocked, every row decided (or nothing to plan). */
+        val settled: Boolean,
+        /** No answer. */
+        val unavailable: Boolean,
+    )
+
+    /** Null: no answer for the days' names. */
+    private suspend fun everybody(state: ScheduleBookingState, d: Draft, opened: Any): Everybody? {
+        val snap = (state as? ScheduleBookingState.Ready)?.snapshot ?: return Everybody(opened, d, null)
         val trades = engine.staffTradeTypes().orEmpty()
         val labels = d.days.associateWith { engine.timesheetChangeDayLabel(it) ?: return null }
-        // Every listed person on the chosen days (their rows), and the ticked ones (the blocks and Save).
         val everyone = snap.people
-        val ticked = everyone.filter { it.key in p.selected }
         // No plan before Custom has hours or before the bookings reach the days; no answer says so.
         val shared = shared(d)
         val covered = if (d.days.isEmpty() || shared == null) true else source.covered(snap, d.days)
         val planning = d.days.isNotEmpty() && shared != null && covered == true
         val probe = if (!planning) null else source.input(snap, session, ScheduleBookingSelection(d.days, everyone, shared!!, overridesOf(d, everyone)), d.decisions, saver)
             ?.let { input -> saver.plan(input, session.timeZone)?.let { it to input.existing } }
-        val chosen = if (!planning || ticked.isEmpty()) null else source.input(snap, session, ScheduleBookingSelection(d.days, ticked, shared!!, overridesOf(d, ticked)), d.decisions, saver)
-            ?.let { saver.plan(it.copy(savedHere = d.savedHere), session.timeZone) }
-        val loading = covered == false
         val policyState = source.settings(snap, listOf(d.days.firstOrNull() ?: snap.todayKey))?.values?.firstOrNull()?.let(::workingHours)
         // The clash rows need the working hours and `bookingClashRowText`; without an answer nobody is shown as free
         // (the "Available" filter would list double-booked people): the picker says the rules could not be loaded.
-        val rowsAnswer = probe?.let { (plan, existing) -> policyState?.let { rowsOf(plan, snap, everyone, existing, labels, it) } }
-        val unavailable = covered == null || (planning && (probe == null || rowsAnswer == null || (ticked.isNotEmpty() && chosen == null)))
-        val rows = rowsAnswer.orEmpty()
+        val rows = probe?.let { (plan, existing) -> policyState?.let { rowsOf(plan, snap, everyone, existing, labels, it) } }
+        val dropped = probe?.first?.droppedDays.orEmpty()
+        return Everybody(
+            opened, d, snap, trades, shared, covered, planning, rows?.groupBy { it.personKey },
+            if (dropped.isEmpty()) emptyMap() else everyone.associate { person ->
+                person.key to dropped.filter { it.requestId.startsWith(person.key + "|") }.mapNotNull { labels[it.dayKey] }
+            },
+        )
+    }
+
+    /** The plan for the ticked [people] alone (the blocks and Save). Null: no answer for a day's name. */
+    private suspend fun tickedOf(e: Everybody, people: List<SchedulablePerson>): Ticked? {
+        if (e.snap == null || !e.planning || people.isEmpty()) return Ticked(e, people, null, settled = true, unavailable = false)
+        val d = e.draft
+        val chosen = source.input(e.snap, session, ScheduleBookingSelection(d.days, people, e.shared!!, overridesOf(d, people)), d.decisions, saver)
+            ?.let { saver.plan(it.copy(savedHere = d.savedHere), session.timeZone) }
+            ?: return Ticked(e, people, null, settled = true, unavailable = true)
+        val blocks = chosen.blocks.map { b -> WizardBlock(b.personKey, b.name, b.dayKeys.map { engine.timesheetChangeDayLabel(it) ?: return null }, b.message) }
+        return Ticked(e, people, blocks, settled = chosen.blocks.isEmpty() && chosen.unresolvedRequestIds.isEmpty(), unavailable = false)
+    }
+
+    /** Select people as [p] asks for it, over [e] and [ticked]. Nothing is waited for here. */
+    private fun pickerPage(e: Everybody, p: Picking, ticked: Ticked): PickerUi {
+        val snap = e.snap ?: return PickerUi(p.search, p.filter, true, emptyList(), null, false, false)
+        val loading = e.covered == false
+        val unavailable = e.covered == null || (e.planning && (e.rows == null || ticked.unavailable))
         val needle = p.search.trim().lowercase()
-        val shown = everyone.filter { person ->
-            val theirs = rows.filter { it.personKey == person.key }
+        val shown = snap.people.filter { person ->
+            val theirs = e.rows?.get(person.key).orEmpty()
             val matches = needle.isEmpty() || listOfNotNull(person.name, person.email, person.trade).any { it.lowercase().contains(needle) }
             // iOS `tradeLabel == fp || tradeLabel.contains(fp)`.
             val trade = p.trade.isEmpty() || person.trade?.contains(p.trade) == true
@@ -882,17 +953,13 @@ class ScheduleBookingModel(
                 PeopleFilter.ALL -> true
                 // Free only when the rulebook said so: with no clash answer nobody is listed as available. Whoever is ticked
                 // stays in the list, to be unticked, as on the iPhone (`SelectOperativesView.filteredPeople`).
-                PeopleFilter.AVAILABLE -> (!planning || rowsAnswer != null) && (theirs.isEmpty() || person.key in p.selected)
+                PeopleFilter.AVAILABLE -> (!e.planning || e.rows != null) && (theirs.isEmpty() || person.key in p.selected)
                 PeopleFilter.ON_JOB -> person.onJob
                 PeopleFilter.ANNUAL_LEAVE -> theirs.any { it.leave != null }
             }
-        }.map { person ->
-            val dropped = probe?.first?.droppedDays.orEmpty().filter { it.requestId.startsWith(person.key + "|") }.mapNotNull { labels[it.dayKey] }
-            PickerPersonUi(person, person.key in p.selected, rows.filter { it.personKey == person.key }, dropped)
-        }
-        val blocks = chosen?.blocks?.map { b -> WizardBlock(b.personKey, b.name, b.dayKeys.map { engine.timesheetChangeDayLabel(it) ?: return null }, b.message) }
-        val canSave = d.days.isNotEmpty() && !unavailable && !loading && (chosen == null || (chosen.blocks.isEmpty() && chosen.unresolvedRequestIds.isEmpty()))
-        return PickerUi(p.search, p.filter, loading, shown, blocks, unavailable, canSave, trades, p.trade, snap.peopleUnread)
+        }.map { person -> PickerPersonUi(person, person.key in p.selected, e.rows?.get(person.key).orEmpty(), e.dropped[person.key].orEmpty()) }
+        val canSave = e.draft.days.isNotEmpty() && !unavailable && !loading && ticked.settled
+        return PickerUi(p.search, p.filter, loading, shown, ticked.blocks, unavailable, canSave, e.trades, p.trade, snap.peopleUnread)
     }
 
     // MARK: - Save
