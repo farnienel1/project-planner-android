@@ -1,14 +1,17 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -27,6 +30,7 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import java.time.Instant
+import kotlin.coroutines.ContinuationInterceptor
 
 /**
  * Known issues #1731 and #1732: the rulebook misses one answer behind something several pages share, which keeps its last value.
@@ -226,5 +230,27 @@ class TryAgainAsksTheRulesTest {
             press(listener.retryAsks)
             assertEquals("$name: it has its answer", 3, asked())
         }
+    }
+
+    // MARK: Where a list is compared
+
+    /** Known issue #1734: a list is followed, compared and read where the app says (away from the main thread), and collected where its page is. */
+    @Test fun aListIsComparedWhereTheAppSays() = runTest {
+        val elsewhere = StandardTestDispatcher(testScheduler, name = "reads")
+        val snapshots = MutableStateFlow(listOf("sam"))
+        val comparedOn = mutableSetOf<ContinuationInterceptor?>()
+        val listener = object : PlannedListener by Listener() {
+            override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = snapshots.map { ids ->
+                comparedOn += currentCoroutineContext()[ContinuationInterceptor]
+                PlannedRows(ids.map { StoredDocument(it, figuresObj("name" to it)) }, fromCache = false, failedSources = 0, serverAnswered = true)
+            }
+        }
+        val engine = Engine(mapOf("parseOperativeDocument" to { a -> JsonObject((a[1] as JsonObject) + ("id" to a[0])) }))
+        val lists = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { now }, readsOn = elsewhere)
+        val seen = watch(lists.operatives)
+        snapshots.value = listOf("sam", "zoe")
+        runCurrent()
+        assertEquals(listOf(listOf("sam"), listOf("sam", "zoe")), seen.filterIsInstance<Live.Rows>().map { rows -> rows.items.map { (it["id"] as JsonPrimitive).content } })
+        assertEquals(setOf<ContinuationInterceptor?>(elsewhere), comparedOn)
     }
 }

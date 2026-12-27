@@ -93,4 +93,22 @@ class FormerPeopleTest {
         runCurrent()
         assertEquals(listOf("jane"), seen.last()?.map { (it["id"] as JsonPrimitive).content })
     }
+
+    /** No answer for who may read them, or for where they are kept, is not kept as "nobody". Fails without the fix. */
+    @Test fun whoMayReadThemIsAskedAgain() = runTest {
+        listener.former = flowOf(rows(jane))
+        for (rule in listOf("canScheduleOperatives", "DELETED_PEOPLE_COLLECTION")) {
+            val engine = former(true)
+            val answer = engine.answers.remove(rule)!!
+            val seen = formerOf(engine)
+            assertEquals(rule, listOf(emptyList<JsonObject>()), seen)
+            engine.answers[rule] = answer
+            advanceTimeBy(600_000)
+            assertEquals("$rule: never by itself", 1, engine.calls.count { it.first == rule })
+            listener.retryAsks.tryEmit(Unit)
+            runCurrent()
+            assertEquals(rule, listOf("jane"), seen.last()?.map { (it["id"] as JsonPrimitive).content })
+            assertEquals(rule, 2, engine.calls.count { it.first == rule })
+        }
+    }
 }

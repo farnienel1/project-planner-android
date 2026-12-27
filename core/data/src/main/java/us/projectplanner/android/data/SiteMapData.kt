@@ -279,7 +279,7 @@ fun officePlace(engine: RulebookEngine, listener: PlannedListener, session: Sess
     listener.listenOrganization(session.organizationId)
         .map { rows -> rows.documents.firstOrNull()?.data }
         .distinctUntilChanged()
-        .mapLatest { document ->
+        .mapLatestAgain<JsonObject?, OfficePlace?>(listener.retryAsks, { it == null }) { document ->
             val details = document?.let { engine.parseCompanyDetails(it) }
             details?.let {
                 engine.siteMapStoredPin(it["defaultLatitude"], it["defaultLongitude"])?.let { pin -> OfficePlace(pin, saved = true) }

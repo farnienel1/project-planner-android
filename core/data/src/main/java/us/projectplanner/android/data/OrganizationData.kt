@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
@@ -260,7 +261,7 @@ class OrganizationData(
     nowMs: () -> Long = System::currentTimeMillis,
     /** The server answered with the labour or manager schedule bookings (iOS `BookingStore`, `ManagerScheduleStore`: `markSynced`). */
     private val onBookingsFromServer: () -> Unit = {},
-    /** Where the lists' documents are laid out for the readers: away from the main thread in the app, where [scope] runs. */
+    /** Where the lists are compared, and their documents laid out for the readers: away from the main thread in the app, where [scope] runs. */
     private val readsOn: CoroutineContext = EmptyCoroutineContext,
 ) {
     private val org = session.organizationId
@@ -313,7 +314,7 @@ class OrganizationData(
                 snapshots.readLive(
                     refuseUnread = refuseUnread,
                     rowCount = { LiveSnapshotMerge.readableRowCount(engine, it.map(StoredDocument::id)) },
-                    parse = { documents -> withContext(readsOn) { parse(documents) } },
+                    parse = parse,
                 ) { rows, items ->
                     if (notesReader && key != null) parity.noteReader(key, rows.documents.map { it.id }, items.mapNotNull { it.text("id") })
                     Live.Rows(
@@ -323,6 +324,8 @@ class OrganizationData(
                 }
             }
             .distinctUntilChanged()
+            // Comparing a large company's list with the one before is work too, at every save (known issue #1734).
+            .flowOn(readsOn)
     }
 
     // MARK: What the readers answered, kept while a document stays as it is ([KeptReads], known issue #1420)
@@ -378,7 +381,7 @@ class OrganizationData(
      */
     private val memberNames: Flow<List<StoredDocument>?> = flow {
         emit(null)
-        val collection = engine.memberNamesCollection() ?: return@flow
+        val collection = listener.answerOnAsk { engine.memberNamesCollection() } ?: return@flow
         emitAll(listener.listen(org, all(collection)).map { rows -> rows.documents.ifEmpty { null } })
     }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
@@ -387,7 +390,7 @@ class OrganizationData(
      * stored; null until they are read, none while the read is refused, as iOS `UserStore.listenToMemberLineManagers`.
      */
     private val memberLineManagers: Flow<List<StoredDocument>?> = flow {
-        val collection = engine.memberLineManagersCollection() ?: return@flow
+        val collection = listener.answerOnAsk { engine.memberLineManagersCollection() } ?: return@flow
         emitAll(listener.listen(org, all(collection)).map { rows -> rows.documents.takeIf { it.isNotEmpty() || rows.serverAnswered } })
     }.distinctUntilChanged()
 
@@ -674,17 +677,17 @@ class OrganizationData(
      * name who was booked: "Former: Jane Smith" instead of "Unknown person". Read as web's `useFormerPeople`: only for
      * staff (`canScheduleOperatives`, web `canBookWork`; the security rules refuse anyone else), none until they are here,
      * and none when they cannot be read, so no page waits for them or stops without them. Null: the rulebook could not
-     * read them.
+     * read them. What it had no answer for is put to it again by Try again and a pull.
      */
     val formerPeople: Flow<List<JsonObject>?> = flow {
-        val collection = if (engine.canScheduleOperatives(session.userDocument) == true) engine.textConstant("DELETED_PEOPLE_COLLECTION") else null
-        if (collection == null) emit(emptyList())
-        else emitAll(
+        emit(emptyList())
+        if (listener.answerOnAsk { engine.canScheduleOperatives(session.userDocument) } != true) return@flow
+        val collection = listener.answerOnAsk { engine.textConstant("DELETED_PEOPLE_COLLECTION") } ?: return@flow
+        emitAll(
             listener.listen(org, listOf(PlannedQuery.All(collection)))
                 .map { it.documents }
                 .distinctUntilChanged()
-                .mapLatestAgain(listener.retryAsks, { it == null }) { engine.parseFormerPeople(it) }
-                .onStart { emit(emptyList()) },
+                .mapLatestAgain(listener.retryAsks, { it == null }) { engine.parseFormerPeople(it) },
         )
     }.distinctUntilChanged().shareIn(scope, sharing, 1)
 

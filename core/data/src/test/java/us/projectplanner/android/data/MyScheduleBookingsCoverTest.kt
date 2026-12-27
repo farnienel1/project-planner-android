@@ -71,16 +71,19 @@ class MyScheduleBookingsCoverTest {
         val trips = mutableListOf<List<String>>()
         /** What one test needs beside the answers below, or in their place. */
         val extra = mutableMapOf<String, (JsonArray) -> JsonElement>()
-        fun tripsWith(function: String) = trips.count { function in it }
+        fun tripsWith(function: String) = synchronized(trips) { trips.count { function in it } }
         /** Where each function was asked from: the dispatcher of whoever asked. */
         val askedOn = mutableMapOf<String, MutableSet<ContinuationInterceptor?>>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.also { asked ->
-            trips += asked.map(RuleCall::function)
             val on = currentCoroutineContext()[ContinuationInterceptor]
-            asked.forEach { askedOn.getOrPut(it.function) { mutableSetOf() } += on }
+            // Home's scan asks from a thread of its own.
+            synchronized(trips) {
+                trips += asked.map(RuleCall::function)
+                asked.forEach { askedOn.getOrPut(it.function) { mutableSetOf() } += on }
+            }
         }.map { c ->
             if (c.function in missing) RuleAnswer.NoAnswer("turned off: ${c.function}")
             else (extra[c.function]?.invoke(c.args) ?: answer(c.function, c.args))?.let { RuleAnswer.Value(it) } ?: RuleAnswer.NoAnswer("not canned: ${c.function}").also { println(it) }
@@ -686,6 +689,7 @@ class MyScheduleBookingsCoverTest {
         for (rule in listOf("canViewStaffWarnings", "parseWarningsSortDirection")) {
             val rig = Rig(this)
             rig.engine.extra["canViewStaffWarnings"] = { JsonPrimitive(true) }
+            rig.engine.extra["parseWarningsSortDirection"] = { JsonPrimitive("asc") }
             rig.engine.missing += rule
             backgroundScope.launch { rig.home.figures.collect { } }
             runCurrent()
