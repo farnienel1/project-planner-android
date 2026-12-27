@@ -42,6 +42,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.LocalNavigator
+import us.projectplanner.android.ui.nav.Navigator
 import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.schedule.askUntilAnswered
@@ -192,17 +193,26 @@ internal fun NoticeJobPage(page: Page, session: Session, shared: SessionDataView
     val nav = LocalNavigator.current
     LaunchedEffect(session) { viewModel.open(page, session, shared) }
     val found by viewModel.found.collectAsStateWithLifecycle()
-    LaunchedEffect(found) {
-        when (val job = found) {
-            is NoticeJob.Found -> {
-                nav.back()
-                nav.open(Routes.JOB, "id" to job.id, "kind" to job.kind, "section" to page.arg("section"))
-            }
-            is NoticeJob.None -> nav.showTab(if (job.kind == "smallWorks") "SmallWorks" else "Projects")
-            NoticeJob.RulesUnavailable, null -> Unit
-        }
-    }
+    LaunchedEffect(found) { nav.openFoundJob(found, page.arg("section")) }
     NoticeJobContent(rulesUnavailable = found == NoticeJob.RulesUnavailable, onBack = nav::back)
+}
+
+/**
+ * What was [found] in the place of the "Opening…" page on top, which closes either way: over an unsaved draft the job list asks
+ * "Discard unsaved changes?" first, and "Keep editing" must leave the draft's page there, not one that waits for nothing.
+ */
+internal fun Navigator.openFoundJob(found: NoticeJob?, section: String?) {
+    when (found) {
+        is NoticeJob.Found -> {
+            back()
+            open(Routes.JOB, "id" to found.id, "kind" to found.kind, "section" to section)
+        }
+        is NoticeJob.None -> {
+            back()
+            showTab(if (found.kind == "smallWorks") "SmallWorks" else "Projects")
+        }
+        NoticeJob.RulesUnavailable, null -> Unit
+    }
 }
 
 @Composable

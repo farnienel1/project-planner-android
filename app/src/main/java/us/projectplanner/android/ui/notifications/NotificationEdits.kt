@@ -1,6 +1,12 @@
 package us.projectplanner.android.ui.notifications
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import us.projectplanner.android.data.NotificationToggle
+import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.offline.OutboxEntry
 
 /**
  * My notifications' editor (A19, wave 3 slice 1): the switches flipped but not saved yet, and the values queued on the
@@ -57,4 +63,15 @@ data class NotificationsEdit(
         copy(draft = emptyMap(), pendingLabel = null, savedOffline = false, alert = null, rulesUnavailable = false)
 
     private fun shownBase(row: NotificationToggle): Boolean = queued[row.key] ?: row.on
+}
+
+/**
+ * Queued values are shown only while the phone's queue ([waiting]) holds a change of the switches. One that left it was sent (the
+ * stored document has it), refused, or discarded in "Changes to sync": the switches then show what is stored, and "Saved offline"
+ * goes, as My list's note does. The queue holds a change before the save that queued it answers.
+ */
+internal suspend fun MutableStateFlow<NotificationsEdit>.followQueue(waiting: StateFlow<List<OutboxEntry>>) {
+    combine(waiting, this) { _, _ -> }.collect {
+        if (waiting.value.none { it.actionId == OwnAccountWriter.TOGGLES_ACTION }) update { it.copy(queued = emptyMap(), savedOffline = false) }
+    }
 }

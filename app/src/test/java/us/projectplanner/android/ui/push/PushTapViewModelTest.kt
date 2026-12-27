@@ -73,6 +73,20 @@ class PushTapViewModelTest {
         afterTheTurn.cancelAndJoin()
     }
 
+    /** Fails without the fix: the company had opened, the phone turned while the rulebook was asked for the page, and the notice opened nothing. */
+    @Test fun aTurnInTheCompanyThatOpenedKeepsTheTap() = runTest(UnconfinedTestDispatcher()) {
+        val answer = CompletableDeferred<Outcome>()
+        val model = PushTapViewModel(inbox, { _, _ -> answer.await() }, { _, _ -> error("no company to ask") })
+        inbox.routeAfterSwitch("u1", tap)
+        launch { model.routes(session).collect {} }.cancelAndJoin()
+        val routes = mutableListOf<PushRoute>()
+        val afterTheTurn = launch { model.routes(session).toList(routes) }
+        answer.complete(Outcome.Route(null))
+        assertEquals("opened after the turn", listOf(PushRoute(null)), routes)
+        assertNull("once", inbox.takeAfterSwitch("u1"))
+        afterTheTurn.cancelAndJoin()
+    }
+
     /** Known issue #1190 (3): the app is covered from the tap until the other company has answered, whatever the answer, and never after. */
     @Test fun theAppIsCoveredWhileTheOtherCompanyIsAsked() = runTest(UnconfinedTestDispatcher()) {
         for (check in listOf(SwitchCheck.Allowed("org2"), SwitchCheck.Unreadable)) {
