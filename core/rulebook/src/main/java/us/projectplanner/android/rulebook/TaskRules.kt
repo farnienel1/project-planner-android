@@ -194,6 +194,9 @@ suspend fun RulebookEngine.taskPersonKeys(input: JsonObject): Map<String, String
     ((call("taskPersonKeys", args(input)).valueOrNull() as? JsonObject)?.get("keys") as? JsonObject)
         ?.mapValues { (_, v) -> v.asText() ?: return null }
 
+/** The person [id] stands for in [taskPersonKeys]' answer; an id it does not name stands for itself (`taskPersonIndex().keyOf`, iOS `TaskPersonIndex.key`). */
+fun Map<String, String>.taskPersonOf(id: String): String = id.trim().lowercase().let { this[it] ?: "id:$it" }
+
 /** `taskAssigneeDisplay(row)`: `{ name, removed }` ("Removed user" when the row is gone). iOS: `TaskRulebook.assigneeDisplay`. */
 suspend fun RulebookEngine.taskAssigneeDisplay(rows: List<JsonObject?>): List<Pair<String, Boolean>>? {
     if (rows.isEmpty()) return emptyList()

@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.taskAccess
 import us.projectplanner.android.rulebook.taskAssigneeDisplay
 import us.projectplanner.android.rulebook.taskItemsTicked
 import us.projectplanner.android.rulebook.taskPersonKeys
+import us.projectplanner.android.rulebook.taskPersonOf
 import us.projectplanner.android.rulebook.taskShortDateText
 import us.projectplanner.android.rulebook.taskScopeFor
 import us.projectplanner.android.rulebook.taskTabCounts
@@ -414,12 +415,12 @@ class TasksData(
             val pickedKeys = ArrayList<String>()
             for (id in ids("assignedManagerIds", "assignedManagerId")) {
                 val key = id.lowercase()
-                val person = keys[key] ?: "id:$key"
+                val person = keys.taskPersonOf(id)
                 if (seen.add(person)) { picked += true to (managersById[key] ?: usersById[key]); pickedKeys += person }
             }
             for (id in ids("assignedOperativeIds", "assignedOperativeId")) {
                 val key = id.lowercase()
-                val person = keys[key] ?: "id:$key"
+                val person = keys.taskPersonOf(id)
                 if (seen.add(person)) { picked += false to (operativesById[key] ?: usersById[key]); pickedKeys += person }
             }
             picked to pickedKeys

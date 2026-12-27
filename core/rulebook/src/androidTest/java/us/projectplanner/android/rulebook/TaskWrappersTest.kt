@@ -191,6 +191,14 @@ class TaskWrappersTest {
             mapOf("boss" to "account:boss", "sam" to "account:sam", "ad" to "account:ad", "op-kim" to "email:kim@x.test"),
             engine.taskPersonKeys(objOf("""{"managers":$managers,"operatives":$operatives,"roster":$roster}""")),
         )
+        // A manager with a row on both lists is one person, by either id; an id no list has stands for itself.
+        val both = engine.taskPersonKeys(
+            objOf(
+                """{"managers":[{"id":"mg-1","email":"Max@x.test","linkedUserId":"max"}],"operatives":[{"id":"max","email":"max@x.test"},{"id":"op-kim","email":"kim@x.test"}],
+                "roster":[{"id":"max","email":"max@x.test"}]}""",
+            ),
+        )!!
+        assertEquals(listOf("account:max", "account:max", "email:kim@x.test", "id:gone"), listOf("MG-1", " max", "op-kim", "Gone").map(both::taskPersonOf))
         assertEquals(
             listOf("Bo Ss" to false, "Removed user" to true, "Removed user" to true, "x@y.test" to false, "Kim" to false),
             engine.taskAssigneeDisplay(

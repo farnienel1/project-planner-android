@@ -242,6 +242,25 @@ class TaskEditContentTest {
         assertEquals(listOf("true:m1"), toggled)
     }
 
+    /** A manager the task holds by their row on Operatives: ticked where they are listed, and one tap takes them off. */
+    @Test fun somebodyOnTheTaskByTheirOtherRowIsTicked() {
+        val opened = draft.copy(managerIds = emptyList(), operativeIds = listOf("op9"))
+        val toggled = mutableListOf<String>()
+        rule.setContent {
+            TaskFormContent(
+                form().copy(draft = opened, opened = opened, personKeys = mapOf("m1" to "account:max", "op9" to "account:max")),
+                {}, {}, {}, { m, id -> toggled += "$m:$id" }, {}, { _, _ -> }, {}, {},
+            )
+        }
+        rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.assignees"))
+        rule.onNodeWithTag("taskForm.people.open").assertTextEquals("Managers & operatives", "1 manager(s), 0 operative(s)")
+        rule.onNodeWithTag("taskForm.people.open").performClick()
+        rule.onNodeWithTag("taskPeople.chosen.manager.0").assertTextEquals("Max Field")
+        rule.onNodeWithTag("taskPeople.page").performScrollToNode(hasTestTag("taskForm.manager.0"))
+        rule.onNodeWithTag("taskForm.manager.0").assertIsOn().performClick()
+        assertEquals(listOf("true:m1"), toggled)
+    }
+
     /** The line under "Assign to" that opens the list (iOS `assigneePickerRow`). */
     private fun openThePeople() {
         rule.onNodeWithTag("taskForm.page").performScrollToNode(hasTestTag("taskForm.assignees"))

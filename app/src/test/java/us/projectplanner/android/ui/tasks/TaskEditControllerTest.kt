@@ -209,6 +209,40 @@ class TaskEditControllerTest {
         assertNull("Back at once closes it", c.form.value)
     }
 
+    /**
+     * Max has a row on both lists (the website's server gives a manager one on Managers, their first qualification makes the other on
+     * Operatives): listed once, under Managers, ticked under either row, and taken off whole.
+     */
+    @Test fun somebodyOnBothListsIsOnePersonInThePicker() = runTest {
+        val max = """{"id":"op9","firstName":"Max","lastName":"Field","email":"max@site.example"}"""
+        val operatives = JsonArray(rows("operatives") + Json.parseToJsonElement(max).jsonObject)
+        val engine = Canned(
+            canned["calls"]!!.jsonArray.map { it.jsonObject } + listOf(
+                canned("newTaskAssignees", """{"email":"$makerEmail","managers":${refs["managers"]},"operatives":$operatives}""", """{"managerIds":[],"operativeIds":["OP9"]}"""),
+                canned(
+                    "taskAssigneeCandidates", """{"managers":${refs["managers"]},"operatives":$operatives,"roster":${refs["roster"]}}""",
+                    """{"managerIds":["m1"],"operativeIds":["op1","op9"],"goneIds":[],"leftovers":[]}""",
+                ),
+            ),
+        )
+        val keys = mapOf("m1" to "account:max", "op9" to "account:max", "op1" to "account:olu")
+        val c = TaskEditController(engine, FakeEditing(), this, makerSession(), nowMs = { clock })
+        c.openNew(board().copy(operativeRows = operatives.map { it.jsonObject }, personKeys = keys), "J1")
+        advanceUntilIdle()
+        assertTrue(engine.missed.toString(), engine.missed.isEmpty())
+        val opened = c.form.value!!
+        assertEquals("once, under Managers", listOf("m1") to listOf("op1"), opened.managers.map { it.id } to opened.operatives.map { it.id })
+        val shown = opened.managers.single()
+        assertTrue("on the task by the row on the other list", opened.isOn(shown))
+        assertFalse(opened.isOn(opened.operatives.single()))
+        c.togglePerson(manager = true, id = "m1")
+        assertEquals("off, whichever row the task had", emptyList<String>() to emptyList<String>(), c.form.value!!.draft.run { managerIds to operativeIds })
+        c.togglePerson(manager = true, id = "m1")
+        c.togglePerson(manager = false, id = "op1")
+        assertEquals("on by the row that was tapped", listOf("m1") to listOf("op1"), c.form.value!!.draft.run { managerIds to operativeIds })
+        assertTrue(c.form.value!!.isOn(shown))
+    }
+
     /** The rulebook's answers for [makerEngine] when nobody is loaded yet: it names and offers nobody (`taskOwnPerson`, `taskAssigneeCandidates`). */
     private fun slowPeopleEngine() = Canned(slowPeopleAnswers())
 
