@@ -165,6 +165,8 @@ sealed interface ScheduleSubcontractorUi {
         val offline: Boolean,
         /** [noFirms] because the firms were not read: not "No sub contractors available". */
         val firmsUnread: NotRead? = null,
+        /** The firm picked, by its record: two firms may have one name. */
+        val firmId: String? = null,
     ) : ScheduleSubcontractorUi
 }
 
@@ -320,6 +322,7 @@ class ScheduleSubcontractorModel(
             saving = d.saving,
             offline = snap.failedSources > 0,
             firmsUnread = snap.firmsUnread,
+            firmId = d.firmId,
         )
     }
 
@@ -546,7 +549,7 @@ class ScheduleSubcontractorModel(
 
     /** Whether the page shows the firm of [d], its days with their slots, and the times picked on them. */
     private fun ScheduleSubcontractorUi.Ready.shows(d: Draft, snap: ScheduleSubcontractorSnapshot): Boolean =
-        firmName == snap.firm(d.firmId)?.let(::firmOf)?.name && days.associate { it.dayKey to it.slot } == d.days &&
+        firmId == d.firmId && firmName == snap.firm(d.firmId)?.let(::firmOf)?.name && days.associate { it.dayKey to it.slot } == d.days &&
             days.all { day -> d.times[day.dayKey].let { own -> own == null || ((own.start == null || own.start == day.times?.start) && (own.end == null || own.end == day.times?.end)) } }
 
     /** Days kept by the last save, for [onClose] once its alert is closed. */

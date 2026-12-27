@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.site
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -11,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
@@ -181,6 +183,21 @@ class ToolboxTalkPdfsTest {
         assertEquals("the first one is not taken for it", TalkPdf.Making("Ladders"), pdfs.state.value)
         gates[1].complete(Unit)
         assertEquals(TalkPdf.Made(file.file, 2, null), pdfs.state.value)
+    }
+
+    /** A write that cannot be stopped half way ends after its page closed: what it came to is said to nobody. */
+    @Test fun whatEndsAfterItsPageClosedOpensNothing() = runTest(UnconfinedTestDispatcher()) {
+        for (fails in listOf(true, false)) {
+            val onDisk = CompletableDeferred<Unit>()
+            val pdfs = ToolboxTalkPdfs(backgroundScope, { it }) { _, _ ->
+                withContext(NonCancellable) { onDisk.await() }
+                if (fails) throw IOException("full") else file
+            }
+            pdfs.make(talk, "Ladders signatures")
+            pdfs.done()
+            onDisk.complete(Unit)
+            assertNull(pdfs.state.value)
+        }
     }
 
     @Test fun aFailureIsSaidAndCanBeTriedAgain() = runTest(UnconfinedTestDispatcher()) {

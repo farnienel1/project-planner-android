@@ -341,6 +341,28 @@ class ScheduleSubcontractorModelTest {
         assertEquals("F2" to listOf(MONDAY), saver.requests.single().let { it.firmId to it.days.map { day -> day.dayKey } })
     }
 
+    /** Two firms of one name, both on today alone: only their records tell which of them the page shows. */
+    @Test
+    fun confirmTellsTwoFirmsOfOneNameApart() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver()
+        val rules = LateRulebook(engine(), "subcontractorFirmList")
+        val source = Source()
+        source.state.value = ScheduleSubcontractorState.Ready(snapshot(listOf(firm("F1", "Volt Ltd", "Electrician", 1), firm("F2", "Volt Ltd", "Electrician", 2))))
+        val h = backgroundScope.harness(source = source, saver = saver, rules = rules)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        rules.holds()
+        h.model.selectFirm("F2")
+        h.model.confirm()
+        rules.answers()
+        advanceUntilIdle()
+        assertTrue(saver.requests.isEmpty())
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals("F2", saver.requests.single().firmId)
+    }
+
     @Test
     fun twoQuickTapsOnTheMonthArrowMoveTwoMonths() = runTest(UnconfinedTestDispatcher()) {
         val months = LateRulebook(PlainCalendarRules, "clampMonthDayInZone")

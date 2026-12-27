@@ -63,8 +63,11 @@ class SessionStore internal constructor(private val store: DataStore<Preferences
 
     private suspend fun keep(key: Preferences.Key<String>, value: String?) {
         try {
-            store.edit { if (value == null) it.remove(key) else it[key] = value }
-            notKept.remove(key)
+            store.edit {
+                if (value == null) it.remove(key) else it[key] = value
+                // With the write and not after it: left half way, an older one never stands here over the newer one in the file.
+                notKept.remove(key)
+            }
         } catch (_: IOException) {
             notKept[key] = value.orEmpty()
         }

@@ -114,14 +114,16 @@ class ToolboxTalkPdfs(
     fun make(document: ToolboxTalkDocument, previewTitle: String? = null) {
         if (!_state.compareAndSet(null, TalkPdf.Making(previewTitle ?: document.title))) return
         job = scope.launch {
-            _state.value = try {
+            val made = try {
                 safeName(document.title)?.let { name -> write(document, name)?.let { TalkPdf.Made(it.file, it.pages, previewTitle) } } ?: TalkPdf.RulesUnavailable
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                ensureActive()
                 TalkPdf.Failed
             }
+            // Its page was closed meanwhile: neither the file nor a failure opens anything over what is shown now.
+            ensureActive()
+            _state.value = made
         }
     }
 
