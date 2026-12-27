@@ -23,7 +23,10 @@
     <!-- "Snags · Riser cupboard" -->
     <string name="attach_audit_named">%1$s · %2$s</string>
     <!-- "Sam Reid · 4 items · 11 Dec 2026" -->
-    <string name="attach_audit_line">%1$s · %2$d items · %3$s</string>
+    <plurals name="attach_audit_line">
+        <item quantity="one">%1$s · %2$d item · %3$s</item>
+        <item quantity="other">%1$s · %2$d items · %3$s</item>
+    </plurals>
     <string name="attach_audit_add">Attach site audit</string>
     <string name="attach_audit_remove">Remove site audit</string>
     <string name="attach_audit_done">Done</string>

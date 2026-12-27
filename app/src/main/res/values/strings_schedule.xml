@@ -180,7 +180,10 @@
     <string name="schedule_add_booking_hint">Tap + Add booking to choose company locations, projects, or small works.</string>
     <!-- iOS MyScheduleView managerNavyHeader: the multi-day pills, and the "Choose days" alert (weekendMixMessage) -->
     <string name="schedule_book_more_days">Book more than one day</string>
-    <string name="schedule_booking_days">Booking %1$d days</string>
+    <plurals name="schedule_booking_days">
+        <item quantity="one">Booking %1$d day</item>
+        <item quantity="other">Booking %1$d days</item>
+    </plurals>
     <string name="schedule_clear_days">Clear</string>
     <string name="schedule_choose_days">Choose days</string>
     <string name="schedule_ok">OK</string>

@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -278,7 +279,7 @@ private fun Suggestions(query: String, suggestions: List<MaterialSuggestion>, un
     PPCard(radius = 20.dp, tag = "materialLine.suggestions") {
         Text(
             if (suggestions.isEmpty() && unread != null) stringResource(if (unread == NotRead.FAILED) R.string.list_not_read_failed else R.string.list_not_read)
-            else if (suggestions.isEmpty()) stringResource(R.string.material_line_no_match) else stringResource(R.string.material_line_matches, suggestions.size),
+            else if (suggestions.isEmpty()) stringResource(R.string.material_line_no_match) else pluralStringResource(R.plurals.material_line_matches, suggestions.size, suggestions.size),
             fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink2,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp).testTag("materialLine.suggestions.count"),
         )

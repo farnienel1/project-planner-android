@@ -38,7 +38,10 @@
     <string name="job_form_section_timeline">Timeline</string>
     <string name="job_form_start">Start date</string>
     <string name="job_form_end">End date</string>
-    <string name="job_form_duration">Duration: %1$d days</string>
+    <plurals name="job_form_duration">
+        <item quantity="one">Duration: %1$d day</item>
+        <item quantity="other">Duration: %1$d days</item>
+    </plurals>
     <!-- iOS EditProjectView "Project duration: …"; the duration itself is the rulebook's jobDurationText. -->
     <string name="job_form_project_duration">Project duration: %1$s</string>
     <string name="job_form_section_classification">Classification</string>

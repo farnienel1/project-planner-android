@@ -131,7 +131,7 @@ class MaterialLineEditContentTest {
                 onToggleDetails = {}, onChange = {}, onUnit = noop, onMeasure = noop, onDay = noop, onRetryUnits = {},
             )
         }
-        rule.onNodeWithTag("materialLine.suggestions.count").assertTextEquals("1 matches")
+        rule.onNodeWithTag("materialLine.suggestions.count").assertTextEquals("1 match")
         rule.onNodeWithTag("materialLine.suggestion.cat:cat1").performClick()
         assertEquals(listOf(cable), picked)
         rule.onNodeWithTag("materialLine.useCustom").performClick()

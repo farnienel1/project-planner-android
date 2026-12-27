@@ -259,7 +259,7 @@ class MyScheduleEditContentTest {
     /** iOS: "Booking \(max(selectedDates.count, 1)) days"; with none picked "+ Add booking" books the day shown. */
     @Test fun afterClearItReadsOneDayAndBooksTheDayShown() {
         showMulti(ready(operative = false).copy(multiDays = emptyList()))
-        rule.onNodeWithText("Booking 1 days").assertIsDisplayed()
+        rule.onNodeWithText("Booking 1 day").assertIsDisplayed()
         scrollTo("schedule.addBooking")
         rule.onNodeWithTag("schedule.addBooking").performClick()
         assertEquals(listOf("2026-12-08"), added)

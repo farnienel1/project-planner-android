@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -453,7 +454,7 @@ internal fun DeadlineDetailContent(
                             RowDivider(start = 62.dp)
                             FieldRow(
                                 Icons.Rounded.Notifications, PPInk.Amber, PPInk.AmberTint, stringResource(R.string.deadline_reminder),
-                                card.reminderDays?.let { stringResource(R.string.deadline_reminder_days, it) } ?: stringResource(R.string.deadline_none),
+                                card.reminderDays?.let { pluralStringResource(R.plurals.deadline_reminder_days, it, it) } ?: stringResource(R.string.deadline_none),
                                 "deadline.reminder",
                             )
                             if (card.startDay.isNotBlank()) {

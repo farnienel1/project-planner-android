@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -601,7 +602,7 @@ private fun SendFooter(
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                stringResource(R.string.materials_email_counts, items, recipients), fontSize = 11.sp, color = PPInk.Ink2,
+                stringResource(R.string.materials_email_counts, itemsText(items), recipientsText(recipients)), fontSize = 11.sp, color = PPInk.Ink2,
                 modifier = Modifier.weight(1f).testTag("materialsSendList.counts"),
             )
             list.cutOff?.let {
@@ -668,13 +669,19 @@ private fun SendLabel(label: Int, email: SendEmailUi, type: MaterialRequestType)
     stringResource(if (email.sending && email.pressed == type) R.string.materials_email_sending else label), fontWeight = FontWeight.SemiBold,
 )
 
+@Composable
+private fun itemsText(count: Int) =
+    if (count == 1) stringResource(R.string.materials_email_items_one) else stringResource(R.string.materials_email_items_many, count)
+
+@Composable
+private fun recipientsText(count: Int) =
+    if (count == 1) stringResource(R.string.materials_email_recipients_one) else stringResource(R.string.materials_email_recipients_many, count)
+
 /** iOS `MaterialsSendConfirmationView` for a send that went ("Quote sent" / "Order placed", "Sent to … · …", Done). */
 @Composable
 internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: () -> Unit) {
-    val recipients = if (sent.recipientCount == 1) stringResource(R.string.materials_email_recipients_one)
-    else stringResource(R.string.materials_email_recipients_many, sent.recipientCount)
-    val items = if (sent.itemCount == 1) stringResource(R.string.materials_email_items_one)
-    else stringResource(R.string.materials_email_items_many, sent.itemCount)
+    val recipients = recipientsText(sent.recipientCount)
+    val items = itemsText(sent.itemCount)
     DarkStatusBarIconsWhile(true)
     Column(
         Modifier.fillMaxSize().background(PPInk.Page).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
@@ -725,7 +732,7 @@ private fun ProjectCard(list: SendListUi, selection: SendListSelection, linesOpe
                 Text(list.siteName, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 val count = list.lines.count { it.id in selection.lineIds }
                 Text(
-                    stringResource(R.string.materials_send_items, count),
+                    pluralStringResource(R.plurals.materials_send_items, count, count),
                     fontSize = 10.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Success,
                     modifier = Modifier.clip(CircleShape).background(PPInk.GreenTint).padding(horizontal = 7.dp, vertical = 2.dp).testTag("materialsSendList.count"),
                 )
