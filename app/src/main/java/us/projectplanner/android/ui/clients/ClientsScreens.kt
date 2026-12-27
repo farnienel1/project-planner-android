@@ -113,7 +113,6 @@ import us.projectplanner.android.ui.components.keepsMoreThanTheBar
 import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.components.spokenWhenItAppears
-import us.projectplanner.android.ui.components.standingItem
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.PageUnderSheet
@@ -367,11 +366,9 @@ private fun BarAction(text: String, tag: String, enabled: Boolean = true, onClic
     }
 }
 
-/** Over a page's rows, why its buttons are grey without a signal ([why] null: they are not). */
+/** Over a page's rows, why its buttons are grey without a signal. */
 @Composable
-private fun OfflineLine(why: String?, tag: String) {
-    why?.let { Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(it, "$tag.offline") } }
-}
+private fun OfflineLine(why: String, tag: String) = Column(Modifier.padding(horizontal = 20.dp)) { OfflineNote(why, "$tag.offline") }
 
 /** A page the rulebook refused closes, as Weekly report's (`WeeklyReportUi.Locked`): no "not allowed" page is drawn. */
 @Composable
@@ -416,7 +413,7 @@ internal fun ClientsContent(
         },
     ) {
         stateItems(ui, tag, list = R.string.list_clients) { clients ->
-            standingItem { OfflineLine(offline, tag) }
+            offline?.let { item { OfflineLine(it, tag) } }
             if (clients.isEmpty()) {
                 item { Spacer(Modifier.height(20.dp)) }
                 item { EmptyState(Icons.Rounded.Groups, stringResource(R.string.clients_empty_title), stringResource(R.string.clients_empty_body), "$tag.empty") {
@@ -498,7 +495,7 @@ internal fun ClientDetailContent(ui: PageState<ClientDetailUi>, onBack: () -> Un
                 item { Text(stringResource(R.string.client_not_found), color = PPInk.Ink2, modifier = Modifier.padding(24.dp).testTag("$tag.notFound")) }
                 return@stateItems
             }
-            standingItem { OfflineLine(offline, tag) }
+            offline?.let { item { OfflineLine(it, tag) } }
             item {
                 PPCard(tag = "$tag.card") {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
