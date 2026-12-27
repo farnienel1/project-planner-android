@@ -412,8 +412,9 @@ internal fun ClientsContent(
             )
         },
     ) {
+        // Over the list, read or not: New is grey on both.
+        if (list != null) offline?.let { item { OfflineLine(it, tag) } }
         stateItems(ui, tag, list = R.string.list_clients) { clients ->
-            offline?.let { item { OfflineLine(it, tag) } }
             if (clients.isEmpty()) {
                 item { Spacer(Modifier.height(20.dp)) }
                 item { EmptyState(Icons.Rounded.Groups, stringResource(R.string.clients_empty_title), stringResource(R.string.clients_empty_body), "$tag.empty") {
