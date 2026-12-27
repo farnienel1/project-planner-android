@@ -27,10 +27,10 @@ import us.projectplanner.android.ui.site.PictureLoad
 import us.projectplanner.android.ui.site.ReportPicture
 import java.io.File
 
-/** The Weekly report's logo ([WeeklyReportLogo]): asked for on its own, or left out. */
+/** The Weekly report's logo ([WeeklyReportLogo]): asked for beside the company name, alone when the name is too long, or left out. */
 @RunWith(AndroidJUnit4::class)
 class WeeklyReportLogoTest {
-    /** `documentBrandRow` in the shape the script gives. */
+    /** `documentBrandRow` in the shape the script gives; a name of more than 20 letters does not fit. */
     private class Engine(private val answers: Boolean = true) : RulebookEngine {
         val names = mutableListOf<String>()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -38,11 +38,12 @@ class WeeklyReportLogoTest {
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
             if (!answers || function != "documentBrandRow") return RuleAnswer.NoAnswer("silent: $function")
             val name = args[0].jsonObject.getValue("name").jsonPrimitive.content.also(names::add)
-            val lines = if (name.isEmpty()) "" else """{"text":"$name","baseline":31}"""
+            val lines = if (name.isEmpty()) "" else """{"text":"${name.take(20)}","baseline":31}"""
+            val rest = if (name.length > 20) "\"${name.drop(20)}\"" else ""
             return RuleAnswer.Value(
                 Json.parseToJsonElement(
                     """{"x":650,"width":164,"height":52,"logo":{"x":654,"y":4,"w":44,"h":44},"tile":{"x":650,"y":0,"w":52,"h":52},"badge":null,
-                    "name":{"x":714,"size":14,"lineHeight":17,"width":100,"lines":[$lines]},"nameRest":[]}""",
+                    "name":{"x":714,"size":14,"lineHeight":17,"width":100,"lines":[$lines]},"nameRest":[$rest]}""",
                 ),
             )
         }
@@ -58,21 +59,27 @@ class WeeklyReportLogoTest {
             }
         }) { url }
 
-    /** As the iPhone's: the company name is written once, at the left of the heading. */
-    @Test fun theLogoIsAskedForAlone() = runBlocking {
+    @Test fun theNameStandsBesideTheLogo() = runBlocking {
         val engine = Engine()
-        val brand = logo(engine).brand()!!
-        assertTrue(brand.row.lines.isEmpty())
-        assertNotNull(brand.row.logo)
-        assertEquals(listOf(""), engine.names)
+        val brand = logo(engine).brand("Raccord")!!
+        assertEquals(listOf("Raccord"), brand.row.lines.map { it.text })
+        assertEquals(listOf("Raccord"), engine.names)
         assertFalse("the downloaded copy is removed", file.exists())
     }
 
+    @Test fun aNameThatDoesNotFitIsLeftToTheHeading() = runBlocking {
+        val engine = Engine()
+        val brand = logo(engine).brand("Raccord Mechanical and Electrical Contractors")!!
+        assertTrue(brand.row.lines.isEmpty())
+        assertNotNull(brand.row.logo)
+        assertEquals("asked again for the logo alone", "", engine.names.last())
+    }
+
     @Test fun withoutALogoTheHeadingHasTheNameOnly() = runBlocking {
-        assertNull("none stored", logo(Engine(), url = Answered(null)).brand())
-        assertNull("not loaded", logo(Engine(), load = PictureLoad.Missing()).brand())
-        assertNull("a file the phone cannot read", logo(Engine(), drawable = false).brand())
-        assertNull("no answer from the rulebook", logo(Engine(answers = false)).brand())
+        assertNull("none stored", logo(Engine(), url = Answered(null)).brand("Raccord"))
+        assertNull("not loaded", logo(Engine(), load = PictureLoad.Missing()).brand("Raccord"))
+        assertNull("a file the phone cannot read", logo(Engine(), drawable = false).brand("Raccord"))
+        assertNull("no answer from the rulebook", logo(Engine(answers = false)).brand("Raccord"))
         assertFalse(file.exists())
     }
 

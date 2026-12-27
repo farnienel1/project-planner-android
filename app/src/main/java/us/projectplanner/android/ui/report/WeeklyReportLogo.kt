@@ -14,15 +14,14 @@ import us.projectplanner.android.ui.site.ReportPictureLoader
 import us.projectplanner.android.ui.site.SiteAuditPdfFiles
 import us.projectplanner.android.ui.site.SiteAuditReportController
 
-/** The company logo and where `documentBrandRow` puts it, the row's top at 0. */
+/** The company logo and where `documentBrandRow` puts it with the company name, the row's top at 0. */
 class WeeklyReportBrand(val logo: Bitmap, val row: DocumentBrandRow)
 
 /**
  * The company logo for the Weekly report's PDF (RULEBOOK §29.1) and its page's heading ([heading]), loaded as the site audit report loads it
  * (iOS `CompanyLogoLoader`, `WeeklyReportExportBuilder.drawPDFHeader`). No logo, one that does not load in time or that the
  * phone cannot read, or no answer from the rulebook: null, and the heading has the company name only, as on the website.
- * The rulebook is asked for the logo alone (iOS `DocumentBrandRow.layout(… maxWidth: 160, name: "")`): the company name is
- * written once, at the left of the heading.
+ * A name too long for the row beside the logo is left to the heading, which prints it whole; the logo then stands alone.
  */
 class WeeklyReportLogo(
     private val engine: RulebookEngine,
@@ -35,11 +34,13 @@ class WeeklyReportLogo(
         withContext(Dispatchers.IO) { SiteAuditPdfFiles.decodeForReport(picture.file, HEADING_MAX_PIXELS) }
     }
 
-    suspend fun brand(): WeeklyReportBrand? = loaded { picture ->
-        val row = engine.documentBrandRow(
-            y = 0f, right = WeeklyReportPdf.PAGE_W - WeeklyReportPdf.MARGIN, maxWidth = MAX_WIDTH, name = "",
+    suspend fun brand(organizationName: String): WeeklyReportBrand? = loaded { picture ->
+        suspend fun row(name: String) = engine.documentBrandRow(
+            y = 0f, right = WeeklyReportPdf.PAGE_W - WeeklyReportPdf.MARGIN, maxWidth = MAX_WIDTH, name = name,
             logoWidth = picture.width, logoHeight = picture.height, logoPadding = TILE_PADDING,
-        ) ?: return@loaded null
+        )
+        val beside = row(organizationName) ?: return@loaded null
+        val row = if (beside.nameRest.isEmpty()) beside else row("") ?: return@loaded null
         withContext(Dispatchers.IO) { SiteAuditPdfFiles.decodeForReport(picture.file) }?.let { WeeklyReportBrand(it, row) }
     }
 
@@ -56,8 +57,8 @@ class WeeklyReportLogo(
     }
 
     private companion object {
-        /** Room for the widest logo the rulebook draws and its tile (iOS `maxWidth: 160`). */
-        const val MAX_WIDTH = 160f
+        /** Half of the heading: the report's own words keep the other half. */
+        const val MAX_WIDTH = (WeeklyReportPdf.PAGE_W - WeeklyReportPdf.MARGIN * 2) / 2
 
         /** The white space around the logo on the navy band (iOS `tilePadding`). */
         const val TILE_PADDING = 4f
