@@ -168,6 +168,19 @@ class BookingOutboxStoreTest {
         assertEquals("c1", row.taken?.id)
     }
 
+    /** Fails without the fix: the page that had queued the create was told that it was refused, so the next press booked the same people again. */
+    @Test fun aCreateTakenByAReplaceIsStillInTheQueue() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "old1", isCreate = true), id = "c1"))
+        store.enqueueBookingReplace(replaceEntry(id = "r1"))
+        assertFalse("inside the Replace", store.leftUnsent("c1"))
+        assertTrue(store.leftUnsent("c2"))
+        assertTrue(store.undo("r1"))
+        assertFalse("back in the queue", store.leftUnsent("c1"))
+        store.enqueueBookingReplace(replaceEntry(id = "r2"))
+        store.remove("r2")
+        assertTrue("the Replace was carried out: there is no such booking", store.leftUnsent("c1"))
+    }
+
     @Test fun deletingTheNewBookingOfAQueuedReplaceDropsItAndGivesBackWhatItTook() = runTest {
         store.enqueueBookingSave(saveEntry(savePayload(documentId = "old1"), id = "e1", createdAtMs = 5L))
         store.enqueueBookingReplace(replaceEntry(newId = "new1", id = "r1"))
