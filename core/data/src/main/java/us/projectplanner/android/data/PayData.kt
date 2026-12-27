@@ -1129,18 +1129,23 @@ class PayData(
     /** Whose [sheet] is: the id it is stored under, or with none the one its document id names. */
     private suspend fun storedUnder(sheet: Sheet) = sheet.userId.trim().ifEmpty { engine.timesheetDocumentSubjectId(sheet.documentId).orEmpty() }
 
+    /** A person's stored sheets; [whole]: as the server gave them, so a pay run without one has none. */
+    internal data class FiledSheets(val sheets: List<Sheet>, val whole: Boolean)
+
     /**
-     * The sheets filed under [personId]'s own id, for a notice that names one of their pay runs (iOS
-     * `FirebaseBackend.olderTimesheetSheets`). A read the security rules refuse finds none. Null: they could not be read, which is
+     * The sheets filed under any id [personId] goes by (`personIdSet`, web `timesheetMemberIds`), for a notice that names one
+     * of their pay runs. An id whose sheets are not this viewer's to read has none. Null: they could not be read, which is
      * never "none", or the rulebook gave no answer.
      */
-    internal suspend fun sheetsFiledUnder(personId: String): List<Sheet>? {
+    internal suspend fun sheetsFiledUnder(personId: String): FiledSheets? {
         val b = (base.first { it !is PayLoad.Loading } as? PayLoad.Ready)?.value ?: return null
-        val query = PlannedQuery.Where("settings", "userId", "==", listOf(personId), skipRefused = true)
+        val person = b.users.firstOrNull { it.text("id").equals(personId, ignoreCase = true) } ?: JsonObject(mapOf("id" to JsonPrimitive(personId)))
+        val ids = (listOf(personId) + (engine.personIdSet(person, JsonArray(b.users)) ?: return null)).distinct()
+        val queries = ids.map { PlannedQuery.Where("settings", "userId", "==", listOf(it), skipRefused = true) }
         // The phone's own copy may hold only some of them: it counts once the server has not answered in time.
         var held: PlannedRows? = null
-        val rows = withTimeoutOrNull(offlineWaitMs) { listener.listen(orgId, listOf(query)).onEach { held = it }.first { !it.fromCache || it.failedSources > 0 } } ?: held
-        return rows?.takeUnless { it.failedSources > 0 || cacheOnlyEmpty(it) }?.let { sheets(it.documents, b) }
+        val rows = withTimeoutOrNull(offlineWaitMs) { listener.listen(orgId, queries).onEach { held = it }.first { !it.fromCache || it.failedSources > 0 } } ?: held
+        return rows?.takeUnless { it.failedSources > 0 || cacheOnlyEmpty(it) }?.let { FiledSheets(sheets(it.documents, b) ?: return null, whole = !it.fromCache) }
     }
 
     private fun sheetJson(sheet: Sheet, change: JsonObject?) = JsonObject(buildMap {

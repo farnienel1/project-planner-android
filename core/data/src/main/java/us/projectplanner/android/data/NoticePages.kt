@@ -33,8 +33,8 @@ class NoticePages internal constructor(
     private val known: suspend () -> Known?,
     /** A person's stored overtime requests; empty when they can't be read (as iOS `onError`). */
     private val requests: suspend (personId: String) -> List<StoredDocument>,
-    /** The sheets filed under a person's id; null when they can't be read ([PayData.sheetsFiledUnder]). */
-    private val filed: suspend (personId: String) -> List<PayData.Sheet>?,
+    /** The sheets filed under any of a person's ids; null when they can't be read ([PayData.sheetsFiledUnder]). */
+    private val filed: suspend (personId: String) -> PayData.FiledSheets?,
 ) {
     /** [timesheets]: `userTimesheetSubjects`' own input, this viewer and the company's members. */
     internal data class Known(val today: String, val run: PayRun, val organization: JsonObject, val organizationLoaded: Boolean, val timesheets: JsonObject)
@@ -61,10 +61,12 @@ class NoticePages internal constructor(
      * [personId]'s timesheet for the week the notice names: [weekStartMs] (the notice's `deepLinkWeekStart`), else
      * [dayKey], else the current pay run, as iOS. A sheet already on [lists] is one this person may see, and is opened
      * under the id it is stored under; any other only for somebody whose sheets they may open now
-     * (`userTimesheetSubjects`): that person's own sheet of that pay run (`resolveTimesheetPeriod`,
-     * `timesheetDocumentId`), its latest version, or the one an older build filed under another id ([olderSheet]), as iOS
-     * `loadTimesheetVersionChain`. Null: the list stays, because they may not open that person's sheets (a former line
-     * manager's old notice, known issue #745), the sheets could not be read or the rulebook gave no answer.
+     * (`userTimesheetSubjects`). Which pay run the first day of a notice means, their stored sheet of that day says (1.201.0
+     * §8, web `useStoredSheetOfLink`): it may be one of an earlier payment run setting, so it opens with its own last day, in
+     * its latest version, also when it is filed under another id ([olderSheet]). Only without one the pay run is
+     * `resolveTimesheetPeriod`'s; when that begins on another day, their stored sheet of that day is looked for too. Null: the
+     * list stays, because they may not open that person's sheets (a former line manager's old notice, known issue #745), the
+     * sheets could not be read or the rulebook gave no answer.
      */
     suspend fun sheet(lists: UserTimesheets, personId: String, weekStartMs: Long?, dayKey: String?): NoticeSheet? {
         val b = known() ?: return null
@@ -76,12 +78,17 @@ class NoticePages internal constructor(
         val period = engine.resolveTimesheetPeriod(start, null, b.run.startDayKey, b.run.endDayKey) ?: return null
         val periodStart = period.text("startDayKey") ?: return null
         val periodEnd = period.text("endDayKey") ?: return null
-        listed(periodStart)?.let { return it }
-        val person = engine.userTimesheetSubjects(b.timesheets)?.firstOrNull { it.equals(personId, ignoreCase = true) } ?: return null
-        val todays = engine.timesheetDocumentId(person, periodStart, timeZone) ?: return null
+        val person = engine.userTimesheetSubjects(b.timesheets)?.firstOrNull { it.equals(personId, ignoreCase = true) } ?: return listed(periodStart)
         val theirs = filed(person) ?: return null
-        val stored = theirs.firstOrNull { it.baseDocumentId == todays } ?: (engine.olderSheet(periodStart, theirs) ?: return null).value
-        return NoticeSheet(stored?.documentId ?: todays, person, periodStart, periodEnd)
+        for (day in listOf(start, periodStart).distinct()) {
+            listed(day)?.let { return it }
+            val todays = engine.timesheetDocumentId(person, day, timeZone) ?: return null
+            val stored = theirs.sheets.firstOrNull { it.baseDocumentId == todays } ?: (engine.olderSheet(day, theirs.sheets) ?: return null).value
+            if (stored != null) return NoticeSheet(stored.documentId, person, stored.start, stored.end)
+        }
+        // The phone's own copy may miss it: never an empty sheet in place of one that is stored.
+        if (!theirs.whole) return null
+        return NoticeSheet(engine.timesheetDocumentId(person, periodStart, timeZone) ?: return null, person, periodStart, periodEnd)
     }
 
     /**

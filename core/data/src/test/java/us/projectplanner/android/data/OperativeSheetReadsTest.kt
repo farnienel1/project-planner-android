@@ -1806,22 +1806,26 @@ class OperativeSheetReadsTest {
         }
     }
 
-    /** For a notice: only what is filed under that id; refused is none; a read that failed, or a phone with nothing, is not known. */
-    @Test fun theSheetsFiledUnderAnIdAreReadForANotice() = runTest(UnconfinedTestDispatcher()) {
+    /** For a notice: what is filed under any id of theirs (1.201.0); refused is none; a read that failed, or a phone with nothing, is not known. */
+    @Test fun theSheetsFiledUnderAnyOfTheirIdsAreReadForANotice() = runTest(UnconfinedTestDispatcher()) {
         val sheets = listOf(sheet("sam", "2026-11-23", "2026-11-29"), sheet("sam-old", "2026-11-16", "2026-11-22"))
         val data = stored + ("settings" to sheets)
-        suspend fun ids(reads: PlannedListener) = pages("mia", reads, true, listed, level = "manager").pay.sheetsFiledUnder("sam")?.map { it.documentId }
-        assertEquals(listOf(sheets[0].id), ids(Rules("mia", true, data = data)))
+        var whole = false
+        suspend fun ids(reads: PlannedListener) = pages("mia", reads, true, listed, level = "manager").pay.sheetsFiledUnder("sam")?.let { filed -> whole = filed.whole; filed.sheets.map { it.documentId } }
+        assertEquals("their earlier login's too", sheets.map { it.id }.toSet(), ids(Rules("mia", true, data = data))?.toSet())
+        assertTrue("the server gave them all", whole)
         fun answering(rows: PlannedRows) = object : PlannedListener by Rules("mia", true, data = data) {
             override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-                if ((queries.singleOrNull() as? PlannedQuery.Where)?.let { it.collection == "settings" && it.values == listOf("sam") } != true) Rules("mia", true, data = data).listen(organizationId, queries, dateFromMs)
-                else { asked += queries.single() as PlannedQuery.Where; flow { emit(rows); kotlinx.coroutines.awaitCancellation() } }
+                if ((queries.firstOrNull() as? PlannedQuery.Where)?.let { it.collection == "settings" && it.values == listOf("sam") } != true) Rules("mia", true, data = data).listen(organizationId, queries, dateFromMs)
+                else { asked += queries.map { it as PlannedQuery.Where }; flow { emit(rows); kotlinx.coroutines.awaitCancellation() } }
         }
         assertEquals("refused", emptyList<String>(), ids(answering(PlannedRows(emptyList(), fromCache = false, failedSources = 0, skipped = listOf("sam")))))
-        assertTrue("a refusal is asked to be none", asked.last().skipRefused)
+        assertEquals("every id they go by, one read each", listOf(listOf("sam"), listOf("sam-old")), asked.map { it.values })
+        assertTrue("a refusal is asked to be none", asked.all { it.skipRefused })
         assertNull("failed", ids(answering(PlannedRows(listOf(sheets[0]), fromCache = true, failedSources = 1))))
         assertNull("nothing on the phone", ids(answering(PlannedRows(emptyList(), fromCache = true, failedSources = 0))))
         assertEquals("the phone's own copy, once the server did not answer", listOf(sheets[0].id), ids(answering(PlannedRows(listOf(sheets[0]), fromCache = true, failedSources = 0))))
+        assertFalse("which may miss one", whole)
     }
     private val asked = mutableListOf<PlannedQuery.Where>()
 
