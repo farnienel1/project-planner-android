@@ -49,8 +49,10 @@ import us.projectplanner.android.data.HomeFiguresState
 import us.projectplanner.android.data.HomeOverviewState
 import us.projectplanner.android.data.HomeUpNextDay
 import us.projectplanner.android.data.HomeUpNextRow
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.notReadLine
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.schedule.ScheduleFormat
 import us.projectplanner.android.ui.settings.FamilyTile
@@ -150,7 +152,7 @@ internal fun HomeSheetSections(
             TextButton(onClick = onRetry, modifier = Modifier.testTag("home.overview.retry")) { Text(stringResource(R.string.try_again)) }
         }
         is HomeOverviewState.Ready -> {
-            UpNextSection(state.upNext, onOpenSchedule)
+            UpNextSection(state.upNext, state.upNextUnread, onOpenSchedule)
             if (state.siteMapCard) SiteMapCard(onOpenSiteMap)
             if (state.maintenanceTeaser) MaintenanceTeaser()
         }
@@ -175,12 +177,12 @@ private fun HomeSectionHeader(title: String, action: String, actionTag: String, 
 
 /** iOS `upNextSection`: "Up next" with "See all" (My Schedule), day headings and rows; every row opens My Schedule. */
 @Composable
-private fun UpNextSection(days: List<HomeUpNextDay>, onOpenSchedule: () -> Unit) {
+private fun UpNextSection(days: List<HomeUpNextDay>, unread: NotRead?, onOpenSchedule: () -> Unit) {
     Column(Modifier.padding(bottom = 10.dp).testTag("home.upNext")) {
         HomeSectionHeader(stringResource(R.string.home_up_next), stringResource(R.string.home_see_all), "home.seeAll", onOpenSchedule)
         if (days.isEmpty()) {
             Text(
-                stringResource(R.string.home_up_next_empty),
+                unread?.let { notReadLine(it) } ?: stringResource(R.string.home_up_next_empty),
                 fontSize = 15.sp,
                 color = PPInk.Ink2,
                 modifier = Modifier.padding(vertical = 10.dp).testTag("home.upNext.empty"),

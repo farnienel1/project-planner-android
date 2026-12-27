@@ -6,6 +6,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -264,6 +265,9 @@ class OperativeSheetReadsTest {
         /** Collections whose rows are only the copy this phone kept: the server has not answered yet. */
         val fromPhone = MutableStateFlow(emptySet<String>())
 
+        /** Collections whose read failed over the copy this phone kept: that copy is what the rows are. */
+        val failing = MutableStateFlow(emptySet<String>())
+
         /** The people list; a new person starts every page's reads again. */
         val people = MutableStateFlow(users)
 
@@ -301,7 +305,12 @@ class OperativeSheetReadsTest {
                 data[q.collection].orEmpty().filter { d -> q !is PlannedQuery.Where || (q.op == PlannedQuery.ID_STARTS_WITH && q.values.any(d.id::startsWith)) || ((d.data[q.field] as? JsonPrimitive)?.content in q.values && (q.op != "in" || q.collection == "managerSiteBookings" || d.id.endsWith("-row"))) }
             }
             val failed = queries.count(::fails)
-            return fromPhone.map { kept -> PlannedRows(rows.distinctBy { it.id }, fromCache = waits || failed > 0 || queries.any { it.collection in kept }, failedSources = failed) }
+            return combine(fromPhone, failing) { kept, broken ->
+                // As the real reads: a failed one has said something, though not what is there ([PlannedRows.serverAnswered]).
+                val silent = waits || queries.any { it.collection in kept }
+                val bad = failed + queries.count { it.collection in broken }
+                PlannedRows(rows.distinctBy { it.id }, fromCache = silent || bad > 0, failedSources = bad, serverAnswered = !silent)
+            }
         }
         private fun jobs(q: PlannedQuery.Documents): Flow<PlannedRows> {
             q.ids.forEach { asked += "${q.collection} id $it" }
@@ -1512,6 +1521,12 @@ class OperativeSheetReadsTest {
         assertFalse(held.bookingsLoaded)
         reads.fromPhone.value = emptySet()
         assertTrue(samsReviewed(mia) { it.bookingsLoaded }.bookingsLoaded)
+        // Nor does a list whose read failed: the sheet would go to the office without job numbers and names.
+        for (list in listOf("projects", "smallWorks")) {
+            reads.failing.value = setOf(list)
+            val settled = onceRead(pages("mia", reads, true, reviewing).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")).value.manager!!.request.inputs
+            assertEquals(list, listOf(true, true, false), listOf(settled.bookings.isNotEmpty(), settled.jobs.isNotEmpty(), settled.bookingsLoaded))
+        }
     }
 
     /** No answer about what the person may read is no answer about their bookings: never a guess either way. */

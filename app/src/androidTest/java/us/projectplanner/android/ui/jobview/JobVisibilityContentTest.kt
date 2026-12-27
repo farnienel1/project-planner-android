@@ -94,6 +94,7 @@ class JobVisibilityContentTest {
         rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertDoesNotExist()
         rule.onNodeWithTag("projectVisibilitySettings.searchUser").performTextReplacement("olga")
         rule.onNodeWithTag("projectVisibilitySettings.list").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.noMatch").assertIsDisplayed()
         rule.onNodeWithTag("projectVisibilitySettings.button").performScrollTo().assertIsOn().performClick().assertIsOff()
         rule.onNodeWithTag("projectVisibilitySettings.searchUser").assertDoesNotExist()
         rule.onNodeWithTag("projectVisibilitySettings.row.ann").assertIsDisplayed()
@@ -104,6 +105,7 @@ class JobVisibilityContentTest {
         rule.setContent { JobVisibilityContent(PageState.Ready(page.copy(allowed = false, people = emptyList())), onBack = {}) }
         rule.onNodeWithTag("projectVisibilitySettings.filter").assertDoesNotExist()
         rule.onNodeWithTag("projectVisibilitySettings.list").assertDoesNotExist()
+        rule.onNodeWithTag("projectVisibilitySettings.noMatch").assertDoesNotExist()
     }
 
     @Test fun aJobThatIsNotThereSaysSo() {

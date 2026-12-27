@@ -1966,8 +1966,8 @@ class PayData(
     /**
      * The jobs behind a sheet's bookings, read by the signed-in person's `jobQueryPlan` (iOS `FirebaseBackend.jobReadSources`).
      * [OrganizationData.jobs] follows the days the Schedule has downloaded, so an operative's list can't say whether a job
-     * is still to come or doesn't exist. Staff list every job: that list is the answer, with no second read. A job
-     * document that is gone or refused has answered ([FirestorePlannedListener]). Null: no rulebook answer.
+     * is still to come or doesn't exist. Staff list every job: that list is the answer, with no second read, unless a read of it
+     * failed ([Live.Rows.serverAnswered] counts that as said). A job document that is gone or refused has answered ([FirestorePlannedListener]). Null: no rulebook answer.
      */
     private fun sheetJobs(ids: Set<String>): Flow<SheetJobs?> = org.viewer.distinctUntilChanged().flatMapLatest { state ->
         when (state) {
@@ -1978,7 +1978,7 @@ class PayData(
                 when {
                     plan == null -> flowOf(null)
                     plan.isEmpty() -> flowOf(SheetJobs(ids, answered = true))
-                    plan.any { it is PlannedQuery.All } -> org.jobs.map { SheetJobs(ids, answered = it is Live.Rows && it.serverAnswered) }
+                    plan.any { it is PlannedQuery.All } -> org.jobs.map { SheetJobs(ids, answered = it is Live.Rows && it.serverAnswered && it.failedSources == 0) }
                     else -> combine(plan.map { query -> listener.listen(orgId, listOf(query)).map { query.collection to it } }) { parts ->
                         val items = parts.map { (collection, rows) -> engine.parseJobs(rows.documents, collection, zone) }
                         if (items.any { it == null }) null else SheetJobs(ids, items.filterNotNull().flatten(), answered = parts.all { it.second.serverAnswered })

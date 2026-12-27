@@ -132,6 +132,32 @@ class SiteMapBookingsArriveTest {
         override fun listenDocument(path: String): Flow<PlannedRows> = flowOf(server())
     }
 
+    /** Known issue #1678: "No jobs to show" of jobs nobody had read. */
+    @Test fun jobsThatWereNotReadAreNotNone() = runTest {
+        fun page(projects: PlannedRows): SiteState.Ready<SiteMapPage> = Rig(this).run {
+            listener.projects = projects
+            show("2026-12-24")
+            shown as SiteState.Ready
+        }
+        assertEquals(NotRead.WAITING, page(PlannedRows(emptyList(), fromCache = true, failedSources = 0)).unread)
+        assertEquals("the server says there are none", null, page(server()).unread)
+    }
+
+    /** Failed before: the wait being over, or no signal, forgot that nobody had read the jobs. */
+    @Test fun jobsThatWereNotReadAreNotNoneWithoutASignalEither() = runTest {
+        fun page(online: Boolean, afterwards: TestScope.() -> Unit = {}): SiteState.Ready<SiteMapPage> = Rig(this).run {
+            listener.projects = PlannedRows(emptyList(), fromCache = true, failedSources = 0)
+            this.online.value = online
+            show("2026-12-22")
+            afterwards()
+            shown as SiteState.Ready
+        }
+        val offline = page(online = false)
+        assertEquals(WeekBookings.MayBeMissing to NotRead.WAITING, offline.value.bookings to offline.unread)
+        val waited = page(online = true) { advanceTimeBy(WarningsData.WAIT_FOR_SERVER_MS + 1); runCurrent() }
+        assertEquals(WeekBookings.MayBeMissing to NotRead.WAITING, waited.value.bookings to waited.unread)
+    }
+
     private inner class Rig(private val test: TestScope) {
         val engine = Engine()
         val listener = Listener()

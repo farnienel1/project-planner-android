@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.schedule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.formatPostcodeForDisplay
 import us.projectplanner.android.rulebook.jobTypeDisplay
@@ -157,6 +158,8 @@ sealed interface JobSchedulingUi {
     data object RulesUnavailable : JobSchedulingUi
     data object Locked : JobSchedulingUi
     data object NotFound : JobSchedulingUi
+    /** It could not be read, so nobody can say that it is not there. */
+    data class Unread(val why: NotRead) : JobSchedulingUi
 
     data class Ready(
         val jobNumber: String,
@@ -168,6 +171,8 @@ sealed interface JobSchedulingUi {
         val subcontractors: List<GridRowUi>,
         val legend: List<String>,
         val offline: Boolean,
+        /** No booking is known and none was read: an empty grid does not say that nobody is booked. */
+        val peopleUnread: NotRead? = null,
         /**
          * The bank holidays could not be loaded: the leave marks were worked out without them. The page says nothing of it,
          * as the website and the iPhone (Q149, known issue #9).
@@ -364,6 +369,7 @@ class JobSchedulingViewModel @Inject constructor(
         JobScheduleState.Loading -> JobSchedulingUi.Loading
         JobScheduleState.RulesUnavailable -> JobSchedulingUi.RulesUnavailable
         JobScheduleState.NotFound -> JobSchedulingUi.NotFound
+        is JobScheduleState.Unread -> JobSchedulingUi.Unread(state.why)
         is JobScheduleState.Ready -> {
             val editable = editableKeys(state)
             val new = NewBookings.of(engine, state, jobId, smallWorks)
@@ -393,6 +399,7 @@ class JobSchedulingViewModel @Inject constructor(
                 subcontractors = state.subcontractors.map { row(it, editable, state.weekendDayKeys, bookEmpty = mayBookSub).copy(role = GridRole.Subcontractor) },
                 legend = state.legend,
                 offline = state.failedSources > 0,
+                peopleUnread = state.peopleUnread,
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 days = days,
                 // The mark's words are the rulebook's; with no answer no mark is shown.

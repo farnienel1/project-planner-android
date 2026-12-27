@@ -1010,7 +1010,7 @@ internal fun VariationTradesContent(
 /** iOS "Add variation" at the foot of the list, greyed out with the reason while the job's details are not loaded ([VariationEditorController.canAdd]). */
 @Composable
 internal fun AddVariationBar(enabled: Boolean, onAdd: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(PPInk.Page).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().background(PPInk.Page).navigationBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).alpha(if (enabled) 1f else 0.42f).clip(CircleShape).background(PPInk.BrandFill)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onAdd).padding(horizontal = 16.dp, vertical = 13.dp).testTag("variations.add"),

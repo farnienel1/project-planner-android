@@ -126,6 +126,8 @@ sealed interface ScheduleSubcontractorUi {
     data object Loading : ScheduleSubcontractorUi
     data object RulesUnavailable : ScheduleSubcontractorUi
     data object NotFound : ScheduleSubcontractorUi
+    /** It could not be read, so nobody can say that it is not there. */
+    data class Unread(val why: NotRead) : ScheduleSubcontractorUi
 
     data class Ready(
         val jobNumber: String,
@@ -245,6 +247,7 @@ class ScheduleSubcontractorModel(
             ScheduleSubcontractorState.Loading -> return ScheduleSubcontractorUi.Loading
             ScheduleSubcontractorState.RulesUnavailable -> return ScheduleSubcontractorUi.RulesUnavailable
             ScheduleSubcontractorState.NotFound -> return ScheduleSubcontractorUi.NotFound
+            is ScheduleSubcontractorState.Unread -> return ScheduleSubcontractorUi.Unread(state.why)
             is ScheduleSubcontractorState.Ready -> state.snapshot
         }
         // Who is booking is not read yet: the saver would refuse them ("could not be saved") for no fault of theirs.

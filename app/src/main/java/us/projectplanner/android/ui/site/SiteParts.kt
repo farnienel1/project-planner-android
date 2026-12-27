@@ -38,7 +38,7 @@ import java.util.Locale
 fun <T> SiteState<T>.asPage(): PageState<T> = when (this) {
     SiteState.Loading -> PageState.Loading
     SiteState.RulesUnavailable -> PageState.RulesUnavailable
-    is SiteState.Ready -> PageState.Ready(value, offline, unread)
+    is SiteState.Ready -> PageState.Ready(value, offline, unread, missing)
 }
 
 /**

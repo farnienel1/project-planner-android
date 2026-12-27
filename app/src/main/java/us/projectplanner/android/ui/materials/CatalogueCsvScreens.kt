@@ -504,7 +504,7 @@ private fun Summary(counts: CatalogueUploadCounts, onDone: () -> Unit) {
             }
             Button(
                 onClick = onDone,
-                colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill),
+                colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().testTag("catalogueCsv.summary.done"),
             ) { Text(stringResource(R.string.catalogue_csv_done), fontWeight = FontWeight.SemiBold) }

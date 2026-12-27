@@ -96,6 +96,32 @@ class MyProfileFiguresDataTest {
         assertEquals(MyProfileFiguresState.Unread(), (r.state.value as MyProfileFiguresState.Ready).unread)
     }
 
+    /** Leave comes from several queries: with one of them silent the days taken were too few, and the allowance left too many. */
+    @Test fun leaveIsNotCountedWhileOneOfItsReadsIsSilent() = runTest {
+        val r = rig()
+        r.leave.value = r.leave.value!!.let { (it as Live.Rows).copy(items = listOf(figuresObj("id" to "l1")), fromCache = true, serverAnswered = false, everySourceSpoke = false) }
+        r.answerAll()
+        runCurrent()
+        assertEquals(NotRead.WAITING, (r.state.value as MyProfileFiguresState.Ready).unread.leave)
+    }
+
+    /** So do an operative's bookings and tasks (known issue #1679): a part of the week was shown as all of it, then grew. */
+    @Test fun hoursAndTasksAreNotCountedWhileOneOfTheirReadsIsSilent() = runTest {
+        val r = rig()
+        val part = listOf(figuresObj("id" to "one"))
+        val bookings = r.bookings.value as Live.Rows
+        r.bookings.value = bookings.copy(items = part, fromCache = true, serverAnswered = false, everySourceSpoke = false)
+        r.tasks.value = Live.Rows(part, fromCache = true, failedSources = 0, everySourceSpoke = false)
+        r.answerAll()
+        runCurrent()
+        assertEquals(MyProfileFiguresState.Unread(hours = NotRead.WAITING, tasks = NotRead.WAITING), (r.state.value as MyProfileFiguresState.Ready).unread)
+        // All of them spoke, if only from this phone's copy: the figures stand, also without a signal.
+        r.bookings.value = bookings.copy(items = part, fromCache = true, serverAnswered = false)
+        r.tasks.value = Live.Rows(part, fromCache = true, failedSources = 0)
+        runCurrent()
+        assertEquals(MyProfileFiguresState.Unread(), (r.state.value as MyProfileFiguresState.Ready).unread)
+    }
+
     @Test fun answersOnceEverythingIsRead() = runTest {
         val r = rig()
         r.answerAll()

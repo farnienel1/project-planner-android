@@ -101,6 +101,8 @@ sealed interface JobFormUi {
     data object Loading : JobFormUi
     data object RulesUnavailable : JobFormUi
     data object NotFound : JobFormUi
+    /** It could not be read, so nobody can say that it is not there. */
+    data class Unread(val why: NotRead) : JobFormUi
     data object NotAllowed : JobFormUi
     data class Ready(
         val creating: Boolean,
@@ -445,6 +447,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
             JobFormState.Loading -> JobFormUi.Loading
             JobFormState.RulesUnavailable -> JobFormUi.RulesUnavailable
             JobFormState.NotFound -> JobFormUi.NotFound
+            is JobFormState.Unread -> JobFormUi.Unread(state.why)
             JobFormState.NotAllowed -> JobFormUi.NotAllowed
             is JobFormState.Ready -> if (input == null) JobFormUi.Loading else {
                 val context = state.context

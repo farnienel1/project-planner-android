@@ -613,7 +613,7 @@ class CatalogueItemViewModel @Inject constructor(private val editing: MaterialCa
             when (state) {
                 ReadState.Loading -> PageState.Loading
                 ReadState.RulesUnavailable -> PageState.RulesUnavailable
-                is ReadState.Ready -> PageState.Ready(state.value?.let(::catalogueRow), offline = state.failedSources > 0)
+                is ReadState.Ready -> PageState.Ready(state.value?.let(::catalogueRow), offline = state.failedSources > 0, missing = state.missing)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
@@ -863,7 +863,7 @@ class WholesalerViewModel @Inject constructor(private val editing: WholesalerEdi
             when (state) {
                 ReadState.Loading -> PageState.Loading
                 ReadState.RulesUnavailable -> PageState.RulesUnavailable
-                is ReadState.Ready -> PageState.Ready(state.value?.let { wholesaler(it) }, offline = state.failedSources > 0)
+                is ReadState.Ready -> PageState.Ready(state.value?.let { wholesaler(it) }, offline = state.failedSources > 0, missing = state.missing)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PageState.Loading)
@@ -895,7 +895,9 @@ class WholesalerViewModel @Inject constructor(private val editing: WholesalerEdi
                     when (state) {
                         ReadState.Loading -> PageState.Loading
                         ReadState.RulesUnavailable -> PageState.RulesUnavailable
-                        is ReadState.Ready -> PageState.Ready(state.value.map { wholesalerSend(it, s.timeZone, System.currentTimeMillis()) }, offline = state.failedSources > 0)
+                        is ReadState.Ready -> PageState.Ready(
+                            state.value.map { wholesalerSend(it, s.timeZone, System.currentTimeMillis()) }, offline = state.failedSources > 0, unread = state.unread,
+                        )
                     },
                 )
             }

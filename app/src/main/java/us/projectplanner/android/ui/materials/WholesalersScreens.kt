@@ -81,6 +81,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.openOrSay
+import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -227,6 +228,8 @@ internal fun WholesalersContent(
             item { SearchField(query, stringResource(R.string.wholesalers_search), "wholesalers.search", asTyped = true, onChange = onSearch) }
             if (unread != null) {
                 item { NotReadCard(unread, "wholesalers") }
+            } else if (rows.isEmpty() && (totals?.wholesalers ?: 0) > 0) {
+                item { EmptyCard(stringResource(R.string.wholesalers_search_none), "wholesalers.noMatch") }
             } else if (rows.isEmpty()) {
                 item {
                     PPCard(tag = "wholesalers.empty") {
@@ -395,7 +398,7 @@ internal fun WholesalerContent(
             }
         },
     ) {
-        stateItems(ui, "wholesaler") { row ->
+        stateItems(ui.record { it != null }, "wholesaler") { row ->
             if (row == null) {
                 item { EmptyCard(stringResource(R.string.wholesaler_gone), "wholesaler.gone") }
                 return@stateItems

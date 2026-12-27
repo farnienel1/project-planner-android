@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -20,7 +23,9 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.HomeOverviewState
 import us.projectplanner.android.data.HomeUpNextDay
 import us.projectplanner.android.data.HomeUpNextRow
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.PhoneCondition
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertCornerRadius
@@ -104,6 +109,16 @@ class HomeOverviewContentTest {
     @Test fun noBookingsSaysSo() {
         show(ready(upNext = emptyList()))
         rule.onNodeWithTag("home.upNext.empty").assertTextEquals("No upcoming bookings on your schedule.")
+    }
+
+    /** Known issue #1678: bookings nobody had read were "No upcoming bookings". With a signal they are still loading. */
+    @Test fun bookingsThatWereNotReadAreNotNone() {
+        val unread = HomeOverviewState.Ready(4, emptyList(), siteMapCard = true, maintenanceTeaser = true, fromCache = true, upNextUnread = NotRead.WAITING)
+        var online by mutableStateOf(true)
+        rule.setContent { WithSignal(online) { HomeSheetSections(unread, onRetry = {}, onOpenSchedule = {}, onOpenSiteMap = {}) } }
+        rule.onNodeWithTag("home.upNext.empty").assertTextEquals("Loading…")
+        rule.runOnIdle { online = false }
+        rule.onNodeWithTag("home.upNext.empty").assertTextEquals("Not loaded yet")
     }
 
     /** iOS `siteMapHomeCard`: "Open full map" and the card both open the site map. */

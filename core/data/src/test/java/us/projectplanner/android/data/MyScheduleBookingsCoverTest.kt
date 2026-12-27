@@ -325,6 +325,26 @@ class MyScheduleBookingsCoverTest {
         assertEquals("nobody names it", listOf(JobScheduleState.Loading, JobScheduleState.NotFound), shown)
     }
 
+    /** The deadlines could not be read, so the job may be one of theirs: not "not found". */
+    @Test fun aJobsScheduleIsNotMissingWhenAListThatMayNameItFailed() = runTest {
+        val rig = Rig(this)
+        rig.engine.namedJobs = true
+        val shown = mutableListOf<JobScheduleState>()
+        backgroundScope.launch { rig.jobSchedule.week("job-2", "2026-12-24", "projects").collect { shown += it } }
+        rig.listener.tasks.value = server()
+        rig.listener.deadlines.value = PlannedRows(emptyList(), fromCache = true, failedSources = 1)
+        runCurrent()
+        assertEquals(listOf(JobScheduleState.Loading, JobScheduleState.Unread(NotRead.FAILED)), shown)
+    }
+
+    /** Known issue #1678: "No bookings for this day." of bookings nobody had read. */
+    @Test fun bookingsThatWereNotReadAreNamed() = runTest {
+        val rig = midweek(first = saved())
+        assertEquals(NotRead.WAITING, rig.ready.bookingsUnread)
+        answer(rig, server())
+        assertNull("the server says there are none", rig.ready.bookingsUnread)
+    }
+
     /** Firestore gives the phone's saved rows first, even online: the new download is there, Monday is not. */
     @Test fun thePhonesSavedRowsAreNotTheServersAnswer() = runTest {
         val rig = midweek(first = saved(friday))

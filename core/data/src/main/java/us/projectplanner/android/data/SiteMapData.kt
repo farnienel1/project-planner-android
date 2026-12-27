@@ -160,9 +160,10 @@ class SiteMapData(
         }
 
     val page: Flow<SiteState<SiteMapPage>> = combine(built, online.distinctUntilChanged(), waitedFor) { state, isOnline, waited ->
-        val page = (state as? SiteState.Ready)?.value
+        val ready = state as? SiteState.Ready
+        val page = ready?.value
         if (page != null && page.bookings == WeekBookings.Loading && (!isOnline || waited == page.dayKey)) {
-            SiteState.Ready(page.copy(bookings = WeekBookings.MayBeMissing), offline = true)
+            ready.copy(value = page.copy(bookings = WeekBookings.MayBeMissing), offline = true)
         } else {
             state
         }
@@ -236,7 +237,8 @@ class SiteMapData(
             capital = (values[9] as OfficePlace?)?.takeUnless { it.saved }?.point,
             bookings = bookingsArrived(engine, listOf(bookings, managerBookings), listOf(day), values[11] as Boolean, session.timeZone),
         )
-        return Built(SiteState.Ready(page, offline = live.any { it.failedSources > 0 }), pending)
+        val unread = if (page.jobs.isEmpty()) jobs.missingNotRead() else null
+        return Built(SiteState.Ready(page, offline = live.any { it.failedSources > 0 }, unread = unread), pending)
     }
 
     private suspend fun unplaced(jobs: List<Pair<JsonObject, SiteMapPlacement>>, who: JsonObject, managers: List<JsonObject>): List<SiteMapUnplacedJob>? {

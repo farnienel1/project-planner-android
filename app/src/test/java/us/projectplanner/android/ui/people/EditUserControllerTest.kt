@@ -26,6 +26,7 @@ import us.projectplanner.android.data.InvitationFill
 import us.projectplanner.android.data.InvitationFilling
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.MemberDetailsShown
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.PersonState
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.data.ReadRetries
@@ -971,6 +972,18 @@ class EditUserControllerTest {
             assertEquals(left, "NOT KNOWN YET" to UserDeleteNotices.End.UNKNOWN, told?.text to told?.end)
             assertFalse(left, controller.closed.value)
         }
+    }
+
+    /** Known issue #1678: a person the phone could not read is not "not found" (null). */
+    @Test
+    fun aPersonWhoCouldNotBeReadIsNotGone() = runTest {
+        val states = MutableStateFlow<EditUserState>(EditUserState.Unread(NotRead.WAITING))
+        val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states)
+        runCurrent()
+        assertEquals(PageState.RecordUnread(NotRead.WAITING), controller.ui.value)
+        states.value = EditUserState.NotFound(offline = false)
+        runCurrent()
+        assertEquals(null, controller.ui.value)
     }
 
     /**

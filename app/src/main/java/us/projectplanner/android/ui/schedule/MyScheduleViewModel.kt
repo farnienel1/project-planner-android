@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.schedule
 
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
@@ -181,6 +182,8 @@ sealed interface MyScheduleUi {
         val calendarButton: String? = null,
         /** The week's bookings are still being downloaded ([WeekBookings.Loading]): the button waits and says so. */
         val bookingsLoading: Boolean = false,
+        /** The bookings were not read (or the week's are on their way), so a day without one never says that it has none. */
+        val bookingsUnread: NotRead? = null,
         /** What an empty day of the operative week says (`JOB_SCHEDULE_NO_BOOKINGS_TEXT`). Null there: no answer, and the day says so in its place. */
         val noBookings: String? = null,
     ) : MyScheduleUi {
@@ -413,6 +416,7 @@ class MyScheduleViewModel @Inject constructor(
                 holidaysMissing = state.bankHolidayStatus == HolidayStatus.Missing,
                 calendarButton = engine.scheduleCalendarCopy()?.button,
                 bookingsLoading = state.bookings == WeekBookings.Loading,
+                bookingsUnread = state.bookingsUnread ?: NotRead.WAITING.takeIf { state.bookings == WeekBookings.Loading },
                 noBookings = if (operative) engine.noBookingsText() else null,
             ).also { week = state }
         }

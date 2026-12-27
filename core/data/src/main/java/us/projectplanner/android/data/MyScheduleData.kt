@@ -96,6 +96,8 @@ sealed interface MyScheduleState {
          */
         val labourDocuments: Map<String, JsonObject> = emptyMap(),
         val managerDocuments: Map<String, JsonObject> = emptyMap(),
+        /** This phone holds no booking at all and none was read: a day without one is not "no bookings". */
+        val bookingsUnread: NotRead? = null,
         /** The loaded job each booking is on ([jobOfBooking]), by booking id: `canWriteBooking`'s job. */
         val bookingJobs: Map<String, JsonObject> = emptyMap(),
         /** The managers list rows (`canWriteBooking`). */
@@ -363,6 +365,7 @@ class MyScheduleData(
             twinSmallWorks = jobs.twinSmallWorks,
             policyState = settings.getValue(weekStart).policyState(),
             bookings = bookingsArrived(engine, listOf(bookings, managerBookings), dayKeys, values[12] as Boolean, zone),
+            bookingsUnread = notReadAmong(bookings, managerBookings),
             bankHolidayStatus = holidaysLoaded.status(years),
         )
     }

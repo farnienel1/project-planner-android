@@ -627,7 +627,8 @@ class AnnualLeaveData(
         val clashes = teamClashes(team, people, users.items, leave.items, waiting, today, nonWorking) ?: return unavailable
         val yearLabel = engine.leaveYearLabel(yearStart, yearEnd) ?: return unavailable
         val counts = TeamHeroCounts(clashes.soon.awayTodayCount, clashes.soon.soonCount, waiting.size, people.size, yearLabel)
-        val leaveUnread = leave.notRead()
+        // One of the reads of their leave still silent: neither "no leave" nor a balance yet, whatever the others brought.
+        val leaveUnread = leave.wholeNotRead()
         val teamBasis = TeamLeaveBasis(
             viewer = team.viewer,
             people = teamRows(people, users.items, operatives.items) ?: return unavailable,

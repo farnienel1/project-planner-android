@@ -25,18 +25,23 @@ on:
         type: choice
         options: [light, dark]
         default: light
+      app:
+        description: 'The test build, or one shrunk as the app from Google Play is (nothing else signs in to such a build)'
+        type: choice
+        options: [plain, shrunk]
+        default: plain
 
 permissions:
   contents: read
 
 concurrency:
-  group: whole-app-walk-${{ inputs.api || '36' }}-${{ inputs.look || 'light' }}-${{ github.ref }}
+  group: whole-app-walk-${{ inputs.api || '36' }}-${{ inputs.look || 'light' }}-${{ inputs.app || 'plain' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -49,7 +54,19 @@ jobs:
         # whatever starts the app on the phone, it can reach only the emulators. The walk checks the APK before it runs.
         run: cp app/src/walk/google-services.json app/src/debug/google-services.json
       - name: Build the app and its tests, for the walk
-        run: ./gradlew --console=plain -PwholeAppWalk :app:assembleDebug :app:assembleDebugAndroidTest
+        run: ./gradlew --console=plain -PwholeAppWalk :app:assembleDebug :app:assembleDebugAndroidTest :app:walkAppClasspath
+      - name: The same, shrunk with the release build's rules
+        # What the walk's own tests call has to stay in it: that is read from the build above.
+        if: inputs.app == 'shrunk'
+        run: |
+          scripts/whole-app-walk-keeps.sh
+          ./gradlew --console=plain -PwholeAppWalk -PwalkShrunk :app:assembleDebug :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v7
+        if: inputs.app == 'shrunk'
+        with:
+          name: walk-mapping
+          path: app/build/outputs/mapping/debug/mapping.txt
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
           name: walk-apks

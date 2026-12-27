@@ -264,6 +264,7 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
                 when (ui) {
                     JobFormUi.Loading -> item { LoadingRow("jobForm.loading") }
                     JobFormUi.RulesUnavailable -> item { RulesUnavailableRow("jobForm", modifier = Modifier.padding(24.dp)) }
+                    is JobFormUi.Unread -> item { NotReadCard(ui.why, "jobForm", record = true) }
                     JobFormUi.NotFound, JobFormUi.NotAllowed -> item { UnavailableNotice(Icons.Rounded.FolderOpen, stringResource(R.string.job_unavailable), "jobForm.unavailable") }
                     is JobFormUi.Ready -> if (ui.creating) {
                         createBody(

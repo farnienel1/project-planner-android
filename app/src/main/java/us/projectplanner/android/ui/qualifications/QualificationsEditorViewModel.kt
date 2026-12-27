@@ -30,6 +30,7 @@ import us.projectplanner.android.data.FileReportPeople
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.MyQualifications
 import us.projectplanner.android.data.MyQualificationsData
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.QUALIFICATIONS_LIBRARY_ACTION
 import us.projectplanner.android.data.QUALIFICATIONS_SAVE_ACTION
@@ -93,6 +94,8 @@ data class QualificationsForm(
     val certificatePeople: FileReportPeople? = null,
     /** The qualifications whose picked certificate is still being copied and checked: Save waits, so it is not left behind. */
     val preparing: Set<String> = emptySet(),
+    /** None of theirs is known and the list they are kept in was not read: [rows] are only what was added here. */
+    val unread: NotRead? = null,
 ) {
     /** iOS `canEditAssignments`: not while it saves, and only when the rulebook lets a change be made now. */
     val canEdit: Boolean get() = !saving && gate == ActionGate.Enabled
@@ -171,6 +174,7 @@ class QualificationsEditorViewModel @Inject constructor(
                             libraryEmpty = !filling && libraryEmpty(templates),
                             keepsLibrary = now.keeper.allowed, hint = now.hint, gate = now.gate, problem = now.problem, refusals = now.refusals,
                             filter = filter, operativeId = value.operativeId, certificatePeople = certificatePeople, preparing = now.preparing.keys,
+                            unread = state.unread,
                         ),
                     )
                 },

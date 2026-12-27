@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.runtime.CompositionLocalProvider
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.LocalFileReports
@@ -159,7 +160,7 @@ fun QualificationsHubScreen(session: Session, shared: SessionDataViewModel, libr
             } else EditorScreen(session, shared, mine, personId = null, onBack, switcher)
         } else EditorScreen(session, shared, mine, personId = null, onBack)
         PageState.Loading -> PPPage(title = stringResource(R.string.qualifications_title), tag = "qualifications", onBack = onBack) { stateItems(PageState.Loading, "qualifications") {} }
-        PageState.RulesUnavailable -> PPPage(title = stringResource(R.string.qualifications_title), tag = "qualifications", onBack = onBack) { stateItems(PageState.RulesUnavailable, "qualifications") {} }
+        PageState.RulesUnavailable, is PageState.RecordUnread -> PPPage(title = stringResource(R.string.qualifications_title), tag = "qualifications", onBack = onBack) { stateItems(keeps, "qualifications") {} }
     }
 }
 
@@ -427,7 +428,8 @@ private fun LazyListScope.formItems(form: QualificationsForm, mine: Boolean, tag
     // Save waits for a file whose row "Filter list" leaves out: the row's own sign cannot be seen, so it is said here.
     if (form.preparing.any { id -> form.rows.none { it.id == id } }) item { QualificationsNote(stringResource(R.string.hsu_reading), "$tag.reading") }
     item { GroupTitle(stringResource(if (mine) R.string.my_qualifications_section else R.string.person_qualifications_section)) }
-    if (form.rows.isEmpty()) item {
+    if (form.rows.isEmpty() && form.unread != null && form.filter.isBlank()) item { NotReadCard(form.unread, tag) }
+    else if (form.rows.isEmpty()) item {
         EmptyCard(
             stringResource(when {
                 form.filter.isNotBlank() -> R.string.qualifications_filter_none

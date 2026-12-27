@@ -20,6 +20,8 @@ sealed interface SiteState<out T> {
         val offline: Boolean,
         /** The page's own list has nothing in it and was not read ([NotRead]): never "No … yet", never 0. */
         val unread: NotRead? = null,
+        /** What is not in [value] was not read ([missingNotRead]): a page of one record that is not there says so, never "not found". */
+        val missing: NotRead? = null,
     ) : SiteState<T>
 }
 

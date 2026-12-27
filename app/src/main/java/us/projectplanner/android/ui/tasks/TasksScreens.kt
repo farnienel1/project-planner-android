@@ -764,6 +764,7 @@ private fun JobTasksUi.pageState(): PageState<JobTasksUi.Ready> = when (this) {
     JobTasksUi.Loading -> PageState.Loading
     // NotFound is drawn before the states (its own card); never "Couldn't load the rules".
     JobTasksUi.RulesUnavailable, JobTasksUi.NotFound -> PageState.RulesUnavailable
+    is JobTasksUi.Unread -> PageState.RecordUnread(why)
     is JobTasksUi.Ready -> PageState.Ready(this, offline && unread == null)
 }
 
@@ -891,6 +892,7 @@ internal fun JobTasksContent(
 private fun TaskDetailUi.pageState(): PageState<TaskDetailUi.Ready> = when (this) {
     TaskDetailUi.Loading -> PageState.Loading
     TaskDetailUi.RulesUnavailable, TaskDetailUi.NotFound -> PageState.RulesUnavailable
+    is TaskDetailUi.Unread -> PageState.RecordUnread(why)
     is TaskDetailUi.Ready -> PageState.Ready(this, offline)
 }
 

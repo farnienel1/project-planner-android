@@ -10,6 +10,8 @@
     <string name="job_view_filter_pending">Pending</string>
     <string name="job_view_search">Search</string>
     <string name="job_view_search_user">Search user</string>
+    <!-- The website's words (ProjectVisibilityPage.tsx); the iPhone's list is only blank. -->
+    <string name="job_view_no_match">No users match this filter.</string>
     <string name="job_view_not_found">This job couldn\'t be found. It may have been deleted, or you may no longer have access.</string>
     <string name="job_view_can_see">Can see this job</string>
     <string name="job_view_hidden">Hidden from this job</string>

@@ -76,6 +76,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.notReadLine
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.nav.Page
@@ -160,6 +161,7 @@ internal fun JobSchedulingContent(
     val state: PageState<JobSchedulingUi.Ready> = when (ui) {
         is JobSchedulingUi.Ready -> PageState.Ready(ui, ui.offline)
         JobSchedulingUi.RulesUnavailable -> PageState.RulesUnavailable
+        is JobSchedulingUi.Unread -> PageState.RecordUnread(ui.why)
         else -> PageState.Loading
     }
     val ready = ui as? JobSchedulingUi.Ready
@@ -276,7 +278,7 @@ private fun WeekCard(r: JobSchedulingUi.Ready, onTile: (String, String) -> Unit)
             GridSection(stringResource(R.string.jobgrid_people), r.people.size.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.jobgrid_people_count, it, it) })
             if (r.people.isEmpty()) {
                 Text(
-                    stringResource(R.string.jobgrid_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
+                    r.peopleUnread?.let { notReadLine(it) } ?: stringResource(R.string.jobgrid_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2,
                     modifier = Modifier.fillMaxWidth().padding(12.dp).testTag("jobgrid.empty"),
                 )
             }

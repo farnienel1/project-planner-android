@@ -172,7 +172,10 @@ class MyQualificationsData(
                 operatives as Live.Rows
                 val mine = engine.qualificationsOf(session, personId, users.items, operatives, lists.accounts, lists.claims) ?: return@mapLatest ReadState.RulesUnavailable
                 if (wait.holds(mine, lists.accounts, lists.waits)) ReadState.Loading
-                else ReadState.Ready(mine, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources)
+                else ReadState.Ready(
+                    mine, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources,
+                    unread = if ((mine as? MyQualifications.Listed)?.items?.isEmpty() == true) operatives.notRead() else null,
+                )
             }
             .startedAgain(org.asked) { it == ReadState.RulesUnavailable }
             .distinctUntilChanged()

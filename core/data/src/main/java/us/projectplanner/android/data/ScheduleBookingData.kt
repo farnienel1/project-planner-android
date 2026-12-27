@@ -128,6 +128,10 @@ sealed interface ScheduleBookingState {
     data object Loading : ScheduleBookingState
     data object RulesUnavailable : ScheduleBookingState
     data object NotFound : ScheduleBookingState
+
+    /** Not among the rows this phone has, and nobody can say that it is not there ([missingNotRead]). */
+    data class Unread(val why: NotRead) : ScheduleBookingState
+
     data class Ready(val snapshot: ScheduleBookingSnapshot) : ScheduleBookingState
 }
 
@@ -303,7 +307,8 @@ class ScheduleBookingData(
         val labour = rows[4]; val schedule = rows[5]; val leave = rows[6]; val jobs = rows[7]
         val orgData = orgDoc.items.firstOrNull()
             ?: return if (ScheduleSources.organizationDocumentMissing(orgDoc)) unavailable else ScheduleBookingState.Loading
-        val job = jobs.jobsKindFirst(jobCollection).firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable } ?: return ScheduleBookingState.NotFound
+        val job = jobs.jobsKindFirst(jobCollection).firstOrNull { sources.sameId(it.text("id"), jobId) ?: return unavailable }
+            ?: return jobs.missingNotRead()?.let { ScheduleBookingState.Unread(it) } ?: ScheduleBookingState.NotFound
         val today = engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(now), zone) ?: return unavailable
         // This year's and next year's bank holidays: the chips can run past the new year.
         val year = today.take(4).toIntOrNull() ?: return unavailable

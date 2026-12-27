@@ -128,6 +128,7 @@ import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.StartTitleStyle
 import us.projectplanner.android.ui.components.TitleTileIcon
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
+import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.filereport.FileReportDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
@@ -150,7 +151,8 @@ import us.projectplanner.android.ui.viewer.rememberFileViewerRequest
 private fun DeadlinesUi.pageState(): PageState<DeadlinesUi.Ready> = when (this) {
     DeadlinesUi.Loading -> PageState.Loading
     DeadlinesUi.RulesUnavailable, DeadlinesUi.NotFound -> PageState.RulesUnavailable
-    is DeadlinesUi.Ready -> PageState.Ready(this, offline, unread)
+    is DeadlinesUi.Unread -> PageState.RecordUnread(why)
+    is DeadlinesUi.Ready -> PageState.Ready(this, offline, unread, missing)
 }
 
 /**
@@ -388,7 +390,7 @@ internal fun DeadlineDetailContent(
                     if (can != null) OnNavyCircleButton(36.dp, "deadline.edit", can.onEdit, stringResource(R.string.deadline_edit), Icons.Rounded.Edit, 18.dp, enabled = can.enabled)
                 },
             ) {
-                stateItems(ui.pageState(), "deadline") {
+                stateItems(ui.pageState().record { card != null }, "deadline") {
                     if (card == null) {
                         item { EmptyCard(stringResource(R.string.deadline_not_found), "deadline.notFound") }
                         return@stateItems

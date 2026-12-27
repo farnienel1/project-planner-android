@@ -303,9 +303,19 @@ object PPInkLight {
 sealed interface PageState<out T> {
     data object Loading : PageState<Nothing>
     data object RulesUnavailable : PageState<Nothing>
-    /** [unread]: the page's own list has nothing in it and was not read ([NotRead]), so it is not known to be empty. */
-    data class Ready<T>(val value: T, val offline: Boolean = false, val unread: NotRead? = null) : PageState<T>
+    /**
+     * [unread]: the page's own list has nothing in it and was not read ([NotRead]), so it is not known to be empty. [missing]: what
+     * is not in [value] was not read, so a page of one record never says that it is not there ([record]).
+     */
+    data class Ready<T>(val value: T, val offline: Boolean = false, val unread: NotRead? = null, val missing: NotRead? = null) : PageState<T>
+
+    /** A page of one record that could not be read, for [why]: never "not found". */
+    data class RecordUnread(val why: NotRead) : PageState<Nothing>
 }
+
+/** The state of a page of one record, from the list it is looked up in: "not found" is said only of a list that was read. */
+fun <T> PageState<T>.record(there: (T) -> Boolean): PageState<T> =
+    if (this is PageState.Ready && missing != null && !there(value)) PageState.RecordUnread(missing) else this
 
 /**
  * A pushed page: the navy header (back chevron, title, optional subtitle and header content) over a scrolling body.
@@ -850,6 +860,7 @@ fun <T> LazyListScope.stateItems(
     when (state) {
         PageState.Loading -> item { LoadingRow(tag, loadingText) }
         PageState.RulesUnavailable -> item { RulesUnavailableRow(tag, modifier = Modifier.padding(24.dp)) }
+        is PageState.RecordUnread -> item { NotReadCard(state.why, tag, record = true) }
         is PageState.Ready -> {
             val unread = state.unread
             standingItem {
@@ -870,40 +881,55 @@ const val NOT_READ_WAIT_MS = 10_000L
  * In place of a list's "No … yet" while nobody knows what is in it: still loading with a signal, "Not loaded yet" without one,
  * and "Could not load this list" with Try again when the read failed or nothing has come for [NOT_READ_WAIT_MS]. The list goes
  * on being read meanwhile: it stands here as soon as it comes.
+ *
+ * [record]: in place of one record's "not found". No list is spoken of then: "Not loaded yet", to check the connection, and
+ * Try again.
  */
 @Composable
-fun NotReadCard(why: NotRead, tag: String) {
-    val loading = why == NotRead.WAITING && LocalPhoneOnline.current
-    if (loading) {
-        var waited by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            delay(NOT_READ_WAIT_MS)
-            waited = true
-        }
-        if (!waited) {
-            LoadingRow(tag)
-            return
-        }
+fun NotReadCard(why: NotRead, tag: String, record: Boolean = false) {
+    val now = notReadNow(why)
+    if (now == null) {
+        LoadingRow(tag)
+        return
     }
-    val failed = why == NotRead.FAILED || loading
+    val failed = now == NotRead.FAILED
     PPCard(radius = 20.dp, tag = "$tag.notRead") {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             IconTile(if (failed) Icons.Rounded.Warning else Icons.Rounded.WifiOff, PPInk.Slate, PPInk.SlateTint, size = 54.dp)
             Text(
-                stringResource(if (failed) R.string.list_not_read_failed else R.string.list_not_read), style = MaterialTheme.typography.titleMedium,
+                notReadTitle(failed && !record), style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold, color = PPInk.Ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp).testTag("$tag.notRead.title"),
             )
             Text(
-                stringResource(if (failed) R.string.list_not_read_failed_message else R.string.list_not_read_message), style = MaterialTheme.typography.bodyMedium,
+                stringResource(if (failed || record) R.string.list_not_read_failed_message else R.string.list_not_read_message), style = MaterialTheme.typography.bodyMedium,
                 color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("$tag.notRead.message"),
             )
-            if (failed) LocalAskAgain.current?.let {
+            if (failed || record) LocalAskAgain.current?.let {
                 val asking by LocalAskingAgain.current.collectAsStateWithLifecycle()
                 TextButton(onClick = it, enabled = !asking, modifier = Modifier.testTag("$tag.notRead.retry")) { Text(stringResource(R.string.try_again)) }
             }
         }
     }
 }
+
+/** [why] as a page says it now. Null: with a signal it is still loading, for [NOT_READ_WAIT_MS] at most; then it could not be read. */
+@Composable
+private fun notReadNow(why: NotRead): NotRead? {
+    if (why != NotRead.WAITING || !LocalPhoneOnline.current) return why
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(NOT_READ_WAIT_MS)
+        waited = true
+    }
+    return if (waited) NotRead.FAILED else null
+}
+
+@Composable
+private fun notReadTitle(failed: Boolean): String = stringResource(if (failed) R.string.list_not_read_failed else R.string.list_not_read)
+
+/** [NotReadCard]'s words in one line, for a list inside a card of its own: "Loading…", then "Not loaded yet" or "Could not load this list". */
+@Composable
+fun notReadLine(why: NotRead): String = notReadNow(why)?.let { notReadTitle(it == NotRead.FAILED) } ?: stringResource(R.string.loading)
 
 /** [text], or "–" while what it counts was not read ([unread]): never 0. */
 @Composable

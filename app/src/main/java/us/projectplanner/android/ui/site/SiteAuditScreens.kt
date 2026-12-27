@@ -152,6 +152,7 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
 import us.projectplanner.android.ui.components.figure
+import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.filereport.FileReportDialog
@@ -406,7 +407,7 @@ internal fun SiteAuditHubContent(
                 MenuRow(stringResource(R.string.site_audit_small_works), Icons.Rounded.Construction, "siteAudit.smallWorks", onClick = { onBrowse("smallWorks") }, subtitle = stringResource(R.string.site_audit_small_works_subtitle), family = PPFamily.Trade, titleWeight = FontWeight.Normal)
                 RowDivider()
                 val personalName = when (personal) {
-                    PageState.Loading -> ""
+                    PageState.Loading, is PageState.RecordUnread -> ""
                     PageState.RulesUnavailable -> stringResource(R.string.engine_failed)
                     is PageState.Ready -> personal.value
                 }
@@ -739,7 +740,7 @@ internal fun SiteAuditDetailContent(
         onBack = onBack,
         header = { if (audit != null) AuditHeader(audit) },
     ) {
-        stateItems(state, "siteAuditDetail") { page ->
+        stateItems(state.record { page -> page.audits.any { it.id == auditId } }, "siteAuditDetail") { page ->
             val shown = page.audits.firstOrNull { it.id == auditId }
             if (shown == null) {
                 item { EmptyCard(stringResource(R.string.site_audit_not_found), "siteAuditDetail.notFound") }
@@ -993,7 +994,7 @@ internal fun PersonalSiteAuditContent(
 ) {
     val audit: PersonalAuditView? = (state as? PageState.Ready)?.value?.audits?.firstOrNull { it.id == auditId }
     PPPage(systemBar = true, systemBarTitle = stringResource(R.string.site_audit_personal_bar_title), title = audit?.title ?: stringResource(R.string.site_audit_detail_title), tag = "personalAudit", onBack = onBack, header = { if (audit != null) Eyebrow(audit.type) }) {
-        stateItems(state, "personalAudit") { page ->
+        stateItems(state.record { page -> page.audits.any { it.id == auditId } }, "personalAudit") { page ->
             val shown = page.audits.firstOrNull { it.id == auditId }
             if (shown == null) {
                 item { EmptyCard(stringResource(R.string.site_audit_not_found), "personalAudit.notFound") }

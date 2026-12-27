@@ -107,6 +107,7 @@ import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.iosSpacer
 import us.projectplanner.android.ui.components.ppNavyBackdrop
+import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.spokenAsChosen
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
@@ -942,7 +943,7 @@ internal fun CatalogueItemContent(
             }
         },
     ) {
-        stateItems(ui, "catalogueItem") { row ->
+        stateItems(ui.record { it != null }, "catalogueItem") { row ->
             if (row == null) {
                 item { EmptyCard(stringResource(R.string.catalogue_item_gone), "catalogueItem.gone") }
                 return@stateItems

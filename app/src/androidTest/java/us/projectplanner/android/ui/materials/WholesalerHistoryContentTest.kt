@@ -18,10 +18,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.WholesalerHistoryFilter
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -49,6 +51,26 @@ class WholesalerHistoryContentTest {
         rule.onNodeWithText("Leeds", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("wholesalers.search").performTextInput("lee")
         assertEquals("lee", asked)
+    }
+
+    /** Known issue #1678: a search without a match said "No wholesalers yet". The website's words. */
+    @Test fun aSearchWithoutAMatchIsNotAnEmptyList() {
+        rule.setContent { WholesalersContent(PageState.Ready(emptyList()), onBack = {}, onWholesaler = {}, onAdd = {}, query = "zz", totals = WholesalerTotals(7, 12)) }
+        rule.onNodeWithTag("wholesalers.noMatch").assertTextEquals("No wholesalers match your search.")
+        rule.onNodeWithTag("wholesalers.empty").assertDoesNotExist()
+    }
+
+    /** Known issue #1678: what was sent to them was not read, so no filter is why there is nothing. */
+    @Test fun aHistoryThatWasNotReadIsNotNone() {
+        rule.setContent {
+            WithSignal(online = false) {
+                WholesalerHistoryContent(
+                    "Acme", sent, WholesalerHistoryUi(WholesalerHistoryFilter(), PageState.Ready(emptyList(), unread = NotRead.WAITING)), "2026-12-08", onClose = {}, onFilter = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("wholesalerHistory.page").performScrollToNode(hasTestTag("wholesalerHistory.notRead"))
+        rule.onNodeWithTag("wholesalerHistory.none").assertDoesNotExist()
     }
 
     @Test fun nothingFoundOffersToAddOne() {
