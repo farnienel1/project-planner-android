@@ -1470,6 +1470,7 @@ internal fun OvertimePeopleContent(state: PageState<List<PersonRow>>, title: Str
                 OvertimeTile(
                     person.name, "pay.overtimePeople.row.${person.id}", { onOpen(person.id) },
                     subtitle = if (person.payUnread) stringResource(R.string.person_pay_not_loaded)
+                    else if (person.payLoading) stringResource(R.string.loading)
                     else person.typeNotSet ?: person.paye?.let { stringResource(if (it) R.string.ot_filter_paye else R.string.ot_filter_self_employed) },
                 )
             }

@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
+import us.projectplanner.android.R
 import us.projectplanner.android.data.LeaveChangeResult
 import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.ui.feedback.FeedbackEvent

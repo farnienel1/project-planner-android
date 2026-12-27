@@ -352,12 +352,23 @@ class OwnPayTypeTest {
         assertEquals(listOf(PersonRow("pia", "pia@example.test", true), PersonRow("sam", "sam@example.test", false)), pages("mia", on, rules = given).people())
     }
 
-    /** Pia's is refused: the list says nothing of her pay type, as her own page does not. She is still listed. */
+    /** Pia's is refused: the list gives her no pay type, as her own page does not. She is still listed. */
     @Test fun aPayTypeThatIsNotKnownIsNotGuessed() = runTest(UnconfinedTestDispatcher()) {
         val known = { rows: List<PersonRow> -> rows.last().paye != null }
         assertEquals(listOf(null, false), pages("mia", store = Store(true, refused = setOf("pia"))).people(known).map { it.paye })
         val copy = pages("mia", store = Store(true, cached = setOf("pia"), gone = setOf("pia")))
         assertEquals("the phone holds Sam's only", listOf(null, false), copy.people(known).map { it.paye })
+    }
+
+    /** What a row says of a pay type that is not known (web `UsersList`, iOS `employmentTypeTitle`): not loaded once it was refused, loading until then. */
+    @Test fun aPayTypeOnItsWayIsLoadingAndARefusedOneIsNot() = runTest(UnconfinedTestDispatcher()) {
+        fun said(rows: List<PersonRow>) = rows.map { it.payLoading to it.payUnread }
+        val refused = pages("mia", store = Store(true, refused = setOf("pia"))).people { rows -> rows.none { it.payLoading } }
+        assertEquals(listOf(false to true, false to false), said(refused))
+        val unanswered = flow<PlatformConfigSnapshot> { awaitCancellation() }
+        val waiting = ready(pages("mia", configs = unanswered).pay.overtimePeople)
+        assertEquals("the switch has not answered", listOf(true to false, true to false), said(waiting))
+        assertEquals("nothing is waited for", listOf(false to false, false to false), said(pages("mia").people()))
     }
 
     /** The `privatePay` switch is refused, held by nobody, or never answers: the people are listed at once and stay listed. */
