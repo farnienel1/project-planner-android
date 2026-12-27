@@ -66,6 +66,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.ui.booking.EditorMessage
 import us.projectplanner.android.ui.dates.OrganizationCalendar
+import us.projectplanner.android.ui.schedule.LateRulebook
 
 /**
  * The Schedule booking wizard without Android (S5; iOS `ScheduleOperativeView` / `SelectOperativesView`): picking days
@@ -1539,6 +1540,150 @@ open class ScheduleBookingModelTest {
             is JsonElement -> v
             else -> error("unsupported $v")
         }
+    }
+
+    // MARK: - Quick taps, with a rulebook that answers late (known issue #1718)
+
+    @Test
+    fun twoDaysTappedQuicklyAreBothChosen() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        h.model.ready()
+        rules.holds()
+        h.model.toggleDay(MONDAY)
+        h.model.toggleDay(TUESDAY)
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY, TUESDAY), h.model.ready().selectedDays)
+    }
+
+    /** Each is allowed alone: the second must be asked about together with the first. */
+    @Test
+    fun aWeekdayAndAWeekendDayTappedQuicklyKeepOnlyTheFirst() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        h.model.ready()
+        rules.holds()
+        h.model.toggleDay(MONDAY)
+        h.model.toggleDay(SATURDAY)
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY), h.model.ready().selectedDays)
+        assertEquals(ScheduleAlert.DateSelection("Weekends cannot be booked alongside Weekdays. Make your weekday booking first then weekend separately."), h.model.alert.value)
+    }
+
+    @Test
+    fun aDayTappedOffWhileAQuickSelectIsAnsweredStaysOff() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "scheduleQuickSelectDays")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        val today = h.model.ready().quickOptions.first { it.days == 1 }
+        rules.holds()
+        h.model.quickSelect(today)
+        h.model.toggleDay(MONDAY)
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), h.model.ready().selectedDays)
+    }
+
+    @Test
+    fun hoursPickedWhileADayIsAnsweredStay() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        h.model.openSheet().first.apply { setBreak(false); save() }
+        advanceUntilIdle()
+        assertEquals(WizardSlot.CUSTOM, h.model.ready().slot)
+        rules.holds()
+        h.model.toggleDay(TUESDAY)
+        h.model.selectSlot(WizardSlot.FULL_DAY)
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY, TUESDAY), h.model.ready().selectedDays)
+        assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
+    }
+
+    /** The Hours sheet is for the days tapped before it, and two quick taps open one. */
+    @Test
+    fun theHoursSheetOpensWithTheDayTappedJustBefore() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        choose(h, listOf(MONDAY), listOf(ann))
+        rules.holds()
+        h.model.toggleDay(TUESDAY)
+        h.model.openHours()
+        assertNull(h.model.sheet.value)
+        rules.answers()
+        advanceUntilIdle()
+        val sheet = h.model.sheet.value
+        assertEquals(listOf(MONDAY, TUESDAY), h.model.ready().selectedDays)
+        assertTrue(h.model.openSheet().second.perDay)
+        h.model.openHours()
+        advanceUntilIdle()
+        assertTrue(sheet === h.model.sheet.value)
+    }
+
+    /** "Add people" right after the first day: not "Select dates first". */
+    @Test
+    fun addPeopleRightAfterADayWaitsForIt() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        h.model.ready()
+        rules.holds()
+        h.model.toggleDay(MONDAY)
+        h.model.openPicker()
+        rules.answers()
+        advanceUntilIdle()
+        assertNull(h.model.alert.value)
+        assertNotNull(h.model.picker.value)
+    }
+
+    @Test
+    fun confirmNeverBooksWithoutTheDayTappedJustBefore() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), saver, engine = rules)
+        choose(h, listOf(MONDAY), listOf(ann))
+        rules.holds()
+        h.model.toggleDay(TUESDAY)
+        h.model.confirm()
+        rules.answers()
+        advanceUntilIdle()
+        assertTrue(saver.saved.isEmpty())
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY, TUESDAY), saver.saved.single().requests.map { it.dayKey })
+    }
+
+    /** A day tapped while the booking is being saved, and answered after it: the days the save cleared do not come back. */
+    @Test
+    fun aDayAnsweredAfterTheSaveBringsNoneOfTheSavedDaysBack() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val saver = noClash().apply { hold = CompletableDeferred() }
+        val h = backgroundScope.harness(Source(), saver, engine = rules)
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.confirm()
+        rules.holds()
+        h.model.toggleDay(TUESDAY)
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), h.model.ready().selectedDays)
+    }
+
+    @Test
+    fun twoQuickTapsOnTheMonthArrowMoveTwoMonths() = runTest(UnconfinedTestDispatcher()) {
+        val months = LateRulebook(PlainCalendarRules, "clampMonthDayInZone")
+        val h = backgroundScope.harness(Source(), noClash(), calendarRules = months)
+        assertEquals("December 2026", h.model.ready().month?.title)
+        months.holds()
+        h.model.showMonth(1)
+        h.model.showMonth(1)
+        months.answers()
+        advanceUntilIdle()
+        assertEquals("February 2027", h.model.ready().month?.title)
     }
 
     /** The calendar's rulebook, with no answer while [answers] is false. */

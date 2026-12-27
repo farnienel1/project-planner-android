@@ -48,6 +48,8 @@ import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.booking.TimeField
 import us.projectplanner.android.ui.dates.OrganizationCalendar
+import us.projectplanner.android.ui.schedule.LateRulebook
+import us.projectplanner.android.ui.schedulewizard.PlainCalendarRules
 import us.projectplanner.android.ui.schedulewizard.QuickChips
 import us.projectplanner.android.ui.schedulewizard.SCHEDULE_WIZARD_ANSWERS
 
@@ -145,10 +147,10 @@ class ScheduleSubcontractorModelTest {
 
     private class Harness(val model: ScheduleSubcontractorModel, val closed: MutableList<List<String>>)
 
-    private fun CoroutineScope.harness(source: Source = Source(), saver: SubcontractorBookingSaving = Saver(), online: Boolean = true, calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null, pageOpen: () -> Boolean = { true }, refusedAfterLeaving: (LateReason) -> Unit = {}): Harness {
+    private fun CoroutineScope.harness(source: Source = Source(), saver: SubcontractorBookingSaving = Saver(), online: Boolean = true, rules: RulebookEngine = engine(), calendarRules: RulebookEngine = engine(), asked: Flow<Unit>? = null, pageOpen: () -> Boolean = { true }, refusedAfterLeaving: (LateReason) -> Unit = {}): Harness {
         val closed = mutableListOf<List<String>>()
         val model = ScheduleSubcontractorModel(
-            engine = engine(),
+            engine = rules,
             source = source,
             saver = saver,
             session = session,
@@ -243,6 +245,89 @@ class ScheduleSubcontractorModelTest {
         assertNull(ui.firmName)
         assertTrue(ui.selectedDays.isEmpty())
         assertEquals(SubBlocked.NoFirm, ui.blocked)
+    }
+
+    // MARK: - Quick taps, with a rulebook that answers late (known issue #1718)
+
+    /** Each is allowed alone: the second must be asked about together with the first. */
+    @Test
+    fun aWeekdayAndAWeekendDayTappedQuicklyKeepOnlyTheFirst() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(rules = rules)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), h.model.ready().selectedDays)
+        rules.holds()
+        h.model.toggleDay(MONDAY)
+        h.model.toggleDay(SATURDAY)
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY), h.model.ready().selectedDays)
+        assertEquals(SubAlert.DateSelection("Weekends cannot be booked alongside Weekdays. Make your weekday booking first then weekend separately."), h.model.alert.value)
+    }
+
+    @Test
+    fun aDayTakenOffWhileAQuickSelectIsAnsweredStaysOff() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "scheduleQuickSelectDays")
+        val h = backgroundScope.harness(rules = rules)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        rules.holds()
+        h.model.quickSelect(h.model.ready().quickOptions.first { it.days == 1 })
+        h.model.removeDay(MONDAY)
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), h.model.ready().selectedDays)
+    }
+
+    /** The second tap on a firm clears it, also when the first is still being answered. */
+    @Test
+    fun aFirmTappedTwiceQuicklyIsClearedAgain() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "allowedTimeSlotsOnDay")
+        val h = backgroundScope.harness(rules = rules)
+        h.model.ready()
+        rules.holds()
+        h.model.selectFirm("F1")
+        h.model.selectFirm("F1")
+        rules.answers()
+        advanceUntilIdle()
+        assertNull(h.model.ready().firmName)
+        assertEquals(emptyList<String>(), h.model.ready().selectedDays)
+    }
+
+    @Test
+    fun confirmNeverBooksWithoutTheDayTappedJustBefore() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver()
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(saver = saver, rules = rules)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        rules.holds()
+        h.model.toggleDay(TUESDAY)
+        h.model.confirm()
+        rules.answers()
+        advanceUntilIdle()
+        assertTrue(saver.requests.isEmpty())
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY, TUESDAY), saver.requests.single().days.map { it.dayKey })
+    }
+
+    @Test
+    fun twoQuickTapsOnTheMonthArrowMoveTwoMonths() = runTest(UnconfinedTestDispatcher()) {
+        val months = LateRulebook(PlainCalendarRules, "clampMonthDayInZone")
+        val h = backgroundScope.harness(calendarRules = months)
+        assertEquals("December 2026", h.model.ready().month?.title)
+        months.holds()
+        h.model.showMonth(1)
+        h.model.showMonth(1)
+        months.answers()
+        advanceUntilIdle()
+        assertEquals("February 2027", h.model.ready().month?.title)
     }
 
     // MARK: - Who's attending

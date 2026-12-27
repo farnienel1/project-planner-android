@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -400,7 +402,7 @@ class ScheduleBookingModel(
         }
         stored.value = snap
         val unavailable = ScheduleBookingUi.RulesUnavailable
-        val month = calendar.month(d.month ?: d.days.firstOrNull() ?: snap.todayKey)
+        val month = calendar.month(monthOf(d, snap))
         val quick = engine.scheduleQuickSelectOptions() ?: return unavailable
         val labels = d.days.associateWith { engine.timesheetChangeDayLabel(it) ?: return unavailable }
         val range = if (d.days.isEmpty()) null else {
@@ -590,55 +592,70 @@ class ScheduleBookingModel(
         policyState: JsonElement,
     ): List<WizardConflictRow>? = planRows(engine, plan, people.associate { it.key to it.name }, existing, snap.jobs, policyState, labels)
 
-    /** The month before ([delta] -1) or after (+1). */
-    fun showMonth(delta: Int) {
-        val ready = _ui.value as? ScheduleBookingUi.Ready ?: return
-        val month = ready.month ?: return
+    /**
+     * One change of the days or the hours at a time, as [us.projectplanner.android.ui.schedule.MultiDayPicker]: each is worked
+     * out from them as they are when its turn comes, so a quick second tap never starts from the days before the first, and a
+     * late answer never undoes a newer tap. Only the rulebook is waited for inside a turn, and each of its trips has a time limit.
+     */
+    private val turns = Mutex()
+
+    private fun inTurn(change: suspend () -> Unit) {
+        scope.launch { turns.withLock { change() } }
+    }
+
+    /** The month before ([delta] -1) or after (+1) the one the calendar is on by then, so two quick taps move two. */
+    fun showMonth(delta: Int) = inTurn {
+        val snap = snapshot ?: return@inTurn
+        val key = monthOf(draft.value, snap)
+        val shown = (_ui.value as? ScheduleBookingUi.Ready)?.month
+        val month = shown?.takeIf { key in it.firstKey..it.lastKey } ?: calendar.month(key) ?: return@inTurn
         draft.update { it.copy(month = if (delta < 0) month.previousMonthKey else month.nextMonthKey) }
     }
+
+    private fun monthOf(d: Draft, snap: ScheduleBookingSnapshot) = d.month ?: d.days.firstOrNull() ?: snap.todayKey
 
     /**
      * A day tapped (iOS `toggleDateSelection`): a chosen day is taken off; a new one is refused when the days would mix
      * a weekday and a weekend (`bookingDaysMixWeekdayAndWeekend`, `WEEKEND_WEEKDAY_MIX_MESSAGE`). The decisions clear.
      */
-    fun toggleDay(dayKey: String) {
-        scope.launch {
-            val d = draft.value
-            if (dayKey in d.days) {
-                draft.update { it.copy(days = it.days - dayKey, quick = null, decisions = emptyMap()) }
-                return@launch
-            }
-            val next = (d.days + dayKey).sorted()
-            val mixed = engine.bookingDaysMixWeekdayAndWeekend(next, session.timeZone)
-            if (mixed == null) {
-                post(ScheduleAlert.RulesUnavailable)
-                return@launch
-            }
-            if (mixed) {
-                post(engine.weekendWeekdayMixMessage()?.let { ScheduleAlert.DateSelection(it) } ?: ScheduleAlert.RulesUnavailable)
-                return@launch
-            }
-            val hours = slotFor(next, d) ?: return@launch post(ScheduleAlert.RulesUnavailable)
-            // The calendar stays on the month shown when a faded day of the next month is picked, as iOS's `currentMonth`.
-            val month = d.month ?: (_ui.value as? ScheduleBookingUi.Ready)?.month?.firstKey
-            draft.update { it.copy(days = next, month = month, quick = null, decisions = emptyMap(), slot = hours.slot, custom = hours.custom, kind = hours.kind) }
+    fun toggleDay(dayKey: String) = inTurn {
+        val d = draft.value
+        if (dayKey in d.days) {
+            draft.update { it.copy(days = it.days - dayKey, quick = null, decisions = emptyMap()) }
+            return@inTurn
         }
+        val next = (d.days + dayKey).sorted()
+        val mixed = engine.bookingDaysMixWeekdayAndWeekend(next, session.timeZone)
+        if (mixed == null) {
+            post(ScheduleAlert.RulesUnavailable)
+            return@inTurn
+        }
+        if (mixed) {
+            post(engine.weekendWeekdayMixMessage()?.let { ScheduleAlert.DateSelection(it) } ?: ScheduleAlert.RulesUnavailable)
+            return@inTurn
+        }
+        val hours = slotFor(next, d) ?: return@inTurn post(ScheduleAlert.RulesUnavailable)
+        // The calendar stays on the month shown when a faded day of the next month is picked, as iOS's `currentMonth`.
+        val month = d.month ?: (_ui.value as? ScheduleBookingUi.Ready)?.month?.firstKey
+        chooseDays(d) { it.copy(days = next, month = month, quick = null, decisions = emptyMap(), slot = hours.slot, custom = hours.custom, kind = hours.kind) }
     }
 
+    /** The new days of a turn that began on [asked]; nothing when a save has ended and cleared the days meanwhile. */
+    private fun chooseDays(asked: Draft, change: (Draft) -> Draft) = draft.update { if (it.days == asked.days) change(it) else it }
+
     /** A quick-select chip (`scheduleQuickSelectDays`: working days from today, bank holidays skipped). */
-    fun quickSelect(option: ScheduleQuickSelectOption) {
-        val snap = snapshot ?: return
+    fun quickSelect(option: ScheduleQuickSelectOption) = inTurn {
+        val snap = snapshot ?: return@inTurn
         // The chips skip bank holidays: until both years are in, a chip could pick one (iOS has no such wait).
-        if (snap.holidayStatus != HolidayStatus.Loaded) return
-        scope.launch {
-            val days = engine.scheduleQuickSelectDays(snap.todayKey, option.days, snap.bankHolidays.dayKeys)
-            if (days == null) {
-                post(ScheduleAlert.RulesUnavailable)
-                return@launch
-            }
-            val hours = slotFor(days, draft.value) ?: return@launch post(ScheduleAlert.RulesUnavailable)
-            draft.update { it.copy(days = days.sorted(), quick = option.days, month = days.firstOrNull(), decisions = emptyMap(), slot = hours.slot, custom = hours.custom, kind = hours.kind) }
+        if (snap.holidayStatus != HolidayStatus.Loaded) return@inTurn
+        val d = draft.value
+        val days = engine.scheduleQuickSelectDays(snap.todayKey, option.days, snap.bankHolidays.dayKeys)
+        if (days == null) {
+            post(ScheduleAlert.RulesUnavailable)
+            return@inTurn
         }
+        val hours = slotFor(days, d) ?: return@inTurn post(ScheduleAlert.RulesUnavailable)
+        chooseDays(d) { it.copy(days = days.sorted(), quick = option.days, month = days.firstOrNull(), decisions = emptyMap(), slot = hours.slot, custom = hours.custom, kind = hours.kind) }
     }
 
     private data class SlotHours(val slot: String, val custom: ScheduleHoursChoice?, val kind: String?)
@@ -683,8 +700,10 @@ class ScheduleBookingModel(
         if (ready.slots.none { it.value == slot && it.enabled }) return
         if (slot == WizardSlot.CUSTOM) return openHours()
         if (slot == ready.slot && !ready.mixed) return
-        draft.update { it.copy(slot = slot, custom = null, overrides = emptyMap(), decisions = emptyMap()) }
-        slotChangedAt = draft.value
+        inTurn {
+            draft.update { it.copy(slot = slot, custom = null, overrides = emptyMap(), decisions = emptyMap()) }
+            slotChangedAt = draft.value
+        }
     }
 
     /** The hours everyone shares (iOS `sharedBulkChoice`): the slot's, or the custom hours set; null when Custom has none yet. */
@@ -716,39 +735,37 @@ class ScheduleBookingModel(
      * from Custom or the Start / End tiles), else that person's own hours ("Edit booking", from their row). It opens on
      * the hours shown now (everyone's, or the person's on the first day); with no days it opens on today.
      */
-    fun openHours(personKey: String? = null) {
-        if (_sheet.value != null) return
-        val snap = snapshot ?: return
+    fun openHours(personKey: String? = null) = inTurn {
+        if (_sheet.value != null) return@inTurn
+        val snap = snapshot ?: return@inTurn
         val d = draft.value
-        if (personKey != null && d.days.isEmpty()) return post(ScheduleAlert.SelectDatesFirst)
-        val person = personKey?.let { key -> snap.people.firstOrNull { it.key == key } ?: return }
-        scope.launch {
-            val days = d.days.ifEmpty { listOf(snap.todayKey) }
-            val word = customWord() ?: return@launch post(ScheduleAlert.RulesUnavailable)
-            val settings = source.settings(snap, days) ?: return@launch post(ScheduleAlert.RulesUnavailable)
-            val notes = source.weekendNotes(snap, days) ?: return@launch post(ScheduleAlert.RulesUnavailable)
-            // The times the sheet opens on when the hours have none (iOS `openingHoursAndMinutes`: `customHoursPrefillForDays`).
-            val prefill = (source.prefill(snap, days) ?: return@launch post(ScheduleAlert.RulesUnavailable)).value
-                ?: return@launch post(ScheduleAlert.RulesUnavailable)
-            val opening = (prefill.start ?: return@launch post(ScheduleAlert.RulesUnavailable)) to
-                (prefill.end ?: return@launch post(ScheduleAlert.RulesUnavailable))
-            val shared = shared(d)
-            val initial = if (person == null) shared else d.overrides[ScheduleBookingData.requestId(person.key, days.first())] ?: shared
-            val input = WizardHoursSheetInput(
-                dayKeys = days,
-                policies = days.associateWith { day -> settings[day]?.get("payrollPolicy") as? JsonObject ?: return@launch post(ScheduleAlert.RulesUnavailable) },
-                policyState = settings[days.first()]?.get("payrollPolicyState") ?: JsonNull,
-                organization = snap.organization,
-                weekendNotes = notes,
-                customWord = word,
-                opening = opening,
-                initial = initial?.takeIf { it.timeSlot == word },
-                personName = person?.name,
-            )
-            _sheet.value = WizardHoursSheet(engine, session.timeZone, scope, input) { chosen ->
-                _sheet.value = null
-                if (chosen != null) hoursChosen(person?.key, chosen)
-            }
+        if (personKey != null && d.days.isEmpty()) return@inTurn post(ScheduleAlert.SelectDatesFirst)
+        val person = personKey?.let { key -> snap.people.firstOrNull { it.key == key } ?: return@inTurn }
+        val days = d.days.ifEmpty { listOf(snap.todayKey) }
+        val word = customWord() ?: return@inTurn post(ScheduleAlert.RulesUnavailable)
+        val settings = source.settings(snap, days) ?: return@inTurn post(ScheduleAlert.RulesUnavailable)
+        val notes = source.weekendNotes(snap, days) ?: return@inTurn post(ScheduleAlert.RulesUnavailable)
+        // The times the sheet opens on when the hours have none (iOS `openingHoursAndMinutes`: `customHoursPrefillForDays`).
+        val prefill = (source.prefill(snap, days) ?: return@inTurn post(ScheduleAlert.RulesUnavailable)).value
+            ?: return@inTurn post(ScheduleAlert.RulesUnavailable)
+        val opening = (prefill.start ?: return@inTurn post(ScheduleAlert.RulesUnavailable)) to
+            (prefill.end ?: return@inTurn post(ScheduleAlert.RulesUnavailable))
+        val shared = shared(d)
+        val initial = if (person == null) shared else d.overrides[ScheduleBookingData.requestId(person.key, days.first())] ?: shared
+        val input = WizardHoursSheetInput(
+            dayKeys = days,
+            policies = days.associateWith { day -> settings[day]?.get("payrollPolicy") as? JsonObject ?: return@inTurn post(ScheduleAlert.RulesUnavailable) },
+            policyState = settings[days.first()]?.get("payrollPolicyState") ?: JsonNull,
+            organization = snap.organization,
+            weekendNotes = notes,
+            customWord = word,
+            opening = opening,
+            initial = initial?.takeIf { it.timeSlot == word },
+            personName = person?.name,
+        )
+        _sheet.value = WizardHoursSheet(engine, session.timeZone, scope, input) { chosen ->
+            _sheet.value = null
+            if (chosen != null) hoursChosen(person?.key, chosen)
         }
     }
 
@@ -757,7 +774,7 @@ class ScheduleBookingModel(
      * hours on every day, and nobody keeps their own. One person's (iOS `applyOperativeOverride`): their hours on each
      * chosen day, none kept where they match everyone's. The decisions the change touches clear.
      */
-    private fun hoursChosen(personKey: String?, chosen: ScheduleHoursChoice) {
+    private fun hoursChosen(personKey: String?, chosen: ScheduleHoursChoice) = inTurn {
         draft.update { d ->
             if (personKey == null) {
                 d.copy(slot = WizardSlot.CUSTOM, custom = chosen, overrides = emptyMap(), decisions = emptyMap())
@@ -795,10 +812,10 @@ class ScheduleBookingModel(
     // MARK: - Select people
 
     /** "Add people": Select people opens, or "Select dates first" with no day chosen. */
-    fun openPicker() {
+    fun openPicker() = inTurn {
         if (draft.value.days.isEmpty()) {
             post(ScheduleAlert.SelectDatesFirst)
-            return
+            return@inTurn
         }
         picking.value = Picking(draft.value.people)
     }
@@ -884,6 +901,8 @@ class ScheduleBookingModel(
     fun confirm() {
         val ready = _ui.value as? ScheduleBookingUi.Ready ?: return
         if (ready.blocked != null) return
+        // A day or hours tapped just before are not answered yet: nothing is booked without them.
+        if (turns.isLocked) return
         val d = draft.value
         if (d.saving) return
         // The page is worked out a moment after each change: nobody and no day is booked that it does not show yet.
