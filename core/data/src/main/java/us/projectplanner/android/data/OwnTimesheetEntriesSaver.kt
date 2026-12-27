@@ -125,7 +125,7 @@ sealed interface OwnEntryOutcome {
     /** Another change to the sheet is still being saved: this press did nothing. */
     data object AlreadySaving : OwnEntryOutcome
 
-    /** The server refused it or it could not be sent; [message] is the platform's, if any. Nothing written. */
+    /** The server refused it or it could not be sent; [message] is why in the rulebook's words, if it has any. Nothing written. */
     data class Failed(val message: String?) : OwnEntryOutcome
 
     /** The change was sent and no answer came back: it may or may not be saved. */

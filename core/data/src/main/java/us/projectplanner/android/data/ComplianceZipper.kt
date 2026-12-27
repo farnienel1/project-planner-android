@@ -46,7 +46,7 @@ sealed interface ComplianceZipOutcome {
     /** The link Storage gave for [title] is not one `safeExternalUrl` accepts. */
     data class CannotOpen(val title: String) : ComplianceZipOutcome
 
-    /** The zip could not be written on the phone (no space); [message] is the platform's. */
+    /** The zip could not be written on the phone (no space); [message] is null (its own words are for developers). */
     data class Failed(val message: String?) : ComplianceZipOutcome
 }
 
@@ -110,7 +110,7 @@ class ComplianceZipper(
                 }
                 ComplianceZipOutcome.Ready(out)
             } catch (e: IOException) {
-                ComplianceZipOutcome.Failed(e.message)
+                ComplianceZipOutcome.Failed(null)
             }
         } finally {
             withContext(NonCancellable + io) { work.deleteRecursively() }

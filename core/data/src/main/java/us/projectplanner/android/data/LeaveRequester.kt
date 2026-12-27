@@ -394,7 +394,7 @@ class LeaveRequester(
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
-        WriteResult.Failed(e.message ?: e.javaClass.simpleName)
+        WriteResult.Failed(engine.failureReasonOrRetry(e))
     }
 
     /** [problem] when nothing was saved yet, else [LeaveRequestResult.PartlySent] naming the picks that were. */

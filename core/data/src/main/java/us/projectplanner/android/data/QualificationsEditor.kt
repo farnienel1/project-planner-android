@@ -109,7 +109,7 @@ sealed interface QualificationOutcome {
     /** The server has not answered yet and still may: [answer] gives how it ended, never this again. */
     data class Waiting(val answer: ServerConfirmation<QualificationOutcome>) : QualificationOutcome
 
-    /** The server refused it or it could not be sent; [message] is the platform's, if any. */
+    /** The server refused it or it could not be sent; [message] is why in the rulebook's words, if it has any. */
     data class Failed(val message: String?) : QualificationOutcome
 }
 
@@ -230,8 +230,8 @@ class QualificationsEditor(
             is DocumentRead.Failed -> Result.failure(read.error)
         }
         // Not known is not "off": pay is never put on a row by a guess.
-        val config = document("platformConfig/app").getOrElse { return NewRow.Stopped(QualificationOutcome.Failed(it.message)) }
-        val organization = document("organizations/${session.organizationId}").getOrElse { return NewRow.Stopped(QualificationOutcome.Failed(it.message)) }
+        val config = document("platformConfig/app").getOrElse { return NewRow.Stopped(QualificationOutcome.Failed(engine.failureReason(it))) }
+        val organization = document("organizations/${session.organizationId}").getOrElse { return NewRow.Stopped(QualificationOutcome.Failed(engine.failureReason(it))) }
         val privatePay = engine.securitySwitchOn(config, session.organizationId, "privatePay") ?: return noRules
         val currency = engine.resolveOrganizationCurrency(organization) ?: return noRules
         val withoutPay = privatePay || !(mayPutPayOn(session, person) ?: return noRules)
@@ -279,7 +279,7 @@ class QualificationsEditor(
                 links.downloadUrl(path)
             } catch (e: Exception) {
                 discard(session, path, ms)
-                return@bounded QualificationOutcome.Failed(e.message)
+                return@bounded QualificationOutcome.Failed(engine.failureReason(e))
             }
             // A failed link whose row could not be read back keeps its file: the link may be there.
             settled(session, operativeId, create = null, onUnlinked = { discard(session, path, ms) }) { stored -> linked(stored, qualificationId, url) }

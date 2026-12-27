@@ -160,8 +160,14 @@ class OwnLeaveChangerTest {
 
     @Test fun aServerRefusalOfTheCancellationTellsNobody() = runTest {
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        assertEquals(LeaveChangeResult.Failed("refused: permission-denied"), changer().requestCancellation(basis(), record))
+        assertEquals(LeaveChangeResult.Failed("The server refused it."), changer().requestCancellation(basis(), record))
         assertTrue(told.isEmpty())
+    }
+
+    /** A write that could not even start: its own words ("null cannot be cast…") are for developers. */
+    @Test fun aWriteThatThrowsIsSaidInPlainWords() = runTest {
+        sink.throwing = IllegalStateException("Invalid document reference. Document references must have an even number of segments")
+        assertEquals(LeaveChangeResult.Failed("Please try again."), changer().requestCancellation(basis(), record))
     }
 
     @Test fun aSlowServerHoldsTheNoticeUntilTheServerConfirms() = runTest {
@@ -289,7 +295,7 @@ class OwnLeaveChangerTest {
         assertEquals("Pending sync", r.removeOutcomeText(LeaveChangeResult.Saved(pendingSync = true)))
         assertEquals(
             "That annual leave could not be removed. Check the connection and try again.",
-            r.removeOutcomeText(LeaveChangeResult.Failed("refused: permission-denied")),
+            r.removeOutcomeText(LeaveChangeResult.Failed("The server refused it.")),
         )
         assertEquals(null, r.removeOutcomeText(LeaveChangeResult.OnlineOnly("Connect to the internet to change this")))
         assertEquals(null, r.removeOutcomeText(LeaveChangeResult.RulesUnavailable))

@@ -83,7 +83,7 @@ sealed interface ClaimOutcome {
     /** The rulebook refused it ([message] is its words: a validation error, an upload refusal). Nothing written. */
     data class Refused(val message: String) : ClaimOutcome
 
-    /** The server refused it or it could not be sent; [message] is the platform's, if any. */
+    /** The server refused it or it could not be sent; [message] is why in the rulebook's words, if it has any. */
     data class Failed(val message: String?) : ClaimOutcome
 
     /**

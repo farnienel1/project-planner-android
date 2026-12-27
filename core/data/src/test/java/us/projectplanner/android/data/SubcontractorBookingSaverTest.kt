@@ -290,7 +290,7 @@ class SubcontractorBookingSaverTest {
         val report = saver(engine()).save(session, request(fullDay, custom, firm = acme))
         assertOutcome(
             BookingSaveOutcomeText.SAVED_WITH_PROBLEM,
-            "Acme Roofing — Thu 17 Dec: refused: permission-denied. Already saved: Acme Roofing — Wed 16 Dec. The rest were not saved.", report.outcome,
+            "Acme Roofing — Thu 17 Dec: The server refused it. Already saved: Acme Roofing — Wed 16 Dec. The rest were not saved.", report.outcome,
         )
         assertFalse("the page stays open for the rest (RULEBOOK §37, 1.200.0)", report.outcome.closesScreen || report.outcome.clearsSelection)
         assertEquals(listOf("2026-12-16"), report.keptDays)
@@ -306,7 +306,7 @@ class SubcontractorBookingSaverTest {
         assertEquals(
             listOf(
                 listOf("refused", "NOT KNOWN", "Acme Roofing — Wed 16 Dec"),
-                listOf("refused", "refused: permission-denied", "Acme Roofing — Thu 17 Dec"),
+                listOf("refused", "The server refused it.", "Acme Roofing — Thu 17 Dec"),
             ),
             said.map { result -> listOf("status", "message", "label").map { result.getValue(it).jsonPrimitive.content } },
         )

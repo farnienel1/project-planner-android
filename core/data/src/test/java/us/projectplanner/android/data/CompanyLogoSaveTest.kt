@@ -27,6 +27,7 @@ import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.data.write.FakeSink
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.cannedReasons
 import us.projectplanner.android.data.write.cannedUploadStalled
 import us.projectplanner.android.rulebook.CompanyLogoCopy
 import java.io.File
@@ -58,7 +59,7 @@ class CompanyLogoSaveTest {
     private val tooLarge = "This file is too large. Use a photo (JPEG, PNG, HEIC or WebP) or a PDF, up to 5 MB."
     private val pathsAsked = mutableListOf<JsonObject>()
 
-    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedOfflineRules + cannedUploadStalled + mapOf<String, (JsonArray) -> JsonElement>(
+    private val answers: Map<String, (JsonArray) -> JsonElement> = cannedOfflineRules + cannedUploadStalled + cannedReasons + mapOf<String, (JsonArray) -> JsonElement>(
         "permissionLevelOf" to { a -> JsonPrimitive(if (a[0].jsonObject["adminAccess"] == JsonPrimitive(true)) "admin" else "manager") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "UPLOAD_HEAD_BYTES" to { _ -> JsonPrimitive(4) },
@@ -204,10 +205,10 @@ class CompanyLogoSaveTest {
     }
 
     @Test fun aFailedUploadOrLinkWritesNothing() = runTest {
-        store.fail = IllegalStateException("User does not have permission to access this object.")
+        store.fail = storageRefused()
         assertEquals(
             "worded as the logo's failure (LOGO_UPLOAD_FAILED_CODE)",
-            SettingsSave.Failed("User does not have permission to access this object.", LOGO_UPLOAD_FAILED_CODE),
+            SettingsSave.Failed("SAVEFAILED The server refused it.", LOGO_UPLOAD_FAILED_CODE),
             editor().saveCompanyLogo(session(), upload()),
         )
         assertTrue(linksAsked.isEmpty())
@@ -216,7 +217,7 @@ class CompanyLogoSaveTest {
         assertEquals(listOf(path), store.deletes)
         store.fail = null
         linkFails = true
-        assertEquals(SettingsSave.Failed("Object does not exist", LOGO_UPLOAD_FAILED_CODE), editor().saveCompanyLogo(session(), upload()))
+        assertEquals(SettingsSave.Failed("SAVEFAILED", LOGO_UPLOAD_FAILED_CODE), editor().saveCompanyLogo(session(), upload()))
         assertEquals(1, store.puts.size)
         assertEquals("a link that failed keeps its file, as on the iPhone", listOf(path), store.deletes)
         assertTrue(sink.written.isEmpty())

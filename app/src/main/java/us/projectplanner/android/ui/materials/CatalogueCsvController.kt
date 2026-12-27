@@ -65,6 +65,9 @@ sealed interface CsvAlert {
     /** iOS "Import error" with the reason (OK). */
     data class ImportError(val message: String) : CsvAlert
 
+    /** The file of a download could not be made: "Import error", "Please try again.". */
+    data object NotMade : CsvAlert
+
     /** iOS's "Could not access the selected file." (Swift words): the picked file could not be read. */
     data object CannotRead : CsvAlert
 
@@ -182,9 +185,9 @@ class CatalogueCsvController(
                     withContext(io) { files.write(name, text) }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
-                    // iOS shows the file error's own words in "Import error".
-                    _alert.value = CsvAlert.ImportError(e.localizedMessage?.ifBlank { null } ?: e.toString())
+                } catch (_: Exception) {
+                    // iOS shows the file error's own words in "Import error"; they are for developers.
+                    _alert.value = CsvAlert.NotMade
                     return@launch
                 }
                 _share.send(CsvShared(name, uri))

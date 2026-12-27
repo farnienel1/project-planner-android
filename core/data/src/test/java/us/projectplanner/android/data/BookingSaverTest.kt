@@ -933,7 +933,7 @@ class BookingSaverTest {
         val (saver, _) = saver(engine())
         val report = saver.save(session, input("TWO_PEOPLE"))
         val outcome = report.outcome
-        assertOutcome(NOT_SAVED, outcome, "Ann; Bob: refused: permission-denied")
+        assertOutcome(NOT_SAVED, outcome, "Ann; Bob: The server refused it.")
         assertFalse(outcome.clearsSelection)
         assertFalse(outcome.closesScreen)
         assertNull(report.notices)
@@ -947,7 +947,7 @@ class BookingSaverTest {
         }
         val (saver, _) = saver(engine())
         val report = saver.save(session, input("TWO_PEOPLE"))
-        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "Bob: refused: permission-denied. Already saved: Ann. The rest were not saved.")
+        assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "Bob: The server refused it. Already saved: Ann. The rest were not saved.")
         assertFalse("somebody was refused: what was chosen stays (RULEBOOK §37, 1.200.0)", report.outcome.clearsSelection)
         assertFalse("and so does the page", report.outcome.closesScreen)
         assertEquals(BookingRequestResult.Saved, report.results["r1"])
@@ -965,7 +965,7 @@ class BookingSaverTest {
         val report = saver(engine()).first.save(session, input("ONE_PERSON_TWO_DAYS"))
         assertOutcome(
             SAVED_WITH_PROBLEM, report.outcome,
-            "Ann — Tue 15 Dec: refused: permission-denied. Already saved: Ann — Mon 14 Dec. The rest were not saved.",
+            "Ann — Tue 15 Dec: The server refused it. Already saved: Ann — Mon 14 Dec. The rest were not saved.",
         )
         assertEquals(listOf(AskedBooking("Ann", "2026-12-15", label = "Ann — Tue 15 Dec")), report.notSaved)
         // No words for a day: nobody is named, rather than Ann as both saved and refused.

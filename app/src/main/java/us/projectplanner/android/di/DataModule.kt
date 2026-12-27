@@ -249,8 +249,8 @@ object DataModule {
      * ([PushTokenRegistrar.removeBeforeSignOut], bounded by `WRITE_TIMINGS.signOutCleanupSeconds`).
      */
     @Provides @Singleton
-    fun provideAuthRepository(pushTokens: PushTokenRegistrar): AuthRepository =
-        AuthRepository(Firebase.auth, pushTokens::removeBeforeSignOut)
+    fun provideAuthRepository(engine: RulebookEngine, pushTokens: PushTokenRegistrar): AuthRepository =
+        AuthRepository(Firebase.auth, engine, pushTokens::removeBeforeSignOut)
 
     /**
      * A person's own sign-in email (parity A56, RULEBOOK §14): Edit user asks for another one, and [ProjectPlannerApp] starts

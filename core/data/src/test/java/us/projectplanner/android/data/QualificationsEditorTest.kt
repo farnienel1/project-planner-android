@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import java.util.concurrent.TimeoutException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -215,7 +216,7 @@ class QualificationsEditorTest {
 
     private class Rig(val editor: QualificationsEditor, val sink: FakeSink, val store: FakeStore, val reader: FakeReader)
 
-    private fun rig(online: Boolean = true, without: String? = null, document: JsonObject? = stored, signedIn: String = "u1"): Rig {
+    private fun rig(online: Boolean = true, without: String? = null, document: JsonObject? = stored, signedIn: String = "u1", link: FileLinks = FileLinks { "https://files.test/new.pdf" }): Rig {
         val engine = CannedEngine(if (without == null) rules else rules - without)
         val sink = FakeSink()
         document?.let { sink.docs[row] = it }
@@ -223,7 +224,7 @@ class QualificationsEditorTest {
         val reader = FakeReader(DocumentRead.Missing)
         val editor = QualificationsEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000, authUid = { signedIn }), reader, StorageUploader(engine, store, Dispatchers.Unconfined),
-            { "https://files.test/new.pdf" }, OfflineGate(engine), MutableStateFlow(online),
+            link, OfflineGate(engine), MutableStateFlow(online),
             afterwards = CoroutineScope(Dispatchers.Unconfined), nowMs = { 1_000L }, newId = { "NEW" },
         )
         return Rig(editor, sink, store, reader)
@@ -577,7 +578,17 @@ class QualificationsEditorTest {
             assertTrue(r.sink.docs.isEmpty())
         }
         val offline = rig(document = null).apply { sink.transactionErrors.addLast(Refusal("unavailable")) }
-        assertEquals(QualificationOutcome.Failed("refused: unavailable"), offline.editor.save(session, "op1", firstAid, newRowFor = pat))
+        assertEquals(QualificationOutcome.Failed("Check your connection and try again."), offline.editor.save(session, "op1", firstAid, newRowFor = pat))
+    }
+
+    /** What was read before the save, or the certificate's link, did not come: why, or nothing for the page to say its own sentence. */
+    @Test
+    fun aReadOrALinkThatFailsSaysWhyInPlainWords() = runTest {
+        for ((error, words) in listOf(TimeoutException("took longer than 8s") to "Check your connection and try again.", IllegalStateException("null cannot be cast") to null)) {
+            val r = rig(document = null).apply { reader.answer = DocumentRead.Failed(error) }
+            assertEquals(QualificationOutcome.Failed(words), r.editor.save(session, "op1", firstAid, newRowFor = pat))
+        }
+        assertEquals(QualificationOutcome.Failed("The server refused it."), rig(link = { throw storageRefused() }).editor.uploadCertificate(session, "op1", "Q1", pdf()))
     }
 
     @Test

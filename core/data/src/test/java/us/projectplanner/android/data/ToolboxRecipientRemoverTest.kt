@@ -166,6 +166,6 @@ class ToolboxRecipientRemoverTest {
         }
         assertTrue(sink.committedUpdates.isEmpty())
         sink.transactionErrors += Refusal("permission-denied")
-        assertEquals(IssueRemoveOutcome.Failed("refused: permission-denied"), remover().remove(session, "p1", false, "I1", "Uma"))
+        assertEquals(IssueRemoveOutcome.Failed("The server refused it."), remover().remove(session, "p1", false, "I1", "Uma"))
     }
 }

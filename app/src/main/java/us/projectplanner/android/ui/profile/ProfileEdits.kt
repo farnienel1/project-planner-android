@@ -58,13 +58,13 @@ sealed interface ProfileNote {
     /** Typed when Android closed the app and not kept with the page, as it is private ([FilledProfile]). */
     data class NotKept(val vat: Boolean, val utr: Boolean) : ProfileNote
 
-    /** Not saved; [message] is Firestore's or the rulebook's. */
+    /** Not saved; [message] is in the rulebook's words. */
     data class Failed(val message: String) : ProfileNote
 
     /**
      * The mobile number was saved, but the copy onto the person's own Operatives row was not (iOS
-     * `LinkedRowCopyResult.errorMessage`): "Saved. Updating your Operatives record failed: …". [reason] is Firestore's
-     * text; null when the rulebook did not answer ("the rules could not be read on this phone").
+     * `LinkedRowCopyResult.errorMessage`): "Saved. Updating your Operatives record failed: …". [reason] is why in plain
+     * words; null when the rulebook did not answer ("the rules could not be read on this phone").
      */
     data class RowCopyFailed(val reason: String?) : ProfileNote
 

@@ -745,7 +745,7 @@ class BookingEditorTest {
         sink.transactionErrors.addLast(Refusal("unavailable"))
         // A queue of its own: the delete queued above would take this one too (RULEBOOK §2).
         val fresh = OutboxStore(engine, MemoryOutboxFile(), Dispatchers.Unconfined)
-        assertEquals(BookingEditResult.Failed("refused: unavailable", "unavailable"), editor(queue = fresh).delete(session, mine, labour()))
+        assertEquals(BookingEditResult.Failed("Check your connection and try again.", "unavailable"), editor(queue = fresh).delete(session, mine, labour()))
         assertTrue(cancelled.isEmpty())
         assertTrue(reopened.isEmpty())
     }
@@ -760,9 +760,9 @@ class BookingEditorTest {
 
     @Test fun anOnlineDeleteFailureWhileStillOnlineIsNotQueued() = runTest {
         sink.transactionErrors.addLast(Refusal("unavailable"))
-        assertEquals(BookingEditResult.Failed("refused: unavailable", "unavailable"), editor().delete(session, mine, labour()))
+        assertEquals(BookingEditResult.Failed("Check your connection and try again.", "unavailable"), editor().delete(session, mine, labour()))
         sink.transactionErrors.addLast(Refusal("failed-precondition"))
-        assertEquals(BookingEditResult.Failed("refused: failed-precondition", "failed-precondition"), editor().delete(session, mine, labour()))
+        assertEquals(BookingEditResult.Failed("Please try again.", "failed-precondition"), editor().delete(session, mine, labour()))
         assertTrue(store.entries.value.isEmpty())
     }
 

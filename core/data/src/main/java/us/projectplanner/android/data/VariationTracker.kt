@@ -177,7 +177,7 @@ sealed interface TrackerUnlockResult {
     data class OnlineOnly(val message: String) : TrackerUnlockResult
 
     /**
-     * The server refused it or it could not run; [message] is Firestore's, shown as iOS shows `error.localizedDescription`.
+     * The server refused it or it could not run; [message] is why in plain words.
      * Null when the writer refused the write before sending it: the screen words it.
      */
     data class Failed(val message: String?) : TrackerUnlockResult

@@ -84,7 +84,7 @@ sealed interface WholesalerSave {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : WholesalerSave
 
-    /** The server refused it or it could not be sent; [message] is Firestore's or the rulebook's (deleted elsewhere). */
+    /** The server refused it or it could not be sent; [message] is in the rulebook's words (deleted elsewhere). */
     data class Failed(val message: String) : WholesalerSave
 
     /**

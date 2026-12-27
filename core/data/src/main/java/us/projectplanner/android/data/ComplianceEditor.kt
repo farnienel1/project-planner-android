@@ -53,7 +53,7 @@ sealed interface ComplianceOutcome {
     /** The rulebook refused it; [message] is its words (a form check, "removed on another device", a full section, a file). */
     data class Refused(val message: String) : ComplianceOutcome
 
-    /** The server refused it or it could not be sent; [message] is the platform's, if any. */
+    /** The server refused it or it could not be sent; [message] is why in the rulebook's words, if it has any. */
     data class Failed(val message: String?) : ComplianceOutcome
 }
 

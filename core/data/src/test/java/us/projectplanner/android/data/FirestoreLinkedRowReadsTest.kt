@@ -10,6 +10,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.data.write.cannedReasons
+import java.util.concurrent.TimeoutException
 
 /** The email claims read where `userEmailClaimPath` says and as `parseUserEmailClaim` says (P61), with canned answers. */
 class FirestoreLinkedRowReadsTest {
@@ -40,6 +42,16 @@ class FirestoreLinkedRowReadsTest {
         assertEquals("none could be read", LinkedRowClaims.Read(null), reads.emailClaims("org1", listOf("broken@x.test")))
         assertEquals("read, and nobody's", LinkedRowClaims.Read(emptyMap()), reads.emailClaims("org1", listOf("gone@x.test")))
         assertEquals(LinkedRowClaims.Read(null), reads.emailClaims("org1", emptyList()))
+    }
+
+    /** Shown after "Saved. Updating your Operatives record failed:", so in plain words. */
+    @Test fun aRowThatCouldNotBeReadSaysWhy() = runTest {
+        val row = operativeRowPath("org1", "op1")
+        suspend fun read(error: Exception, engine: CannedEngine = CannedEngine(rules + cannedReasons)) =
+            FirestoreLinkedRowReads(engine, Reader(mapOf(row to DocumentRead.Failed(error)))).storedRow("org1", "op1")
+        assertEquals(StoredRowRead.Failed("Check your connection and try again."), read(TimeoutException("took longer than 8s")))
+        assertEquals("nothing a person can do", StoredRowRead.Failed("Please try again."), read(IllegalStateException("offline")))
+        assertEquals("no rulebook answer", StoredRowRead.Failed("Please try again."), read(TimeoutException("took longer than 8s"), CannedEngine(rules)))
     }
 
     @Test fun withoutTheRulesNothingIsRead() = runTest {

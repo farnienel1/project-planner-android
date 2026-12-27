@@ -140,7 +140,7 @@ sealed interface BookingEditResult {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : BookingEditResult
 
-    /** The server refused it, or it could not be sent. [message] is Firestore's; [code] its error code text. */
+    /** The server refused it, or it could not be sent. [message] is why in plain words; [code] its error code text. */
     data class Failed(val message: String, val code: String? = null) : BookingEditResult
 }
 

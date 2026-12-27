@@ -49,7 +49,7 @@ sealed interface PushTestResult {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing written. */
     data object RulesUnavailable : PushTestResult
 
-    /** The write failed or was refused; [message] is Firestore's or the rulebook's, null when there is none. */
+    /** The write failed or was refused; [message] is in the rulebook's words, null when there is none. */
     data class Failed(val message: String?) : PushTestResult
 }
 

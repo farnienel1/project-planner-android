@@ -381,7 +381,7 @@ class UserEditorRulesEmulatorTest {
                 override fun set(uid: String, email: String) { asked[uid] = email }
                 override fun clear(uid: String) { asked -= uid }
             }
-            val change = OwnEmailChange(engine, r.writer(olly.db), FirestoreUserDeleteReads(engine, olly.db), AuthRepository(FirebaseAuth.getInstance(olly.db.app)), pending)
+            val change = OwnEmailChange(engine, r.writer(olly.db), FirestoreUserDeleteReads(engine, olly.db), AuthRepository(FirebaseAuth.getInstance(olly.db.app), engine), pending)
             val signedIn = SignedInUser(olly.uid, olly.email, emailVerified = true)
 
             change.follow(signedIn)
@@ -404,7 +404,7 @@ class UserEditorRulesEmulatorTest {
         val password = " ${UUID.randomUUID()} "
         auth.currentUser!!.updatePassword(password).await()
         auth.signOut()
-        assertEquals(AuthResult.Done, AuthRepository(auth).signIn(" ${who.email} ", password))
+        assertEquals(AuthResult.Done, AuthRepository(auth, engine).signIn(" ${who.email} ", password))
         assertEquals(who.uid, auth.currentUser?.uid)
     }
 

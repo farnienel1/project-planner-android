@@ -506,8 +506,8 @@ class PersonLeaveViewModel @Inject constructor(
                 withContext(NonCancellable) { write() }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                PersonLeaveBookResult.Failed(e.message)
+            } catch (_: Exception) {
+                PersonLeaveBookResult.Failed(null)
             }
             if (removing) Feedback.play(removalFeedbackFor(result)) else Feedback.saved(bookFeedbackFor(result))
             bookSaving.value = false
@@ -541,8 +541,8 @@ class PersonLeaveViewModel @Inject constructor(
                 withContext(NonCancellable) { adjuster.save(basis, name, sent.first, sent.second) { late -> hear(late, sent) } }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                LeaveAdjustResult.Failed(e.message)
+            } catch (_: Exception) {
+                LeaveAdjustResult.Failed(null)
             }
             show(result, sent)
         }

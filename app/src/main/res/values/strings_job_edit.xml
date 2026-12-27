@@ -59,8 +59,8 @@
     <string name="job_form_create_project">Create project</string>
     <string name="job_form_create_small_works">Create small works</string>
     <string name="job_form_saving">Saving…</string>
-    <string name="job_form_error_failed_project">Failed to save project: %1$s. Please try again.</string>
-    <string name="job_form_error_failed_small_works">Failed to save Small Works project: %1$s. Please try again.</string>
+    <string name="job_form_error_failed_project">Failed to save project. %1$s</string>
+    <string name="job_form_error_failed_small_works">Failed to save Small Works project. %1$s</string>
     <string name="job_form_edit_hint">Update details, dates and team</string>
     <string name="job_form_section_project">Project</string>
     <string name="job_form_project_name">Project name</string>

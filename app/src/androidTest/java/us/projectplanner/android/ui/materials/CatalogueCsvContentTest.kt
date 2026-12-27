@@ -322,6 +322,11 @@ class CatalogueCsvContentTest {
         rule.onNodeWithTag("catalogueCsv.importError").assertTextEquals("Could not access the selected file.")
     }
 
+    @Test fun aDownloadThatCouldNotBeMade() {
+        show(alert = CsvAlert.NotMade)
+        rule.onNodeWithTag("catalogueCsv.importError").assertTextEquals("Please try again.")
+    }
+
     @Test fun withoutTheRulesItTriesAgain() {
         show(alert = CsvAlert.RulesUnavailable {})
         rule.onNodeWithTag("catalogueCsv.rulesUnavailable").assertTextEquals("Couldn't load the rules — try again")

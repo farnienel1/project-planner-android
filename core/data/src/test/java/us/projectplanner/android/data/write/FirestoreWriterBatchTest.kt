@@ -179,9 +179,9 @@ class FirestoreWriterBatchTest {
     @Test fun aBatchOfSetsAndDeletesIsReadAsACreate() = runTest {
         val sink = FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")) }
         val result = writer(sink).batch(listOf(set, delete), "u1", SyncWriteTrigger.USER_ACTION)
-        assertEquals(WriteResult.Failed("refused: permission-denied", "permission-denied"), result)
+        assertEquals(WriteResult.Failed("The server refused it.", "permission-denied"), result)
         val gone = FakeSink().apply { answerAtOnce = Result.failure(Refusal("not-found")) }
-        assertEquals(WriteResult.Failed("refused: not-found", "not-found"), writer(gone).batch(listOf(set), "u1", SyncWriteTrigger.USER_ACTION))
+        assertEquals(WriteResult.Failed("Please try again.", "not-found"), writer(gone).batch(listOf(set), "u1", SyncWriteTrigger.USER_ACTION))
     }
 
     @Test fun aBareDeleteOfABookingStopsTheWholeBatch() = runTest {

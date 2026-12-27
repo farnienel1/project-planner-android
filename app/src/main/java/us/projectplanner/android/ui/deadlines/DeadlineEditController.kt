@@ -243,7 +243,7 @@ private val DeadlineSave.deleted: Boolean
 
 /** What a change says when it did not go through. */
 sealed interface DeadlineAlert {
-    /** The rulebook's or Firestore's own words. */
+    /** In plain words. */
     data class Words(val message: String) : DeadlineAlert
     data object NotAllowed : DeadlineAlert
     data object NotSaved : DeadlineAlert
