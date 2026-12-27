@@ -82,6 +82,7 @@ import us.projectplanner.android.data.PersonalAuditDraft
 import us.projectplanner.android.data.PersonalAuditPhoto
 import us.projectplanner.android.data.PersonalAuditProgress
 import us.projectplanner.android.data.PersonalSiteAuditEditor
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -109,6 +110,7 @@ import us.projectplanner.android.ui.theme.ppDynamic
 @HiltViewModel
 class PersonalSiteAuditCreateViewModel @Inject constructor(
     private val editor: PersonalSiteAuditEditor,
+    private val lateRefusals: LateRefusals,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private var form: PersonalAuditFormController? = null
@@ -136,6 +138,7 @@ class PersonalSiteAuditCreateViewModel @Inject constructor(
             engine, editor, session, viewModelScope,
             redraw = { file, spec, stamp -> withContext(Dispatchers.IO) { redrawSiteAuditPhoto(file, spec, stamp) } },
             unreadable = context.getString(R.string.pay_claims_file_unreadable),
+            late = { lateRefusals.refusedFor(session, it) },
         ).also { form = it }
     }
 

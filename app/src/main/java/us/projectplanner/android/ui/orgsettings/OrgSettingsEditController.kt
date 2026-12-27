@@ -10,6 +10,7 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -202,6 +203,8 @@ class OrgSettingsEditController(
     private val scope: CoroutineScope,
     /** A photo logo's redraw; without one every photo is refused (never uploaded as picked). */
     private val logoRedraw: LogoRedraw = LogoRedraw { _, _, _ -> LogoRedrawResult.Failed },
+    /** The server's late answer for a page whose model has gone, so that there is no next visit to say it on: the app says a refusal then. */
+    private val late: (Session, OrgSettingsSave, OrgNote) -> Unit = { _, _, _ -> },
 ) {
     private val mutable = MutableStateFlow(OrgEditState())
     val state: StateFlow<OrgEditState> = mutable.asStateFlow()
@@ -1063,6 +1066,7 @@ class OrgSettingsEditController(
 
     private fun launchSave(page: OrgSettingsSave, keepDraft: Boolean = false, quietOnceLeft: Boolean = false, save: suspend () -> SettingsSave) {
         val generation = discards
+        val asker = session
         mutable.update { it.copy(saving = page, notes = it.notes - page) }
         scope.launch {
             var result: SettingsSave = SettingsSave.RulesUnavailable
@@ -1080,13 +1084,15 @@ class OrgSettingsEditController(
                 }
             }
             val waiting = result as? SettingsSave.WaitingForServer ?: return@launch
-            val late = followServerAnswer(waiting.confirmation) {
+            val answer = followServerAnswer(waiting.confirmation) {
                 mutable.update { now ->
                     if (now.notes[page] is OrgNote.WaitingForServer) now.copy(notes = now.notes + (page to OrgNote.WaitingForServer(red = true))) else now
                 }
             }
-            Feedback.saved(FeedbackOutcomes.orgSettings(late))
-            settle(page, generation, keepDraft, late, lateAnswer = true, quietOnceLeft = quietOnceLeft)
+            Feedback.saved(FeedbackOutcomes.orgSettings(answer))
+            // The model has gone with the person's access (known issue #1341). A page only left says it at its next visit.
+            if (!currentCoroutineContext().isActive) return@launch asker?.let { late(it, page, note(answer)) } ?: Unit
+            settle(page, generation, keepDraft, answer, lateAnswer = true, quietOnceLeft = quietOnceLeft)
         }
     }
 

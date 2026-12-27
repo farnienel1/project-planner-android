@@ -85,6 +85,7 @@ import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.ComplianceData
 import us.projectplanner.android.data.CompliancePage
 import us.projectplanner.android.data.ExcludablePerson
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.OrganisationSettings
@@ -162,6 +163,7 @@ internal fun exclusionList(
 class OrgSettingsViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
     private val saves: OrgSettingsSaves,
+    private val lateRefusals: LateRefusals,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val data = MutableStateFlow<OrganisationSettingsData?>(null)
@@ -181,7 +183,10 @@ class OrgSettingsViewModel @Inject constructor(
         .map { (it as? SiteState.Ready)?.value?.takeIf { page -> page.allowed } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val editor = OrgSettingsEditController(saves, viewModelScope, PhoneLogoRedraw(::logoFolder))
+    val editor = OrgSettingsEditController(saves, viewModelScope, PhoneLogoRedraw(::logoFolder)) { session, page, note ->
+        val name = OrgSection.entries.firstOrNull { it.save == page }?.let { context.getString(it.titleRes()) }
+        note.lateReason(page, name)?.let { lateRefusals.refusedFor(session, it) }
+    }
     val edit: StateFlow<OrgEditState> = editor.state
 
     private val hubData = MutableStateFlow<OrganisationHubData?>(null)

@@ -7,9 +7,11 @@ import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -20,6 +22,7 @@ import us.projectplanner.android.data.PayeClaimActions
 import us.projectplanner.android.data.PayeClaimEditor
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.PayeClaimKinds
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.PayeClaims
 import us.projectplanner.android.data.PendingClaimEvidence
 import us.projectplanner.android.data.Session
@@ -321,6 +324,8 @@ class ClaimFormController(
      * copied, so "Try again" means picking the file again.
      */
     private val fileNotChecked: String,
+    /** Why a save was not kept, once its form has closed or its page's model has gone: the app says it then. */
+    private val late: (LateReason) -> Unit = {},
 ) : ClaimFormActions {
     private val _ui = MutableStateFlow<ClaimFormUi?>(null)
     /** Null while the form is closed (or still loading the rulebook's answers). */
@@ -665,10 +670,14 @@ class ClaimFormController(
             val form = opened
             _ui.update { it?.copy(saving = null, notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING)) }
             scope.launch {
-                val late = followServerAnswer(outcome.confirmation) {
+                val answer = followServerAnswer(outcome.confirmation) {
                     if (form == opened) _ui.update { if (it?.notice is ClaimNotice.WaitingForServer) it.copy(notice = ClaimNotice.WaitingForServer(ServerWaitState.NOT_CONFIRMED)) else it }
                 }
-                if (form == opened) show(late, ui)
+                if (form == opened && currentCoroutineContext().isActive) return@launch show(answer, ui)
+                // The form is closed, or its page has gone with the person's access (known issue #1341): only a refusal is told.
+                val why = answer.lateReason(ui.fields.title) ?: return@launch
+                Feedback.play(FeedbackOutcomes.claimLine(answer, work.lost))
+                late(why)
             }
             return
         }

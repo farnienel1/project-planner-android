@@ -102,7 +102,7 @@ sealed interface LeaveRemaining {
         suspend fun of(engine: RulebookEngine, state: PersonLeaveState): LeaveRemaining = when (state) {
             PersonLeaveState.Loading -> Counting
             PersonLeaveState.RulesUnavailable -> RulesUnavailable
-            PersonLeaveState.NotOnTeam -> None
+            PersonLeaveState.NotOnTeam, is PersonLeaveState.Unread -> None
             is PersonLeaveState.Ready -> of(engine, state.balance)
         }
 

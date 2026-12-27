@@ -78,6 +78,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.Dp
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.ExcludablePerson
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.OrgChoice
 import us.projectplanner.android.data.OrgSettingsEditBase
 import us.projectplanner.android.data.OrgSettingsSave
@@ -414,6 +415,16 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String, logoWord
         }
         is OrgNote.WaitingForServer -> ServerWaitNote(if (note.red) ServerWaitState.NOT_CONFIRMED else ServerWaitState.WAITING, tag, Modifier.padding(horizontal = side, vertical = 4.dp))
     }
+}
+
+/** Why [page] was not saved, in [NoteLine]'s words, for the app to say once the page's model has gone; [about]: the page's title. Null: it was saved. */
+internal fun OrgNote.lateReason(page: OrgSettingsSave, about: String?): LateReason? = when (this) {
+    OrgNote.Saved, is OrgNote.WaitingForServer -> null
+    OrgNote.NotAllowed -> LateReason.Own(R.string.org_edit_not_allowed, about)
+    OrgNote.RulesUnavailable -> LateReason.NoRules(about)
+    // Its sentence names the page already.
+    is OrgNote.Failed -> if (page == OrgSettingsSave.Schedule) LateReason.Own(R.string.org_schedule_not_saved, detail = message) else LateReason.Words(message, about)
+    is OrgNote.LogoFailed -> if (message.isBlank()) LateReason.NoRules(about) else LateReason.Words(message, about)
 }
 
 // MARK: Company details

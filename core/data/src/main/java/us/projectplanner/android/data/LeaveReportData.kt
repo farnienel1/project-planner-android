@@ -55,6 +55,9 @@ sealed interface LeaveReportState {
     /** Not an account, or `canViewAnnualLeaveAdjustments` says the viewer may not see their leave history: nothing is shown. */
     data object NotOnTeam : LeaveReportState
 
+    /** As [NotOnTeam], but the people were not read, for [why]: nobody knows whether they are on it (known issue 1410). */
+    data class Unread(val why: NotRead) : LeaveReportState
+
     /**
      * What this company keeps of somebody whose own company is another one could not be read, so their leave year here is not
      * known (RULEBOOK §4.4, §11, 1.195.0): no days. [message]: `MEMBER_DETAILS_NOT_LOADED_MESSAGE`.
@@ -257,10 +260,11 @@ class LeaveReportData(
         val team = LeaveTeam.of(engine, session, viewer.viewer, users.items, operatives.items) ?: return unavailable
         // The report is per account (iOS `HolidayReportView(user:)`). Web also shows it for a catalogue person with no
         // account to admins; Android doesn't yet (known issue #28).
-        val user = users.items.firstOrNull { it.text("id") == userId } ?: return LeaveReportState.NotOnTeam
+        val notOnTeam = users.missingNotRead()?.let(LeaveReportState::Unread) ?: LeaveReportState.NotOnTeam
+        val user = users.items.firstOrNull { it.text("id") == userId } ?: return notOnTeam
         // Who may see it: `canViewAnnualLeaveAdjustments`, as web `OperativeAnnualLeaveCalendar` gates its report button.
         val allowed = engine.canViewAnnualLeaveAdjustments(team.viewer, user, users.items) ?: return unavailable
-        if (!allowed) return LeaveReportState.NotOnTeam
+        if (!allowed) return notOnTeam
         // Their leave year in this company: not known until what it keeps of them is read.
         if (user.detailsHere == MemberDetailsRead.Failed) return engine.memberDetailsNotLoadedMessage()?.let(LeaveReportState::DetailsNotRead) ?: unavailable
         if (!LeaveBalanceInputs.settingsRead(user)) return LeaveReportState.Loading

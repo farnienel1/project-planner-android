@@ -215,6 +215,7 @@ class PayViewModelNotKeptTest {
             OwnTimesheetNotes(entries, Drafts, scope),
             notSaved,
             StoredFileFetcher(engine, { error("not here") }, { _, _ -> error("not here") }, { app.cacheDir }),
+            LateRefusals(),
             app,
         ).also { model ->
             models += model
