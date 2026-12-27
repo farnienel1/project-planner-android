@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import us.projectplanner.android.data.write.cannedWorkDocuments
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -53,7 +54,8 @@ class VariationTrackerReadTest {
             "securitySwitchOn", "operativeOwnLeaveEnabled", "isLegacyPlaceholderDocumentId", "canSeeVariationCosts", "canViewRemovedEvidence" -> JsonPrimitive(false)
             "bookingQueryPlan", "leaveQueryPlan" -> json("""{"queries":[],"readsEveryLeave":true}""")
             "jobQueryPlan" -> json("""{"queries":[{"collection":"projects","kind":"all"}]}""")
-            "parseUserDocument", "parseJobDocument" -> JsonObject(a[1].jsonObject + ("id" to a[0]))
+            cannedWorkDocuments.first -> cannedWorkDocuments.second(a)
+            "parseUserDocument" -> JsonObject(a[1].jsonObject + ("id" to a[0]))
             "canSeeVariations" -> JsonPrimitive(true)
             "variationParentIdForms" -> json("""["job-1"]""")
             "variationParentName" -> JsonPrimitive("P1 · High Street")
