@@ -624,6 +624,7 @@ class MaterialRequestSenderTest {
      * Pressed again while the first is on its way, and the rules give that press no answer: "try again" after the first was
      * sent is still that email, so the supplier gets one. The press after it is a new one.
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun aSecondPressTheRulesDidNotAnswerKeepsTheFirstOnesRequestId() = runTest {
         val pressedAgain = CompletableDeferred<Unit>()
         val transport = ScriptedTransport({ pressedAgain.await(); sentAnswer }, { sentAnswer })
