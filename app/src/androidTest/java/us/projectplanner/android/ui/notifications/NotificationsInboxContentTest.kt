@@ -9,6 +9,7 @@ import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.ui.assertIsNamedSwitch
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
@@ -107,14 +108,19 @@ class NotificationsInboxContentTest {
         assertTrue(words.length < 180)
         var large by mutableStateOf(false)
         rule.setContent {
-            OnPhone(if (large) PhoneCondition.LargeTextSmallScreen else PhoneCondition.SmallScreen) {
-                NotificationsInboxContent(AccountLoad.Ready(listOf(row.copy(message = words))), "Europe/London", onBack = {}, onOpen = {})
+            // OnPhone draws its page once: another text size needs a page of its own.
+            key(large) {
+                OnPhone(if (large) PhoneCondition.LargeTextSmallScreen else PhoneCondition.SmallScreen) {
+                    NotificationsInboxContent(AccountLoad.Ready(listOf(row.copy(message = words))), "Europe/London", onBack = {}, onOpen = {})
+                }
             }
         }
         rule.onNodeWithTag("notificationRow.showLess", useUnmergedTree = true).assertDoesNotExist()
         assertTrue("it fits at normal text", layoutOf(words).run { !isLineEllipsized(lineCount - 1) })
-        large = true
-        assertTrue("it does not at the largest", layoutOf(words).isLineEllipsized(5))
+        rule.runOnIdle { large = true }
+        val cut = layoutOf(words)
+        assertEquals("the six lines are full at the largest", 6, cut.lineCount)
+        assertTrue("and its words do not fit them", cut.isLineEllipsized(5))
         rule.onNodeWithTag("notifications.page").performScrollToNode(hasTestTag("notificationRow.showLess"))
         rule.onNodeWithTag("notificationRow.showLess", useUnmergedTree = true).performClick()
         rule.onNode(hasText(words), useUnmergedTree = true).assertTextNotCut()
