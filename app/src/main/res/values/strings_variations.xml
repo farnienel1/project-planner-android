@@ -53,6 +53,8 @@
         <item quantity="other">Only %1$d more files fit on this variation</item>
     </plurals>
     <string name="variation_evidence_saved_but">The variation was saved. %1$s</string>
+    <!-- Its number and its job's name before what went wrong, once its form has closed ("VO-003 on High Street: The variation was saved. …"), as the website names it. -->
+    <string name="variation_alert_of">%1$s on %2$s: %3$s</string>
     <plurals name="variation_evidence_not_uploaded">
         <item quantity="one">The variation was saved. One file did not upload.</item>
         <item quantity="other">The variation was saved. %1$d files did not upload.</item>

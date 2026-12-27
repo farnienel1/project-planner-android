@@ -806,6 +806,8 @@ class VariationEditorControllerTest {
         assertEquals(LateReason.Words("words", "title ${R.string.variation_editor_save_variation}"), late(VariationAlert.About.SAVE, refused))
         assertEquals(LateReason.NoRules("title ${R.string.variation_status_failed}"), late(VariationAlert.About.STATUS, VariationEditorError.Rules))
         assertNull(late(VariationAlert.About.EDIT, refused))
+        val files = VariationAlert(VariationAlert.About.SAVE, VariationEditorError.SavedWithoutFiles(1, null), VariationNamed("VO-002", "Station Road"))
+        assertEquals("which variation goes with it", LateReason.Words("VO-002 on Station Road", "Save"), files.lateReason(said = { "${it.of?.number} on ${it.of?.jobName}" }, named = { "Save" }))
     }
 
     @Test fun withoutTheRulesTheTradesSaySoUntilTryAgain() = test {
@@ -1612,7 +1614,7 @@ class VariationEditorControllerTest {
         assertFalse(wall.file.exists() || redraw.of(wall).exists())
     }
 
-    /** As the save itself: closing the form does not stop files on their way, and what went wrong is said over the page. */
+    /** As the save itself: closing the form does not stop files on their way, and what went wrong is said over the page, with which variation and job. */
     @Test fun closingTheFormWhileFilesGoUpLetsThemFinish() = test {
         val c = controller()
         c.openNew()
@@ -1630,7 +1632,7 @@ class VariationEditorControllerTest {
         assertEquals(1, files.linked.size)
         assertEquals(listOf("up/wall.jpg"), files.back)
         assertFalse(wall.file.exists() || redraw.of(wall).exists())
-        assertEquals(VariationAlert(VariationAlert.About.SAVE, VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("No permission."))), c.alert.value)
+        assertEquals(VariationAlert(VariationAlert.About.SAVE, VariationEditorError.SavedWithoutFiles(1, VariationEditorError.Words("No permission.")), VariationNamed("VO-002", "The rulebook's name")), c.alert.value)
     }
 
     // MARK: - When Android closes the app (known issue #810)
@@ -1797,7 +1799,7 @@ class VariationEditorControllerTest {
         c.save()
         c.cancel()
         saving.hold!!.complete(Unit)
-        assertEquals(VariationAlert(VariationAlert.About.SAVE, notSent), c.alert.value)
+        assertEquals(VariationAlert(VariationAlert.About.SAVE, notSent, VariationNamed("VO-002", "The rulebook's name")), c.alert.value)
         c.dismissAlert()
         assertEquals(said, c.alert.value)
         c.dismissAlert()

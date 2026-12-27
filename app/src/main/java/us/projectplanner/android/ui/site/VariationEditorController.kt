@@ -171,11 +171,14 @@ sealed interface VariationEditorError {
 /**
  * The alert over the page: [error] of a status, of a variation that did not open to edit, or of a save whose form was closed.
  * [About.SAVED]: it did go through, and [error] is what to know of it ([VariationSave.Saved.copyNote]); [About.TRADE]: so did it,
- * and only the trade typed on it did not.
+ * and only the trade typed on it did not. [of]: the variation whose files did not all arrive, which its closed form no longer names.
  */
-data class VariationAlert(val about: About, val error: VariationEditorError) {
+data class VariationAlert(val about: About, val error: VariationEditorError, val of: VariationNamed? = null) {
     enum class About { STATUS, EDIT, SAVE, SAVED, TRADE }
 }
+
+/** Which variation: its number and its job's name, as its form had them. */
+data class VariationNamed(val number: String, val jobName: String)
 
 /** iOS `VariationUndoNotice`: five seconds at the foot of the form. */
 sealed interface VariationToast {
@@ -1231,7 +1234,12 @@ class VariationEditorController(
             // As iOS, a save whose files did not all arrive is not "saved".
             Feedback.saved(FeedbackOutcomes.variation(if (sent?.error != null) VariationSave.Failed("") else result))
             when {
-                sheet != mine -> error?.let { show(VariationAlert.About.SAVE, it) }
+                sheet != mine -> error?.let { why ->
+                    // The form that named it has closed, and another variation may be open by now.
+                    val which = VariationNamed(form.voNumber, ui.jobName.ifBlank { page.jobStoredName.orEmpty() })
+                        .takeIf { why is VariationEditorError.SavedWithoutFiles && it.number.isNotBlank() && it.jobName.isNotBlank() }
+                    show(VariationAlert.About.SAVE, why, which)
+                }
                 error == null -> close()
                 sent == null || saved == null -> _editor.update { it?.copy(busy = false, error = error) }
                 else -> savedWithoutFiles(saved, form, sent, error)
@@ -1307,8 +1315,8 @@ class VariationEditorController(
     }
 
     /** After the one on screen: a save can have two things to say (its files, its log, a typed trade). */
-    private fun show(about: VariationAlert.About, error: VariationEditorError) {
-        val alert = VariationAlert(about, error)
+    private fun show(about: VariationAlert.About, error: VariationEditorError, of: VariationNamed? = null) {
+        val alert = VariationAlert(about, error, of)
         if (_alert.value == null) _alert.value = alert else if (alert != _alert.value && alert !in alertsWaiting) alertsWaiting += alert
     }
 
