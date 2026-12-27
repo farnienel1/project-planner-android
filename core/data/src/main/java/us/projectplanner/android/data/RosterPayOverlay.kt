@@ -145,7 +145,7 @@ class RosterPayOverlay(
      *
      * The plan is not told which company is open, so for a viewer whose own company is another one it would also name the operatives an
      * Operatives manager sees at home. `canViewPersonPay` is told, and leaves them out here (1.198.0): the server refuses those
-     * profiles, and one refused read fails them all.
+     * profiles, and their pay would read as not loaded.
      */
     private suspend fun plan(users: List<JsonObject>, organization: JsonObject, only: Set<String>?): ProfilePlan? {
         val creator = organization.text("creatorUserId")

@@ -435,7 +435,6 @@ class OvertimeActions(
     suspend fun generateReport(page: OvertimePage, choices: JsonObject = JsonObject(emptyMap()), onScreen: () -> Boolean = { true }): GeneratedReport {
         if (!page.mine || !page.visible) return GeneratedReport(OvertimeWriteResult.NotAllowed, null)
         blocked(OvertimeOfflineAction.REPORT)?.let { return GeneratedReport(it, null) }
-        notReadyNow(page, choices)?.let { return GeneratedReport(it, null) }
         val userName = engine.personSignatureName(page.person) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
         val snapshot = engine.overtimeReportSnapshot(JsonObject(mapOf(
             "userId" to JsonPrimitive(session.uid),
@@ -446,6 +445,8 @@ class OvertimeActions(
             "lines" to JsonArray(page.lines.map { it.line }),
             "generatedBy" to JsonPrimitive(session.uid),
         ))) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
+        val mine = records.unseenOwnReport("organizations/$orgId/$REPORTS", snapshot, session.uid)
+        notReadyNow(page, choices, mine)?.let { return GeneratedReport(it, null) }
         val answer = when (val saved = records.saveOwnReport("organizations/$orgId/$REPORTS", snapshot, session.uid)) {
             NewRecordSave.RulesUnavailable -> return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
             NewRecordSave.NotAllowed -> return GeneratedReport(OvertimeWriteResult.NotAllowed, null)
@@ -469,11 +470,11 @@ class OvertimeActions(
     }
 
     /** What stops a report of [page] with the saved reports as the server has them now; null: nothing. */
-    private suspend fun notReadyNow(page: OvertimePage, choices: JsonObject): OvertimeWriteResult? {
+    private suspend fun notReadyNow(page: OvertimePage, choices: JsonObject, mine: String?): OvertimeWriteResult? {
         val rules = OvertimeWriteResult.RulesUnavailable
         val stored = savedReports.reports(orgId, session.uid)
         val reports = stored?.let { engine.parseOvertimeReports(it) ?: return rules }.orEmpty()
-            .filter { it.text("rangeStart") == page.rangeStart && it.text("rangeEnd") == page.rangeEnd }
+            .filter { it.text("rangeStart") == page.rangeStart && it.text("rangeEnd") == page.rangeEnd && it.text("id") != mine }
         val ready = engine.overtimeGenerateReady(
             page.lines.map { it.line }, page.hasLineManager, choices, reports, if (stored == null) OvertimeReadState.Failed else OvertimeReadState.Read,
         ) ?: return rules

@@ -109,7 +109,7 @@ class NewRecordSaver(
      * for it.
      */
     suspend fun save(record: NewRecord, onSaved: suspend (NewRecordSave.Answer) -> Unit = {}): NewRecordSave {
-        val key = "${record.uid}|${record.folder}|${record.form}"
+        val key = keyOf(record)
         val mine = synchronized(open) { open.getOrPut(key) { OpenForm(record.id ?: newId()) } }
         keptAnswer(key, mine, record)?.let { return it }
         val running = scope.async {
@@ -138,13 +138,17 @@ class NewRecordSaver(
      * Saves somebody's own report, the frozen copy that is written once (`payeClaimReports`, `overtimeReports`): the same
      * [snapshot] is the same report. Looked for by its `userId`.
      */
-    suspend fun saveOwnReport(folder: String, snapshot: JsonObject, uid: String): NewRecordSave =
-        save(
-            NewRecord(
-                form = snapshot.toString(), folder = folder, fields = snapshot, uid = uid, withMetadata = true,
-                serverTimeFields = listOf("generatedAt"), lookBy = LookBy("userId", snapshot.text("userId").orEmpty()),
-            ),
-        )
+    suspend fun saveOwnReport(folder: String, snapshot: JsonObject, uid: String): NewRecordSave = save(ownReport(folder, snapshot, uid))
+
+    /** The document of an earlier press for the same report whose answer nobody has seen: it may be saved already. Null: there is none. */
+    fun unseenOwnReport(folder: String, snapshot: JsonObject, uid: String): String? = synchronized(open) { open[keyOf(ownReport(folder, snapshot, uid))]?.id }
+
+    private fun ownReport(folder: String, snapshot: JsonObject, uid: String) = NewRecord(
+        form = snapshot.toString(), folder = folder, fields = snapshot, uid = uid, withMetadata = true,
+        serverTimeFields = listOf("generatedAt"), lookBy = LookBy("userId", snapshot.text("userId").orEmpty()),
+    )
+
+    private fun keyOf(record: NewRecord) = "${record.uid}|${record.folder}|${record.form}"
 
     /** The answer to an earlier press that nobody has seen: compared with what this press asks for. Null: there is none. */
     private suspend fun keptAnswer(key: String, mine: OpenForm, record: NewRecord): NewRecordSave? {

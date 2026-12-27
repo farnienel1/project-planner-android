@@ -58,6 +58,17 @@ internal const val REPORT_READS_WAIT_MS = 10_000L
  */
 internal class ReportVisit(val waited: StateFlow<Boolean>, val savedReports: StateFlow<SavedReportsWait> = MutableStateFlow(SavedReportsWait())) {
     private var answered: ReportEvidence? = null
+    private var reportsAnswered: SavedReportsRead? = null
+
+    /**
+     * `reportsState` of `overtimeGenerateReady` for the list of saved reports as it is [read] now. The server's last answer of this
+     * round stands while the page's lists are asked for again (somebody on the list of people changed): the phone's own copy, which
+     * comes first then, never turns it into "could not be loaded".
+     */
+    fun reportsState(read: SavedReportsRead?, wait: SavedReportsWait): OvertimeReadState {
+        if (read != null && read.state != OvertimeReadState.Reading) reportsAnswered = read
+        return wait.state(reportsAnswered?.takeIf { it.round == wait.round } ?: read)
+    }
 
     /**
      * What a report is checked against, of the lists as they are [now]. While the same person's lists are read again (the list of

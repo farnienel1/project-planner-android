@@ -596,6 +596,24 @@ class OvertimeWorkTest {
         assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), actions(w, saved = { listOf(other) }).actions.generateReport(p).result)
     }
 
+    /** The first press was saved and only its answer got lost: the next one finds that very report on the server, and it counts as saved, with its PDF. */
+    @Test fun aReportOfThisPhoneWhoseAnswerWasLostCountsAsSaved() = runTest {
+        val w = world("sam")
+        val p = page(w, "sam", emptyList())
+        var server = emptyList<StoredDocument>()
+        val writes = actions(w, engine = OvertimeCanned.engine(given = lostAnswerRules), saved = { server })
+        writes.sink.answerAtOnce = null
+        assertEquals(OvertimeWriteResult.Unknown("not known"), writes.actions.generateReport(p).result)
+        val fields = writes.sink.sets.single().second.filterKeys { it != "generatedAt" && !it.startsWith("updated") }
+        server = listOf(StoredDocument("new-1", JsonObject(fields.mapValues { Json.parseToJsonElement(JsonEncode.encode(it.value)) })))
+        writes.sink.finish!!(null)
+        val again = writes.actions.generateReport(p)
+        assertEquals(OvertimeWriteResult.Saved(documentId = "new-1"), again.result)
+        assertEquals("Overtime report", again.rows!!.text("documentTitle"))
+        assertEquals("written once", 1, writes.sink.sets.size)
+        assertEquals("another phone's stops it", OvertimeWriteResult.Refused("already saved"), writes.actions.generateReport(p).result)
+    }
+
     private val lostAnswerRules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "newRecordSaveOutcome" to cannedWriteRules.getValue("newRecordSaveOutcome"),
         "CLAIM_REPORT_NOT_SAVED_MESSAGE" to { _ -> JsonPrimitive("not saved") },

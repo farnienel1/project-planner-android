@@ -198,7 +198,7 @@ class OvertimeWork(
                     lines(b, hidden, person, visit, kept).after(kept).checkedOn(visit, { it.page.evidence }) { unchecked, evidence -> unchecked.copy(page = unchecked.page.copy(evidence = evidence)) }
                         .combine(visit.savedReports) { load, wait ->
                             if (load !is PayLoad.Ready) load
-                            else load.copy(value = load.value.let { it.copy(page = it.page.copy(reportsState = wait.state(it.reportsRead))) })
+                            else load.copy(value = load.value.let { it.copy(page = it.page.copy(reportsState = visit.reportsState(it.reportsRead, wait))) })
                         }
                         .distinctUntilChanged()
                         .mapLatest(::checked)

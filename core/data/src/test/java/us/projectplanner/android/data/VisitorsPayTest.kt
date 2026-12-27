@@ -110,8 +110,8 @@ class VisitorsPayTest {
 
     /**
      * 1.198.0: a manager with Operatives whose own company is another one sees here only the pay of whom they are the line manager of. The read
-     * plan is not told that, and still names everybody: the profile the server would refuse is not asked for, as one refused read fails them
-     * all. Fails without the fix: hal's was asked for.
+     * plan is not told that, and still names everybody: the profile the server would refuse is not asked for, as it would read as not
+     * loaded. Fails without the fix: hal's was asked for.
      */
     @Test fun aVisitingManagerAsksOnlyForThePayTheyMaySee() = runTest {
         val asked = mutableListOf<String>()

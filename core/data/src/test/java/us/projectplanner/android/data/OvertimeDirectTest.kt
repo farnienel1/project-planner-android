@@ -277,6 +277,10 @@ class OvertimeDirectTest {
         assertEquals(OvertimeReadiness(false, "checking"), choices.view(page, none, none)?.generate)
         assertEquals(OvertimeReadiness(false, "not loaded", retry = true), choices.view(page.copy(reportsState = OvertimeReadState.Failed), none, none)?.generate)
         assertEquals("the lines may be an earlier visit's: no report of them yet", OvertimeReadiness(false, null), choices.view(read.copy(stillReading = true), none, none)?.generate)
+        // While another list is still read, what the rule says of the reports stands: its reason, and Try again.
+        assertEquals(OvertimeReadiness(false, "checking"), choices.view(page.copy(stillReading = true), none, none)?.generate)
+        val refused = page.copy(reportsState = OvertimeReadState.Failed, stillReading = true)
+        assertEquals(OvertimeReadiness(false, "not loaded", retry = true), choices.view(refused, none, none)?.generate)
         val line = view?.lines?.single()
         assertEquals("idle", line?.look?.tick)
         assertNull(line?.replacement)

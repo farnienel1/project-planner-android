@@ -134,6 +134,19 @@ class SavedReportCheckTest {
 
     // MARK: - How far each list has come
 
+    /** The page's lists are asked for again after its first 10 seconds: the phone's own copy, which comes first, never undoes what the server said. */
+    @Test fun theServersAnswerStandsWhileTheListsAreReadAgain() {
+        val visit = ReportVisit(MutableStateFlow(true))
+        val over = SavedReportsWait(round = 0, over = true)
+        fun state(round: Int, state: OvertimeReadState, wait: SavedReportsWait) = visit.reportsState(SavedReportsRead(round, state), wait)
+        assertEquals("never answered", OvertimeReadState.Failed, state(0, OvertimeReadState.Reading, over))
+        assertEquals(OvertimeReadState.Read, state(0, OvertimeReadState.Read, over))
+        assertEquals("read again, from the phone first", OvertimeReadState.Read, state(0, OvertimeReadState.Reading, over))
+        assertEquals("a refusal is an answer too", OvertimeReadState.Failed, state(0, OvertimeReadState.Failed, over))
+        assertEquals("Try again asks anew", OvertimeReadState.Reading, state(0, OvertimeReadState.Reading, SavedReportsWait(round = 1)))
+        assertEquals(OvertimeReadState.Read, state(1, OvertimeReadState.Read, SavedReportsWait(round = 1)))
+    }
+
     /** Every list the check is made of: nothing is said until the server has answered, the phone's own copy is no answer, and a list that fails leaves it unread. */
     @Test fun nothingIsSaidUntilTheServerHasAnsweredEveryList() = test {
         for (name in listOf("bookings", "managerSiteBookings", "overtimeRequests", "overtimeReviews")) {
