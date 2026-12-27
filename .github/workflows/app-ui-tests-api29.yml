@@ -33,10 +33,10 @@ jobs:
       # Every part runs to its end, so one run shows every failure.
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     env:
       # Must be the number of entries in `shard` above; "Every part of the tests is here" below fails otherwise.
-      SHARDS: 8
+      SHARDS: 10
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
