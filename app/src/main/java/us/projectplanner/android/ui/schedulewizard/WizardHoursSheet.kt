@@ -150,12 +150,9 @@ class WizardHoursSheet(
     private data class Inputs(
         val start: Int = 0,
         val end: Int = 0,
-        /** The wheel moved since the sheet opened (an untouched wheel saves [keepStart] / [keepEnd] when there is one). */
-        val startTouched: Boolean = false,
-        val endTouched: Boolean = false,
-        /** The time the sheet opened on where `bookingWheelTimes` moved the wheel off it; else null. */
-        val keepStart: String? = null,
-        val keepEnd: String? = null,
+        /** The time behind the wheel ("07:20") while nobody moved it: the wheel itself can only stand on the nearest quarter hour. */
+        val startExact: String? = null,
+        val endExact: String? = null,
         /** `midnightFinish`: the sheet opened on a 24:00 finish, so its End wheel offers 24:00. */
         val midnight: Boolean = false,
         val breakOn: Boolean = true,
@@ -168,7 +165,12 @@ class WizardHoursSheet(
         val busy: Boolean = false,
         /** Why the hours of a [HoursReview] were not saved. */
         val refusal: String? = null,
-    )
+    ) {
+        /** The times shown, counted and saved: `bookingWheelTimes` only draws the wheels (§37, P212). */
+        val startTime: String get() = startExact ?: clock(start)
+        val endTime: String get() = endExact ?: clock(end)
+        val endsAfterStart: Boolean get() = (minutesOf(endTime) ?: end) > (minutesOf(startTime) ?: start)
+    }
 
     private sealed interface Load {
         data object Loading : Load
@@ -194,8 +196,8 @@ class WizardHoursSheet(
                 is Load.Ready -> build(l.fixed, i) ?: base.copy(
                     loading = false,
                     rulesUnavailable = true,
-                    startText = clock(i.start),
-                    endText = clock(i.end),
+                    startText = i.startTime,
+                    endText = i.endTime,
                     startMinutes = i.start,
                     endMinutes = i.end,
                 )
@@ -226,8 +228,8 @@ class WizardHoursSheet(
             inputs.value = Inputs(
                 start = startMinutes,
                 end = endMinutes,
-                keepStart = times.first.trim().takeIf { wheels.startMoved },
-                keepEnd = times.second.trim().takeIf { wheels.endMoved },
+                startExact = times.first.trim().takeIf { wheels.startMoved },
+                endExact = times.second.trim().takeIf { wheels.endMoved },
                 midnight = wheels.midnightFinish,
                 // iOS `initialBreakIncluded`: on for new hours, else the hours' own switch.
                 breakOn = !(initial?.breakRemoved ?: false),
@@ -258,8 +260,8 @@ class WizardHoursSheet(
 
     private fun probe(i: Inputs, rate: Double? = i.rate, breakRemoved: Boolean = !i.breakOn) = JsonObject(mapOf(
         "timeSlot" to JsonPrimitive(input.customWord),
-        "workStartTime" to JsonPrimitive(clock(i.start)),
-        "workEndTime" to JsonPrimitive(clock(i.end)),
+        "workStartTime" to JsonPrimitive(i.startTime),
+        "workEndTime" to JsonPrimitive(i.endTime),
         "isBreakRemoved" to JsonPrimitive(breakRemoved),
         "otMultiplierOverride" to (rate?.let(::JsonPrimitive) ?: JsonNull),
     ))
@@ -271,8 +273,8 @@ class WizardHoursSheet(
         "personId" to JsonPrimitive(""),
         "dayKey" to JsonPrimitive(f.day),
         "timeSlot" to JsonPrimitive(input.customWord),
-        "workStartTime" to JsonPrimitive(clock(i.start)),
-        "workEndTime" to JsonPrimitive(clock(i.end)),
+        "workStartTime" to JsonPrimitive(i.startTime),
+        "workEndTime" to JsonPrimitive(i.endTime),
         "isBreakRemoved" to JsonPrimitive(!i.breakOn),
         "otMultiplierOverride" to (i.rate?.let(::JsonPrimitive) ?: JsonNull),
         "status" to JsonNull,
@@ -289,7 +291,7 @@ class WizardHoursSheet(
         val policy = f.policy
         val probe = probe(i)
         // iOS `showsGlance`: a selection with a Saturday or Sunday keeps its figures in the per-day cards.
-        val showsGlance = !f.weekend && (review == null || i.end > i.start)
+        val showsGlance = !f.weekend && (review == null || i.endsAfterStart)
 
         // The rate control (iOS `overtimeRateControl`); a create sheet always shows the card (`createRateControl`).
         val control = engine.overtimeRateControl(rateInput(f, i), input.organization, timeZone)
@@ -329,7 +331,7 @@ class WizardHoursSheet(
             val count = engine.bookingHoursCountText(total) ?: return null
             val tiles = engine.bookingHoursTiles(policy, day, probe, timeZone) ?: return null
             // "9h on site" (`bookingOnSiteHours`, 1.127.0 P211; iOS `onSiteHours`); none while the finish is not after the start.
-            val onSite = engine.bookingOnSiteHours(clock(i.start), clock(i.end)) ?: return null
+            val onSite = engine.bookingOnSiteHours(i.startTime, i.endTime) ?: return null
             Glance(
                 primary = count,
                 onSiteHours = onSite.value?.text,
@@ -422,15 +424,15 @@ class WizardHoursSheet(
             )
         }
 
-        val revised = if (review == null) null else review.amount(times(i).let { (start, end) -> ScheduleHoursChoice(input.customWord, start, end, !i.breakOn, i.rate) }) ?: return null
+        val revised = if (review == null) null else review.amount(ScheduleHoursChoice(input.customWord, i.startTime, i.endTime, !i.breakOn, i.rate)) ?: return null
 
         return BookingEditorUi(
             personName = "",
             initials = "",
             subtitle = "",
             canDelete = false,
-            startText = clock(i.start),
-            endText = clock(i.end),
+            startText = i.startTime,
+            endText = i.endTime,
             startMinutes = i.start,
             endMinutes = i.end,
             midnightFinish = i.midnight,
@@ -469,10 +471,10 @@ class WizardHoursSheet(
     fun toggleField(field: TimeField) = inputs.update { it.copy(openField = if (it.openField == field) null else field) }
 
     /** The start wheel moved. Nothing is refused here: whether the finish is after the start is asked at Save (P196). */
-    fun setStart(minutes: Int) = inputs.update { it.copy(start = minutes, startTouched = true, error = null) }
+    fun setStart(minutes: Int) = inputs.update { it.copy(start = minutes, startExact = null, error = null) }
 
     /** The end wheel moved. Nothing is refused here: whether the finish is after the start is asked at Save (P196). */
-    fun setEnd(minutes: Int) = inputs.update { it.copy(end = minutes, endTouched = true, error = null) }
+    fun setEnd(minutes: Int) = inputs.update { it.copy(end = minutes, endExact = null, error = null) }
 
     fun setBreak(on: Boolean) = inputs.update { it.copy(breakOn = on) }
 
@@ -556,17 +558,12 @@ class WizardHoursSheet(
         return null
     }
 
-    /** `bookingWheelTimes` (1.127.0, P212): a wheel that opened moved off its time and was not touched keeps that time. */
-    private fun times(i: Inputs): Pair<String, String> =
-        (if (i.startTouched) clock(i.start) else i.keepStart ?: clock(i.start)) to (if (i.endTouched) clock(i.end) else i.keepEnd ?: clock(i.end))
-
     private suspend fun saved(breakWarningConfirmed: Boolean): ScheduleHoursChoice? {
         val f = ready() ?: return fail(EditorMessage.RulesUnavailable)
         val i = inputs.value
-        val (startAsked, endAsked) = times(i)
         // RULEBOOK §37 `customHoursBookingFields` (1.125.0, P196): the booking's fields, or the rulebook's refusal (a time
         // missing, a finish not after the start, a rate of its own that cannot be booked), before anything else is asked.
-        val fields = when (val answer = engine.customHoursBookingFields(startAsked, endAsked, !i.breakOn, i.rate, f.organizationRate)) {
+        val fields = when (val answer = engine.customHoursBookingFields(i.startTime, i.endTime, !i.breakOn, i.rate, f.organizationRate)) {
             null -> return fail(EditorMessage.RulesUnavailable)
             is CustomHoursFields.Refused -> return fail(EditorMessage.Text(answer.message))
             is CustomHoursFields.Ok -> answer
@@ -581,7 +578,8 @@ class WizardHoursSheet(
     private suspend fun reviewed(breakWarningConfirmed: Boolean): ScheduleHoursChoice? {
         val f = ready() ?: return fail(EditorMessage.RulesUnavailable)
         val i = inputs.value
-        val (start, end) = times(i)
+        val start = i.startTime
+        val end = i.endTime
         val refused = engine.customHoursTimesError(start, end, allowOvernight = true) ?: return fail(EditorMessage.RulesUnavailable)
         refused.value?.let { return fail(EditorMessage.Text(it)) }
         if (!mayGoOn(f, i, start, end, breakWarningConfirmed)) return null

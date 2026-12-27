@@ -31,6 +31,7 @@ import us.projectplanner.android.rulebook.annualLeaveBalance
 import us.projectplanner.android.rulebook.canSelfBookAnnualLeave
 import us.projectplanner.android.rulebook.holidayRequestCreateDocument
 import us.projectplanner.android.rulebook.holidayRequestRanges
+import us.projectplanner.android.rulebook.leaveDaysText
 import us.projectplanner.android.rulebook.leavePicksSummary
 import us.projectplanner.android.rulebook.leaveRequesterName
 import us.projectplanner.android.rulebook.leaveRecordDayKeys
@@ -248,6 +249,9 @@ class LeaveRequester(
 
     /** The summary of [picks] ([LeaveSelectionPreview]); null when the engine had no answer. */
     suspend fun preview(basis: LeaveRequestBasis, picks: List<LeavePick>): LeaveSelectionPreview? = leaveSelectionPreview(engine, basis, picks)
+
+    /** The days of [picks] in the rulebook's words, a morning or an afternoon as half a day: "0.5 days", "1 day" (`leavePicksSummary`, `leaveDaysText`). Null: no answer. */
+    suspend fun daysText(picks: List<LeavePick>): String? = engine.leavePicksSummary(picks, null)?.totalText?.toDoubleOrNull()?.let { engine.leaveDaysText(it) }
 
     /** Saves [picks] for the signed-in person ([LeaveRequestBasis.uid]). */
     suspend fun submit(basis: LeaveRequestBasis, picks: List<LeavePick>): LeaveRequestResult {

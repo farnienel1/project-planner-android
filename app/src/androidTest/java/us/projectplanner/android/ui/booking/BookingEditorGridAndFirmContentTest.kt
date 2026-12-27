@@ -71,7 +71,6 @@ class BookingEditorGridAndFirmContentTest {
         endMinutes = 960,
         timeline = Timeline(listOf(Segment(450, 960, false)), null, null),
         solidTimeline = true,
-        payeNote = "This user is PAYE and is not paid hourly.",
     )
 
     private fun show(ui: BookingEditorUi) = rule.setContent { BookingHoursEditorContent(ui, actions) }
@@ -101,6 +100,13 @@ class BookingEditorGridAndFirmContentTest {
         assertEquals(listOf("end:1440"), presses)
     }
 
+    /** The PAYE line of a labour booking whose person is PAYE that day. */
+    @Test fun aPayePersonsBookingSaysSo() {
+        show(grid.copy(payeNote = "This user is PAYE and is not paid hourly."))
+        rule.onNodeWithTag("bookingEditor.payeNote").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("This user is PAYE and is not paid hourly.").assertIsDisplayed()
+    }
+
     @Test fun theFirmsEditorHasAPlainSaveAndNoLegendRateOrBreak() {
         show(firm)
         rule.onNodeWithTag("bookingEditor.person").assertTextEquals("Acme Sparks")
@@ -110,10 +116,8 @@ class BookingEditorGridAndFirmContentTest {
         rule.onNodeWithTag("bookingEditor.breakCard").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.rateCard").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.glance").assertDoesNotExist()
-        // Owner decision 14 Dec (Q21, match the iPhone): iOS shows "This user is PAYE and is not paid hourly." whenever
-        // the break controls are hidden, so also for a firm (`BookingHoursEditSheet.swift:1191–1196`).
-        rule.onNodeWithTag("bookingEditor.payeNote").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("This user is PAYE and is not paid hourly.").assertIsDisplayed()
+        // A person's line, never a firm's (RULEBOOK §25).
+        rule.onNodeWithTag("bookingEditor.payeNote").assertDoesNotExist()
         // The firm is not loaded, or lists nobody: no section, as the iPhone.
         rule.onNodeWithText("Operatives on site").assertDoesNotExist()
         rule.onNodeWithTag("bookingEditor.save").assertTextEquals("Save").performClick()
@@ -147,12 +151,12 @@ class BookingEditorGridAndFirmContentTest {
         fun top(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
         val before = top(person)
         assertTrue("above the header", before < top("bookingEditor.title"))
-        rule.onNodeWithTag("bookingEditor.payeNote").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.timeline").performScrollTo().assertIsDisplayed()
         assertEquals(before, top(person), 0.5f)
         rule.onNodeWithTag(person).assertIsDisplayed()
         ui = firm.copy(onSite = OnSite("Acme Sparks", (1..30).map { OnSitePerson("p$it", "Person $it", null, picked = false) }))
         rule.onNodeWithTag("subcontractorBookingEdit.row.p30.bookedOperativesSection").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("bookingEditor.payeNote").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("bookingEditor.timeline").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("bookingEditor.save").assertIsDisplayed()
     }
 

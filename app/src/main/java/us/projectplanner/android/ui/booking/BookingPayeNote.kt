@@ -16,7 +16,7 @@ internal const val PAYE_NOTE = "BOOKING_PERSON_PAYE_NOTE"
  * Shows the PAYE line on a labour booking's Edit booking when the person is PAYE on the booking's day
  * ([BookingPersonPay], `bookingPersonIsPayeOnDay`; P73; iOS `LabourBookingEditOptions.isPaye`). The editor opens without
  * waiting for it; a viewer who may not see this person's pay (`canViewPersonPay`), not known, or no rulebook answer, is
- * no line. Any other booking keeps what the editor set itself.
+ * no line, and so is any other booking (a firm's too).
  *
  * Runs in [scope] (the editor's own, cancelled when it closes).
  */

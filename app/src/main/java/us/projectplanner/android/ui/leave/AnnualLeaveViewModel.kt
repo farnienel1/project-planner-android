@@ -152,8 +152,8 @@ sealed interface DayTooltip {
 
 /** What a save said, shown once (iOS `successMessage` toast, or the "Error" alert). */
 sealed interface BookMessage {
-    /** "Annual leave booked for N days." or "Annual leave request submitted for N days." ([days] = days picked). */
-    data class Done(val selfBooked: Boolean, val days: Int) : BookMessage
+    /** "Annual leave booked for 0.5 days." or "Annual leave request submitted for 2 days." ([days]: [LeaveRequester.daysText]; null: said without them). */
+    data class Done(val selfBooked: Boolean, val days: String?) : BookMessage
 
     /** The "Error" alert: [text] the rulebook's or the server's words; null for [words], by default "Couldn't load the rules — try again". */
     data class Error(val text: String?, @param:StringRes val words: Int = R.string.engine_failed) : BookMessage
@@ -592,16 +592,17 @@ class AnnualLeaveViewModel @Inject constructor(
         if (chosen.isEmpty() || saving.value) return
         saving.value = true
         val asked = visit
+        val days = chosen.map { (day, slot) -> LeavePick(day, slot) }
         viewModelScope.launch {
             val result = try {
-                withContext(NonCancellable) { requester.submit(basis, chosen.map { (day, slot) -> LeavePick(day, slot) }) }
+                withContext(NonCancellable) { requester.submit(basis, days) }
             } finally {
                 saving.value = false
             }
             Feedback.play(FeedbackDecision.leave(result))
             picks.update { picksAfter(result, it) }
             val said = when (result) {
-                is LeaveRequestResult.Sent -> BookMessage.Done(result.selfBooked, chosen.size)
+                is LeaveRequestResult.Sent -> BookMessage.Done(result.selfBooked, requester.daysText(days))
                 is LeaveRequestResult.PartlySent -> errorFor(result.problem)
                 else -> errorFor(result)
             }

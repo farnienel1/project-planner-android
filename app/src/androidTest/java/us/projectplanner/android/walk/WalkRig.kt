@@ -707,6 +707,9 @@ abstract class WalkRig {
         launch()
     }
 
+    /** Whether this walk was asked to look in the dark: the app then starts in its dark mode. */
+    protected val startsDark get() = DARK
+
     private companion object {
         /** The whole walk in the app's dark mode (scripts/whole-app-walk.sh, its last word). */
         val DARK = InstrumentationRegistry.getArguments().getString("look") == "dark"

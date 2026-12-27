@@ -64,6 +64,9 @@ class BookingEditorControllerTest {
     /** The hours each `formatOverviewHours` call was asked about, in order. */
     private val askedHours = mutableListOf<Double>()
 
+    /** The times each `payrollHoursResult` call was asked about ("07:30-16:00"), in order. */
+    private val askedTimes = mutableListOf<String>()
+
     /** Answers by function name, and by the day or word asked where the answer depends on it. */
     private inner class Canned(private val noAnswer: Set<String> = emptySet()) : RulebookEngine {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
@@ -91,7 +94,7 @@ class BookingEditorControllerTest {
                 "bookingWheelTimes" -> byKey("wheel", "${text(args[0])}|${text(args[1])}")
                 "bookingOnSiteHours" -> byKey("onSite", "${text(args[0])}|${text(args[1])}")
                 "editSlotChoices", "editSlotSave", "editSlotBreakWarningHours", "editHoursOnlySave" -> EditSlotAnswers.answer(function, args)!!
-                "payrollHoursResult" -> section("result")
+                "payrollHoursResult" -> args[0].jsonObject["booking"]!!.jsonObject.let { askedTimes += "${text(it["workStartTime"])}-${text(it["workEndTime"])}"; section("result") }
                 "payrollMultipliedHours" -> section("multiplied")
                 "bookingHoursCountText" -> section("count")
                 "saveHoursLabel" -> section("save")
@@ -264,7 +267,7 @@ class BookingEditorControllerTest {
     @Test fun noLunchQuestionForAnUntouchedBookingThatCoversLunch() = runTest {
         val c = editor("custom")
         advanceUntilIdle()
-        assertEquals("09:15" to "17:15", c.ui.value.startText to c.ui.value.endText)
+        assertEquals("09:10" to "17:20", c.ui.value.startText to c.ui.value.endText)
         c.save()
         advanceUntilIdle()
         assertEquals(null, c.ui.value.breakWarning)
@@ -317,15 +320,15 @@ class BookingEditorControllerTest {
 
     // MARK: - Hours are written by the rulebook (`formatOverviewHours`, known issue #115)
 
-    /** "8h on site" for the wheels' 09:15–17:15: `bookingOnSiteHours`' line (1.127.0, P211), not Kotlin's subtraction. */
+    /** "8.17h on site" for the stored 09:10–17:20: `bookingOnSiteHours`' line (1.127.0, P211), not Kotlin's subtraction. */
     @Test fun onSiteHoursAreTheRulebooksText() = runTest {
         val c = editor("custom")
         advanceUntilIdle()
-        assertEquals("09:15" to "17:15", c.ui.value.startText to c.ui.value.endText)
-        assertEquals("8h on site", c.ui.value.glance?.onSiteHours)
+        assertEquals("09:10" to "17:20", c.ui.value.startText to c.ui.value.endText)
+        assertEquals("8.17h on site", c.ui.value.glance?.onSiteHours)
         c.setStart(7 * 60 + 30)
         advanceUntilIdle()
-        assertEquals("9.75h on site", c.ui.value.glance?.onSiteHours)
+        assertEquals("9.83h on site", c.ui.value.glance?.onSiteHours)
     }
 
     /** No `bookingOnSiteHours` answer: "Couldn't load the rules — try again", never a span worked out here. */
@@ -371,11 +374,15 @@ class BookingEditorControllerTest {
     // MARK: - Untouched times are never re-saved
 
     @Test fun aMovedBreakGoesWithTheStoredTimes() = runTest {
-        // Stored 09:10–17:20: the wheels open on the nearest quarter hours, 09:15–17:15 (`bookingWheelTimes`, 1.127.0
-        // P212; iOS before 1.127.0 opened on 08:00–16:30). Untouched, they keep the stored times, which go with the break.
+        // Stored 09:10–17:20: the wheels stand on the nearest quarter hours, 09:15–17:15 (`bookingWheelTimes`, 1.127.0
+        // P212). The stored times are what the page shows, counts and, untouched, saves with the break.
         val c = editor("custom")
         advanceUntilIdle()
-        assertEquals("09:15" to "17:15", c.ui.value.startText to c.ui.value.endText)
+        val ui = c.ui.value
+        assertEquals("09:10" to "17:20", ui.startText to ui.endText)
+        assertEquals(9 * 60 + 15 to 17 * 60 + 15, ui.startMinutes to ui.endMinutes)
+        assertEquals("8.17h on site", ui.glance?.onSiteHours)
+        assertTrue("$askedTimes", askedTimes.isNotEmpty() && askedTimes.all { it == "09:10-17:20" })
         c.setBreak(false)
         c.save()
         advanceUntilIdle()
@@ -390,6 +397,8 @@ class BookingEditorControllerTest {
         val c = editor("custom")
         advanceUntilIdle()
         c.setStart(7 * 60 + 30)
+        advanceUntilIdle()
+        assertEquals("07:30" to "17:20", c.ui.value.startText to c.ui.value.endText)
         c.keepBreak()
         advanceUntilIdle()
         val save = requests.single() as BookingEditRequest.Save
@@ -488,7 +497,7 @@ class BookingEditorControllerTest {
         retries.askAndWait()
         advanceUntilIdle()
         assertEquals(false, c.ui.value.rulesUnavailable)
-        assertEquals("09:15" to "17:15", c.ui.value.startText to c.ui.value.endText)
+        assertEquals("09:10" to "17:20", c.ui.value.startText to c.ui.value.endText)
     }
 
     /** The booking was read and only its figures had no answer: the same, with the times already picked. */

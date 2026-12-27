@@ -56,10 +56,8 @@ data class BookingEditorUi(
      */
     val deleteDisabledReason: String? = null,
     /**
-     * `BOOKING_PERSON_PAYE_NOTE` ("This user is PAYE and is not paid hourly."), or null for no line (iOS
-     * `BookingHoursEditSheet.swift:1191–1196`, `!showsBreakControls || showsPayeNote`): the subcontractor editor's
-     * (owner decision 14 Dec, Q21: match the iPhone), and a labour booking's when the person is PAYE that day
-     * ([followPayeNote]).
+     * `BOOKING_PERSON_PAYE_NOTE` ("This user is PAYE and is not paid hourly."), or null for no line: a labour booking's
+     * when the person is PAYE that day ([followPayeNote]). Never a firm's: a firm is nobody's employment (RULEBOOK §25).
      */
     val payeNote: String? = null,
     /**

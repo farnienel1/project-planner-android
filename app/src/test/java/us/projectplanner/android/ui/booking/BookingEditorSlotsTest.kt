@@ -68,6 +68,7 @@ class BookingEditorSlotsTest {
 
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             if (function in noAnswer) return RuleAnswer.NoAnswer("no answer: $function")
+            if (oddDay) oddDayAnswer(function, args)?.let { return RuleAnswer.Value(it) }
             EditSlotAnswers.answer(function, args)?.let { return RuleAnswer.Value(it) }
             val value: JsonElement = when (function) {
                 "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-"))
@@ -94,6 +95,18 @@ class BookingEditorSlotsTest {
             }
             return RuleAnswer.Value(value)
         }
+    }
+
+    /** The company's day starts at 07:20 instead of 07:30. */
+    private var oddDay = false
+
+    /** The answers that start changes: Full day's own times, and the packed script's `bookingWheelTimes` and `bookingOnSiteHours` for them. */
+    private fun oddDayAnswer(function: String, args: JsonArray): JsonElement? = when (function) {
+        "editSlotChoices" -> args[0].jsonObject.takeIf { (it["storedTimeSlot"] as? JsonPrimitive)?.content == "FULL DAY" }
+            ?.let { Json.parseToJsonElement(EditSlotAnswers.answer(function, args).toString().replace("07:30", "07:20")) }
+        "bookingWheelTimes" -> """{"start":"07:15","end":"16:00","startMoved":true,"endMoved":false,"midnightFinish":false}""".takeIf { args.toString().startsWith("""["07:20","16:00"""") }?.let(Json::parseToJsonElement)
+        "bookingOnSiteHours" -> mapOf("""["07:20","16:00"]""" to """{"hours":8.67,"text":"8.67h on site"}""", """["07:20","17:00"]""" to """{"hours":9.67,"text":"9.67h on site"}""")[args.toString()]?.let(Json::parseToJsonElement)
+        else -> null
     }
 
     private val requests = mutableListOf<BookingEditRequest?>()
@@ -346,20 +359,34 @@ class BookingEditorSlotsTest {
     }
 
     /**
-     * Review of #395: a stored Full day 07:10–18:00 opens its wheels on 07:15 (`bookingWheelTimes`). A tap on the 07 or the
-     * 15 already there moves nothing, so the booking keeps its times (before: the times went, 11.5 paid hours became 8).
+     * Review of #395: a stored Full day 07:10–18:00 shows as it is, its wheels on 07:15 (`bookingWheelTimes`). A tap on the 07 or
+     * the 15 already there moves nothing, so the booking keeps its times (before: the times went, 11.5 paid hours became 8).
      */
     @Test fun aTapOnTheTimeANamedSlotAlreadyShowsWritesNothing() = runTest {
         for (chips in listOf(true, false)) {
             requests.clear()
             val c = editor("fullDayOdd", options = BookingEditOptions(showsSlotChips = chips, showsRate = false))
-            assertEquals("FULL DAY" to ("07:15" to "18:00"), c.ui.value.selectedSlot to c.ui.value.times)
+            assertEquals("FULL DAY" to ("07:10" to "18:00"), c.ui.value.selectedSlot to c.ui.value.times)
             c.setStart(7 * 60 + 15)
             c.setEnd(18 * 60)
             advanceUntilIdle()
             assertEquals("FULL DAY", c.ui.value.selectedSlot)
             assertEquals("chips $chips", fields(), saved(c))
         }
+    }
+
+    /** A company day from 07:20: Full day shows it, and its start stays 07:20 when only the finish is moved (before: the wheel's 07:15). */
+    @Test fun aNamedSlotsOwnTimeOffTheQuarterHourStaysWhenTheFinishMoves() = runTest {
+        oddDay = true
+        val c = editor("custom")
+        c.selectSlot("FULL DAY")
+        advanceUntilIdle()
+        assertEquals("07:20" to "16:00", c.ui.value.times)
+        assertEquals("8.67h on site", c.ui.value.glance?.onSiteHours)
+        c.setEnd(17 * 60)
+        advanceUntilIdle()
+        assertEquals("07:20" to "17:00", c.ui.value.times)
+        assertEquals("9.67h on site", c.ui.value.glance?.onSiteHours)
     }
 
     // MARK: - Midnight as a finish (1.166.0, owner 24 Dec)
@@ -510,12 +537,12 @@ class BookingEditorSlotsTest {
         }
     }
 
-    /** Custom hours stored off the quarter hour: the wheels show other times than the stored ones, so a break moved asks (iOS the same). */
-    @Test fun customHoursOffTheQuarterHourAskAboutLeaveWhenTheBreakMoves() = runTest {
+    /** Custom hours stored off the quarter hour show as they are stored, so a break moved changes no time and asks nothing about leave. */
+    @Test fun customHoursOffTheQuarterHourAskNothingAboutLeaveWhenTheBreakMoves() = runTest {
         val c = editor("custom")
         c.setBreak(false)
         assertEquals(hours("CUSTOM_HOURS", "09:10", "17:20", breakRemoved = true), saved(c))
-        assertEquals(true, (requests.single() as BookingEditRequest.Save).asksLeave)
+        assertEquals(false, (requests.single() as BookingEditRequest.Save).asksLeave)
     }
 
     // MARK: - An overnight booking

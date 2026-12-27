@@ -354,8 +354,8 @@ class MyScheduleEditorTest {
         assertEquals(RateOption(null, "1.5", "1.25", "1.88"), sheet.organization)
         assertEquals(RateOption(3.0, "3", "1.25", "1.88"), sheet.custom.last())
         assertEquals("1.25", sheet.overtimeClockHours)
-        // `bookingOnSiteHours` (1.127.0, P211) for the wheels' 09:15–17:15 (stored 09:10–17:20, `bookingWheelTimes`).
-        assertEquals("8h on site", c.ui.value.glance?.onSiteHours)
+        // `bookingOnSiteHours` (1.127.0, P211) for the stored 09:10–17:20.
+        assertEquals("8.17h on site", c.ui.value.glance?.onSiteHours)
         assertEquals(1, trips.count { "formatOverviewHours" in it })
         assertEquals(1, trips.count { "payrollHoursResult" in it })
         assertEquals(1, trips.count { "payrollMultipliedHours" in it })

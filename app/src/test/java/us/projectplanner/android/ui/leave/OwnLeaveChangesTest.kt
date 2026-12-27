@@ -87,7 +87,7 @@ class OwnLeaveChangesTest {
 
     /** Back within the toast's two seconds: "Annual leave booked for 3 days." was said again when the page was opened again. */
     @Test fun aToastGoesWithItsPageAndAnErrorIsStillTold() {
-        assertNull(BookMessage.Done(selfBooked = true, days = 3).forNextVisit())
+        assertNull(BookMessage.Done(selfBooked = true, days = "3 days").forNextVisit())
         assertEquals(BookMessage.Error("Not saved"), BookMessage.Error("Not saved").forNextVisit())
         assertNull(LeaveChangeMessage.Updated.forNextVisit())
         assertNull(LeaveChangeMessage.Removal("Annual leave removed.").forNextVisit())
