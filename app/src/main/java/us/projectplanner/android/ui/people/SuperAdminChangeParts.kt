@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.WholePageDialog
+import us.projectplanner.android.ui.components.cardRows
 
 /**
  * The list of who may take over while [picking], then the rulebook's question about [next] (`superAdminChangeQuestion`,
@@ -70,23 +72,22 @@ private fun SuperAdminPicker(change: SuperAdminChange, actions: SuperAdminChoosi
                         change.emptyMessage, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = PPInk.Ink2,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp).testTag("$tag.empty"),
                     )
-                } else item {
-                    if (change.promotable.isNotEmpty()) SectionTitle(stringResource(R.string.super_admin_pick_administrator))
-                    PeopleToPick(change.successors, actions, tag)
+                } else {
+                    if (change.promotable.isNotEmpty()) item(key = "administrators") { SectionTitle(stringResource(R.string.super_admin_pick_administrator)) }
+                    peopleToPick(change.successors, "administrators", actions, tag)
                 }
-                if (change.promotable.isNotEmpty()) item {
-                    SectionTitle(stringResource(R.string.super_admin_pick_member))
-                    PeopleToPick(change.promotable, actions, tag)
+                if (change.promotable.isNotEmpty()) {
+                    item(key = "members") { SectionTitle(stringResource(R.string.super_admin_pick_member)) }
+                    peopleToPick(change.promotable, "members", actions, tag)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun PeopleToPick(people: List<SuperAdminSuccessor>, actions: SuperAdminChoosing, tag: String) = Card {
-    people.forEachIndexed { index, person ->
-        if (index > 0) RowDivider(start = 14.dp)
+/** [people] on the card of the people pages ([Card]), each row drawn as it comes into sight. */
+private fun LazyListScope.peopleToPick(people: List<SuperAdminSuccessor>, name: String, actions: SuperAdminChoosing, tag: String) =
+    cardRows(people, name, { it.id }, PeopleCardLook, divider = { RowDivider(start = 14.dp) }) { _, person ->
         Column(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { actions.pickSuperAdmin(person) }
                 .padding(horizontal = 14.dp, vertical = 11.dp).testTag("$tag.person.${person.id}"),
@@ -95,4 +96,3 @@ private fun PeopleToPick(people: List<SuperAdminSuccessor>, actions: SuperAdminC
             if (person.name.isNotEmpty()) Text(person.email, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
         }
     }
-}

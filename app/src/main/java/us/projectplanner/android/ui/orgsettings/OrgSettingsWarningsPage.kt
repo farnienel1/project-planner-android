@@ -87,6 +87,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.TwoSides
+import us.projectplanner.android.ui.components.cardRows
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.components.spokenField
@@ -95,6 +96,7 @@ import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCardInset
 import us.projectplanner.android.ui.settings.SettingsCard
+import us.projectplanner.android.ui.settings.SettingsCardLook
 import us.projectplanner.android.ui.settings.SettingsColor
 import us.projectplanner.android.ui.settings.SettingsFooter
 import us.projectplanner.android.ui.settings.asPageState
@@ -578,34 +580,21 @@ internal fun ExcludedUsersPicker(
             val removed = removedIds(list, excluded)
             val current = list.filter { it.current }
             if (removed.isNotEmpty()) {
-                item {
-                    SettingsCard(tag = "$tag.removed") {
-                        removed.forEachIndexed { index, id ->
-                            if (index > 0) CardDivider()
-                            val hidden = hiddenPerson(list, id)
-                            PickRow(
-                                hidden?.name ?: stringResource(if (personNotRead(list, missing, id)) R.string.list_not_read else R.string.org_warn_picker_removed),
-                                if (hidden != null) stringResource(R.string.org_warn_picker_hidden) else removedDetail(list, id),
-                                true, "$tag.removed.$id", enabled,
-                            ) { onChange(excluded.filterNot { it == id }) }
-                        }
-                    }
+                cardRows(removed, "removed", { it }, SettingsCardLook, "$tag.removed", { CardDivider() }) { _, id ->
+                    val hidden = hiddenPerson(list, id)
+                    PickRow(
+                        hidden?.name ?: stringResource(if (personNotRead(list, missing, id)) R.string.list_not_read else R.string.org_warn_picker_removed),
+                        if (hidden != null) stringResource(R.string.org_warn_picker_hidden) else removedDetail(list, id),
+                        true, "$tag.removed.$id", enabled,
+                    ) { onChange(excluded.filterNot { it == id }) }
                 }
-                if (removed.any { hiddenPerson(list, it) == null && !personNotRead(list, missing, it) }) item { SettingsFooter(stringResource(R.string.org_warn_picker_removed_footer)) }
+                if (removed.any { hiddenPerson(list, it) == null && !personNotRead(list, missing, it) }) item(key = "removed.footer") { SettingsFooter(stringResource(R.string.org_warn_picker_removed_footer)) }
             }
             if (current.isEmpty()) {
                 item { SettingsCard { Text(stringResource(R.string.org_warn_picker_empty), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = SettingsCardInset, vertical = 16.dp).testTag("$tag.empty")) } }
             } else {
-                val shown = filterPeople(current, query)
-                if (shown.isNotEmpty()) {
-                    item {
-                        SettingsCard {
-                            shown.forEachIndexed { index, person ->
-                                if (index > 0) CardDivider()
-                                PickRow(person.name, person.email, isExcluded(person, excluded), "$tag.row.${person.id}", enabled) { onChange(togglePerson(person, excluded)) }
-                            }
-                        }
-                    }
+                cardRows(filterPeople(current, query), "row", { it.id }, SettingsCardLook, divider = { CardDivider() }) { _, person ->
+                    PickRow(person.name, person.email, isExcluded(person, excluded), "$tag.row.${person.id}", enabled) { onChange(togglePerson(person, excluded)) }
                 }
             }
         }

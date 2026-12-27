@@ -57,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.currentStorageLink
+import us.projectplanner.android.ui.components.CardLook
 import us.projectplanner.android.ui.components.GradientIconTile
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
@@ -186,6 +187,9 @@ fun SettingsCard(modifier: Modifier = Modifier, tag: String? = null, border: Col
         content = content,
     )
 }
+
+/** [SettingsCard]'s look, for a long list on it that is drawn row by row ([us.projectplanner.android.ui.components.cardRows]). */
+internal val SettingsCardLook = CardLook(above = 0.dp, below = 8.dp)
 
 /** iOS `SettingsHubChrome.footer`: footnote, secondary, 4 points in, 12 below. */
 @Composable
