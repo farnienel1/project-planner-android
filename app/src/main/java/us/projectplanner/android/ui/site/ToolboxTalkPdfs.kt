@@ -298,7 +298,8 @@ private const val TALK_PDF_TYPE = "application/pdf"
 
 /**
  * [document] with every signature's picture that is a document of its own read by [picture], each once (RULEBOOK §1) and
- * all at the same time: one after another, a slow line would be waited for as often as there are signatures. Throws when one cannot be read: the file would print somebody as signed without the signature they gave.
+ * all at the same time: one after another, a slow line would be waited for as often as there are signatures. Throws when one
+ * cannot be read: the file would print somebody as signed without the signature they gave.
  */
 internal suspend fun withPictures(document: ToolboxTalkDocument, picture: suspend (path: String) -> SignaturePictureRead): ToolboxTalkDocument {
     val paths = (document.pdf.signatures.mapNotNull { it.imagePath } + document.signers.mapNotNull { it.imagePath }).distinct()
