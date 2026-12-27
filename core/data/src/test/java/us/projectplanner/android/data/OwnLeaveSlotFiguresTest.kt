@@ -75,6 +75,10 @@ class OwnLeaveSlotFiguresTest {
         "leaveQueryPlan" to { figuresObj("queries" to JsonArray(emptyList()), "readsEveryLeave" to false) },
         "dayKeyInOrganizationZone" to { JsonPrimitive("2026-12-08") },
         "addCalendarDayKeys" to { JsonPrimitive("2026-12-22") },
+        "organizationDayStartMs" to { JsonPrimitive(1796774400000) },
+        "parseHolidayDocuments" to none,
+        "MEMBER_NAMES_COLLECTION" to { JsonPrimitive("memberNames") },
+        "MEMBER_LINE_MANAGERS_COLLECTION" to { JsonPrimitive("memberLineManagers") },
         "parseAnnualLeaveDefaults" to { figuresObj("daysPerYear" to 25, "startMonth" to 1, "endMonth" to 12, "carriesOver" to false) },
         "leaveYearBounds" to { figuresObj("startDayKey" to "2026-01-01", "endDayKey" to "2026-12-31", "yearKey" to "2026-01-01") },
         "leaveYearLabel" to { JsonPrimitive("Jan 2026 – Dec 2026") },
@@ -99,7 +103,8 @@ class OwnLeaveSlotFiguresTest {
         "teamLeaveHero" to {
             figuresObj("eyebrow" to "TEAM", "awayToday" to "0", "awayTodayLabel" to "away today", "ringFraction" to 0.0, "soonText" to "0 soon", "tiles" to JsonArray(emptyList()))
         },
-        "annualLeaveBalance" to { figuresObj("hasAllowance" to false) },
+        "annualLeaveBalance" to { figuresObj("hasAllowance" to true, "yearKey" to "2026-01-01") },
+        "annualLeaveAdjustmentsCard" to { figuresObj("title" to "Adjustments", "rows" to JsonArray(emptyList())) },
         "annualLeaveBalanceNotes" to { JsonObject(emptyMap()) },
     )
 
