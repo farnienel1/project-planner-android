@@ -149,6 +149,7 @@ import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.files.copyPicked
 import us.projectplanner.android.ui.files.pickedFacts
 import us.projectplanner.android.ui.files.rememberOnceTrue
+import us.projectplanner.android.ui.files.whileWanted
 import us.projectplanner.android.ui.orgsettings.PhoneLogoRedraw
 import java.io.File
 import javax.inject.Inject
@@ -369,21 +370,22 @@ class HealthSafetyViewModel @Inject constructor(
     /**
      * The file picked for the open upload page: refused on its size before it is copied (`uploadAllowed`), then copied
      * into the app's cache and handed to the page, which checks its bytes and draws a photo again. Here, so turning the phone never cuts it.
+     * It is stopped once the page does not wait for it any more ("Stop waiting", or closed).
      */
     fun uploadPicked(uri: Uri) {
         val page = _uploading.value ?: return
-        val form = page.pickStarted() ?: return
+        val pick = page.pickStarted() ?: return
         viewModelScope.launch {
-            val facts = pickedFacts(context, uri)
+            val facts = whileWanted({ page.wanted(pick) }) { pickedFacts(context, uri) }
             val name = facts?.name.orEmpty()
             when (val early = facts?.size?.let { uploads.checkBeforeCopy(name, facts.type, it) }) {
-                is UploadCheckResult.Refused -> return@launch page.pickFailed(form, HsPickProblem.Refused(early.message))
-                UploadCheckResult.RulesUnavailable -> return@launch page.pickFailed(form, HsPickProblem.RulesUnavailable)
+                is UploadCheckResult.Refused -> return@launch page.pickFailed(pick, HsPickProblem.Refused(early.message))
+                UploadCheckResult.RulesUnavailable -> return@launch page.pickFailed(pick, HsPickProblem.RulesUnavailable)
                 null, is UploadCheckResult.Allowed -> Unit
             }
-            val copy = copyPicked(context, uri, { pickFolder().apply { mkdirs() } }, "hs", name)
-                ?: return@launch page.pickFailed(form, HsPickProblem.Unreadable)
-            page.picked(form, UploadSource(copy, name, facts?.type, photo = false))
+            val copy = whileWanted({ page.wanted(pick) }) { copyPicked(context, uri, { pickFolder().apply { mkdirs() } }, "hs", name) }
+                ?: return@launch page.pickFailed(pick, HsPickProblem.Unreadable)
+            page.picked(pick, UploadSource(copy, name, facts?.type, photo = false))
         }
     }
 

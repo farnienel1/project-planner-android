@@ -80,6 +80,7 @@ import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.files.KeepFilledForm
+import us.projectplanner.android.ui.files.StopWaitingButton
 import us.projectplanner.android.ui.files.rememberOnceTrue
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.materials.OfflineNote
@@ -96,6 +97,9 @@ import us.projectplanner.android.ui.offline.onlineOnlyReason
 internal interface HsUploadActions {
     fun edit(change: (HsUploadForm) -> HsUploadForm)
     fun pick()
+
+    /** "Stop waiting" for a file on its way. */
+    fun stopWaiting() {}
     fun save()
     fun close()
 }
@@ -165,6 +169,7 @@ internal fun HealthSafetyUploading(uploading: HealthSafetyUploadController, mayU
             override fun edit(change: (HsUploadForm) -> HsUploadForm) = uploading.edit(change)
             // Which kinds are offered only; what is taken is `uploadAllowed`'s answer.
             override fun pick() { picker?.launch(if (open.kind == HsUploadKind.Talk) arrayOf("application/pdf") else arrayOf("application/pdf", "image/*")) }
+            override fun stopWaiting() = uploading.stopWaiting()
             override fun save() = uploading.save { Feedback.saved(FeedbackOutcomes.healthSafetyUpload(it)) }
             override fun close() = uploading.close()
         }
@@ -199,7 +204,13 @@ internal fun HsUploadContent(form: HsUploadForm, page: PageState<HsUploadPage>, 
                     }
                     Text(stringResource(intro), style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
                 }
-                item { DropZone(form, ready.hint, enabled = !saving && !form.reading, onPick = actions::pick) }
+                item {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        DropZone(form, ready.hint, enabled = !saving && !form.reading, onPick = actions::pick)
+                        // As on every other form: a file out of the cloud may take minutes, or never come. In the box's own row, so what is typed below keeps the keyboard.
+                        if (form.reading) StopWaitingButton("hsUpload.reading", actions::stopWaiting)
+                    }
+                }
                 form.problem?.let { problem ->
                     item {
                         Text(

@@ -262,6 +262,31 @@ class HealthSafetyUploadControllerTest {
         assertEquals(next, c.form.value)
     }
 
+    /** As on the other forms (known issue #1131): a file that does not come holds neither Save nor the next pick. */
+    @Test fun stopWaitingFreesThePageAndTheFileThatComesLateIsDeleted() = runTest {
+        val c = controller()
+        c.open(HsUploadKind.Rams)
+        c.edit { it.copy(title = "Roof RAMS") }
+        val first = file("first.pdf").also { c.pick(it) }
+        val slow = c.pickStarted()!!
+        assertTrue(c.wanted(slow))
+        assertFalse("Save waits for it", c.form.value!!.complete)
+        c.stopWaiting()
+        assertFalse("its copy is stopped", c.wanted(slow))
+        val free = c.form.value!!
+        assertEquals("what was typed and the file from before stay", Triple("Roof RAMS", first, true), Triple(free.title, free.file, free.complete))
+        val late = file("late.pdf").also { c.picked(slow, it) }
+        c.pickFailed(slow, HsPickProblem.Unreadable)
+        assertEquals("nothing comes of it, and nothing is said", free, c.form.value)
+        // Another picked meanwhile is the one meant.
+        val next = c.pickStarted()!!
+        val later = file("later.pdf").also { c.picked(slow, it) }
+        assertTrue("still waiting for the new one", c.wanted(next))
+        val second = file("second.pdf").also { c.picked(next, it) }
+        assertEquals(second, c.form.value!!.file)
+        assertEquals(listOf(late, later, first), discarded)
+    }
+
     @Test fun aSaveThatFailedKeepsThePageAndItsIdSoAnotherPressAddsNothingTwice() = runTest {
         val c = controller()
         c.open(HsUploadKind.Rams)
