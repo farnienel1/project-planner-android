@@ -24,7 +24,8 @@ import us.projectplanner.android.rulebook.text
  * A job's material lines ([MaterialLineEditor], parity A48) against **web's real security rules** on the Firebase
  * emulator (web's `firestore.rules` read in place, never copied), with the app's own writer and the real rulebook: an
  * operative changes and deletes the lines they added, an older one of theirs after claiming it (`addedByUserId` alone),
- * never anyone else's; and a typed material joins the catalogue (`orgAdminEither`) for an admin only.
+ * never anyone else's; a typed material joins the catalogue (`orgAdminEither`) for an admin only; and a manager's order
+ * marks lines they did not add ([MaterialRequestSender]).
  *
  * Skipped (not failed) when the emulators are not running. To run it (owner, on the Mac, from the Android folder):
  *
@@ -135,5 +136,25 @@ class MaterialLineRulesEmulatorTest {
         val theirs = "typed-manager-${rig().run}"
         assertEquals(MaterialLineSave.Saved, editor(manager, theirs) { e, session -> e.add(session, "job1", glue, catalogue = emptyList()) })
         assertNull(rig().stored(admin.db, item(theirs)))
+    }
+
+    /** What an order stores once its email has gone: its record and its lines' status, of a manager who added none of them. One line is deleted meanwhile. */
+    @Test fun aManagersOrderIsRecordedAndMarksTheLinesStillThere() = runBlocking<Unit> {
+        val ids = List(3) { "ordered-$it-${rig().run}" }
+        ids.drop(1).forEach { seedLine(it, "addedBy" to operative.email, "addedByUserId" to operative.uid) }
+        val lines = ids.map { rigObj("id" to it, "projectId" to "job1", "material" to "Glue", "quantity" to 3, "unit" to "Reel", "orderUnit" to "Reel", "quantityText" to "3no reels", "status" to "draft") }
+        val sentAlready = object : MaterialEmailTransport {
+            override suspend fun send(request: MaterialEmailRequest) = MaterialEmailAnswer.Sent(sentCount = 1, failed = emptyList(), deduped = false)
+        }
+        val record = "order-${rig().run}"
+        val sender = MaterialRequestSender(TestEngine.engine, rig().writer(manager.db), sentAlready, MutableStateFlow(true), newId = { record })
+        val result = sender.send(rig().session(manager), MaterialSendInput(
+            requestType = "order", jobId = "job1", jobNumber = "P-1", siteName = "Site", siteAddress = "1 High Street", dayKey = "2026-12-21", lines = lines,
+            recipients = listOf(MaterialSendRecipient("Sam", "sam@supplies.example.test", null)), savedContactEmails = emptyList(),
+            sendAsPlainText = false, deliveryAt = "2026-12-22T08:00:00.000Z",
+        ))
+        assertEquals(MaterialSendResult.Sent(recipientCount = 1, itemCount = 3), result)
+        assertEquals("job1", rig().stored(manager.db, "organizations/${rig().org}/materialSendRecords/$record")!!.text("projectId"))
+        assertEquals(listOf(null, "ordered", "ordered"), ids.map { rig().stored(admin.db, path(it))?.text("status") })
     }
 }

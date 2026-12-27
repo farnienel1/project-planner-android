@@ -1,8 +1,16 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -10,6 +18,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
@@ -67,9 +76,10 @@ data class MaterialSendInput(
 sealed interface MaterialSendResult {
     /**
      * Sent (iOS "Quote sent" / "Order placed", "Sent to N recipients · M items"). [refused]: the addresses the email
-     * service refused, which the sender is told and [recipientCount] leaves out (web, owner decision 3 Nov).
+     * service refused, which the sender is told and [recipientCount] leaves out (web, owner decision 3 Nov). Not [recorded]:
+     * the server refused the record of it or the new status of a line, so the list or the history does not show the send.
      */
-    data class Sent(val recipientCount: Int, val itemCount: Int, val refused: List<String> = emptyList()) : MaterialSendResult
+    data class Sent(val recipientCount: Int, val itemCount: Int, val refused: List<String> = emptyList(), val recorded: Boolean = true) : MaterialSendResult
 
     /** Not sent: the rulebook's own sentence (who may send, the recipient check). */
     data class Refused(val message: String) : MaterialSendResult
@@ -140,12 +150,14 @@ interface MaterialEmailSending {
  *   can read alike and are two emails (iOS compares the words only).
  * - **Trying again by itself**: `materialSendRetryStep` after a dropped connection or an unconfirmed send, with the same
  *   request id (iOS `MaterialRequestSendRetry`); no answer from it stops.
- * - **After a send**: each line's `materialSendStatusUpdate(status, requestType, now)` (this phone's time, as iOS) as a
- *   partial update with `writeMetadataFields(uid, 'android')`, then the send record from
- *   `materialSendRecordCreateDocument` written whole on its new id with the write metadata. Both are asked before the
- *   email goes as well: without an answer nothing is sent, and one that fails only afterwards leaves that first one to be
- *   stored, so a sent order is never in no history. As iOS, a failed status or record write does not undo or hide the
- *   send (it is logged).
+ * - **After a send**: the send record from `materialSendRecordCreateDocument`, written whole on its new id with
+ *   `writeMetadataFields(uid, 'android')`, and each line's `materialSendStatusUpdate(status, requestType, now)` (this phone's
+ *   time, as iOS) as a partial update with the same metadata. Both are asked before the email goes as well: without an
+ *   answer nothing is sent, and one that fails only afterwards leaves that first one to be stored, so a sent order is never
+ *   in no history. All of it is handed to Firestore at once, the record first, and waited for once ([storeSend]): what the
+ *   phone holds by then goes out later, also when the app is closed. As iOS, a failed status or record write does not undo
+ *   or hide the send; unlike iOS and web, which only log it, the sender is told ([MaterialSendResult.Sent.recorded],
+ *   [lateRefused]).
  * - **An address the email service refused** (web `MaterialsSendListSheet.tsx`, owner decision 3 Nov; iOS only logs it):
  *   the sender is told which, and how many it went to, as the function answered, and the record leaves that address out
  *   (owner, 26 Dec 2026, for all three apps). When every address is refused the function answers an error: nothing is
@@ -163,6 +175,10 @@ class MaterialRequestSender(
     private val nowMs: () -> Long = System::currentTimeMillis,
     /** The phone's log, in the release app too: never an address, a name, an id or a server message. */
     private val log: (String) -> Unit = {},
+    /** The server refused what a send stores only after the wait for it: the page has said "sent" by then. */
+    private val lateRefused: (Session, MaterialSendInput) -> Unit = { _, _ -> },
+    /** Outlives the page, for an answer that comes after the wait. */
+    private val later: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : MaterialEmailSending {
     override val connection: StateFlow<Boolean> get() = online
 
@@ -284,9 +300,8 @@ class MaterialRequestSender(
                 is MaterialEmailAnswer.Sent -> {
                     if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
                     if (answer.failed.isNotEmpty()) log("materials/send: addresses refused: ${answer.failed.size}")
-                    try {
-                        recordStatuses(session, input, before)
-                        recordSend(session, record, before, keys, refused = answer.failed)
+                    val recorded = try {
+                        storeSend(session, record, before, keys, refused = answer.failed)
                     } finally {
                         // Only now is the same email a new one, unless it was pressed again meanwhile: that press may end as
                         // not confirmed, and its Send again is still this email.
@@ -299,6 +314,7 @@ class MaterialRequestSender(
                         recipientCount = if (answer.failed.isEmpty()) input.recipients.size else answer.sentCount,
                         itemCount = input.lines.size,
                         refused = answer.failed,
+                        recorded = recorded,
                     )
                 }
                 MaterialEmailAnswer.StillSending -> {
@@ -363,22 +379,64 @@ class MaterialRequestSender(
     }
 
     /**
+     * Hands the send record and then every line's status to Firestore, without waiting in between, and waits once for the
+     * server; false when it refused one of them. The record goes on its own: in one batch with the lines it would be
+     * refused with them, for a line deleted meanwhile, and for a manager's second press of the same email (the security
+     * rules let a record be added but changed by an admin only; [FirestoreWriter.create] looks whether it is there).
+     */
+    private suspend fun storeSend(session: Session, record: SendRecord, before: Stored, keys: List<String>, refused: List<String>): Boolean = coroutineScope {
+        val handedOver = CompletableDeferred<Unit>()
+        val history = async { recordSend(session, record, before, keys, refused) { handedOver.complete(Unit) }.also { handedOver.complete(Unit) } }
+        handedOver.await()
+        val statuses = recordStatuses(session, record.input, before)
+        history.await() && statuses
+    }
+
+    /**
      * Each sent line's next status (iOS `updateMaterialWorkflowStatuses`): the rulebook's fields for a send at this
      * phone's time ([before]'s without an answer now), and the write metadata. The current status is the line reader's (iOS
-     * reads the server copy first; the list is a live listener).
+     * reads the server copy first; the list is a live listener). One batch, more lines than it holds several, all at once.
      */
-    private suspend fun recordStatuses(session: Session, input: MaterialSendInput, before: Stored) {
+    private suspend fun recordStatuses(session: Session, input: MaterialSendInput, before: Stored): Boolean {
         val sentAt = nowMs()
         val updates = before.statuses.mapValues { (status, asked) -> engine.materialSendStatusUpdate(status, input.requestType, sentAt) ?: asked }
-        for (line in input.lines) {
-            val id = line.text("id") ?: continue
+        val lines = input.lines.mapNotNull { line ->
+            val id = line.text("id") ?: return@mapNotNull null
             val (fields, tokens) = stored(updates.getValue(line.text("status")))
-            val result = writer.update(
-                path = "organizations/${session.organizationId}/materials/$id", write = RulebookWrite(fields), uid = session.uid,
-                trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
-            )
-            if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; a line's status was not written: ${result.forLog()}")
+            BatchWrite.UpdateDocument("organizations/${session.organizationId}/materials/$id", RulebookWrite(fields), withMetadata = true, tokens = tokens)
         }
+        return together(lines.chunked(FirestoreWriter.MAX_BATCH_OPERATIONS)) { writeStatuses(session, input, it) }
+    }
+
+    /** One batch of [lines]. It is all or nothing, so refused for one line deleted meanwhile, each goes again on its own. */
+    private suspend fun writeStatuses(session: Session, input: MaterialSendInput, lines: List<BatchWrite>): Boolean {
+        val eachAlone: (suspend () -> Boolean)? = if (lines.size == 1) null else ({ together(lines) { writeStatuses(session, input, listOf(it)) } })
+        return written(session, input, "a line's status", eachAlone) { late ->
+            writer.batch(lines, session.uid, SyncWriteTrigger.USER_ACTION, onSettledAfterTimeout = late)
+        }
+    }
+
+    /** [write] of each of [parts] at the same time; true when all of them are stored. */
+    private suspend fun <T> together(parts: List<T>, write: suspend (T) -> Boolean): Boolean =
+        coroutineScope { parts.map { async { write(it) } }.awaitAll() }.all { it }
+
+    /**
+     * Whether [write] is stored, or held by Firestore to go out later. Refused, [again] is another way to write it. A line
+     * that is gone has no status to change (iOS passes over it). A refusal that comes after the wait is taken the same way,
+     * and is said over the app ([lateRefused]).
+     */
+    private suspend fun written(
+        session: Session, input: MaterialSendInput, what: String, again: (suspend () -> Boolean)? = null, write: suspend (late: (Throwable?) -> Unit) -> WriteResult,
+    ): Boolean {
+        suspend fun WriteResult.isStored(): Boolean = when {
+            this is WriteResult.Saved || this is WriteResult.PendingSync -> true
+            again != null -> again()
+            else -> {
+                log("materials/send: email sent; $what was not written: ${forLog()}")
+                this is WriteResult.Refused
+            }
+        }
+        return write { error -> if (error != null) later.launch { if (!writer.outcomeOf(error).isStored()) lateRefused(session, input) } }.isStored()
     }
 
     /**
@@ -386,28 +444,32 @@ class MaterialRequestSender(
      * It names those the email reached: the addresses the email function answered as [refused] are left out (owner, 26 Dec
      * 2026; web `MaterialsSendListSheet.proceedSend`), so no history and no wholesaler's last order holds them. Without an
      * answer now it is [before]'s, unless that one names somebody refused. [keys]: `materialRecipientEmailKey` of each recipient.
+     * [handedOver]: Firestore has it. False when there is no record of the send.
      */
-    private suspend fun recordSend(session: Session, record: SendRecord, before: Stored, keys: List<String>, refused: List<String>) {
+    private suspend fun recordSend(
+        session: Session, record: SendRecord, before: Stored, keys: List<String>, refused: List<String>, handedOver: () -> Unit,
+    ): Boolean {
         val reached = reached(record.input.recipients, keys, refused)
         if (reached == null) {
             log("materials/send: email sent; no rulebook answer for the refused addresses")
-            return
+            return false
         }
         if (reached.isEmpty()) {
             log("materials/send: every address refused; no send record")
-            return
+            return true
         }
         val document = document(record, reached, nowMs()) ?: before.record.takeIf { reached.size == record.input.recipients.size }
         if (document == null) {
             log("materials/send: email sent; no rulebook answer for the send record")
-            return
+            return false
         }
         val (fields, tokens) = stored(document)
-        val result = writer.create(
-            path = "organizations/${session.organizationId}/materialSendRecords/${record.id}", fields = JsonObject(fields.filterValues { it !is JsonNull }), uid = session.uid,
-            trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens,
-        )
-        if (result !is WriteResult.Saved && result !is WriteResult.PendingSync) log("materials/send: email sent; the send record was not written: ${result.forLog()}")
+        return written(session, record.input, "the send record") { late ->
+            writer.create(
+                path = "organizations/${session.organizationId}/materialSendRecords/${record.id}", fields = JsonObject(fields.filterValues { it !is JsonNull }), uid = session.uid,
+                trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens, onSettledAfterTimeout = late, onSending = handedOver,
+            )
+        }
     }
 
     /** `materialSendRecordCreateDocument` of [record] sent [at] to [recipients]; null without an answer. */

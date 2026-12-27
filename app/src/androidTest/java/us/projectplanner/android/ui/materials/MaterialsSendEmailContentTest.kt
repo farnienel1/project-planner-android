@@ -250,6 +250,18 @@ class MaterialsSendEmailContentTest {
         rule.onNodeWithTag("materialsSendConfirmation.headline").assertTextEquals("Quote sent")
         rule.onNodeWithTag("materialsSendConfirmation.detail").assertTextEquals("Sent to 1 recipient · 2 items")
         rule.onNodeWithTag("materialsSendConfirmation.refused").assertDoesNotExist()
+        rule.onNodeWithTag("materialsSendConfirmation.notRecorded").assertDoesNotExist()
+    }
+
+    /** The server refused the record or a line's status: it went all the same, and must not be sent again. */
+    @Test fun aSendThatCouldNotBeSavedSaysSoBesideSent() {
+        show(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, itemCount = 1, recipientCount = 2, recorded = false)))
+        rule.onNodeWithTag("materialsSendConfirmation.headline").assertTextEquals("Order placed")
+        rule.onNodeWithTag("materialsSendConfirmation.notRecorded").assertTextEquals(
+            "The email was sent, but it could not be saved here. The list may still say Draft, or the history may not show it. Do not send it again.",
+        )
+        rule.onNodeWithTag("materialsSendConfirmation.done").performClick()
+        assertEquals(1, dones)
     }
 
     /** Web's words for the addresses the email service refused (`MaterialsSendListSheet.tsx`, owner decision 3 Nov). */
@@ -272,8 +284,9 @@ class MaterialsSendEmailContentTest {
     }
 
     @Test fun theSentPageStaysUsableUnderEachCondition() {
-        rule.showUnderEachCondition(content = { Page(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, 2, 1, listOf("one@other.test"))), ticked, online = true) }) { _ ->
+        rule.showUnderEachCondition(content = { Page(ready.copy(sent = SendConfirmation(MaterialRequestType.Order, 2, 1, listOf("one@other.test"), recorded = false)), ticked, online = true) }) { _ ->
             rule.onNodeWithTag("materialsSendConfirmation.refused").assertUsable().assertTextNotCut()
+            rule.onNodeWithTag("materialsSendConfirmation.notRecorded").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.headline").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.detail").assertUsable().assertTextNotCut()
             rule.onNodeWithTag("materialsSendConfirmation.done").assertUsable()

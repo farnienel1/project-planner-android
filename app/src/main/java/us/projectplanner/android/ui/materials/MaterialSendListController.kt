@@ -174,8 +174,11 @@ data class ResendReviewUi(
 /**
  * iOS `MaterialsSendConfirmationView` (sent; a queued send does not exist on Android: the email is online only).
  * [refused]: the addresses the email service refused, named on the page as web's `MaterialsSendListSheet` names them.
+ * Not [recorded]: the server refused the record of it or a line's new status ([MaterialSendResult.Sent.recorded]).
  */
-data class SendConfirmation(val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int, val refused: List<String> = emptyList())
+data class SendConfirmation(
+    val type: MaterialRequestType, val itemCount: Int, val recipientCount: Int, val refused: List<String> = emptyList(), val recorded: Boolean = true,
+)
 
 /**
  * The Send list's email part (iOS `MaterialsSendListSheet`'s one-off rows, plain-text switch, Quote and Order).
@@ -477,6 +480,7 @@ class MaterialSendListController(
             ui.review != null -> LateReason.Own(R.string.materials_email_review_left, ui.job)
             // It went, but not to everybody: only the closed page's confirmation would have named them.
             ui.sent?.refused?.isNotEmpty() == true -> LateReason.Own(R.string.materials_email_refused_late, ui.job, ui.sent.refused.joinToString(", "))
+            ui.sent?.recorded == false -> LateReason.Own(R.string.materials_email_not_recorded, ui.job)
             else -> null
         }
     }
@@ -486,7 +490,8 @@ class MaterialSendListController(
         dismissSendError()
         dismissOneWholesaler()
         cancelReview()
-        _email.update { it.copy(sent = null) }
+        // Two things to say of one send are said one after the other.
+        _email.update { ui -> ui.copy(sent = ui.sent?.takeIf { !it.recorded && it.refused.isNotEmpty() }?.copy(refused = emptyList())) }
     }
 
     private fun stop(result: MaterialSendResult) = _email.update { it.copy(sending = false, error = result) }
@@ -495,7 +500,7 @@ class MaterialSendListController(
         val result = sending.send(s, input)
         Feedback.saved(FeedbackOutcomes.materialEmail(result))
         _email.update {
-            if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount, result.refused))
+            if (result is MaterialSendResult.Sent) it.copy(sending = false, sent = SendConfirmation(type, result.itemCount, result.recipientCount, result.refused, result.recorded))
             else it.copy(sending = false, error = result)
         }
     }

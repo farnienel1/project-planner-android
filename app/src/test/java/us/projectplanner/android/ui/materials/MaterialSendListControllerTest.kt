@@ -678,6 +678,7 @@ class MaterialSendListControllerTest {
             MaterialSendResult.RulesUnavailable to LateReason.NoRules(job),
             MaterialSendResult.Sent(1, 2) to null,
             MaterialSendResult.Sent(1, 2, listOf("bob@w.test", "ann@w.test")) to LateReason.Own(R.string.materials_email_refused_late, job, "bob@w.test, ann@w.test"),
+            MaterialSendResult.Sent(1, 2, recorded = false) to LateReason.Own(R.string.materials_email_not_recorded, job),
         )
         for ((result, why) in said) {
             val c = emailController(FakeEmail(result = result))
@@ -691,6 +692,21 @@ class MaterialSendListControllerTest {
             c.failedTold()
             assertNull(c.failed.first())
         }
+    }
+
+    /** An address refused and the send not recorded: the sent page has both, and the app says one after the other. */
+    @Test fun aSendWithTwoThingsToSaySaysBoth() = runTest {
+        val c = emailController(FakeEmail(result = MaterialSendResult.Sent(1, 2, listOf("bob@w.test"), recorded = false)))
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertEquals(SendConfirmation(MaterialRequestType.Quote, itemCount = 2, recipientCount = 1, refused = listOf("bob@w.test"), recorded = false), c.email.value.sent)
+        for (id in listOf(R.string.materials_email_refused_late, R.string.materials_email_not_recorded)) {
+            assertEquals(id, (c.failed.first() as LateReason.Own).id)
+            c.failedTold()
+        }
+        assertNull(c.failed.first())
     }
 
     /** Press, Back, and only then the answer: said once over the app, and never while the page is open. */
