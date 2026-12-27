@@ -1,5 +1,10 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.ui.components.ServerWaitState
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.Job
+import us.projectplanner.android.data.LateReason
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +82,9 @@ class PersonalAuditFormControllerTest {
         override val deleteField: Any = "DELETE"
         override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
         override fun update(path: String, fields: Map<String, Any?>, onComplete: (Throwable?) -> Unit) = onComplete(null)
-        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { sets += path to fields; onComplete(null) }
+        override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) { sets += path to fields; if (held?.add(onComplete) != true) onComplete(null) }
+        /** Set: a write's answer waits here until the test gives it. */
+        var held: MutableList<(Throwable?) -> Unit>? = null
         override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) = onComplete(null)
         override fun commitBatch(ops: List<SinkOp>, onComplete: (Throwable?) -> Unit) = onComplete(null)
         override fun errorCode(error: Throwable): String? = null
@@ -146,6 +153,9 @@ class PersonalAuditFormControllerTest {
         scopes.forEach { it.cancel() }
     }
 
+    /** What the app was given to say. */
+    private val said = mutableListOf<LateReason>()
+
     /** What each photo was drawn again as. */
     private val redrawn = mutableListOf<Pair<SiteAuditPhotoSpec, String>>()
 
@@ -155,17 +165,19 @@ class PersonalAuditFormControllerTest {
         online: Boolean = true,
         redrawHold: CompletableDeferred<Unit>? = null,
         keeps: Boolean = true,
+        model: CoroutineScope = this,
+        afterwards: CoroutineScope = afterwards(),
     ): Rig {
         val engine = Engine(answers(extra).let { if (uploadRules) it else it - "uploadAllowed" })
         val sink = Sink()
         val store = Store()
         val editor = PersonalSiteAuditEditor(
             engine, FirestoreWriter(engine, sink, PendingWrites()), StorageUploader(engine, store, io = Dispatchers.Unconfined),
-            OfflineGate(engine), MutableStateFlow(online), nowMs = { 5_000L }, newId = { "a1" }, afterwards = afterwards(),
+            OfflineGate(engine), MutableStateFlow(online), nowMs = { 5_000L }, newId = { "a1" }, afterwards = afterwards,
             keep = { _, _, _ -> keeps },
         )
         var ids = 0
-        val form = PersonalAuditFormController(engine, editor, session, this, redraw = { _, spec, stamp -> redrawHold?.await(); redrawn += spec to stamp; drawable }, unreadable = UNREADABLE, nowMs = { 1_000L }, newId = { "p${++ids}" })
+        val form = PersonalAuditFormController(engine, editor, session, model, redraw = { _, spec, stamp -> redrawHold?.await(); redrawn += spec to stamp; drawable }, unreadable = UNREADABLE, nowMs = { 1_000L }, newId = { "p${++ids}" }) { said += it }
         return Rig(form, engine, sink, store)
     }
 
@@ -684,5 +696,30 @@ class PersonalAuditFormControllerTest {
         sixth.form.addPhoto(photoFile())
         advanceUntilIdle()
         assertEquals(1, sixth.form.ui.value!!.photosGone)
+    }
+
+    /** Known issue #1341: the audit waits for the server; its form is closed, or goes with the person's access; it is refused after that. */
+    @Test
+    fun anAuditRefusedOnceItsFormHasGoneIsSaidOverTheApp() = runTest {
+        val title: Map<String, (JsonArray) -> JsonElement> = mapOf("personalSiteAuditTitle" to { a -> s("Site audit · " + a[0].jsonObject["jobName"]!!.jsonPrimitive.content) })
+        for (modelGone in listOf(false, true)) for (refused in listOf(true, false)) {
+            said.clear()
+            val model = CoroutineScope(coroutineContext + Job())
+            val r = rig(title, model = model, afterwards = backgroundScope)
+            r.sink.held = mutableListOf()
+            r.form.open()
+            runCurrent()
+            r.form.edit { it.copy(jobName = "Mill Lane") }
+            runCurrent()
+            r.form.save()
+            advanceTimeBy(20_000)
+            assertEquals(ServerWaitState.WAITING, r.form.ui.value!!.serverWait)
+            if (modelGone) model.cancel()
+            r.form.close()
+            r.sink.held!!.single()(if (refused) IllegalStateException("Missing or insufficient permissions.") else null)
+            runCurrent()
+            val expected = if (refused) listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.", "Site audit · Mill Lane")) else emptyList()
+            assertEquals("model gone $modelGone, refused $refused", expected, said)
+        }
     }
 }

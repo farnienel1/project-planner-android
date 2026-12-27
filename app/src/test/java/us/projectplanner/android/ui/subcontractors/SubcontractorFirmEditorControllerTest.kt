@@ -357,4 +357,23 @@ class SubcontractorFirmEditorControllerTest {
         page.leave()
         assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Acme Ltd")), page.said)
     }
+
+    /** Known issue #1341: the save waits for the server, the person's access changes and the page's model goes; the refusal comes after. */
+    @Test fun aFirmRefusedOnceItsModelHasGoneIsSaidOverTheApp() = runTest {
+        val late = CompletableDeferred<SubcontractorFirmSave>()
+        val model = CoroutineScope(coroutineContext + Job())
+        val c = controller(FakeEditing(SubcontractorFirmSave.WaitingForServer(ServerConfirmation { late.await() })), scope = model)
+        val page = LeftPage(this, c.failed, c.failed, model, c::dismissNotSaved)
+        c.openNew()
+        runCurrent()
+        c.change(SubcontractorFirmInput(name = "Acme Ltd", trade = "Roofing"))
+        runCurrent()
+        c.saveFirm()
+        runCurrent()
+        model.cancel()
+        runCurrent()
+        late.complete(SubcontractorFirmSave.Failed("permission-denied"))
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Acme Ltd")), page.said)
+    }
 }

@@ -1,5 +1,10 @@
 package us.projectplanner.android.ui.orgsettings
 
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
+import us.projectplanner.android.R
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.AbbreviationInput
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.CompanyLogoCopy
@@ -2006,6 +2011,26 @@ class OrgSettingsEditControllerTest {
             .first { it is AccountLoad.Ready } as AccountLoad.Ready).missing
         assertEquals(NotRead.WAITING, missing(more = true))
         assertNull(missing(more = false))
+    }
+
+    /** Known issue #1341: a save waits for the server, the person's access changes and the pages' model goes: there is no next visit to say the refusal on. */
+    @Test fun aRefusalOnceTheModelHasGoneIsGivenToTheApp() = scope {
+        val saves = FakeSaves()
+        val late = CompletableDeferred<SettingsSave>()
+        val model = CoroutineScope(coroutineContext + Job())
+        val told = mutableListOf<Triple<String, OrgSettingsSave, OrgNote>>()
+        val c = OrgSettingsEditController(saves, model, redraw) { asker, page, note -> told += Triple(asker.organizationId, page, note) }
+        c.open(session)
+        c.baseChanged(base())
+        saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { late.await() })
+        c.currency("EUR")
+        c.save(OrgSettingsSave.Currency)
+        model.cancel()
+        late.complete(SettingsSave.NotAllowed)
+        assertEquals(listOf(Triple(session.organizationId, OrgSettingsSave.Currency, OrgNote.NotAllowed)), told)
+        assertEquals(LateReason.Own(R.string.org_edit_not_allowed, "Currency"), OrgNote.NotAllowed.lateReason(OrgSettingsSave.Currency, "Currency"))
+        assertEquals("its sentence names the page", LateReason.Own(R.string.org_schedule_not_saved, detail = "No signal"), OrgNote.Failed("No signal").lateReason(OrgSettingsSave.Schedule, "Schedule options"))
+        assertNull(OrgNote.Saved.lateReason(OrgSettingsSave.Currency, "Currency"))
     }
 }
 

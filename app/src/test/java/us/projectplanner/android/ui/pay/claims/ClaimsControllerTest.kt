@@ -1,5 +1,9 @@
 package us.projectplanner.android.ui.pay.claims
 
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import us.projectplanner.android.data.LateReason
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -959,8 +963,9 @@ class ClaimsControllerTest {
         val engine = Engine(canned)
         val sink = Sink().apply { answerAtOnce = false }
         // The test's own scope, so advanceUntilIdle runs the save (it skips backgroundScope's work). The editor's own
-        // follow-up of the late answer runs in backgroundScope; the form's follows it here and is ended by cancelChildren().
-        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, sink, afterwards = backgroundScope), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED)
+        // follow-up of the late answer runs in backgroundScope; the form's follows it here until the server has answered.
+        val said = mutableListOf<LateReason>()
+        val form = ClaimFormController(PayeClaimFormWork(engine, editor(engine, sink, afterwards = backgroundScope), session, "priceWork", claims), this, asPicked, photoName, NOT_CHECKED) { said += it }
         form.open(null)
         advanceUntilIdle()
         form.edit { it.copy(title = "Tiling") }
@@ -975,10 +980,37 @@ class ClaimsControllerTest {
         assertTrue("still waiting", form.ui.value!!.notice is ClaimNotice.WaitingForServer)
         assertTrue("Save stays off", !form.ui.value!!.canSave)
         assertTrue(form.ui.value!!.pending.isEmpty())
-        // The server never answers here, so the form's follow-up of the wait (in this test's scope) would never end:
-        // cancelChildren() ends it so the test can finish. close() only clears the form; it doesn't stop that follow-up.
+        // Known issue #1341: refused once the form is closed, the app says it, as its page's model may have gone too.
         form.close()
-        coroutineContext.cancelChildren()
+        sink.lastAnswer!!(IllegalStateException("Missing or insufficient permissions."))
+        runCurrent()
+        assertEquals(listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.", "Tiling")), said)
+        assertNull("and not on the next form", form.ui.value)
+    }
+
+    /** Known issue #1341: an approval waits for the server, the person's access changes and the page's model goes; the refusal comes after. */
+    @Test
+    fun anApprovalRefusedOnceItsModelHasGoneIsSaidOverTheApp() = runTest {
+        for ((refusal, words) in listOf<Pair<Throwable?, List<LateReason>>>(
+            IllegalStateException("Missing or insufficient permissions.") to listOf(LateReason.Words("Missing or insufficient permissions.", "Sam Lee")),
+            null to emptyList(),
+        )) {
+            val engine = Engine(answers())
+            val sink = Sink().apply { held = mutableListOf() }
+            val model = CoroutineScope(coroutineContext + Job())
+            val said = mutableListOf<LateReason>()
+            val sams = claims.copy(subject = obj("id" to s("u2"), "firstName" to s("Sam"), "surname" to s("Lee")))
+            val c = ClaimsController(engine, editor(engine, sink), session, model, { _, _, _ -> null }) { said += it }
+            c.decide(sams, "i1", "approved")
+            advanceUntilIdle()
+            c.approve(sams)
+            advanceTimeBy(20_000)
+            assertTrue("waiting for the server", c.ui.value.notice is ClaimNotice.WaitingForServer)
+            model.cancel()
+            sink.held!!.single()(refusal)
+            runCurrent()
+            assertEquals(words, said)
+        }
     }
 
     /** Android closed the app behind the camera or a file picker: the page gives the form back what was typed and picked. */

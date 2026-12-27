@@ -337,6 +337,13 @@ class PersonLeaveContentTest {
         rule.onNodeWithTag("leaveReport.empty").assertDoesNotExist()
     }
 
+    /** Known issue #1410: with the people not read the report called the person "not on your team". */
+    @Test fun aReportOfAPersonWhoWasNotReadDoesNotSayTheyAreNotOnTheTeam() {
+        rule.setContent { WithSignal(online = false) { LeaveReportContent(PageState.RecordUnread(NotRead.WAITING), onBack = {}, onYear = {}) } }
+        rule.onNodeWithTag("leaveReport.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("leaveReport.notOnTeam").assertDoesNotExist()
+    }
+
     /** Q149, as the website and the iPhone: the report counts without them and says nothing of it. */
     @Test fun missingBankHolidaysOnTheReportStillGiveTheTotal() {
         showReport(PageState.Ready(report().value.copy(holidaysMissing = true)))

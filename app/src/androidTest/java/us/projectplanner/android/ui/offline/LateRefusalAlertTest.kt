@@ -34,6 +34,9 @@ class LateRefusalAlertTest {
         rule.onNodeWithText(title).assertExists()
         for ((shown, words) in listOf(
             LateRefusalUi(title, booking) to booking,
+            LateRefusalUi(title, booking, LateReason.BookingOf("Sam Lee, Wed 9 Dec")) to "Sam Lee, Wed 9 Dec\n$booking",
+            LateRefusalUi(title, booking, LateReason.BookingOf("Sam Lee, Wed 9 Dec"), listOf(LateReason.BookingOf("Ann Ay, Thu 10 Dec"))) to
+                "Sam Lee, Wed 9 Dec\nAnn Ay, Thu 10 Dec\n$booking",
             LateRefusalUi(title, null, LateReason.Words("You don't have permission")) to "You don't have permission",
             LateRefusalUi(title, null, LateReason.Words("You don't have permission", about = "Acme Ltd")) to "Acme Ltd\nYou don't have permission",
             LateRefusalUi(title, null, LateReason.Own(R.string.deadline_not_allowed, about = "First fix")) to "First fix\n" + rule.activity.getString(R.string.deadline_not_allowed),

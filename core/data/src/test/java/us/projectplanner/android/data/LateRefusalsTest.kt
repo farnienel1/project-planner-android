@@ -1,5 +1,11 @@
 package us.projectplanner.android.data
 
+import us.projectplanner.android.data.write.CannedEngine
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -111,6 +117,30 @@ class LateRefusalsTest {
         assertEquals(emptyList<LateReason>(), refusals.pending.value)
         refusals.refusedFor(session, noAccess)
         assertEquals("the same refused again later is said again", listOf(noAccess), refusals.pending.value)
+    }
+
+    /** "Change not saved" may come up over another booking: it says which one it is about, as Edit booking's "Booking not saved" does. */
+    @Test fun aBookingRefusedLateIsNamed() {
+        val engine = CannedEngine(mapOf("timesheetChangeDayLabel" to { a -> if (a[0].jsonPrimitive.content == "2026-12-09") JsonPrimitive("Wed 9 Dec") else JsonNull }))
+        val refusals = LateRefusals(signedInUid = { "u1" }, openOrganizationId = { "orgA" })
+        val bookings = LateBookingRefusals(engine, refusals, CoroutineScope(Dispatchers.Unconfined))
+        fun said() = refusals.pending.value.also { refusals.shown() }
+        for ((who, day, expected) in listOf(
+            Triple("Sam Lee", "2026-12-09", LateReason.BookingOf("Sam Lee, Wed 9 Dec")),
+            Triple(null, "2026-12-09", LateReason.BookingOf("Wed 9 Dec")),
+            Triple("Sam Lee", "", LateReason.BookingOf("Sam Lee")),
+            Triple(" ", "", LateReason.Booking),
+        )) {
+            bookings.refused(session, who, day)
+            assertEquals("$who $day", listOf(expected), said())
+        }
+        bookings.refused(session, "Sam Lee, Wed 9 Dec")
+        assertEquals("a change to one, already named", listOf(LateReason.BookingOf("Sam Lee, Wed 9 Dec")), said())
+        bookings.refused(session, "")
+        assertEquals(listOf(LateReason.Booking), said())
+        bookings.refused(session.copy(uid = "u2"), "Sam Lee", "2026-12-09")
+        bookings.refused(session.copy(organizationId = "orgB"), "Sam Lee", "2026-12-09")
+        assertEquals("only to who saved it, in its company", emptyList<LateReason>(), said())
     }
 
     @Test fun aBookingSaveIsSaidInTheWordsItsPageWouldHaveShown() {
