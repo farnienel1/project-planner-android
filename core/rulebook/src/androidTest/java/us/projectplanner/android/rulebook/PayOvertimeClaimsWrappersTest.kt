@@ -222,6 +222,13 @@ class PayOvertimeClaimsWrappersTest {
         val inRange = answered(engine.payeClaimsInRange(items, "2026-11-29", "2026-12-28"))
         assertEquals(listOf("p1", "e3", "e1"), inRange.map { (it["id"] as JsonPrimitive).content })
         assertEquals(emptyList<JsonObject>(), engine.payeClaimsInRange(items, "x", "2026-12-28"))
+        // 1.201.0: price work counts once, in the payrun its last day is in, and the line under the earlier one names it.
+        assertEquals(listOf("p2"), answered(engine.payeClaimsInRange(priceWork, "2026-11-20", "2026-12-03")).map { (it["id"] as JsonPrimitive).content })
+        assertEquals(
+            Answered("“Skirting” ends on Fri 4 Dec, after these dates. It counts in the payrun that day is in."),
+            engine.payeClaimsLaterText(items, "2026-11-20", "2026-12-03"),
+        )
+        assertEquals(Answered<String>(null), engine.payeClaimsLaterText(items, "2026-11-29", "2026-12-28"))
 
         assertEquals(
             objsOf(

@@ -172,6 +172,7 @@ class OperativeSheetReadsTest {
         "timesheetPayrollLines" to { json("""{"lines":[],"calculationFailed":false}""") },
         "timesheetLineDisplayOrder" to { a -> a[0] },
         "timesheetDaysForPerson" to { empty },
+        "timesheetEntryStartDayKey" to { a -> a[0].jsonObject.getValue("todayKey") },
         "timesheetEntryFingerprintMap" to { json("{}") },
         "formatMoney" to { JsonPrimitive("£255.00") },
         "timesheetLoadedSheet" to { json("{}") },
@@ -230,6 +231,7 @@ class OperativeSheetReadsTest {
         "canReviewPayeClaims" to { JsonPrimitive(false) },
         "parsePriceWorkDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "payeClaimsInRange" to { a -> a[0] },
+        "payeClaimsLaterText" to { JsonNull },
         "payeClaimListRow" to { json("""{"title":"Tiling","figure":"£1.00","subtitle":""}""") },
         "payeClaimReviewState" to { json("""{"state":"waiting","label":"Needs review"}""") },
         "payeClaimsTotal" to { JsonPrimitive(1) },
@@ -1676,7 +1678,11 @@ class OperativeSheetReadsTest {
         var asked: JsonObject? = null
         val sheets = listOf(sheet("sam", "2026-11-23", "2026-11-29", "awaiting"), sheet("sam", "2026-12-07", "2026-12-13"))
         val given = runs("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06", "2026-11-23" to "2026-12-07", "2026-11-23" to "2026-11-29", "2026-11-16" to "2026-11-22")
-        val answers = listed + ("selectableTimesheetPaymentRunPeriods" to { a: JsonArray -> asked = a[0].jsonObject; given(a) })
+        val answers = listed + mapOf<String, (JsonArray) -> JsonElement>(
+            "selectableTimesheetPaymentRunPeriods" to { a -> asked = a[0].jsonObject; given(a) },
+            "timesheetDaysForPerson" to { a -> JsonArray(listOf("startDayKey", "endDayKey").map { a[1].jsonObject.getValue(it) }) },
+            "timesheetEntryStartDayKey" to { a -> a[0].jsonObject.getValue("dayKeys").jsonArray.last() },
+        )
         val reads = CountsReads(Rules("sam", on, data = stored + ("settings" to sheets)))
         val sam = pages("sam", reads, on, answers)
         val mine = mine(sam).value
@@ -1700,6 +1706,39 @@ class OperativeSheetReadsTest {
             .first { (it as? PayLoad.Ready)?.value?.labour is SheetLabour.Ready }.let { (it as PayLoad.Ready).value }
         assertEquals(listOf("2026-11-30", "2026-12-06", false), listOf(opened.startDayKey, opened.endDayKey, opened.operativeSigned))
         assertEquals("extras go on that run's sheet", untouched.documentId, opened.ownEntries?.request?.documentId)
+        assertEquals("on a day of it, not today (1.201.0)", "2026-12-06", opened.ownEntries?.form?.startDay)
+    }
+
+    /**
+     * RULEBOOK §4.5 (1.201.0): after the payment run setting changed, a stored sheet begins on the first day of the organisation's run
+     * now, and one sheet cannot be both. The stored run is listed and the card is the listed run that holds today. Fails without the
+     * fix: the card was the organisation's run and opened the stored sheet of the other days, which stood under it once more.
+     */
+    @Test fun theCardIsTheListedRunOfTodayWhenAStoredSheetTookTheFirstDayOfThisRun() = switchOffAndOn { on ->
+        val now = "activePaymentRunSummary" to { _: JsonArray -> json("""{"start":"2026-12-01","end":"2026-12-15","label":"1 – 15 Dec"}""") }
+        val periodText = "paymentRunPeriodText" to { a: JsonArray -> JsonPrimitive(a.joinToString(" to ") { it.jsonPrimitive.content }) }
+        fun sam(sheets: List<StoredDocument>, vararg given: Pair<String, String>, rules: Map<String, (JsonArray) -> JsonElement> = emptyMap()) =
+            pages("sam", Rules("sam", on, data = stored + ("settings" to sheets)), on, listed + now + periodText + ("selectableTimesheetPaymentRunPeriods" to runs(*given)) + rules)
+        // The days the stored sheet does not hold are a run of their own, which nobody opened yet.
+        val rest = mine(sam(listOf(sheet("sam", "2026-12-01", "2026-12-05", "awaiting")), "2026-12-06" to "2026-12-15", "2026-12-01" to "2026-12-05", "2026-11-16" to "2026-11-30")).value
+        assertEquals(PayRun("2026-12-06", "2026-12-15", "2026-12-06 to 2026-12-15"), rest.run)
+        assertEquals("timesheet_sam_2026-12-06", rest.currentDocumentId)
+        assertNull("nothing is stored for it", rest.current)
+        assertFalse(rest.noneThisRun)
+        assertEquals(listOf("2026-12-01–2026-12-05 timesheet_sam_2026-12-01 awaiting"), rest.pending.map { it.line() })
+        assertEquals("nothing twice", listOf("2026-12-01–2026-12-05 timesheet_sam_2026-12-01 awaiting", "2026-11-16–2026-11-30 timesheet_sam_2026-11-16 unsigned"), rest.past.map { it.line() })
+        // The stored one holds today itself.
+        val longer = mine(sam(listOf(sheet("sam", "2026-12-01", "2026-12-31")), "2026-12-01" to "2026-12-31", "2026-11-16" to "2026-11-30")).value
+        assertEquals(listOf("2026-12-01", "2026-12-31", "timesheet_sam_2026-12-01"), listOf(longer.run.startDayKey, longer.run.endDayKey, longer.currentDocumentId))
+        assertEquals("2026-12-01–2026-12-31 timesheet_sam_2026-12-01 unsigned", longer.current?.line())
+        assertEquals(listOf("2026-11-16–2026-11-30 timesheet_sam_2026-11-16 unsigned"), longer.past.map { it.line() })
+        // A run nobody can show them (PAYE on all of it) is no card: the organisation's own stays.
+        val paye = "showsMyTimesheets" to { a: JsonArray -> JsonPrimitive(a[1].jsonObject.text("startDayKey") != "2026-12-06") }
+        val hidden = mine(sam(listOf(sheet("sam", "2026-12-01", "2026-12-05")), "2026-12-06" to "2026-12-15", "2026-12-01" to "2026-12-05", rules = mapOf(paye))).value
+        assertEquals("1 – 15 Dec", hidden.run.label)
+        // The present run is listed: as before.
+        val listedNow = mine(sam(emptyList(), "2026-12-01" to "2026-12-15", "2026-11-16" to "2026-11-30")).value
+        assertEquals(listOf("1 – 15 Dec", "timesheet_sam_2026-12-01"), listOf(listedNow.run.label, listedNow.currentDocumentId))
     }
 
     /**
@@ -1767,22 +1806,26 @@ class OperativeSheetReadsTest {
         }
     }
 
-    /** For a notice: only what is filed under that id; refused is none; a read that failed, or a phone with nothing, is not known. */
-    @Test fun theSheetsFiledUnderAnIdAreReadForANotice() = runTest(UnconfinedTestDispatcher()) {
+    /** For a notice: what is filed under any id of theirs (1.201.0); refused is none; a read that failed, or a phone with nothing, is not known. */
+    @Test fun theSheetsFiledUnderAnyOfTheirIdsAreReadForANotice() = runTest(UnconfinedTestDispatcher()) {
         val sheets = listOf(sheet("sam", "2026-11-23", "2026-11-29"), sheet("sam-old", "2026-11-16", "2026-11-22"))
         val data = stored + ("settings" to sheets)
-        suspend fun ids(reads: PlannedListener) = pages("mia", reads, true, listed, level = "manager").pay.sheetsFiledUnder("sam")?.map { it.documentId }
-        assertEquals(listOf(sheets[0].id), ids(Rules("mia", true, data = data)))
+        var whole = false
+        suspend fun ids(reads: PlannedListener) = pages("mia", reads, true, listed, level = "manager").pay.sheetsFiledUnder("sam")?.let { filed -> whole = filed.whole; filed.sheets.map { it.documentId } }
+        assertEquals("their earlier login's too", sheets.map { it.id }.toSet(), ids(Rules("mia", true, data = data))?.toSet())
+        assertTrue("the server gave them all", whole)
         fun answering(rows: PlannedRows) = object : PlannedListener by Rules("mia", true, data = data) {
             override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> =
-                if ((queries.singleOrNull() as? PlannedQuery.Where)?.let { it.collection == "settings" && it.values == listOf("sam") } != true) Rules("mia", true, data = data).listen(organizationId, queries, dateFromMs)
-                else { asked += queries.single() as PlannedQuery.Where; flow { emit(rows); kotlinx.coroutines.awaitCancellation() } }
+                if ((queries.firstOrNull() as? PlannedQuery.Where)?.let { it.collection == "settings" && it.values == listOf("sam") } != true) Rules("mia", true, data = data).listen(organizationId, queries, dateFromMs)
+                else { asked += queries.map { it as PlannedQuery.Where }; flow { emit(rows); kotlinx.coroutines.awaitCancellation() } }
         }
         assertEquals("refused", emptyList<String>(), ids(answering(PlannedRows(emptyList(), fromCache = false, failedSources = 0, skipped = listOf("sam")))))
-        assertTrue("a refusal is asked to be none", asked.last().skipRefused)
+        assertEquals("every id they go by, one read each", listOf(listOf("sam"), listOf("sam-old")), asked.map { it.values })
+        assertTrue("a refusal is asked to be none", asked.all { it.skipRefused })
         assertNull("failed", ids(answering(PlannedRows(listOf(sheets[0]), fromCache = true, failedSources = 1))))
         assertNull("nothing on the phone", ids(answering(PlannedRows(emptyList(), fromCache = true, failedSources = 0))))
         assertEquals("the phone's own copy, once the server did not answer", listOf(sheets[0].id), ids(answering(PlannedRows(listOf(sheets[0]), fromCache = true, failedSources = 0))))
+        assertFalse("which may miss one", whole)
     }
     private val asked = mutableListOf<PlannedQuery.Where>()
 
@@ -2277,6 +2320,21 @@ class OperativeSheetReadsTest {
         assertEquals("as web and the iPhone, not the Operatives row", listOf("pia", "pia-old"), claims.value.personIds)
         assertEquals(listOf("pia", "pia-old"), reads.askedFor("priceWorkItems"))
         assertTrue("their own refused is said", settled(pages("pia", Rules("pia", on, refused = setOf("priceWorkItems")), on).pay.claims("pia", "priceWork", FROM, TO)).offline)
+    }
+
+    /**
+     * RULEBOOK §26 (1.201.0): price work counts in the payrun its last day is in, so what ends later is not in the list. The line
+     * under it is asked of every item she has: those of the range never end after it. Fails without the fix: it was just missing.
+     */
+    @Test fun priceWorkThatEndsAfterTheRangeIsNamedUnderTheList() = switchOffAndOn { on ->
+        val none = "payeClaimsInRange" to { _: JsonArray -> JsonArray(emptyList()) }
+        val asked = mutableListOf<JsonArray>()
+        val later = "payeClaimsLaterText" to { a: JsonArray -> asked += a; JsonPrimitive("“Tiling” ends later") }
+        val claims = settled(pages("pia", Rules("pia", on), on, rules + none + later).pay.claims("pia", "priceWork", FROM, TO)).value
+        assertEquals(emptyList<String>() to "“Tiling” ends later", claims.rows.map { it.id } to claims.laterText)
+        assertEquals(listOf("pw1"), asked.last()[0].jsonArray.map { it.id() })
+        assertEquals(json("""{"start":"$FROM","end":"$TO"}"""), asked.last()[1])
+        assertEquals("no answer: never left out", PayLoad.RulesUnavailable, pages("pia", Rules("pia", on), on, rules - "payeClaimsLaterText").pay.claims("pia", "priceWork", FROM, TO).first { it !is PayLoad.Loading })
     }
 
     /**

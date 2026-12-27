@@ -232,7 +232,6 @@ internal fun LazyListScope.ownDocument(sheet: SheetDetail, actions: OwnDocumentA
 private fun ReadyDocument(offer: OwnDocumentOffer.Ready, words: OwnDocumentWords, actions: OwnDocumentActions) {
     val ui = actions.ui
     Column {
-        if (offer.counterSigned) DocumentNote(stringResource(R.string.own_document_edit_note), "pay.sheet.document.editNote", align = TextAlign.Start)
         offer.taxIdsLabel?.let { label ->
             PPCard(tag = "pay.sheet.document.taxIds.card") {
                 Row(
@@ -284,9 +283,9 @@ private fun GenerateButton(label: String, enabled: Boolean, busy: Boolean, tag: 
 }
 
 @Composable
-private fun DocumentNote(text: String, tag: String, colour: Color = PPInk.Ink2, align: TextAlign = TextAlign.Center) {
+private fun DocumentNote(text: String, tag: String, colour: Color = PPInk.Ink2) {
     Text(
-        text, style = MaterialTheme.typography.bodySmall, color = colour, textAlign = align,
+        text, style = MaterialTheme.typography.bodySmall, color = colour, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).testTag(tag),
     )
 }

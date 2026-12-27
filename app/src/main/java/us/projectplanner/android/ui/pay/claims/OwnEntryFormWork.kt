@@ -58,7 +58,7 @@ class OwnEntryFormWork(
 
     override suspend fun start(editing: JsonObject?): ClaimFormUi {
         val input = start?.input
-        val day = input?.dateKey ?: data.today
+        val day = input?.dateKey ?: data.startDay
         val fields = ClaimFields(
             title = input?.title.orEmpty(),
             details = input?.details.orEmpty(),

@@ -114,10 +114,10 @@ class OwnTimesheetDocumentsTest {
     @Test fun aSignedOffSheetIsReadyWithTheFiguresOfThePage() = runTest {
         val ready = offer(sheet()) as OwnDocumentOffer.Ready
         assertEquals(cards(), ready.request.input)
-        assertEquals("Include UTR and VAT numbers" to true, ready.taxIdsLabel to ready.counterSigned)
+        assertEquals("Include UTR and VAT numbers", ready.taxIdsLabel)
         assertEquals("their stored fields decide", stored, asked.getValue("isTimesheetFullySigned")[0])
         assertNull("no switch for a person who may not see them", (offer(sheet(), engine("canViewSensitiveProfile" to { _ -> JsonPrimitive(false) })) as OwnDocumentOffer.Ready).taxIdsLabel)
-        assertEquals(false, (offer(sheet(managerSigned = false, counterSigned = false)) as OwnDocumentOffer.Ready).counterSigned)
+        assertTrue("nobody counter-signs theirs", offer(sheet(managerSigned = false, counterSigned = false)) is OwnDocumentOffer.Ready)
     }
 
     /** The decisions count where they count in the page's own total ([SheetLabour.Ready.decidedInTotals]). */
