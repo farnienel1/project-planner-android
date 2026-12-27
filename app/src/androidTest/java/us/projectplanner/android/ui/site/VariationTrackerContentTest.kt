@@ -262,6 +262,8 @@ class VariationTrackerContentTest {
         fun top(id: String) = rule.onNodeWithTag("variationTracker.row.$id").fetchSemanticsNode().positionInRoot.y
         val low = many.map { it.id }.last { id -> rule.onNodeWithTag("variationTracker.row.$id").fetchSemanticsNode().let { it.positionInRoot.y + it.size.height <= page.bottom } }
         val before = top("n3")
+        // From the row's middle to just above the bottom.
+        val down = rule.onNodeWithTag("variationTracker.row.$low").fetchSemanticsNode().let { page.bottom - 4f - it.positionInRoot.y - it.size.height / 2f }
         fun press(nudge: Float) {
             rule.onNodeWithTag("variationTracker.row.$low").performTouchInput {
                 down(Offset(width / 4f, height / 2f))
@@ -276,11 +278,11 @@ class VariationTrackerContentTest {
         rule.onNodeWithTag("variationTracker.changeNumber.$low").performClick()
         assertTrue(dropped.isEmpty())
         rule.mainClock.autoAdvance = false
-        press(nudge = 40f)
-        rule.mainClock.advanceTimeBy(500)
-        assertTrue("it scrolled", top("n3") < before - 40f)
+        press(nudge = down)
+        rule.mainClock.advanceTimeBy(1_500)
+        assertTrue("it scrolled", top("n3") < before - down)
         rule.onNodeWithTag("variationTracker.row.$low").performTouchInput {
-            moveBy(Offset(0f, -40f))
+            moveBy(Offset(0f, -down))
             up()
         }
         rule.mainClock.advanceTimeBy(500)
