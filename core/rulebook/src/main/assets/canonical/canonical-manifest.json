@@ -1,8 +1,8 @@
 {
-  "rulebookVersion": "1.200.0",
-  "rulebookSha256": "86fb7d2b3bababb921bdf82918cb6f6e6ca17b492567d9bb5fb5acf0a39abe0d",
-  "bundleSha256": "212d6ea033745da803b74985a946ac1284c2fcb95ebd55d9bf098e645d0b9c67",
-  "crossPlatformContractSha256": "3a95ab10d40a55192af04356076c9d3a5db6d6b5a898907464f96ee2fcdd8093",
+  "rulebookVersion": "1.200.1",
+  "rulebookSha256": "7db2a76b3dc72c9e878843ee77c92d9d611771801d5034143ffcef951c150847",
+  "bundleSha256": "f99831935b83adfb3c4845bd2d03c35a50508af12f07b8fb5a96a48378a3ee90",
+  "crossPlatformContractSha256": "a06421cd6074a8ff724d7c00dacb2eee0cbc46e688576b491b2ee1ed80aab383",
   "dataParityFixtureSha256": "c2db4a64c22f36ddda48453c0d26da28fc802df9c8c93c0d876e8097a9eb176f",
   "exports": [
     "ACCOUNT_DELETE_WITH_COMPANY_MESSAGE",
@@ -1423,6 +1423,7 @@
     "bookingClashRowText",
     "bookingClashTimeText",
     "bookingClock",
+    "bookingConflictAnswerHolds",
     "bookingCreateDocument",
     "bookingCreatedNotice",
     "bookingCreatedNotices",
