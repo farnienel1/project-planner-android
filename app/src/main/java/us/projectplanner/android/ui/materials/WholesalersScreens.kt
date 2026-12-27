@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -301,7 +302,7 @@ private fun WholesalerCard(w: WholesalerUi, onClick: () -> Unit) {
                     }
                 }
                 if (w.contacts.size > 2) {
-                    Text(stringResource(R.string.wholesalers_more_contacts, w.contacts.size - 2), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PPColor.Brand, modifier = Modifier.padding(horizontal = 4.dp).testTag("wholesalers.row.${w.id}.more"))
+                    Text(pluralStringResource(R.plurals.wholesalers_more_contacts, w.contacts.size - 2, w.contacts.size - 2), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PPColor.Brand, modifier = Modifier.padding(horizontal = 4.dp).testTag("wholesalers.row.${w.id}.more"))
                 }
             }
         }

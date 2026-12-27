@@ -160,6 +160,7 @@ All rare. Six questions about them wait for you in the website chat, and nothing
 | Camera and file picker | If the phone closes the app behind them, the form comes back as you left it. Not kept: VAT and UTR numbers, a day rate, an employment type, and a form that was being saved (810) | Enter them again. After a save that was cut off, look whether it is there | You, a step: try it on a phone |
 | What you did without a signal | It is sent only while the app is open; the same on the iPhone (1225) | Open the app once when the signal is back | Nobody |
 | Opening the app on a very weak signal | [Likely] "Opening your organisation…" can stay for about twenty seconds; the same on the iPhone (1225) | Wait | Nobody |
+| Any page, when a save or sign-in is refused | The message can be in technical words, such as the database's own; the same on the iPhone (1674) | Try again. If it says the same, send a picture of it to support | Website, P963 |
 | Reminders | They go by what the app knew when it was last opened, so one can come for a finished deadline; the same on the iPhone (666) | Open the app now and then | Nobody: the rule |
 | Reminders | They may come a few minutes late (668) | Allow for it | Nobody: ringing on the minute needs one more permission from everybody |
 

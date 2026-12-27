@@ -148,6 +148,11 @@ class MaterialsSendEmailContentTest {
         rule.onNodeWithTag("materialsSendList.emailHeld").performScrollTo().assertTextEquals("Only admins and managers can send quotes and orders.")
     }
 
+    @Test fun oneItemAndOneRecipientAreSaidAsOne() {
+        show(selection = ticked.copy(lineIds = setOf("m1")))
+        rule.onNodeWithTag("materialsSendList.counts").assertTextEquals("1 item · 1 recipient")
+    }
+
     /** Quote and Order wait for a recipient, and say so (the iPhone only greys them). */
     @Test fun noRecipientMeansNoSendAndSaysWhy() {
         show(ready.copy(noRecipient = "Choose a wholesaler contact or add an email address."), selection = ticked.copy(contactIds = emptySet()))

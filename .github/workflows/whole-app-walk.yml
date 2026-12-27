@@ -14,12 +14,18 @@ on:
   push:
     branches: ['whole-app-walk-*']
   workflow_dispatch:
+    inputs:
+      api:
+        description: 'Android version (36 is Android 16, 34 is Android 14); older than 34 cannot run the shared rules'
+        type: choice
+        options: ['36', '35', '34']
+        default: '36'
 
 permissions:
   contents: read
 
 concurrency:
-  group: whole-app-walk-${{ github.ref }}
+  group: whole-app-walk-${{ inputs.api || '36' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -102,7 +108,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 65
         with:
-          api-level: 36
+          api-level: ${{ inputs.api || '36' }}
           target: google_apis
           arch: x86_64
           profile: pixel_6

@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -472,7 +473,7 @@ private fun MultiDayPills(picked: List<String>?, onToggle: () -> Unit, onClear: 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OnNavyPill(
-            text = if (picked == null) stringResource(R.string.schedule_book_more_days) else stringResource(R.string.schedule_booking_days, maxOf(picked.size, 1)),
+            text = if (picked == null) stringResource(R.string.schedule_book_more_days) else pluralStringResource(R.plurals.schedule_booking_days, maxOf(picked.size, 1), maxOf(picked.size, 1)),
             icon = if (picked == null) Icons.Rounded.CalendarToday else Icons.Rounded.CheckCircle,
             tag = "schedule.multiDay",
             onClick = onToggle,

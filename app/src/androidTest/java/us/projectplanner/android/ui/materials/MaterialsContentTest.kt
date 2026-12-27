@@ -90,6 +90,12 @@ class MaterialsContentTest {
         JobMaterialsContent(ui, onBack = {}, onWeek = { weeks += it }, onDay = { picked += it }, onHistory = { historyOpened++ })
     }
 
+    @Test fun oneItemIsNotOneItems() {
+        show(PageState.Ready(ready(lines = listOf(draft)).value.copy(weekCount = 1)))
+        rule.onNodeWithTag("materials.week.count").assertTextEquals("1 item this week")
+        rule.onNodeWithTag("materials.dayTitle").assertTextEquals("8 Dec · 1 item")
+    }
+
     @Test fun theWeekStripAndTheDaysLines() {
         show(ready())
         rule.onNodeWithTag("materials.title").assertTextEquals("Materials")
@@ -390,7 +396,7 @@ class MaterialsContentTest {
         // TalkBack says a figure with its label, in one stop (iOS `.accessibilityElement(children: .combine)`; known issue #1332).
         rule.onNode(hasText("Brands") and hasText("12")).assertExists()
         ui = CatalogueUi(2, emptyList(), listOf(socket), counts)
-        rule.onNodeWithTag("catalogue.matches").assertTextEquals("1 matches")
+        rule.onNodeWithTag("catalogue.matches").assertTextEquals("1 match")
         figures()
     }
 
@@ -419,7 +425,7 @@ class MaterialsContentTest {
     @Test fun aCatalogueSearchShowsItsMatches() {
         val ui = PageState.Ready(CatalogueUi(2, emptyList(), listOf(socket)))
         rule.setContent { MaterialCatalogueContent(ui, "sock", onBack = {}, onSearch = {}, onItem = {}) }
-        rule.onNodeWithTag("catalogue.matches").assertTextEquals("1 matches")
+        rule.onNodeWithTag("catalogue.matches").assertTextEquals("1 match")
         rule.onNodeWithTag("catalogue.row.c-socket.brand", useUnmergedTree = true).assertTextEquals("N/A")
         rule.onNodeWithTag("catalogue.row.c-socket.unit", useUnmergedTree = true).assertTextEquals("Each")
     }
@@ -453,7 +459,7 @@ class MaterialsContentTest {
         rule.onNodeWithTag("wholesalers.count.value", useUnmergedTree = true).assertTextEquals("1")
         rule.onNodeWithTag("wholesalers.contacts.value", useUnmergedTree = true).assertTextEquals("3")
         rule.onNodeWithTag("wholesalers.row.w-acme.contacts", useUnmergedTree = true).assertTextEquals("3 contacts")
-        rule.onNodeWithTag("wholesalers.row.w-acme.more", useUnmergedTree = true).assertTextEquals("+1 more contacts")
+        rule.onNodeWithTag("wholesalers.row.w-acme.more", useUnmergedTree = true).assertTextEquals("+1 more contact")
         rule.onNodeWithText("No email", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("wholesalers.row.w-acme").performClick()
         assertEquals(listOf("w-acme"), opened)

@@ -20,6 +20,7 @@ import us.projectplanner.android.rulebook.toolboxTalkPicker
 import us.projectplanner.android.rulebook.valueOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -293,11 +294,27 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
     private fun put(parent: String, id: String, data: JsonObject) {
         val name = "projects/${WalkRunner.PROJECT}/databases/(default)/documents/$parent/$id"
         val write = JsonObject(mapOf("update" to JsonObject(mapOf("name" to JsonPrimitive(name), "fields" to fields(data)))))
-        post("http://${WalkRunner.HOST}:8080/v1/projects/${WalkRunner.PROJECT}/databases/(default)/documents:commit", JsonObject(mapOf("writes" to JsonArray(listOf(write)))), "seeding $parent/$id")
+        val url = "http://${WalkRunner.HOST}:8080/v1/projects/${WalkRunner.PROJECT}/databases/(default)/documents:commit"
+        val body = JsonObject(mapOf("writes" to JsonArray(listOf(write))))
+        onceMoreIfCutOff { post(url, body, "seeding $parent/$id") }
+    }
+
+    /**
+     * The phone changes from Wi-Fi to its mobile network once it notices the walk's lock, and drops what is under way. A
+     * whole record or file sent again gives the same one.
+     */
+    private fun <T> onceMoreIfCutOff(send: () -> T): T = try {
+        send()
+    } catch (e: IOException) {
+        println("$e: sent once more")
+        Thread.sleep(3_000)
+        send()
     }
 
     /** Puts a file into the Storage emulator and gives its download link, as the app stores one. */
-    private fun upload(path: String, type: String, bytes: ByteArray): String {
+    private fun upload(path: String, type: String, bytes: ByteArray): String = onceMoreIfCutOff { uploadOnce(path, type, bytes) }
+
+    private fun uploadOnce(path: String, type: String, bytes: ByteArray): String {
         val bucket = "https://${WalkRunner.STORAGE}/v0/b/${WalkRunner.PROJECT}.appspot.com/o"
         val name = URLEncoder.encode("$org/$path", "UTF-8")
         val connection = URL("$bucket?name=$name").openConnection() as HttpURLConnection

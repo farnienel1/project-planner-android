@@ -6,6 +6,9 @@ name: Release smoke test
 # sign-in page, answer a rulebook question, survive a rotation and a spell in the background, and leave no crash in the
 # phone's log. What each step proves is at the top of scripts/release-smoke.sh.
 #
+# Started by hand it does the same on Android 10 to 15, one phone each. Where the phone's WebView is too old for the rule
+# engine (its emulators up to Android 13), the app must say so and stay up.
+#
 # app/google-services.json is the real Firebase project, so the script takes the phone offline, and checks that it is,
 # before it installs the app. No account, no sign-in, no secret.
 #
@@ -37,7 +40,12 @@ concurrency:
 
 jobs:
   release-smoke:
+    name: release-smoke${{ matrix.api != '36' && format(' (API {0})', matrix.api) || '' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["29", "30", "31", "33", "34", "35"]' || '["36"]') }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -63,7 +71,7 @@ jobs:
         # The backstop for a hang the script's own time limits don't catch.
         timeout-minutes: 25
         with:
-          api-level: 36
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -78,6 +86,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: release-smoke
+          name: release-smoke${{ matrix.api != '36' && format('-api{0}', matrix.api) || '' }}
           path: app/build/release-smoke/
           retention-days: 14

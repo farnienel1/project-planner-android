@@ -4,8 +4,14 @@
     <string name="materials_title">Materials</string>
     <string name="materials_week_previous">Previous week</string>
     <string name="materials_week_next">Next week</string>
-    <string name="materials_week_items">%1$d items this week</string>
-    <string name="materials_day_title">%1$s · %2$d items</string>
+    <plurals name="materials_week_items">
+        <item quantity="one">%1$d item this week</item>
+        <item quantity="other">%1$d items this week</item>
+    </plurals>
+    <plurals name="materials_day_title">
+        <item quantity="one">%1$s · %2$d item</item>
+        <item quantity="other">%1$s · %2$d items</item>
+    </plurals>
     <string name="materials_history_button">Quote/Order History</string>
     <string name="materials_empty_operative">No materials for this day</string>
     <string name="materials_empty_admin_title">No materials for %1$s</string>
@@ -37,12 +43,18 @@
     <!-- Material catalogue (iOS MaterialCatalogueRootView, MaterialCatalogueDetailView). -->
     <string name="catalogue_title">Material catalogue</string>
     <string name="catalogue_eyebrow">Catalogue</string>
-    <string name="catalogue_items">items</string>
+    <plurals name="catalogue_items">
+        <item quantity="one">item</item>
+        <item quantity="other">items</item>
+    </plurals>
     <string name="catalogue_brands">Brands</string>
     <string name="catalogue_categories">Categories</string>
     <string name="catalogue_added_today">Added today</string>
     <string name="catalogue_search">Search by name, brand or code</string>
-    <string name="catalogue_matches">%1$d matches</string>
+    <plurals name="catalogue_matches">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
     <string name="catalogue_no_match">No items match</string>
     <string name="catalogue_empty_title">No catalogue items yet</string>
     <string name="catalogue_empty_detail">Add materials manually or update the catalogue from a CSV.</string>
@@ -73,7 +85,10 @@
     <string name="wholesalers_contacts_many">%1$d contacts</string>
     <string name="wholesalers_primary">PRIMARY</string>
     <string name="wholesalers_no_email">No email</string>
-    <string name="wholesalers_more_contacts">+%1$d more contacts</string>
+    <plurals name="wholesalers_more_contacts">
+        <item quantity="one">+%1$d more contact</item>
+        <item quantity="other">+%1$d more contacts</item>
+    </plurals>
     <string name="wholesaler_title">Wholesaler</string>
     <string name="wholesaler_contacts_header">CONTACTS · %1$d</string>
     <string name="wholesaler_no_contacts">Add your first contact in Edit.</string>
@@ -95,7 +110,10 @@
     <!-- iOS MaterialsDraftSendBanner -->
     <string name="materials_draft_ready">Draft ready to send</string>
     <string name="materials_draft_cut_off">Cut-off %1$s today</string>
-    <string name="materials_send_items">%1$d items</string>
+    <plurals name="materials_send_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
     <string name="materials_send_in_this_send">Materials in this send</string>
     <string name="materials_send_wholesalers">WHOLESALERS · %1$d selected</string>
     <string name="materials_send_group_selected">%1$d selected</string>

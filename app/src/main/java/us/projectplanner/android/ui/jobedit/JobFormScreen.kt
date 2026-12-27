@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -612,7 +613,7 @@ private fun DurationBanner(ui: JobFormUi.Ready) {
     ) {
         Icon(Icons.Rounded.Schedule, contentDescription = null, tint = accent(ui.smallWorks), modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.job_form_duration, maxOf(0, days)), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = accent(ui.smallWorks))
+        Text(pluralStringResource(R.plurals.job_form_duration, maxOf(0, days), maxOf(0, days)), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = accent(ui.smallWorks))
     }
 }
 

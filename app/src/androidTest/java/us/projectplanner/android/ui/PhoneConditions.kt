@@ -338,6 +338,14 @@ fun SemanticsNodeInteraction.assertTextMatchesIosLimit(
  */
 fun SemanticsNodeInteraction.assertStandsOutInDark(appInDarkMode: Boolean = true): SemanticsNodeInteraction {
     if (appInDarkMode) assertTrue("the app is not in dark mode", PPAppearance.isDark)
+    val backdrop = assertStandsOut()
+    // 0.05: the app's dark surfaces (page black, cards #1C1C1E, the navy) are all under 0.02; a mid-grey is 0.2.
+    assertTrue("the backdrop $backdrop is not dark", luminance(backdrop) < 0.05)
+    return this
+}
+
+/** As [assertStandsOutInDark], in either mode: something drawn on this node stands out from its backdrop, which it gives. */
+fun SemanticsNodeInteraction.assertStandsOut(): Color {
     val pixels = captureToImage().toPixelMap()
     val edge = HashMap<Int, Int>()
     val all = HashSet<Int>()
@@ -348,10 +356,8 @@ fun SemanticsNodeInteraction.assertStandsOutInDark(appInDarkMode: Boolean = true
     }
     val backdrop = Color(edge.maxBy { it.value }.key)
     val best = all.maxOf { contrast(Color(it), backdrop) }
-    // 0.05: the app's dark surfaces (page black, cards #1C1C1E, the navy) are all under 0.02; a mid-grey is 0.2.
-    assertTrue("the backdrop $backdrop is not dark", luminance(backdrop) < 0.05)
     assertTrue("nothing stands out from the backdrop $backdrop (best ${"%.2f".format(best)}:1)", best >= 3.0)
-    return this
+    return backdrop
 }
 
 private fun luminance(color: Color): Double {

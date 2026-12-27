@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -230,7 +231,7 @@ internal fun JobMaterialsContent(
                     // (`minimumScaleFactor(0.8)`), then "…".
                     val titleSize = MaterialTheme.typography.titleMedium.fontSize
                     Text(
-                        if (unread == null) stringResource(R.string.materials_day_title, m.selectedDayMonth, m.lines.size) else m.selectedDayMonth,
+                        if (unread == null) pluralStringResource(R.plurals.materials_day_title, m.lines.size, m.selectedDayMonth, m.lines.size) else m.selectedDayMonth,
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         autoSize = WholeWordsAutoSize(titleSize, minScale = 0.8f, lines = 1, stopAtFloor = true),
@@ -359,7 +360,7 @@ private fun WeekHeader(m: JobMaterialsUi, unread: NotRead?, onWeek: (Int) -> Uni
                     autoSize = IosLineLimitShrink(MaterialTheme.typography.titleMedium.fontSize, minScale = 0.8f),
                     modifier = Modifier.testTag("materials.week.title"),
                 )
-                if (unread == null) Text(stringResource(R.string.materials_week_items, m.weekCount), style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("materials.week.count"))
+                if (unread == null) Text(pluralStringResource(R.plurals.materials_week_items, m.weekCount, m.weekCount), style = MaterialTheme.typography.bodySmall, color = PPColor.OnNavySecondary, modifier = Modifier.testTag("materials.week.count"))
             }
             NavyCircle(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.materials_week_next), "materials.week.next") { onWeek(1) }
         }
@@ -716,7 +717,7 @@ internal fun MaterialCatalogueContent(
                 val unread = (ui as? PageState.Ready)?.unread
                 // iOS `heroCard` (MaterialsCatalogueFlow.swift:259–283).
                 OverviewTitle(
-                    stringResource(R.string.catalogue_eyebrow), figure("${ready.total}", unread), stringResource(R.string.catalogue_items), "catalogue", Modifier.padding(top = 12.dp),
+                    stringResource(R.string.catalogue_eyebrow), figure("${ready.total}", unread), pluralStringResource(R.plurals.catalogue_items, ready.total), "catalogue", Modifier.padding(top = 12.dp),
                     tile = TitleTileIcon(Icons.Rounded.Inventory2, PPFamily.Trade, 36.dp),
                 )
                 if (unread == null) ready.counts?.let { CatalogueFigures(it.value) }
@@ -737,7 +738,7 @@ internal fun MaterialCatalogueContent(
                     Text(stringResource(R.string.catalogue_no_match), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp).testTag("catalogue.noMatch"))
                 }
                 matches != null -> {
-                    item { Text(stringResource(R.string.catalogue_matches, matches.size), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("catalogue.matches")) }
+                    item { Text(pluralStringResource(R.plurals.catalogue_matches, matches.size, matches.size), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).testTag("catalogue.matches")) }
                     items(matches, key = { "m.${it.id}" }) { row -> CatalogueRow(row) { onItem(row.id) } }
                 }
                 c.total == 0 -> item { EmptyCatalogue(failed = false) }

@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -87,7 +88,7 @@ private fun AuditRow(audit: AttachableAudit, on: Boolean, onTap: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.attach_audit_named, audit.type, audit.title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = PPInk.Ink)
                 Text(audit.jobLine, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
-                Text(stringResource(R.string.attach_audit_line, audit.author, audit.items, audit.dayText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
+                Text(pluralStringResource(R.plurals.attach_audit_line, audit.items, audit.author, audit.items, audit.dayText), style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
             }
             Icon(
                 if (on) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircle, tint = if (on) PPInk.Blue else PPInk.Slate, modifier = Modifier.size(28.dp),

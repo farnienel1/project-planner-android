@@ -54,7 +54,10 @@
     <!-- iOS `TaskStoreAnswers.failedMessage` and its Retry: the tasks could not be read. -->
     <string name="tasks_load_failed">Tasks did not finish loading. Check the connection and try again.</string>
     <string name="tasks_retry">Retry</string>
-    <string name="tasks_checklist_count">%1$d of %2$d items</string>
+    <plurals name="tasks_checklist_count">
+        <item quantity="one">%1$d of %2$d item</item>
+        <item quantity="other">%1$d of %2$d items</item>
+    </plurals>
     <string name="tasks_no_checklist">No checklist</string>
     <!-- iOS TasksDetailView.projectLineText and ProjectDetailView.jobLine; web TaskList -->
     <string name="tasks_unknown_job">Unknown job</string>
@@ -105,7 +108,10 @@
     <string name="deadline_trade">Trade</string>
     <string name="deadline_responsible">Responsible</string>
     <string name="deadline_reminder">Reminder</string>
-    <string name="deadline_reminder_days">%1$d days before, and on the day</string>
+    <plurals name="deadline_reminder_days">
+        <item quantity="one">%1$d day before, and on the day</item>
+        <item quantity="other">%1$d days before, and on the day</item>
+    </plurals>
     <string name="deadline_not_set">Not set</string>
     <string name="deadline_unassigned">Unassigned</string>
     <string name="deadline_none">None</string>

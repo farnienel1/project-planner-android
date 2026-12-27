@@ -335,7 +335,7 @@ internal fun TaskCard(task: TaskCardUi, tag: String, showJob: Boolean, button: T
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
                 Text(
-                    if (task.checklistTotal > 0) stringResource(R.string.tasks_checklist_count, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
+                    if (task.checklistTotal > 0) pluralStringResource(R.plurals.tasks_checklist_count, task.checklistTotal, task.checklistDone, task.checklistTotal) else stringResource(R.string.tasks_no_checklist),
                     fontSize = 11.sp, lineHeight = 13.sp, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.${task.id}.checklist"),
                 )
             }

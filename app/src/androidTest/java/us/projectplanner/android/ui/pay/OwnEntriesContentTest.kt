@@ -58,6 +58,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimFormCheck
 import us.projectplanner.android.ui.pay.claims.ClaimFormUi
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.stillAfter
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -366,7 +367,8 @@ class OwnEntriesContentTest {
         scrollTo("pay.claims.form.jobNumber.suggestion.1")
         rule.onNodeWithTag("pay.claims.form.jobNumber.suggestion.1").performClick()
         scrollTo("pay.claims.form.amount")
-        rule.onNodeWithTag("pay.claims.form.amount").performTextInput("120.50")
+        // The keyboard shortens the page a moment later: on Android 14 it moved the manager's name from under the tap.
+        rule.stillAfter("pay.claims.form.page") { rule.onNodeWithTag("pay.claims.form.amount").performTextInput("120.50") }
         scrollTo("pay.claims.form.agreedManager.suggestion.0")
         rule.onNodeWithTag("pay.claims.form.agreedManager.suggestion.0").performClick()
         scrollTo("pay.claims.form.addEndDate")

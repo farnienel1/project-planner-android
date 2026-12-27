@@ -21,7 +21,10 @@
     <string name="material_line_code">Code: %1$s</string>
     <string name="material_line_edit_details">Change this line\'s details</string>
     <string name="material_line_clear_match">Not this catalogue item</string>
-    <string name="material_line_matches">%1$d matches</string>
+    <plurals name="material_line_matches">
+        <item quantity="one">%1$d match</item>
+        <item quantity="other">%1$d matches</item>
+    </plurals>
     <string name="material_line_no_match">No items match</string>
     <string name="material_line_in_catalogue">In catalogue</string>
     <string name="material_line_previously_used">Previously used</string>

@@ -405,10 +405,12 @@ fun PPPage(
         DarkStatusBarIconsWhile(true)
         val page = systemBarPage ?: PPInk.Page
         BelowStatusBarPage(page, Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize().background(page).clearOfTheSides().testTag("$tag.page"), state = listState) {
-                item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, titleEnd, titleCard, page) }
-                body()
-                item { PageFoot() }
+            CompositionLocalProvider(LocalOnNavy provides false) {
+                LazyColumn(Modifier.fillMaxSize().background(page).clearOfTheSides().testTag("$tag.page"), state = listState) {
+                    item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, titleEnd, titleCard, page) }
+                    body()
+                    item { PageFoot() }
+                }
             }
         }
         return
@@ -459,12 +461,12 @@ fun PPPage(
     // nor the place it is scrolled to.
     Column(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) {
         // The list starts below the clock's navy, not behind it, so a row that is scrolled to is in sight ([BelowStatusBarNavy]).
-        if (barStays) top(true, headerStays != false) else StatusBarNavy()
+        if (barStays) OnNavy { top(true, headerStays != false) } else StatusBarNavy()
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().then(if (barStays) Modifier else Modifier.consumeWindowInsets(WindowInsets.statusBars)).testTag("$tag.page"),
             state = listState,
         ) {
-            item { if (!barStays) top(true, true) else if (headerStays == false) top(false, true) }
+            item { OnNavy { if (!barStays) top(true, true) else if (headerStays == false) top(false, true) } }
             rows()
         }
     }
@@ -493,10 +495,15 @@ internal fun keepsMoreThanTheBar(): Boolean =
 internal fun PageFoot(atLeast: Dp = 32.dp) = Spacer(Modifier.heightIn(min = atLeast).navigationBarsPadding())
 
 /**
- * True while drawing on the navy header (the default), false under [PPSystemBar], where iOS has no navy: the header
- * parts that pick their colours by it ([HeaderChip], the site pages' `Eyebrow`) draw for the page colour instead.
+ * True while drawing on the navy header (the default), false on the whole of a page under [PPSystemBar], where iOS has no
+ * navy, its rows too: the parts that pick their colours by it ([HeaderChip], the site pages' `Eyebrow`) draw for the page
+ * colour instead.
  */
 val LocalOnNavy = staticCompositionLocalOf { true }
+
+/** A navy header, also where a page under [PPSystemBar] opened it: the white parts of [LocalOnNavy]. */
+@Composable
+private fun OnNavy(header: @Composable () -> Unit) = CompositionLocalProvider(LocalOnNavy provides true, content = header)
 
 /**
  * The system's navigation bar, for a page whose iOS twin has no navy ([PPPage] `systemBar`): on the page colour

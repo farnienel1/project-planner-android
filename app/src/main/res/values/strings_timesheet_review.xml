@@ -2,7 +2,10 @@
 <!-- A67 Review Timesheet, the line manager's part: iOS OperativeTimesheetReviewView and TimesheetManagerSignSheet, word for word. -->
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="pay_manager_breakdown">Breakdown</string>
-    <string name="pay_manager_hours" tools:ignore="PluralsCandidate">Hours · %1$d shifts (%2$sh)</string>
+    <plurals name="pay_manager_hours">
+        <item quantity="one">Hours · %1$d shift (%2$sh)</item>
+        <item quantity="other">Hours · %1$d shifts (%2$sh)</item>
+    </plurals>
     <string name="pay_manager_no_bookings">No bookings found for this period.</string>
     <string name="pay_manager_overtime">Overtime</string>
     <string name="pay_manager_price_work">Price work · %1$d</string>

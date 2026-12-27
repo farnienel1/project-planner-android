@@ -7,6 +7,7 @@
     <string name="leave_legend_bank_holiday">Bank holiday</string>
     <string name="leave_balance_days_left">days left</string>
     <string name="leave_balance_ring">%1$s days taken</string>
+    <string name="leave_balance_ring_one">1 day taken</string>
     <string name="leave_balance_day_over">day over</string>
     <string name="leave_balance_days_taken">Days taken this leave year</string>
     <string name="leave_balance_taken">Taken</string>
