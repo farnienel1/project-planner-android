@@ -278,8 +278,8 @@ class DailyOverviewViewModel @Inject constructor(
 
     /**
      * At each organisation midnight (`organizationDayStartMs` of tomorrow, never the phone's zone) today moves on; the
-     * day shown, and Date Overview's, moves with it when it was today. A phone that slept through midnight shows the new day within a minute of
-     * being used again ([followOrganizationDay], known issue #1548).
+     * day shown, and Date Overview's, moves with it when it was today. A phone that slept through midnight shows the new day
+     * within a minute of being used again ([followOrganizationDay], known issue #1548).
      */
     internal suspend fun followMidnight(session: Session, nowMs: () -> Long = System::currentTimeMillis) {
         engine.followOrganizationDay(session.timeZone, nowMs, { todayKey.value }) { key ->
