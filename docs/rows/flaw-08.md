@@ -1,0 +1,5 @@
+# Rows from branch flaw-08
+
+## docs/ANDROID_KNOWN_ISSUES.md
+
+| 1910 | ~~**"MON" was broken in two on the small calendar of Up next (Home) and of each day in My Schedule**~~ (27 Dec 2026, found by reading; branch `flaw-08`). **Fixed.** The box is 46 wide. At the largest text size the weekday on its red band had grown with the text, so "MON" needed 48 and was drawn as "MO" over "N"; the other days just fitted in Android's own letters (`HomeOverview.kt`, `CalendarStub`; named as not yet looked at in #136, point 9) | [Certain from the letters' widths; not yet seen on a phone] Only how it looked: the whole day stands above the row on Home and beside the box in My Schedule. The iPhone draws this weekday at 9.5 at every text size (`PPCalendarStub`); here it grows to 14 and no further, on one line. The day number fits at every size | None left known; a page test holds every weekday and a day number at the largest text, in dark mode and on a small phone. For the owner to look at on a phone: Home on a Monday with the largest text |

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -226,5 +227,21 @@ class HomeOverviewContentTest {
         }
         val times = PhoneCondition.entries.size
         assertEquals(listOf(times, times, times, 2 * times), listOf(refreshes, bells, avatars, schedule))
+    }
+
+    /**
+     * Known issue #1910: the calendar stub of Up next and My Schedule is 46 wide, and at the largest text "MON" was 48, so it was
+     * drawn as "MO" over "N". The iPhone's weekday (`PPCalendarStub`) does not grow, so it never breaks.
+     */
+    @Test fun theCalendarStubKeepsItsWeekdayAndDayWhole() {
+        val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").zip(22..28)
+        rule.showUnderEachCondition(content = {
+            Column(Modifier.verticalScroll(rememberScrollState())) { for ((weekday, day) in days) CalendarStub(weekday, "$day") }
+        }) {
+            for ((weekday, day) in days) {
+                rule.onNodeWithText(weekday.uppercase()).assertUsable().assertTextNotCut()
+                rule.onNodeWithText("$day").assertUsable().assertTextNotCut()
+            }
+        }
     }
 }
