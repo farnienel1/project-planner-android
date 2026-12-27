@@ -107,7 +107,7 @@ class BookingWizardTextRulesTest {
             engine.bookingSaveOutcome(listOf(saved), everyClashingDayDropped = false)?.value,
         )
         assertEquals(
-            BookingSaveOutcomeText("savedWithProblem", "Some bookings not saved", "This booking could not be saved.", clearsSelection = true, closesScreen = true),
+            BookingSaveOutcomeText("savedWithProblem", "Some bookings not saved", "This booking could not be saved.", clearsSelection = false, closesScreen = false),
             engine.bookingSaveOutcome(listOf(saved, BookingSaveResultInput(BookingSaveResultStatus.REFUSED)), everyClashingDayDropped = false)?.value,
         )
         assertEquals(
@@ -122,6 +122,44 @@ class BookingWizardTextRulesTest {
         assertEquals("This booking could not be saved.", engine.bookingNotSavedMessage())
         assertEquals("Booking saved.", engine.bookingEditSavedMessage())
         assertEquals("Saved on this phone. Pending sync — the server has not confirmed it yet.", engine.pendingSyncMessage())
+    }
+
+    /** RULEBOOK §37, 1.200.0: with whose booking each result is, the words name who was refused, why, and who is saved. */
+    @Test fun aPartlyRefusedSaveNamesWhoWasRefusedAndWhoIsSaved() = runTest {
+        fun result(status: String, label: String?, message: String? = null) = BookingSaveResultInput(status, message, label)
+        suspend fun outcome(vararg results: BookingSaveResultInput, edit: Boolean = false) =
+            engine.bookingSaveOutcome(results.toList(), everyClashingDayDropped = false, edit = edit)?.value
+        assertEquals(
+            BookingSaveOutcomeText(
+                "savedWithProblem", "Some bookings not saved",
+                "Ben Cole: This booking could not be saved. Cy Dale: Changed on another device — not replaced. " +
+                    "Already saved: Ann Admin; Di Ede. The rest were not saved.",
+                clearsSelection = false, closesScreen = false,
+            ),
+            outcome(
+                result(BookingSaveResultStatus.SAVED, "Ann Admin"), result(BookingSaveResultStatus.REFUSED, "Ben Cole"),
+                result(BookingSaveResultStatus.REFUSED, "Cy Dale", "Changed on another device — not replaced."), result(BookingSaveResultStatus.QUEUED, "Di Ede"),
+            ),
+        )
+        val (monday, tuesday) = listOf("2026-12-14", "2026-12-15").map { "Ann Admin — " + engine.timesheetChangeDayLabel(it) }
+        assertEquals(
+            "Ann Admin — Mon 14 Dec; Ann Admin — Tue 15 Dec: Refused",
+            outcome(result(BookingSaveResultStatus.REFUSED, monday, "Refused"), result(BookingSaveResultStatus.REFUSED, tuesday, "Refused"))?.message,
+        )
+        // A firm's day without an answer beside a refused one: not called saved, nor not saved.
+        val unknown = engine.subcontractorBookingUnknownMessage()!!
+        assertEquals(
+            "Acme — Tue 15 Dec: $unknown Acme — Wed 16 Dec: No access. Already saved: Acme — Mon 14 Dec.",
+            outcome(
+                result(BookingSaveResultStatus.SAVED, "Acme — Mon 14 Dec"), result(BookingSaveResultStatus.REFUSED, "Acme — Tue 15 Dec", unknown),
+                result(BookingSaveResultStatus.REFUSED, "Acme — Wed 16 Dec", "No access."),
+            )?.message,
+        )
+        // Changing one booking: only why, and the screen closes as before.
+        assertEquals(
+            BookingSaveOutcomeText("savedWithProblem", "Booking not saved", "No access.", clearsSelection = true, closesScreen = true),
+            outcome(result(BookingSaveResultStatus.SAVED, null), result(BookingSaveResultStatus.REFUSED, null, "No access."), edit = true),
+        )
     }
 
     @Test fun theRefusalWordsAreTheRulebooks() = runTest {

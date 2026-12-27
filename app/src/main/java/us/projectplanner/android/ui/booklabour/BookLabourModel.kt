@@ -1240,8 +1240,8 @@ class BookLabourModel(
         if (outcome.clearsSelection || report.savedHere != null) booked = true
         // The rulebook's outcome (`bookingSaveOutcome`, owner ruling 16 Dec: the rulebook before the iPhone): only a
         // confirmed save closes at once (no "Booking Confirmed" message, as iOS Book labour). Every other kind (Pending
-        // sync, a refusal, nothing to save) shows its words first; OK closes the screen when `closesScreen` says so. Anybody
-        // refused: the page stays as it is, and the next press books the rest (RULEBOOK §37, 1.199.0).
+        // sync, a refusal, nothing to save) shows its words first; OK closes the screen when `closesScreen` says so: not with
+        // anybody refused, and the next press then books the rest (RULEBOOK §37, 1.200.0).
         if (closesNow) return onClose(true)
         post(BookLabourAlert.Outcome(report))
     }

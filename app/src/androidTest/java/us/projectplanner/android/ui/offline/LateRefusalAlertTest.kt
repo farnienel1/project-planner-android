@@ -71,7 +71,7 @@ class LateRefusalAlertTest {
     }
 
     @Test fun itReadsUnderEachPhoneCondition() = rule.showUnderEachCondition(
-        content = { LateRefusalAlert(LateRefusalUi(title, null, LateReason.Words("Missing or insufficient permissions.", about = "Some bookings not saved")), onOk = {}) },
+        content = { LateRefusalAlert(LateRefusalUi(title, null, LateReason.Words("Ben Cole: This booking could not be saved. Already saved: Ann Admin. The rest were not saved.", about = "Some bookings not saved\nTue 15 Dec")), onOk = {}) },
     ) {
         rule.assertTextsNotCut("lateRefusal")
         rule.onNodeWithTag("lateRefusal.ok").assertUsable()

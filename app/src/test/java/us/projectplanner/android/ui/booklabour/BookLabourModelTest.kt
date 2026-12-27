@@ -855,7 +855,7 @@ class BookLabourModelTest {
      */
     @Test
     fun aPartlyRefusedPartyKeepsThePageAndTheNextPressBooksTheRest() = runTest(UnconfinedTestDispatcher()) {
-        val problem = outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Max is on leave")
+        val problem = outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Max Mo: On leave. Already saved: Ann Ay. The rest were not saved.")
         val source = Source(snapshot())
         val planned = mutableListOf<SavedHere?>()
         val saver = Saver(plan = { planned += it.savedHere; plan() }, report = { BookingSaveReport(CONFIRMED) })
@@ -896,6 +896,18 @@ class BookLabourModelTest {
         assertEquals("the plan knows them", listOf(null, listOf("B-1")), planned.map { it?.bookings?.map { b -> b.documentId } })
         assertEquals("and the save", listOf("B-1"), saver.saved.last().savedHere?.bookings?.map { it.documentId })
         assertEquals(listOf(true), h.closed)
+    }
+
+    /** What closes the page is the rulebook's answer: this page has no exception of its own for a partly saved party (1.200.0). */
+    @Test
+    fun aPartlySavedPartyClosesOnlyWhenTheRulebookSaysSo() = runTest(UnconfinedTestDispatcher()) {
+        for (does in listOf(true, false)) {
+            val problem = BookingSaveOutcome.Finished(BookingSaveOutcomeText(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "T", "M", clearsSelection = does, closesScreen = does))
+            val h = backgroundScope.harness(Source(snapshot()), Saver(plan = { plan() }, report = { BookingSaveReport(problem) }))
+            bookMaxToTheOffice(h)
+            h.model.alertDone(closes = (h.model.alert.value as BookLabourAlert.Outcome).report.outcome.closesScreen)
+            assertEquals(if (does) listOf(true) else emptyList<Boolean>(), h.closed)
+        }
     }
 
     /** Back after a partly refused save: the page below is told something was booked. */
@@ -2244,12 +2256,13 @@ class BookLabourModelTest {
         const val MIX = "Weekends cannot be booked alongside Weekdays. Make your weekday booking first then weekend separately."
 
         /**
-         * A finished save as `bookingSaveOutcome` answers it (1.125.0, P187): every kind but `notSaved` clears the choices
-         * and closes the screen (the app keeps the page for `savedWithProblem` too, RULEBOOK §37, 1.199.0).
+         * A finished save as `bookingSaveOutcome` answers it (1.200.0, §37): every kind but `notSaved` and `savedWithProblem`
+         * clears the choices and closes the screen.
          */
-        fun outcome(kind: String, title: String, message: String) = BookingSaveOutcome.Finished(
-            BookingSaveOutcomeText(kind, title, message, clearsSelection = kind != BookingSaveOutcomeText.NOT_SAVED, closesScreen = kind != BookingSaveOutcomeText.NOT_SAVED),
-        )
+        fun outcome(kind: String, title: String, message: String) =
+            (kind != BookingSaveOutcomeText.NOT_SAVED && kind != BookingSaveOutcomeText.SAVED_WITH_PROBLEM).let { closes ->
+                BookingSaveOutcome.Finished(BookingSaveOutcomeText(kind, title, message, clearsSelection = closes, closesScreen = closes))
+            }
 
         const val TITLE = "Another booking this day"
         const val MESSAGE = "You already have:\n• AM — C1 One\n\nAdd: PM?"

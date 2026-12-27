@@ -160,24 +160,33 @@ data class LateLeave(val uid: String, val organizationId: String, val who: Strin
 private suspend fun RulebookEngine.named(booking: AskedBooking): String =
     listOfNotNull(booking.who?.trim(), timesheetChangeDayLabel(booking.dayKey)).filter { it.isNotEmpty() }.joinToString(", ")
 
-/** Each of [bookings] on its own line, as several refused late are said. Null: none is known, or they are too many to read out. */
-private suspend fun RulebookEngine.namedEach(bookings: List<AskedBooking>): String? =
-    if (bookings.size > MOST_NAMED) null else bookings.map { named(it) }.filter { it.isNotEmpty() }.distinct().joinToString("\n").ifEmpty { null }
+/**
+ * Each of [bookings] on its own line, as several refused late are said; one the [said] words name already (`bookingSaveOutcome` with
+ * its label, 1.200.0) with its day alone, or not at all when they give that too. Null: none is known, or they are too many to read out.
+ */
+private suspend fun RulebookEngine.namedEach(bookings: List<AskedBooking>, said: String?): String? =
+    if (bookings.size > MOST_NAMED) null else bookings.map { booking ->
+        val label = booking.label?.takeIf { said != null && it in said }
+        if (label == null) named(booking) else timesheetChangeDayLabel(booking.dayKey)?.takeUnless { it in label }.orEmpty()
+    }.filter { it.isNotEmpty() }.distinct().joinToString("\n").ifEmpty { null }
 
 private const val MOST_NAMED = 10
 
 /**
  * What the app says of a booking save whose page has been left, in the words the page would have shown (`bookingSaveOutcome`),
- * under the bookings that were not saved. Null: everything asked for was saved. Asked once the page's own work may have been
- * stopped, so it is not stopped with it.
+ * under the bookings that were not saved, as far as the words do not name them. Null: everything asked for was saved.
+ * Asked once the page's own work may have been stopped, so it is not stopped with it.
  */
 suspend fun BookingSaveReport.lateReason(engine: RulebookEngine): LateReason? = lateReason(engine, outcome, notSaved)
 
 /** The same for a firm's booking. */
 suspend fun SubcontractorSaveReport.lateReason(engine: RulebookEngine): LateReason? = lateReason(engine, outcome, notSaved)
 
-private suspend fun lateReason(engine: RulebookEngine, outcome: BookingSaveOutcome, notSaved: List<AskedBooking>): LateReason? =
-    if (!outcome.leavesSomethingUnsaved) null else outcome.lateReason(withContext(NonCancellable) { engine.namedEach(notSaved) })
+private suspend fun lateReason(engine: RulebookEngine, outcome: BookingSaveOutcome, notSaved: List<AskedBooking>): LateReason? {
+    if (!outcome.leavesSomethingUnsaved) return null
+    val said = (outcome as? BookingSaveOutcome.Finished)?.takeUnless { it.rulesUnavailable }?.text?.message
+    return outcome.lateReason(withContext(NonCancellable) { engine.namedEach(notSaved, said) })
+}
 
 /**
  * [BookingSaveReport.lateReason], with the bookings [about] already named. A plan that could not book yet has no page left to

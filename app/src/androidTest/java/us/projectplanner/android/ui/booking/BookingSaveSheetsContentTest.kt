@@ -152,7 +152,11 @@ class BookingSaveSheetsContentTest {
         assertEquals(5, done)
     }
 
-    /** The rulebook's `bookingSaveOutcome` answers (1.125.0), as BookingSaverAnswers recorded them from the pack. */
+    /** A partly refused save's words (`bookingSaveOutcome`, 1.200.0): who was refused and why, and who is saved. */
+    private val named = "Ben Cole — Tue 15 Dec: This booking could not be saved. " +
+        "Already saved: Ann Admin — Mon 14 Dec; Ann Admin — Tue 15 Dec; Ben Cole — Mon 14 Dec. The rest were not saved."
+
+    /** The rulebook's `bookingSaveOutcome` answers, as BookingSaverAnswers holds them. */
     private fun finished(kind: String, title: String, message: String, closes: Boolean) =
         BookingSaveOutcome.Finished(BookingSaveOutcomeText(kind, title, message, clearsSelection = closes, closesScreen = closes))
 
@@ -175,16 +179,16 @@ class BookingSaveSheetsContentTest {
         rule.onNodeWithText("Booking saved — Pending sync").assertExists()
         rule.onNodeWithText("Saved on this phone. Pending sync — the server has not confirmed it yet.").assertExists()
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
-        rule.runOnIdle { outcome = finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Missing or insufficient permissions.", true) }
+        rule.runOnIdle { outcome = finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", named, false) }
         rule.onNodeWithText("Some bookings not saved").assertExists()
-        rule.onNodeWithText("Missing or insufficient permissions.").assertExists()
+        rule.onNodeWithTag("bookingSaveAlert.message").assertTextEquals(named)
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
         // No answer from the rulebook after writing: "Couldn't load the rules — try again", and the screen stays open.
         rule.runOnIdle { outcome = BookingSaveOutcome.Unworded }
         rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
         rule.waitForIdle()
-        // Somebody refused: the page stays open with what was chosen (RULEBOOK §37, 1.199.0).
+        // Somebody refused: the page stays open with what was chosen (RULEBOOK §37, 1.200.0).
         assertEquals(listOf(true, false, true, false, false), closes)
     }
 
@@ -215,7 +219,8 @@ class BookingSaveSheetsContentTest {
     }
 
     @Test fun theOutcomeAlertUnderEachCondition() {
-        rule.showUnderEachCondition(content = { BookingSaveOutcomeAlert(finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "This booking could not be saved.", true)) {} }) { _ ->
+        rule.showUnderEachCondition(content = { BookingSaveOutcomeAlert(finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", named, false)) {} }) { _ ->
+            rule.onNodeWithTag("bookingSaveAlert.message").assertTextEquals(named)
             rule.onNodeWithTag("bookingSaveAlert.ok").assertUsable()
             rule.assertTextsNotCut("bookingSaveAlert")
         }
