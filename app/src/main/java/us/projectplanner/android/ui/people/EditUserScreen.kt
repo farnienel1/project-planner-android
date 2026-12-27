@@ -434,7 +434,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     if (!loaded.ghost) permissionItems(ui, actions, tag)
     // iOS says it here as well as over Save (`lineManagerValidationMessage`, ManageUsersView.swift:2711).
     if (loaded.canEdit) ui.lineManagerMessage?.let { message ->
-        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).spokenWhenItAppears().testTag("$tag.lineManagerMessage")) }
+        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.lineManagerMessage")) }
     }
     // What the foot says, where it has no room for the whole of it (a phone on its side with the keyboard open). Spoken there.
     if (reasonCut && loaded.canEdit) ui.footSays?.takeIf { it != ui.lineManagerMessage }?.let { message ->

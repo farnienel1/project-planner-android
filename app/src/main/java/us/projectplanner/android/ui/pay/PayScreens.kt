@@ -695,7 +695,8 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                 return@stateItems
             }
             item {
-                if (mine.noneThisRun) FollowsEmploymentType("pay.mine.disabled")
+                // Not while their sheets could not be read: there may be one of this run.
+                if (mine.noneThisRun && unread == null) FollowsEmploymentType("pay.mine.disabled")
                 else HubCard(
                     stringResource(R.string.pay_current_pay_run_period), mine.run.label, stringResource(R.string.pay_current_period_detail),
                     Icons.Rounded.CalendarMonth, PPFamily.Plan, "pay.mine.current", mine.current,

@@ -103,6 +103,13 @@ class MyTimesheetsContentTest {
         to("pay.mine.past.${mine.past.first().key}").assertIsDisplayed()
     }
 
+    /** Their sheets could not be read: there may be one of this run, so its card stays. */
+    @Test fun aRunWhoseSheetsWereNotReadKeepsItsCard() {
+        rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(noneThisRun = true), unread = NotRead.FAILED), {}) { _, _, _ -> } }
+        to("pay.mine.current").assertIsDisplayed()
+        rule.onNodeWithText("Timesheets follow employment type").assertDoesNotExist()
+    }
+
     /**
      * iOS `hubCard` and `SignedTimesheetChangedTriangle` (known issue #837): a sheet whose bookings changed says so in both
      * lists, and its yellow triangle, not the card under it, says why. Fails without the fix: the row read "Signed off".
