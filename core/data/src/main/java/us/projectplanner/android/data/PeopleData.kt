@@ -332,8 +332,10 @@ class PeopleData(
 
     private fun factsFor(needed: FactsNeeded): Flow<FilterFacts> = when (needed.kind) {
         FactsNeeded.Kind.None -> flowOf(FilterFacts.NotNeeded)
-        FactsNeeded.Kind.StaffRecords -> combine(org.users, org.operatives, org.emailClaims) { users, operatives, claims -> Triple(users, operatives, claims.byEmail) }
-            .mapLatestAgain(org.asked, { it == FilterFacts.RulesUnavailable }) { (users, operatives, claims) -> finder.staffRecords(needed.people, users, operatives, claims) }
+        FactsNeeded.Kind.StaffRecords -> combine(org.users, org.operatives, org.emailClaims) { users, operatives, claims -> Triple(users, operatives, claims) }
+            .mapLatestAgain(org.asked, { it == FilterFacts.RulesUnavailable }) { (users, operatives, claims) ->
+                if (claims == CompanyClaims.RulesUnavailable) FilterFacts.RulesUnavailable else finder.staffRecords(needed.people, users, operatives, claims.byEmail)
+            }
             .onStart { emit(FilterFacts.Loading) }
             .distinctUntilChanged()
         // Of the roster the people alone, so that nobody's pay is read again only because somebody visiting has been asked for.
@@ -569,7 +571,7 @@ class PeopleData(
         val privatePay = values[3]
         val profileRead = values[4] as PayProfileRead
         val waited = values[5] as Boolean
-        val claims = (values[6] as CompanyClaims).byEmail
+        val claims = values[6] as CompanyClaims
         if (lists.any { it is Live.RulesUnavailable } || profileRead is PayProfileRead.RulesUnavailable) return PersonState.RulesUnavailable
         if (lists.any { it == null }) return PersonState.Loading
         val (users, operatives, orgDoc) = lists.map { it as Live.Rows }
@@ -656,9 +658,10 @@ class PeopleData(
      * iOS `PersonQualifications.rows`: the person's rows, one on an email this company gave them ([claims]) included, their
      * qualifications, and the Warnings expiry rule's tone.
      */
-    private suspend fun qualifications(person: JsonObject, users: List<JsonObject>, operatives: List<JsonObject>, claims: Map<String, String>?, zone: String): List<ProfileQualification>? {
+    private suspend fun qualifications(person: JsonObject, users: List<JsonObject>, operatives: List<JsonObject>, claims: CompanyClaims, zone: String): List<ProfileQualification>? {
+        if (claims == CompanyClaims.RulesUnavailable) return null
         val input = StaffRecordInput.of(engine, users, operatives) ?: return null
-        val ids = engine.operativeRowsForPerson(StaffRecordInput.person(person), input.operatives, input.roster, claims)?.mapNotNull { it.text("id") }?.toSet() ?: return null
+        val ids = engine.operativeRowsForPerson(StaffRecordInput.person(person), input.operatives, input.roster, claims.byEmail)?.mapNotNull { it.text("id") }?.toSet() ?: return null
         val own = operatives.filter { it.text("id") in ids }
         if (own.isEmpty()) return emptyList()
         val chosen = engine.personQualifications(own, null) ?: return null

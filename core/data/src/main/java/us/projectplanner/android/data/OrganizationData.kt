@@ -456,21 +456,17 @@ class OrganizationData(
         emitAll(combine(listener.listen(org, all(STAFF_OPERATIVES)), listener.listen(org, all(STAFF_MANAGERS)), emailClaimRows, ::StaffRead))
     }.distinctUntilChanged().shareIn(scope, sharing, 1)
 
-    /** What [emailClaims] last read. */
-    @Volatile private var claimsRead: CompanyClaims.Read? = null
-
     /**
      * [emailClaimRows] as the rules take them, from the server only: the phone's own copy may lack one or have an old one. Says
-     * [CompanyClaims.Loading] at once, so no page waits for it. Once read they stay: a later read that fails, or is on its way
-     * after a while in the background, never makes an entry that was found look as if there were none. An operative's app does not
-     * ask for them: the rule sends an operative without an entry to an admin all the same.
+     * [CompanyClaims.Loading] at once, so no page waits for it, and while a read that failed is tried again. Once read they stay: a
+     * later read that fails, or is on its way after a while in the background, never makes an entry that was found look as if
+     * there were none. An operative's app does not ask for them here: the rule sends an operative without an entry to an admin all the same.
      */
     val emailClaims: StateFlow<CompanyClaims> =
         if (session.permissionLevel == "operative") MutableStateFlow(CompanyClaims.Unread).asStateFlow()
-        else emailClaimRows.filter { it.serverAnswered || it.failedSources > 0 }
+        else emailClaimRows.filter { it.serverAnswered && it.failedSources == 0 }
             .mapLatestAgain<PlannedRows, CompanyClaims>(listener.retryAsks, { it == CompanyClaims.RulesUnavailable }) { rows ->
-                if (rows.failedSources > 0) claimsRead ?: CompanyClaims.Unread
-                else engine.emailClaimsOf(rows.documents)?.let { CompanyClaims.Read(it) }?.also { claimsRead = it } ?: claimsRead ?: CompanyClaims.RulesUnavailable
+                engine.emailClaimsOf(rows.documents)?.let { CompanyClaims.Read(it) } ?: CompanyClaims.RulesUnavailable
             }
             .stateIn(scope, sharing, CompanyClaims.Loading)
 

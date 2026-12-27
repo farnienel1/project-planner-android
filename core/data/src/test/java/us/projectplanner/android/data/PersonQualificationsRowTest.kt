@@ -149,7 +149,7 @@ class PersonQualificationsRowTest {
         assertEquals("no signal is not waited for", false, AccountsWait().mayWait(flowOf(false)).first())
     }
 
-    /** 1.199.0: a new entry waits for the company's email claims, not for ones that cannot be read. */
+    /** 1.199.0: a new entry waits for the company's email claims, not where they are never asked for. */
     @Test fun aNewEntryWaitsForTheClaims() = runTest {
         assertEquals(MyQualifications.NotLinked("The Operatives list is still loading.", loading = true), answer(create, claims = CompanyClaims.Loading))
         assertEquals("said as not read", JsonNull, asked["emailClaims"])

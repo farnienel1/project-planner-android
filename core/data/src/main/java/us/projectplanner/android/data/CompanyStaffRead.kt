@@ -63,10 +63,13 @@ sealed interface CompanyClaims {
     /** What the rules take as `emailClaims`. Null: not read, and their answer is the one without them. */
     val byEmail: Map<String, String>? get() = null
 
-    /** The server has not said yet. No page waits for it, but nobody gets a new entry before it has ([qualificationsOf]). */
+    /**
+     * The server has not said yet, or the read failed and is tried again. No page waits for it, but nobody gets a new entry before
+     * it has ([qualificationsOf]).
+     */
     data object Loading : CompanyClaims
 
-    /** They could not be read, or are not asked for (an operative makes no entry, and is sent to an admin). */
+    /** They are not asked for: an operative makes no entry, and is sent to an admin. */
     data object Unread : CompanyClaims
 
     /** The rulebook could not say whose they are. */
