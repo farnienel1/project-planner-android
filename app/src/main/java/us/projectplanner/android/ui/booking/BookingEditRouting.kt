@@ -189,7 +189,7 @@ object BookingEditRouting {
             },
         )
 
-    /** The result's own text, when it has one (the rulebook's or Firestore's). */
+    /** The result's own text, when it has one (the rulebook's, or its reason for a refused save). */
     private fun failureText(result: BookingEditResult): String? = when (result) {
         is BookingEditResult.NotAllowed -> result.message
         is BookingEditResult.Invalid -> result.message

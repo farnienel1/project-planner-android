@@ -278,7 +278,7 @@ class VariationTrackerActions(
             is TransactionResult.Committed -> TrackerUnlockResult.Unlocked(done)
             TransactionResult.RulesUnavailable -> TrackerUnlockResult.RulesUnavailable
             TransactionResult.NotAllowed -> TrackerUnlockResult.Failed(null)
-            is TransactionResult.Failed -> TrackerUnlockResult.Failed(result.message)
+            is TransactionResult.Failed -> TrackerUnlockResult.Failed(engine.failureWords(NotSaved.TRACKER_UNLOCK, result))
         }
     }
 

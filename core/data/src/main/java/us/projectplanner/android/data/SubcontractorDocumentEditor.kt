@@ -175,7 +175,7 @@ class SubcontractorDocumentEditor(
             is UploadOutcome.Failed -> {
                 // A failed put may still have landed (a lost answer): delete it when allowed, as a cancelled one.
                 started?.let { path -> withContext(NonCancellable) { discard(session, path, ms) } }
-                return DocumentOutcome.Failed(uploaded.message)
+                return DocumentOutcome.Failed(engine.failureSentence(NotSaved.COMPLIANCE, uploaded.message))
             }
         }
         val size = source.file.length()
@@ -268,7 +268,7 @@ class SubcontractorDocumentEditor(
             is TransactionResult.Committed -> result.value?.let { ListResult.Done(it) } ?: ListResult.Gone
             TransactionResult.RulesUnavailable -> ListResult.RulesUnavailable
             TransactionResult.NotAllowed -> ListResult.NotAllowed
-            is TransactionResult.Failed -> ListResult.Failed(result.message)
+            is TransactionResult.Failed -> ListResult.Failed(engine.failureWords(NotSaved.COMPLIANCE, result))
         }
     }
 

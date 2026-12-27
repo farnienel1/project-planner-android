@@ -180,6 +180,16 @@ class TimesheetEntryReviewerTest {
         assertTrue(r.sink.committedUpdates.isEmpty())
     }
 
+    /** Never "The server refused it." alone: what was not saved comes first. */
+    @Test
+    fun aRefusedSaveSaysWhatWasNotSavedAndWhy() = runTest {
+        for ((code, words) in listOf("permission-denied" to "Could not save the timesheet. The server refused it.", "aborted" to "Could not save the timesheet. Try again.")) {
+            val r = rig()
+            r.sink.transactionErrors.addLast(Refusal(code))
+            assertEquals(EntryReviewOutcome.Failed(words), r.approve())
+        }
+    }
+
     @Test
     fun aServerOutOfReachMidSaveGivesTheRulebooksOfflineWords() = runTest {
         val r = rig()

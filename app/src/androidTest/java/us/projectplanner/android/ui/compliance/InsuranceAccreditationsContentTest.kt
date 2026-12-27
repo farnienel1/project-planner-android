@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.compliance
 
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.runtime.mutableStateOf
@@ -118,6 +119,11 @@ class InsuranceAccreditationsContentTest {
             rule.onNodeWithTag("orgCompliance.$step.insurance.pl").performClick()
         }
         assertEquals(listOf("upload:insurance", "edit:pl", "replace:pl", "remove:pl"), asked)
+    }
+
+    @Test fun aZipThatCouldNotBeMadeSaysSoAndWhatHelps() {
+        rule.setContent { Text(problemText(ComplianceProblem.ZipFailed)) }
+        rule.onNodeWithText("The zip could not be made. Check this phone has free space, then try again.").assertIsDisplayed()
     }
 
     @Test fun ticksCountAndDownloadZip() {

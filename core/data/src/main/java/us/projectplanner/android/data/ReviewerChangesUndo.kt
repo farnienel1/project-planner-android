@@ -182,7 +182,7 @@ class ReviewerChangesUndo(
     private suspend fun failed(failure: TransactionResult.Failed): ReviewerUndoOutcome = ReviewerUndoOutcome.Stopped(
         when (failure.code) {
             "unavailable" -> engine.offlineOnlineOnlyMessage()?.let(ManagerSaveOutcome::Offline) ?: ManagerSaveOutcome.RulesUnavailable
-            else -> ManagerSaveOutcome.Failed(failure.message)
+            else -> ManagerSaveOutcome.Failed(engine.failureWords(NotSaved.TIMESHEET_UNDO, failure))
         },
     )
 

@@ -452,7 +452,7 @@ class OwnTimesheetEntriesSaverTest {
         // Refused outright: nothing is saved, and what was uploaded goes.
         val refused = rig()
         refused.sink.transactionErrors.addLast(Refusal("permission-denied"))
-        assertTrue(refused.add(pending = listOf(photo())) is OwnEntryOutcome.Failed)
+        assertEquals(OwnEntryOutcome.Failed("This could not be saved. The server refused it."), refused.add(pending = listOf(photo())))
         assertEquals(refused.store.puts, refused.store.deletes)
     }
 

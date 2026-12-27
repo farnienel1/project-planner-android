@@ -245,7 +245,7 @@ class SubcontractorDocumentEditorTest {
         val r = rig()
         r.sink.transactionErrors.addLast(Refusal("permission-denied"))
         val first = r.editor.upload(session, "s1", "insurance", pdf(), "Cover.pdf", null)
-        assertTrue(first is DocumentOutcome.Failed)
+        assertEquals(DocumentOutcome.Failed("This document could not be saved. The server refused it."), first)
         assertEquals(listOf(newFile), r.store.deletes)
 
         val kept = rig()

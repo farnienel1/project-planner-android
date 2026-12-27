@@ -250,7 +250,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideAuthRepository(engine: RulebookEngine, pushTokens: PushTokenRegistrar): AuthRepository =
-        AuthRepository(Firebase.auth, engine, pushTokens::removeBeforeSignOut)
+        AuthRepository(Firebase.auth, engine, pushTokens::removeBeforeSignOut, log = { Log.w("SignIn", it) })
 
     /**
      * A person's own sign-in email (parity A56, RULEBOOK §14): Edit user asks for another one, and [ProjectPlannerApp] starts
@@ -377,7 +377,7 @@ object DataModule {
     @Provides @Singleton
     fun provideFirestoreWriter(engine: RulebookEngine, pending: PendingWrites): FirestoreWriter =
         // The signed-in uid is read only by the device-owned writes (this phone's push token, RULEBOOK §1 / §13).
-        FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending, authUid = { Firebase.auth.currentUser?.uid })
+        FirestoreWriter(engine, FirestoreWriteSink(Firebase.firestore), pending, authUid = { Firebase.auth.currentUser?.uid }, log = { Log.w("Saves", it) })
 
     /** The phone's connection (parity A16), one listener for the whole app. */
     @Provides @Singleton

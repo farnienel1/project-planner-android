@@ -54,7 +54,7 @@ internal class ClaimEvidenceFiles(
             null -> return Step.Stop(ClaimOutcome.Failed(engine.uploadStalledWords(piece.label)), stalled = true)
             is UploadOutcome.Refused -> return Step.Stop(ClaimOutcome.Refused(outcome.message))
             UploadOutcome.RulesUnavailable -> return unavailable
-            is UploadOutcome.Failed -> return Step.Stop(ClaimOutcome.Failed(outcome.message))
+            is UploadOutcome.Failed -> return Step.Stop(ClaimOutcome.Failed(engine.failureSentence(NotSaved.CLAIM, outcome.message)))
         }
         val entry = if (piece.audit != null) {
             engine.personalSiteAuditEvidence(piece.audit, path)?.value

@@ -397,7 +397,7 @@ class OwnTimesheetEntriesSaver(
             step is Step.Refused -> OwnEntryOutcome.Refused(step.message)
             result !is TransactionResult.Failed -> OwnEntryOutcome.RulesUnavailable
             result.code == "unavailable" -> engine.offlineOnlineOnlyMessage()?.let(OwnEntryOutcome::Offline) ?: OwnEntryOutcome.RulesUnavailable
-            else -> OwnEntryOutcome.Failed(result.message)
+            else -> OwnEntryOutcome.Failed(engine.failureWords(NotSaved.CLAIM, result))
         }
     }
 

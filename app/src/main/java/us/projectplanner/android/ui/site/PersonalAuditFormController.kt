@@ -62,7 +62,7 @@ data class PersonalAuditWords(val title: String, val note: String, val labels: M
 
 /** A notice under the form. */
 sealed interface PersonalAuditNotice {
-    /** The rulebook's (or the platform's) words, shown as they are. */
+    /** The rulebook's words, or the page's own sentence with the reason after it, shown as they are. */
     data class Text(val message: String) : PersonalAuditNotice
 
     /** "Couldn't load the rules — try again" with Try again. */

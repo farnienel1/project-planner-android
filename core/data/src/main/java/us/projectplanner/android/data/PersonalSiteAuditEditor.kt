@@ -221,7 +221,7 @@ class PersonalSiteAuditEditor(
                     }
                     is UploadOutcome.Refused -> return PersonalAuditOutcome.Refused(outcome.message)
                     UploadOutcome.RulesUnavailable -> return PersonalAuditOutcome.RulesUnavailable
-                    is UploadOutcome.Failed -> return PersonalAuditOutcome.Failed(outcome.message)
+                    is UploadOutcome.Failed -> return PersonalAuditOutcome.Failed(engine.failureSentence(NotSaved.AUDIT, outcome.message))
                 }
                 items += personalAuditItem(photo.id, photo.title, photo.location, photo.comments, path, photo.takenAtMs)
             }
@@ -292,11 +292,11 @@ class PersonalSiteAuditEditor(
     private fun stillSignedIn(session: Session): Boolean = signedInUid?.let { it() == session.uid } ?: true
 
     /** The writer's answer as the page reads it. */
-    private fun outcome(result: WriteResult, auditId: String): PersonalAuditOutcome = when (result) {
+    private suspend fun outcome(result: WriteResult, auditId: String): PersonalAuditOutcome = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> PersonalAuditOutcome.Saved(auditId)
         is WriteResult.Refused -> PersonalAuditOutcome.Refused(result.message)
         WriteResult.RulesUnavailable -> PersonalAuditOutcome.RulesUnavailable
-        is WriteResult.Failed -> PersonalAuditOutcome.Failed(result.message)
+        is WriteResult.Failed -> PersonalAuditOutcome.Failed(engine.failureWords(NotSaved.AUDIT, result))
         WriteResult.NotAllowed -> PersonalAuditOutcome.Failed(null)
     }
 

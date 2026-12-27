@@ -171,7 +171,7 @@ class ComplianceEditor(
                     result.value.oldPath?.let { deleteIfUnlinked(docPath, it) }
                     ComplianceOutcome.Saved
                 }
-                else -> failure(result)
+                else -> failure(result, NotSaved.COMPLIANCE_REMOVE)
             }
         }
     }
@@ -212,7 +212,7 @@ class ComplianceEditor(
             UploadOutcome.RulesUnavailable -> return ComplianceOutcome.RulesUnavailable
             is UploadOutcome.Failed -> {
                 discardStalled(started) { uploader.deleteEach(listOf(it)) }
-                return ComplianceOutcome.Failed(uploaded.message)
+                return ComplianceOutcome.Failed(engine.failureSentence(NotSaved.COMPLIANCE, uploaded.message))
             }
         }
         // From here the new object exists. Until the transaction is sent, any way out (a refusal, no answer, the person
@@ -289,11 +289,11 @@ class ComplianceEditor(
     private fun refusal(plan: OrgComplianceWritePlan): ComplianceOutcome =
         plan.error?.let { ComplianceOutcome.Refused(it) } ?: ComplianceOutcome.Failed(null)
 
-    private fun failure(result: TransactionResult<*>): ComplianceOutcome = when (result) {
+    private suspend fun failure(result: TransactionResult<*>, sentence: String = NotSaved.COMPLIANCE): ComplianceOutcome = when (result) {
         is TransactionResult.Committed -> ComplianceOutcome.Saved
         TransactionResult.RulesUnavailable -> ComplianceOutcome.RulesUnavailable
         TransactionResult.NotAllowed -> ComplianceOutcome.Failed(null)
-        is TransactionResult.Failed -> ComplianceOutcome.Failed(result.message)
+        is TransactionResult.Failed -> ComplianceOutcome.Failed(engine.failureWords(sentence, result))
     }
 
     private suspend fun gateOutcome(): ComplianceOutcome? = when (val g = gate(ComplianceActions.SAVE)) {

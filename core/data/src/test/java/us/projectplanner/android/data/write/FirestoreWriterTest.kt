@@ -211,6 +211,18 @@ class FirestoreWriterTest {
         assertEquals("no rulebook answer", WriteResult.Failed("Please try again.", "permission-denied"), update(refused, CannedEngine(rules - "serverErrorReason")))
     }
 
+    @Test fun aRefusalIsLoggedByItsClassAndCodeAlone() = runTest {
+        val logged = mutableListOf<String>()
+        val sink = FakeSink().apply {
+            answerAtOnce = Result.failure(Refusal("permission-denied", "users/u1: no"))
+            transactionErrors.addLast(Refusal("aborted", "users/u1: busy"))
+        }
+        val writer = FirestoreWriter(CannedEngine(rules), sink, PendingWrites(), waitMillis = 1_000, log = { logged += it })
+        writer.update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true)
+        writer.transaction("u1", SyncWriteTrigger.USER_ACTION) { }
+        assertEquals(listOf("write refused: Refusal permission-denied", "transaction refused: Refusal aborted"), logged)
+    }
+
     @Test fun aTransactionTheServerRefusesSaysWhyInTheRulebooksWords() = runTest {
         suspend fun run(refusal: Refusal, engine: CannedEngine = CannedEngine(rules)) =
             writer(FakeSink().apply { transactionErrors.addLast(refusal) }, engine).transaction("u1", SyncWriteTrigger.USER_ACTION) { }

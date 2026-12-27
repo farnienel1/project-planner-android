@@ -156,7 +156,7 @@ class ComplianceZipperTest {
         objects["organizations/org1/compliance/a.pdf"] = "A".toByteArray()
         root.mkdirs()
         share.writeText("a file where the folder should be")
-        assertEquals(ComplianceZipOutcome.Failed(null), zipper().zip(listOf(item("a.pdf")), "2026-12-11"))
+        assertEquals(ComplianceZipOutcome.Failed, zipper().zip(listOf(item("a.pdf")), "2026-12-11"))
         assertTrue(work.listFiles().isNullOrEmpty())
     }
 

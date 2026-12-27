@@ -72,11 +72,24 @@ class PlainReasonsTest {
         }
     }
 
+    /** Too weak a password, or an address that is none, fails each time: never "Try again". */
+    @Test fun whatFailsEachTimeIsNotToBeTriedAgain() = runTest {
+        assertEquals("Couldn't change your password.", AuthRepository.presentedMessage(engine, auth("ERROR_WEAK_PASSWORD"), AuthRepository.CHANGE_PASSWORD_FAILED))
+        assertEquals("Couldn't send the reset link.", AuthRepository.presentedMessage(engine, auth("ERROR_INVALID_EMAIL"), AuthRepository.RESET_FAILED))
+    }
+
+    /** The phone's log: which error and its code. Its own words can name an address or a document. */
+    @Test fun theLogHasTheClassAndTheCodeAlone() {
+        assertEquals("sign-in refused: FirebaseAuthException ERROR_WRONG_PASSWORD", refusedLine("sign-in", auth("ERROR_WRONG_PASSWORD")))
+        assertEquals("write refused: FirebaseFirestoreException permission-denied", refusedLine("write", firestore(Code.PERMISSION_DENIED)))
+        assertEquals("write refused: IllegalStateException no code", refusedLine("write", IllegalStateException("users/pat@x.test")))
+    }
+
     @Test fun anotherSignInAddress() = runTest {
         suspend fun said(error: Exception) = AuthRepository.newEmailMessage(engine, error)
         assertEquals(AuthRepository.NEW_EMAIL_SIGN_IN_AGAIN, said(auth("ERROR_REQUIRES_RECENT_LOGIN")))
         assertEquals(AuthRepository.SESSION_EXPIRED, said(auth("ERROR_USER_TOKEN_EXPIRED")))
-        assertEquals("the rulebook has no reason for it", AuthRepository.NEW_EMAIL_FAILED, said(auth("ERROR_EMAIL_ALREADY_IN_USE")))
+        for (code in listOf("ERROR_EMAIL_ALREADY_IN_USE", "ERROR_INVALID_EMAIL")) assertEquals("the rulebook has no reason for it, and trying again fails too", "Couldn't change your sign-in email.", said(auth(code)))
         assertEquals("Couldn't change your sign-in email. This login is switched off.", said(auth("ERROR_USER_DISABLED")))
     }
 }

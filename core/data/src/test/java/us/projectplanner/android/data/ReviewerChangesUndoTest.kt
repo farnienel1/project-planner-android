@@ -229,5 +229,8 @@ class ReviewerChangesUndoTest {
         val (dropped, lost) = rig()
         lost.transactionErrors += Refusal("unavailable")
         assertEquals(ManagerSaveOutcome.Offline("Connect to the internet to change this"), dropped.cancel(session, request))
+        val (contended, busy) = rig()
+        busy.transactionErrors += Refusal("aborted")
+        assertEquals(ManagerSaveOutcome.Failed("The changes could not be cancelled. Try again."), contended.cancel(session, request))
     }
 }

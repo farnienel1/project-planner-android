@@ -250,7 +250,7 @@ class ManagerTimesheetSaver(
             runs.sent > 1 || runs.sent == 1 && refused == null -> ManagerSaveOutcome.Unconfirmed
             result !is TransactionResult.Failed -> unavailable
             result.code == "unavailable" -> engine.offlineOnlineOnlyMessage()?.let(ManagerSaveOutcome::Offline) ?: unavailable
-            else -> ManagerSaveOutcome.Failed(result.message)
+            else -> ManagerSaveOutcome.Failed(engine.failureWords(NotSaved.TIMESHEET, result))
         }
     }
 

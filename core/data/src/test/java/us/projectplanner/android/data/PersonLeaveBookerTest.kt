@@ -261,14 +261,14 @@ class PersonLeaveBookerTest {
 
     @Test fun aServerRefusalIsAFailedSave() = runTest {
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        assertEquals(PersonLeaveBookResult.Failed("The server refused it."), booker().changeSlot(basis(), held, "PM"))
+        assertEquals(PersonLeaveBookResult.Failed("Your change was not saved. The server refused it."), booker().changeSlot(basis(), held, "PM"))
         assertTrue(lateRefusals.isEmpty())
     }
 
     /** A write that could not even start: its own words ("null cannot be cast…") are for developers. */
     @Test fun aWriteThatThrowsIsSaidInPlainWords() = runTest {
         sink.throwing = IllegalStateException("Invalid document reference. Document references must have an even number of segments")
-        assertEquals(PersonLeaveBookResult.Failed("Please try again."), booker().changeSlot(basis(), held, "PM"))
+        assertEquals(PersonLeaveBookResult.Failed("Your change was not saved. Try again."), booker().changeSlot(basis(), held, "PM"))
     }
 
     // MARK: - The person's notice (1.137.0, P410; iOS notifyAnnualLeaveBookingConfirmation)
@@ -344,6 +344,16 @@ class PersonLeaveBookerTest {
         assertEquals(PersonLeaveBookResult.Saved(pendingSync = false), booker().removeForOther(basis(), held))
         assertEquals(listOf<String?>("u2"), decidedAbout)
         assertEquals("Lee for 2026-12-22 (PM)", text(told.single().first.single()["message"]))
+    }
+
+    /** The alert's title is only "Error": the message says what was not done, then why. */
+    @Test fun aRefusedBookingOrRemovalSaysWhatWasNotDoneAndWhy() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        assertEquals(PersonLeaveBookResult.Failed("Annual leave could not be booked. The server refused it."), booker().book(basis(), "2026-12-21", "PM"))
+        sink.docs[heldPath] = held
+        sink.transactionErrors += Refusal("permission-denied")
+        assertEquals(PersonLeaveBookResult.Failed("That annual leave could not be removed. The server refused it."), booker().removeForOther(basis(), held))
+        assertTrue(told.isEmpty())
     }
 
     @Test fun aRecordAlreadyGoneDeletesNothingAndTellsNobody() = runTest {
