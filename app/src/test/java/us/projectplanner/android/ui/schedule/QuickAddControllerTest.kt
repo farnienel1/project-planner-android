@@ -628,6 +628,29 @@ class QuickAddControllerTest {
         assertTrue(h.closed.isEmpty())
     }
 
+    /** ✓ on a day of annual leave was not for a booking: one that comes in is asked about. */
+    @Test
+    fun aClashThatComesInAfterLeaveWasAcceptedIsAskedAbout() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource().apply { storedIn = { if (it.now == 1L) listOf(ClashPlans.there(WEDNESDAY)) else emptyList() } }
+        val h = backgroundScope.harness(source, ruled().apply { plan = { ClashPlans.of(it, REQUEST, leave = true) } })
+        h.controller.ready()
+        h.controller.decide(REQUEST, BookingConflictDecision.CONFIRM)
+        assertEquals(BookingConflictDecision.CONFIRM, h.controller.row().decision)
+        source.state.value = later(true)
+        assertNull(h.controller.row().decision)
+    }
+
+    /** The very same booking made meanwhile leaves no row, and Save on to say so. */
+    @Test
+    fun theSameBookingMadeMeanwhileLeavesSaveToSaySo() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource().apply { storedIn = { listOf(ClashPlans.there(WEDNESDAY)) + if (it.now == 1L) listOf(ClashPlans.theSame(WEDNESDAY)) else emptyList() } }
+        val h = backgroundScope.harness(source, ruled())
+        h.controller.ready()
+        h.controller.decide(REQUEST, BookingConflictDecision.REPLACE)
+        source.state.value = later(true)
+        assertEquals(null to true, h.controller.ready().let { it.check to it.canSave })
+    }
+
     /** RULEBOOK §37: what was answered stays after a refusal, and only a booking that has come in since is asked about. */
     @Test
     fun aRefusedSaveKeepsTheAnswers() = runTest(UnconfinedTestDispatcher()) {

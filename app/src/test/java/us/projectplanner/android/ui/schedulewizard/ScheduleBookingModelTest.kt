@@ -1015,6 +1015,29 @@ open class ScheduleBookingModelTest {
         assertTrue(h.closed.isEmpty())
     }
 
+    /** ✓ on a day of annual leave was not for a booking: one that comes in is asked about. The very same booking leaves nothing to ask, and Confirm on. */
+    @Test
+    fun aClashThatComesInAfterLeaveWasAcceptedIsAskedAbout() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource().apply { storedIn = { if (it.now == 1L) listOf(ClashPlans.there(MONDAY)) else emptyList() } }
+        val saver = ruled().apply { plan = { input -> if (input.requests.any { it.requestId == annsRow }) ClashPlans.of(input, annsRow, leave = true) else plan(input) } }
+        val h = backgroundScope.dayHarness(source, saver)
+        choose(h, listOf(MONDAY), listOf(ann)) { h.model.decide(annsRow, BookingConflictDecision.CONFIRM) }
+        assertEquals(BookingConflictDecision.CONFIRM to null, h.model.ready().let { it.row().decision to it.blocked })
+        source.state.value = later(true)
+        advanceUntilIdle()
+        assertEquals(null to ConfirmBlocked.ACKNOWLEDGE, h.model.ready().let { it.row().decision to it.blocked })
+    }
+
+    @Test
+    fun theSameBookingMadeMeanwhileLeavesConfirmToSaySo() = runTest(UnconfinedTestDispatcher()) {
+        val source = daySource().apply { storedIn = { listOf(ClashPlans.there(MONDAY)) + if (it.now == 1L) listOf(ClashPlans.theSame(MONDAY)) else emptyList() } }
+        val h = backgroundScope.dayHarness(source, ruled())
+        choose(h, listOf(MONDAY), listOf(ann)) { h.model.decide(annsRow, BookingConflictDecision.REPLACE) }
+        source.state.value = later(true)
+        advanceUntilIdle()
+        assertEquals(true to null, h.model.ready().let { it.people.single().rows.isEmpty() to it.blocked })
+    }
+
     /** RULEBOOK §37: what was answered stays after a refusal, and only a booking that has come in since is asked about. */
     @Test
     fun aRefusedSaveKeepsTheAnswers() = runTest(UnconfinedTestDispatcher()) {
