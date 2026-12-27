@@ -85,7 +85,10 @@ class PayeClaimEditorTest {
         val asked = mutableListOf<String>()
         /** Runs as the claim is read again (a slow read, or someone signing in meanwhile). */
         var onRead: (suspend () -> Unit)? = null
+        /** What the phone's own copy says of a document the server refuses ([answer] refused); null: the reader takes none. */
+        var copyWhenRefused: DocumentRead? = null
         override suspend fun serverThenCache(path: String): DocumentRead { onRead?.invoke(); return answer }
+        override suspend fun serverThenCacheEvenRefused(path: String): DocumentRead { onRead?.invoke(); return copyWhenRefused ?: answer }
         override suspend fun serverOnly(path: String): DocumentRead { asked += path; return answer }
     }
 
@@ -327,6 +330,29 @@ class PayeClaimEditorTest {
             assertTrue((edited as ClaimOutcome.WaitingForServer).confirmation.outcome() is ClaimOutcome.Failed)
             runCurrent()
             assertEquals("named=$named", if (named) emptyList() else listOf(upload), r.store.deletes)
+        }
+    }
+
+    /**
+     * The claim was deleted while its edit waited: the server refuses the edit and the read of the claim too, and the photo
+     * sent up for the edit still goes. Refused with no copy to ask, nothing is known of the claim and the photo is kept.
+     */
+    @Test
+    fun aLateRefusedEditOfAClaimThatIsGoneDeletesItsUpload() = runTest {
+        val upload = "organizations/org1/payeClaims/u1/u1_1.jpg"
+        val item = obj("id" to "e1", "userId" to "u1", "evidence" to listOf(obj("path" to "organizations/org1/payeClaims/u1/u1_9.jpg")))
+        for ((copy, deleted) in listOf(DocumentRead.Missing to listOf(upload), null to emptyList())) {
+            pathCounter = 0
+            val r = rig(afterwards = backgroundScope, io = Dispatchers.Unconfined)
+            r.sink.answerAtOnce = null
+            r.reader.answer = DocumentRead.Failed(Refusal("permission-denied"), refused = true)
+            r.reader.copyWhenRefused = copy
+            val edited = r.editor.save(session, "expense", item, draft, emptyList(), listOf(photo()), obj(), emptyList(), "GBP")
+            assertEquals(listOf(upload), r.store.puts)
+            r.sink.finish!!(Refusal("permission-denied"))
+            assertTrue((edited as ClaimOutcome.WaitingForServer).confirmation.outcome() is ClaimOutcome.Failed)
+            runCurrent()
+            assertEquals("copy=$copy", deleted, r.store.deletes)
         }
     }
 

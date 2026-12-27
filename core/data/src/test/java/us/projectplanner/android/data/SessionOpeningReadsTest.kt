@@ -71,11 +71,13 @@ class SessionOpeningReadsTest {
             }
         }
         override suspend fun serverOnly(path: String) = ask(path)
-        override suspend fun serverThenCache(path: String) = ask(path).let { if (it is DocumentRead.Failed) server[path]?.cached ?: it else it }
+        override suspend fun serverThenCache(path: String) = ask(path).let { if (it is DocumentRead.Failed && !it.refused) server[path]?.cached ?: it else it }
+        override suspend fun serverThenCacheEvenRefused(path: String) = ask(path).let { if (it is DocumentRead.Failed) server[path]?.cached ?: it else it }
     }
 
     private fun found(vararg fields: Pair<String, Any?>) = DocumentRead.Found(mapOf(*fields), fromCache = false)
     private fun offline() = DocumentRead.Failed(IllegalStateException("no answer"))
+    private fun refused() = DocumentRead.Failed(IllegalStateException("not allowed"), refused = true)
 
     // MARK: - The rulebook
 
@@ -290,6 +292,20 @@ class SessionOpeningReadsTest {
         pat("orgA")
         server[account] = Answer(offline(), cached = DocumentRead.Found(mapOf("organizationId" to "orgA", "role" to "manager", "policyAccepted" to true), fromCache = true))
         assertOpens("orgA", "manager", repository().open(user))
+    }
+
+    /**
+     * What pages read is not taken from this phone once the server has refused it, but the session's own reads are, as before:
+     * the account, the company it is in, and the membership of another one, which the rulebook takes at any age (RULEBOOK §14).
+     */
+    @Test fun aRefusedAccountCompanyAndMembershipStillOpenFromThisPhonesCopies() = runTest {
+        pat("orgA")
+        server[account] = Answer(refused(), cached = DocumentRead.Found(mapOf("organizationId" to "orgA", "role" to "manager", "policyAccepted" to true), fromCache = true))
+        server[company("orgA")] = Answer(refused(), cached = DocumentRead.Found(mapOf("name" to "Acme, kept"), fromCache = true))
+        assertEquals("Acme, kept", (repository().open(user) as SessionGate.Open).session.organizationName)
+        pat("orgB")
+        server[membership("orgB")] = Answer(refused(), cached = DocumentRead.Found(mapOf("role" to "operative"), fromCache = true))
+        assertOpens("orgB", "operative", repository().open(user))
     }
 
     @Test fun aCompanyThatCannotBeReadIsAskedForAgainAndThenTakenFromThisPhone() = runTest {

@@ -141,7 +141,7 @@ project-planner-android/
   - the audit and its photos are kept on disk until saved (§29);
   - photos upload 3 at a time, with a 60 s stall timeout;
   - Retry and Discard.
-- **Sign-out:** a chosen sign-out warns about unsent items and offers to sync first. Then it clears the outbox, caches and drafts; a forced sign-out keeps them, as iOS does.
+- **Sign-out:** a chosen sign-out warns about unsent items and offers to sync first. Then it clears the outbox and the drafts.
 
 ## 7. Push and notifications
 
@@ -187,7 +187,7 @@ project-planner-android/
 - **Logs:** release builds strip debug logging; no personal data in logs.
 - **Release shrinking:** R8. No keep rules needed (wave 8 slice 1): the engine bridge passes text, kotlinx.serialization and the libraries ship their own rules; `app/proguard-rules.pro` says why. CI builds release and `releaseCheck` on every PR.
 - **Secrets:** nothing secret in the repo. The keystore and passwords stay out of git; Play App Signing holds the release key.
-- **Sign-out:** clears every organisation-scoped cache, listener, Room table and DataStore key.
+- **Sign-out:** stops every listener. What a chosen sign-out clears is in §6.
 
 ## 11. Repository, CI and the sync
 

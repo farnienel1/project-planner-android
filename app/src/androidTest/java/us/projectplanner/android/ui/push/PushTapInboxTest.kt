@@ -1,11 +1,18 @@
 package us.projectplanner.android.ui.push
 
+import android.content.Intent
+import android.os.BadParcelableException
 import android.os.Bundle
+import android.os.Parcel
+import android.os.Parcelable
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.offline.NotSyncedOpener
 
 /** A tapped push's extras wait in the inbox until the signed-in app takes them. */
 @RunWith(AndroidJUnit4::class)
@@ -18,6 +25,74 @@ class PushTapInboxTest {
             putLong("google.sent_time", 1L)
         })
         assertEquals(mapOf("type" to "holiday_request_approved", "organizationId" to "org1"), inbox.taps.value)
+    }
+
+    /** An object Android cannot read here. */
+    class Foreign : Parcelable {
+        override fun describeContents() = 0
+        override fun writeToParcel(dest: Parcel, flags: Int) = dest.writeInt(1)
+
+        companion object {
+            @JvmField val CREATOR = object : Parcelable.Creator<Foreign> {
+                override fun createFromParcel(source: Parcel) = Foreign().also { source.readInt() }
+                override fun newArray(size: Int) = arrayOfNulls<Foreign>(size)
+            }
+        }
+    }
+
+    /** [extras] written and read again, with no way to find [Foreign]. */
+    private fun readAgain(extras: Bundle): Bundle {
+        val parcel = Parcel.obtain()
+        try {
+            parcel.writeBundle(extras)
+            parcel.setDataPosition(0)
+            return parcel.readBundle(object : ClassLoader(null) {})!!
+        } finally {
+            parcel.recycle()
+        }
+    }
+
+    /**
+     * Extras whose very list cannot be read. Since Android 13 an object like [Foreign] is only met when its own key is asked
+     * for, so a reader of one other key gets past it; it does not get past a value of a kind Android has no name for.
+     */
+    private fun unreadable(): Bundle {
+        val parcel = Parcel.obtain()
+        try {
+            parcel.writeBundle(Bundle().apply { putInt("theirs", 1) })
+            parcel.setDataPosition(0)
+            // Past its length, the mark every bundle has, how many values there are and the first one's key...
+            repeat(3) { parcel.readInt() }
+            assertEquals("theirs", parcel.readString())
+            // ...comes the kind of that value: one there is none of.
+            parcel.writeInt(9_999)
+            parcel.setDataPosition(0)
+            return parcel.readBundle(null)!!
+        } finally {
+            parcel.recycle()
+        }
+    }
+
+    /** Failed before: reading them threw. */
+    @Test fun extrasThatCannotBeReadAreNoTap() {
+        fun foreign() = readAgain(Bundle().apply { putString("type", "holiday_request_approved"); putParcelable("theirs", Foreign()) })
+        @Suppress("DEPRECATION")
+        assertThrows(BadParcelableException::class.java) { foreign().let { extras -> extras.keySet().forEach { extras.get(it) } } }
+        val inbox = PushTapInbox()
+        inbox.offer(foreign())
+        assertNull(inbox.taps.value)
+        // A tap that waits is not lost to it, and the next one is read as ever.
+        inbox.offer(Bundle().apply { putString("type", "a") })
+        inbox.offer(foreign())
+        assertEquals(mapOf("type" to "a"), inbox.taps.value)
+        // Asked first of every launch: such an intent is not the "Not synced" notification's either.
+        // `replaceExtras` hands them over unread; `putExtras` would read them here, before Android 13.
+        assertThrows(RuntimeException::class.java) { unreadable().getBoolean(NotSyncedOpener.EXTRA_OPEN_NOT_SYNCED) }
+        val opener = NotSyncedOpener()
+        for (extras in listOf(foreign(), unreadable())) {
+            assertFalse(opener.offer(Intent().replaceExtras(extras)))
+            assertFalse(opener.requested.value)
+        }
     }
 
     @Test fun anOrdinaryLaunchLeavesNothing() {

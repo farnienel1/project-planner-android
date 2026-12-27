@@ -191,11 +191,14 @@ class BookingLeaveNoticesTest {
     private val sink = FakeSink()
     private val stored = mutableMapOf<String, DocumentRead>()
     private val reads = mutableListOf<String>()
+    /** This phone's own copies, which only the read that asks for them after a refusal gets. */
+    private val copies = mutableMapOf<String, DocumentRead>()
     private val reader = object : DocumentReader {
         override suspend fun serverThenCache(path: String): DocumentRead {
             reads += path
             return stored[path] ?: DocumentRead.Missing
         }
+        override suspend fun serverThenCacheEvenRefused(path: String) = serverThenCache(path).let { if ((it as? DocumentRead.Failed)?.refused == true) copies[path] ?: it else it }
         override suspend fun serverOnly(path: String): DocumentRead = serverThenCache(path)
     }
     private val rosters = mutableMapOf<String, List<JsonObject>>("o1" to listOf(person("uid-mgr")), "o2" to listOf(person("uid-mgr2")))
@@ -319,6 +322,15 @@ class BookingLeaveNoticesTest {
         assertEquals(NoticeReport(alreadyStored = 1), report)
         assertTrue(sink.written.isEmpty())
         assertEquals("the rulebook was told the row is stored", listOf("exists"), storedArgs)
+    }
+
+    /** A manager may not read another person's notice: that this phone wrote it before is known from its own copy, as before. */
+    @Test fun aRowThisPhoneWroteBeforeIsNotWrittenAgainThoughItsReadIsRefused() = runTest {
+        val row = "organizations/o1/notifications/N-UID-ANN"
+        stored[row] = DocumentRead.Failed(IllegalStateException("not allowed"), refused = true)
+        copies[row] = DocumentRead.Found(mapOf("isRead" to false), fromCache = true)
+        assertEquals(NoticeReport(alreadyStored = 1), notices().bookingCreated(save(BookedPerson("op-ann", listOf("2026-12-14"), listOf("B-1")))))
+        assertTrue(sink.written.isEmpty())
     }
 
     @Test fun aRowThatCannotBeReadIsStillWritten() = runTest {

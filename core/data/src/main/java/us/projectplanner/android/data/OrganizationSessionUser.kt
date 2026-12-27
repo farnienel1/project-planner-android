@@ -95,7 +95,7 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
         // document" (DocumentRead.Missing does not say whether the server or this phone's cache answered; with no
         // membership the rulebook refuses either way), "cached" for this phone's copy of a membership (used at any age, RULEBOOK §14), "failed" when neither answered. Android
         // waits for the read before it decides, so it never asks with "pending".
-        val read = membershipFromServer ?: reader.serverThenCache("users/$uid/orgMemberships/$organizationId")
+        val read = membershipFromServer ?: reader.serverThenCacheEvenRefused("users/$uid/orgMemberships/$organizationId")
         val membership = (read as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
         val membershipRead = when (read) {
             is DocumentRead.Found -> if (read.fromCache) "cached" else "loaded"
@@ -156,7 +156,7 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
     }
 
     /** The record at [path]: "none" is an answer, a read that failed is not. */
-    private suspend fun details(path: String): MemberDetailsHere = when (val read = reader.serverThenCache(path)) {
+    private suspend fun details(path: String): MemberDetailsHere = when (val read = reader.serverThenCacheEvenRefused(path)) {
         is DocumentRead.Found -> MemberDetailsHere(FirestoreJson.document(read.data), MemberDetailsRead.Loaded)
         DocumentRead.Missing -> MemberDetailsHere(null, MemberDetailsRead.Loaded)
         is DocumentRead.Failed -> MemberDetailsHere.Failed
@@ -164,7 +164,7 @@ class OrganizationSessionUser(private val engine: RulebookEngine, private val re
 
     /** The document at [path]; null when there is none or the read failed. */
     private suspend fun stored(path: String): JsonObject? =
-        (reader.serverThenCache(path) as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
+        (reader.serverThenCacheEvenRefused(path) as? DocumentRead.Found)?.let { FirestoreJson.document(it.data) }
 }
 
 /**

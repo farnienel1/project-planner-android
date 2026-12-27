@@ -29,8 +29,8 @@ import java.nio.file.StandardCopyOption
  * The site map's postcode lookups on postcodes.io (free, no key), as iOS `PostcodeLookupService` and web
  * `lookupPostcodes`: only the postcode is sent. The address, the most asked at once and how the answer is read are the
  * rulebook's (`POSTCODES_IO_BULK_URL`, `POSTCODES_IO_BULK_LIMIT`, `parsePostcodesIoBulk`). Found postcodes are remembered
- * on the phone; unknown ones until the app closes; one that could not be reached is [PostcodeAnswer.Failed] until
- * [retryFailed].
+ * on the phone until the person signs out ([forget]); unknown ones until the app closes; one that could not be reached is
+ * [PostcodeAnswer.Failed] until [retryFailed].
  */
 class PostcodeLookup(
     private val engine: RulebookEngine,
@@ -44,7 +44,7 @@ class PostcodeLookup(
 
     private val asking = Mutex()
     private var loaded = false
-    private val file get() = folder?.let { File(it, "site-map/postcodes.json") }
+    private val file get() = folder?.let(::savedIn)
 
     /** Looks up those of [postcodes] nothing is known of; the answers arrive in [known] batch by batch. */
     suspend fun ask(postcodes: Collection<String>) {
@@ -69,6 +69,16 @@ class PostcodeLookup(
                 if (answers.values.any { it is PostcodeAnswer.Found }) withContext(Dispatchers.IO) { write(_known.value) }
             }
         }
+    }
+
+    /**
+     * Forgets every postcode, here and in the file: the account they were looked up for has gone. A lookup under way ends
+     * first, so its answer is not kept after this. That can take a moment: whoever cannot wait deletes [savedIn] before it.
+     */
+    suspend fun forget() = asking.withLock {
+        _known.value = emptyMap()
+        withContext(Dispatchers.IO) { file?.delete() }
+        loaded = true
     }
 
     /** Forgets the lookups that could not be reached, so the map asks again ("Retry", back online). */
@@ -112,5 +122,10 @@ class PostcodeLookup(
                 temp.delete()
             }
         }
+    }
+
+    companion object {
+        /** The file of found postcodes in the app's own [folder]. */
+        fun savedIn(folder: File) = File(folder, "site-map/postcodes.json")
     }
 }

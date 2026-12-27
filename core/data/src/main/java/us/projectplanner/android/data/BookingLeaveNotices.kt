@@ -559,7 +559,9 @@ class BookingLeaveNotices(
         val id = input.text("id").orEmpty()
         if (org.isEmpty() || '/' in org || '/' in id || id.isBlank()) return NoticeReport(notWritten = 1)
         val path = "organizations/$org/$NOTIFICATIONS/$id"
-        val stored = when (reader.serverThenCache(path)) {
+        // The rules refuse this read to everybody but the person told and the admins. This phone's own copy then still says
+        // that it wrote the row before.
+        val stored = when (reader.serverThenCacheEvenRefused(path)) {
             is DocumentRead.Found -> NotificationStored.EXISTS
             DocumentRead.Missing -> NotificationStored.MISSING
             is DocumentRead.Failed -> NotificationStored.UNREADABLE

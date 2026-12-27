@@ -291,7 +291,8 @@ class PayeClaimEditor(
     /**
      * Of [uploads], those the claim as read now does not name (`parsePriceWorkDocument` / `parseExpenseDocument`, then
      * `claimEvidenceRemoved(uploads, currentEvidence)`): every upload when the claim is gone; null (keep them all) when
-     * it cannot be read or the rules did not answer.
+     * it cannot be read or the rules did not answer. The server refuses the read of a claim that is gone, so this phone's
+     * copy counts then too: it knows the claim went, and the uploads go with it.
      */
     private suspend fun stillUnreferenced(
         session: Session,
@@ -302,7 +303,7 @@ class PayeClaimEditor(
     ): List<JsonObject>? {
         val id = editing.text("id") ?: return null
         val org = session.organizationId
-        return when (val read = reader.serverThenCache("organizations/$org/$collection/$id")) {
+        return when (val read = reader.serverThenCacheEvenRefused("organizations/$org/$collection/$id")) {
             DocumentRead.Missing -> uploads
             is DocumentRead.Failed -> null
             is DocumentRead.Found -> {

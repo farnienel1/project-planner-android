@@ -19,7 +19,7 @@ class SignedOutFilesTest {
         "attachments/a.jpg", "claims/b.jpg", "company-logo-picks/c.png", "compliance-picks/d.pdf", "health-safety/e.pdf", "personalAudits/f.jpg",
         "profile-photo/g.jpg", "qualification-certificates/h/card.pdf", "siteAudits/i.jpg", "subcontractor-documents/j.pdf",
         "viewer/site-audit-1f/Site audit.pdf", "viewer/site-audit-a1-123.pdf", "viewer/variations-1f/Variations.xlsx", "viewer/schedule-1f/week.ics",
-        "viewer/view-1f.pdf", "compliance-zip/compliance-zip-1f/part-0",
+        "viewer/view-1f.pdf", "compliance-zip/compliance-zip-1f/part-0", "map-tiles/14/8185/5448.tile",
         "viewer/photo-1f.jpg", "viewer/claim-photo-1f.jpg", "viewer/audit-photo-1f.jpg", "viewer/profile-photo-1f.jpg", "viewer/profile-upload-1f.jpg",
     )
 
@@ -32,13 +32,26 @@ class SignedOutFilesTest {
         "files/site-audit-drafts/ada/audit-1/photo.jpg",
     )
 
+    /** The maps' postcodes, beside the temporary folder (`PostcodeLookup.savedIn`). */
+    private val postcodes = "files/site-map/postcodes.json"
+    private val postcodeFile get() = File(temp.root, postcodes)
+
     private fun write() {
-        (theirs.map { File(cache, it) } + others.map { File(temp.root, it) }).forEach { it.parentFile!!.mkdirs(); it.writeText("x") }
+        (theirs.map { File(cache, it) } + (others + postcodes).map { File(temp.root, it) }).forEach { it.parentFile!!.mkdirs(); it.writeText("x") }
     }
 
     private fun left() = temp.root.walk().filter { it.isFile }.map { it.relativeTo(temp.root).invariantSeparatorsPath }.toSet()
 
-    private val all = theirs.map { "cache/$it" }.toSet() + others
+    /** How often the maps' postcodes were forgotten (`PostcodeLookup.forget`). */
+    private var forgotten = 0
+
+    /** It may wait for a lookup under way: the postcodes' file and the reports are gone by then, the maps' pictures go after it. */
+    private suspend fun forget() {
+        assertEquals("before the postcodes are forgotten", others.toSet() + "cache/map-tiles/14/8185/5448.tile", left())
+        forgotten++
+    }
+
+    private val all = theirs.map { "cache/$it" }.toSet() + others + postcodes
 
     /** Each `emit` comes back only when what it says has been dealt with, so nothing here waits for a clock. */
     @Test fun theyGoWhenSomebodySignsOutAndNotAtAppStart() = runBlocking {
@@ -46,13 +59,13 @@ class SignedOutFilesTest {
         val uid = flow {
             // Android closed the app behind the camera: nobody has been read yet, and the form still needs its files.
             emit(null)
-            assertEquals("at app start", all, left())
+            assertEquals("at app start", all to 0, left() to forgotten)
             emit("ada")
-            assertEquals("signed in", all, left())
+            assertEquals("signed in", all to 0, left() to forgotten)
             emit(null)
-            assertEquals("signed out", others.toSet(), left())
+            assertEquals("signed out", others.toSet() to 1, left() to forgotten)
         }
-        SignedOutFiles.clearWithTheAccount(uid, cache)
+        SignedOutFiles.clearWithTheAccount(uid, cache, postcodeFile, ::forget)
     }
 
     @Test fun theyGoWhenSomebodyElseIsSignedInInstead() = runBlocking {
@@ -60,14 +73,15 @@ class SignedOutFilesTest {
         val uid = flow {
             emit("ada")
             emit("ada")
-            assertEquals("the same person", all, left())
+            // A switch to another of their companies is the same person too.
+            assertEquals("the same person", all to 0, left() to forgotten)
             emit("bob")
-            assertEquals(others.toSet(), left())
+            assertEquals(others.toSet() to 1, left() to forgotten)
         }
-        SignedOutFiles.clearWithTheAccount(uid, cache)
+        SignedOutFiles.clearWithTheAccount(uid, cache, postcodeFile, ::forget)
     }
 
-    @Test fun nothingThereIsNoProblem() = runBlocking { SignedOutFiles.clearWithTheAccount(flow { emit("ada"); emit(null) }, cache) }
+    @Test fun nothingThereIsNoProblem() = runBlocking { SignedOutFiles.clearWithTheAccount(flow { emit("ada"); emit(null) }, cache, postcodeFile) {} }
 
     /** A new folder in the temporary folder is either cleared with the account or known not to need it. */
     @Test fun everyTemporaryFolderIsAccountedFor() {
