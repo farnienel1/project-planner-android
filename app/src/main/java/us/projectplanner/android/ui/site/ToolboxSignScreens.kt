@@ -216,8 +216,9 @@ private fun issueDateLine(issue: HsIssueView): String? =
 /**
  * iOS `HSSignTalkView`: the talk (title, date, "Custom uploaded talk"), its purpose and key control points, Preview, the
  * declaration, the signature pad and Submit (on only with the declaration ticked and a signature drawn). Submit hands
- * the drawing (base64 PNG) to [onSubmit]; the caller closes the page, as iOS dismisses on Submit. A library talk has no
- * stored file: its Preview opens the talk as a page ([PreviewTalkButton]), which offers its PDF.
+ * the drawing (base64 PNG) to [onSubmit]; the caller closes the page once it is kept ([SigningTalk]; [saving] until then), so a
+ * refusal loses neither. A library talk has no stored file: its Preview opens the talk as a page ([PreviewTalkButton]), which
+ * offers its PDF.
  */
 @Composable
 internal fun SignTalkDialog(
@@ -228,6 +229,7 @@ internal fun SignTalkDialog(
     onReportFile: (FileReportTarget) -> Unit,
     onSubmit: (String) -> Unit,
     onClose: () -> Unit,
+    saving: Boolean = false,
 ) {
     // Kept as [rememberSignaturePad] says, and only for this talk as it was sent to this person: what was ticked and drawn for
     // one never comes back on another, nor when they are taken off the talk and sent it again.
@@ -323,13 +325,13 @@ internal fun SignTalkDialog(
             item {
                 Button(
                     onClick = { TalkSignature.encode(pad.strokes, pad.size, density, spec)?.let(onSubmit) },
-                    enabled = canSubmit,
+                    enabled = canSubmit && !saving,
                     colors = ButtonDefaults.buttonColors(containerColor = HS.TealButton, contentColor = Color.White),
                     modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("hsSignTalk.submitSignature"),
                 ) {
                     Icon(Icons.Rounded.Verified, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.hs_submit_signature), fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(if (saving) R.string.hsu_saving else R.string.hs_submit_signature), fontWeight = FontWeight.SemiBold)
                 }
             }
         }

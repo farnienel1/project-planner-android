@@ -57,14 +57,14 @@ class JobMaterialsPageTest {
         "id" to JsonPrimitive(id), "dayKey" to (dayKey?.let(::JsonPrimitive) ?: JsonNull), "status" to JsonPrimitive("draft"), "addedBy" to JsonPrimitive(by),
     ))
 
-    private suspend fun TestScope.page(rules: Map<String, (JsonArray) -> JsonElement>, vararg lines: JsonObject): ReadState<JobMaterials> {
+    private suspend fun TestScope.page(rules: Map<String, (JsonArray) -> JsonElement>, vararg lines: JsonObject, failed: Int = 0): ReadState<JobMaterials> {
         val engine = CannedEngine(rules)
         val org = OrganizationData(engine, Nothing, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 0 })
         val viewer = ViewerState.Ready(
             ReadViewer(JsonObject(mapOf("role" to JsonObject(emptyMap()))), ownBookingIds = listOf("ada"), email = null, enforcedReads = false, operativeOwnLeave = false),
         )
         return JobMaterialsData(engine, org, Nothing, session, "job1", backgroundScope, nowMs = { 0 })
-            .build(JobMaterialsData.Sources(viewer, Live.Rows(lines.toList(), false, 0), 0, "16:00"), 0, null)
+            .build(JobMaterialsData.Sources(viewer, Live.Rows(lines.toList(), false, failed), 0, "16:00"), 0, null)
     }
 
     private fun ids(lines: List<MaterialLine>) = lines.map { it.row.text("id") }
@@ -75,6 +75,15 @@ class JobMaterialsPageTest {
         assertEquals("No date" to listOf("m-none", "m-his"), page.noDateText to ids(page.noDateLines))
         assertEquals("who may change each is the rulebook's answer", listOf(true, false), page.noDateLines.map { it.mayManage })
         assertEquals("not one of the week's", 2 to setOf("2026-12-08", "2026-12-10"), page.weekCount to page.daysWithLines)
+    }
+
+    /** Row 1764: "No materials for this day" stood here after a failed read, when this phone kept lines of other days. */
+    @Test fun anEmptyDayAfterAFailedReadIsNotNone() = runTest {
+        suspend fun unread(failed: Int, vararg lines: JsonObject) = (page(rules(), *lines, failed = failed) as ReadState.Ready).unread
+        val otherDay = line("m3", "2026-12-10")
+        assertEquals(NotRead.FAILED, unread(1, otherDay))
+        assertNull("the read did not fail", unread(0, otherDay))
+        assertNull("the day has lines kept here", unread(1, otherDay, line("m1", "2026-12-08")))
     }
 
     /** No heading is asked for while every line has a day; without its words the page says the rules did not load. */

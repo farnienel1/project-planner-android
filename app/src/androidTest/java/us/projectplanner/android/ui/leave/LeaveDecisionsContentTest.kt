@@ -5,19 +5,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.LeaveDeciding
+import us.projectplanner.android.data.LeaveDecision
+import us.projectplanner.android.data.LeaveDecisionBasis
 import us.projectplanner.android.data.LeaveDecisionKind
+import us.projectplanner.android.data.LeaveDecisionResult
+import us.projectplanner.android.data.OrganizationData
+import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.ui.assertTextsNotCut
@@ -164,5 +177,44 @@ class LeaveDecisionsContentTest {
         rule.onNodeWithTag("leave.reason.hint", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("leave.decline.confirm").performClick()
         assertEquals(listOf("confirm"), calls)
+    }
+
+    /** Row 1766: the sheet went on Decline, so a decision that was not saved lost the reason typed. */
+    @Test fun aDeclineThatWasNotSavedKeepsTheReason() {
+        val reasons = mutableListOf<String>()
+        var answer: LeaveDecisionResult = LeaveDecisionResult.Failed("No access.")
+        val deciding = object : LeaveDeciding {
+            override val connection = MutableStateFlow(true)
+            override suspend fun blocked(): LeaveDecisionResult? = null
+            override suspend fun basis(session: Session, org: OrganizationData): LeaveDecisionBasis? = null
+            override suspend fun offers(basis: LeaveDecisionBasis, record: JsonObject): Answered<LeaveDecisionKind>? = null
+            override suspend fun decide(session: Session, basis: LeaveDecisionBasis, recordId: String, decision: LeaveDecision, seen: JsonObject?): LeaveDecisionResult {
+                reasons += (decision as LeaveDecision.Decline).note
+                return answer
+            }
+        }
+        val nobody = JsonObject(emptyMap())
+        val controller = LeaveDecisionsController(deciding, CoroutineScope(Dispatchers.Main.immediate), Session("boss", null, "o1", "TEST", "Europe/London", "manager", nobody, nobody)) {
+            LeaveDecisionBasis(nobody, emptyList())
+        }
+        controller.openDecline("h2", "Ollie Op", "Fri 18 Dec · AM")
+        // The clock is turned by hand: a box for typing in a dialog never comes to rest in the local screen tests.
+        rule.mainClock.autoAdvance = false
+        fun settle() = rule.mainClock.advanceTimeBy(500)
+        rule.setContent { LeaveDecisionDialogs(controller) }
+        settle()
+        rule.onNodeWithTag("leave.reason").performTextInput("Busy week")
+        settle()
+        rule.onNodeWithTag("leave.decline.confirm").performClick()
+        settle()
+        rule.onNodeWithTag("leave.decision.alert.text").assertTextEquals("No access.")
+        rule.onNodeWithTag("leave.decision.ok").performClick()
+        settle()
+        rule.onNodeWithTag("leave.reason").assertTextContains("Busy week")
+        answer = LeaveDecisionResult.Saved
+        rule.onNodeWithTag("leave.decline.confirm").performClick()
+        settle()
+        rule.onNodeWithTag("leave.decline.sheet").assertDoesNotExist()
+        assertEquals(listOf("Busy week", "Busy week"), reasons)
     }
 }

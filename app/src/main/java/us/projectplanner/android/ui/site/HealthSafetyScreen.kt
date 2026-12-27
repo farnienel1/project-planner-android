@@ -170,18 +170,15 @@ class HealthSafetyViewModel @Inject constructor(
     val signOutcome: StateFlow<ToolboxSignOutcome?> = _signOutcome
 
     /**
-     * iOS `signTalk` from `HSSignTalkView`'s Submit: the person's own rows on [issue] signed with [imageBase64]. The sign
-     * page has already closed (iOS dismisses on Submit); the outcome plays its feedback and, when it was not saved, is
-     * shown in the page's alert. Saved and kept-for-sync show nothing more: the live page shows the signature.
+     * iOS `signTalk` from `HSSignTalkView`'s Submit. The sign page stays open until the signature is kept ([TalkSigning]); the
+     * outcome plays its feedback and, when it was not saved, is shown in the page's alert. Saved and kept-for-sync show nothing
+     * more: the live page shows the signature.
      */
+    val signing = TalkSigning(viewModelScope, signer::sign) { _signOutcome.value = it }
+
+    /** The person's own rows on [issue] signed with [imageBase64]. */
     fun sign(session: Session, jobId: String, kind: String, issue: HsIssueView, imageBase64: String) {
-        val request = signRequest(jobId, kind, issue, imageBase64) ?: return
-        viewModelScope.launch {
-            val outcome = signer.sign(session, request)
-            if (outcome == ToolboxSignOutcome.AlreadySigning) return@launch
-            Feedback.saved(FeedbackOutcomes.toolboxSign(outcome))
-            if (outcome !is ToolboxSignOutcome.Saved && outcome !is ToolboxSignOutcome.PendingSync) _signOutcome.value = outcome
-        }
+        signing.submit(session, signRequest(jobId, kind, issue, imageBase64) ?: return)
     }
 
     /** The last removal the page still has to word (an alert); null when there is nothing to say. */
@@ -289,6 +286,7 @@ class HealthSafetyViewModel @Inject constructor(
     /** iOS `ProjectHealthSafetyView`: "Issue toolbox talk", an upload's form and the searches are the view's own. */
     override fun startAgain() {
         _search.value?.clear()
+        signing.closed()
         _issuing.value?.let {
             it.close()
             it.editBrowse { ToolboxBrowse() }
@@ -548,15 +546,12 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
         uploading?.let { HealthSafetyUploading(it, mayUpload = page?.operativeMode == false, onPicked = viewModel::uploadPicked) }
         issuing?.let { ToolboxIssuing(it, onAlreadySent = { issueId -> trackingId = issueId }) }
         page?.issues?.firstOrNull { it.id == signingId && it.mine != null }?.let { issue ->
-            SignTalkDialog(
-                issue = issue,
+            SigningTalk(
+                viewModel.signing, issue,
                 spec = page.signatureImage ?: return@let,
                 onOpenFile = { viewing = it },
                 onReportFile = { reporting = it },
-                onSubmit = { image ->
-                    signingId = null
-                    viewModel.sign(session, jobId, kind, issue, image)
-                },
+                onSubmit = { viewModel.sign(session, jobId, kind, issue, it) },
                 onClose = { signingId = null },
             )
         }

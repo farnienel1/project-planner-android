@@ -349,7 +349,8 @@ class JobMaterialsData(
                 cutOff = sources.cutOff.takeIf { draftDay != null },
                 statusLabels = statusLabels,
             ),
-        ).copy(unread = lines.notRead())
+            // An empty day after a failed read is not "No materials for this day", whatever lines of other days are kept here.
+        ).copy(unread = lines.notRead() ?: NotRead.FAILED.takeIf { onDay.isEmpty() && lines.failedSources > 0 })
     }
 }
 
