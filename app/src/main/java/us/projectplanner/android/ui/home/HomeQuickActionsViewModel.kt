@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -151,8 +153,10 @@ class HomeQuickActionsViewModel @Inject constructor(
                         _state.value = HomeQuickActionsState.RulesUnavailable
                         return@collectLatest
                     }
-                    user = withOrganizationSuperAdmin(session.userDocument, superAdmin)
-                    rebuild()
+                    turns.withLock {
+                        user = withOrganizationSuperAdmin(session.userDocument, superAdmin)
+                        rebuild()
+                    }
                 }
         }
     }
@@ -205,6 +209,9 @@ class HomeQuickActionsViewModel @Inject constructor(
         save { shown -> shown - id }
     }
 
+    /** One change at a time: each starts from the tiles as the one before left them, so two quick removes take two away. */
+    private val turns = Mutex()
+
     /** A tile dropped on another (iOS `reorderQuickAction(fromId:toId:)`). */
     fun move(fromId: String, toId: String) = save { shown -> reordered(shown, fromId, toId) }
 
@@ -213,15 +220,19 @@ class HomeQuickActionsViewModel @Inject constructor(
      * and asks the rulebook again.
      */
     private fun save(change: (List<String>) -> List<String>) {
-        if (!creatorKnown) return
-        val keys = keys ?: return
-        val ready = _state.value as? HomeQuickActionsState.Ready ?: return
-        val shown = ready.tiles.map { it.id }
-        val next = change(shown)
-        if (next == shown) return
-        val kept = store.order(keys.order).orEmpty().filter { it !in shown && it !in next }
-        store.setOrder(keys.order, next + kept)
-        viewModelScope.launch { rebuild() }
+        viewModelScope.launch {
+            turns.withLock {
+                if (!creatorKnown) return@withLock
+                val keys = keys ?: return@withLock
+                val ready = _state.value as? HomeQuickActionsState.Ready ?: return@withLock
+                val shown = ready.tiles.map { it.id }
+                val next = change(shown)
+                if (next == shown) return@withLock
+                val kept = store.order(keys.order).orEmpty().filter { it !in shown && it !in next }
+                store.setOrder(keys.order, next + kept)
+                rebuild()
+            }
+        }
     }
 
     /** Waiting: the organisation document has not answered yet (the grid is still drawn, as iOS). */

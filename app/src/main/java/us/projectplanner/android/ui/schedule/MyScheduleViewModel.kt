@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditResult
@@ -313,7 +315,7 @@ class MyScheduleViewModel @Inject constructor(
                 // downloaded is the one shown.
                 askUntilAnswered({ mode.value = Mode.Unanswered }, asked) {
                     engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { today ->
-                        select(engine.pageDayKey(dayKey) ?: today)
+                        show(engine.pageDayKey(dayKey) ?: today)
                         true
                     }
                 }
@@ -322,8 +324,17 @@ class MyScheduleViewModel @Inject constructor(
         }
     }
 
+    /** Day changes run one after another, as Daily Overview's, so two quick taps on the arrow move two days. */
+    private val dayTurns = Mutex()
+
+    private fun inTurn(change: suspend () -> Unit) {
+        visits.scope.launch { dayTurns.withLock { change() } }
+    }
+
     /** Shows [dayKey] (an organisation day) and downloads its week and the day before. */
-    fun select(dayKey: String) {
+    fun select(dayKey: String) = inTurn { show(dayKey) }
+
+    private fun show(dayKey: String) {
         selected.value = dayKey
         val session = session ?: return
         visits.scope.launch {
@@ -331,19 +342,20 @@ class MyScheduleViewModel @Inject constructor(
             val start = week.text("startDayKey") ?: return@launch
             val before = engine.addCalendarDayKeys(start, -1) ?: return@launch
             val keys = (week["dayKeys"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty()
-            neededDays.value = (listOf(before) + keys).sorted()
+            // Another day may have been picked meanwhile: its own week is asked for.
+            if (selected.value == dayKey) neededDays.value = (listOf(before) + keys).sorted()
         }
     }
 
     /**
      * A day picked in "Choose a day" (iOS `MyScheduleView` `applySelectedDay`): the picker's UTC-midnight millis read as
      * a `YYYY-MM-DD` day in UTC only, then through the rulebook's `pageDayKey` ([PickedDay.pick]), then shown like any
-     * other day ([select]: its week and the day before go into the booking download, as iOS `coverSchedule` /
+     * other day ([show]: its week and the day before go into the booking download, as iOS `coverSchedule` /
      * `noteScheduleNeedsDate`). No answer from the engine: the day shown stays.
      */
     fun pickDay(utcMillis: Long) {
         if (session == null) return
-        visits.scope.launch { PickedDay.pick(engine, utcMillis)?.let(::select) }
+        inTurn { PickedDay.pick(engine, utcMillis)?.let(::show) }
     }
 
     /**
@@ -373,8 +385,10 @@ class MyScheduleViewModel @Inject constructor(
 
     /** The day before or after (manager view), or the week before or after (operative view: ±7). */
     fun shift(days: Int) {
-        val current = selected.value ?: return
-        visits.scope.launch { engine.addCalendarDayKeys(current, days)?.let(::select) }
+        inTurn {
+            val current = selected.value ?: return@inTurn
+            engine.addCalendarDayKeys(current, days)?.let(::show)
+        }
     }
 
     private suspend fun present(data: MyScheduleWeeks, state: MyScheduleState, selectedKey: String, operative: Boolean, queued: BookingPendingSync): MyScheduleUi = when (state) {

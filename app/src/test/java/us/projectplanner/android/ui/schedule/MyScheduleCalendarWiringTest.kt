@@ -146,6 +146,9 @@ class MyScheduleCalendarWiringTest {
 
     private inner class Rig(test: TestScope) {
         val engine = Engine()
+
+        /** What the page asks: [engine], but for the days the arrows count, which it can hold back. */
+        val rules = LateRulebook(engine, "addCalendarDayKeys")
         val weeks = Weeks()
         val needed = mutableListOf<List<String>>()
         val connection = object : Connectivity { override val isOnline = MutableStateFlow(true) }
@@ -154,7 +157,7 @@ class MyScheduleCalendarWiringTest {
         init {
             val outbox = OutboxStore(engine, NoFile, Dispatchers.Unconfined)
             val editor = BookingEditor(engine, FirestoreWriter(engine, NoSink, PendingWrites()), outbox, MutableStateFlow(true))
-            model = MyScheduleViewModel(engine, editor, SignedTimesheetSheets(engine, NoReads), outbox, { name, _ -> File(name) }, connection, LateRefusals())
+            model = MyScheduleViewModel(rules, editor, SignedTimesheetSheets(engine, NoReads), outbox, { name, _ -> File(name) }, connection, LateRefusals())
             test.backgroundScope.launch(UnconfinedTestDispatcher(test.testScheduler)) { model.ui.collect {} }
         }
 
@@ -238,6 +241,32 @@ class MyScheduleCalendarWiringTest {
         assertEquals("nothing for the week no longer shown", WeekCalendarUi(), rig.calendar)
         rig.model.addWeekToCalendar(rig.page.weekStartKey)
         assertEquals(File("week-2026-12-28.ics"), rig.calendar.share)
+    }
+
+    /** Known issue #1718. */
+    @Test fun twoQuickTapsOnTheArrowMoveTwoDays() = runTest {
+        val rig = Rig(this)
+        rig.weeks.of("2026-12-21").value = week("2026-12-21")
+        rig.open()
+        assertEquals("2026-12-24", rig.page.selectedKey)
+        rig.rules.holds()
+        rig.model.shift(1)
+        rig.model.shift(1)
+        rig.rules.answers()
+        assertEquals("2026-12-26", rig.page.selectedKey)
+    }
+
+    /** Known issue #1718: a day tapped while the arrow's is being answered is the one shown, and its week the one downloaded. */
+    @Test fun aDayTappedRightAfterTheArrowIsTheDayShown() = runTest {
+        val rig = Rig(this)
+        for (monday in listOf("2026-12-21", "2026-12-28")) rig.weeks.of(monday).value = week(monday)
+        rig.open()
+        rig.rules.holds()
+        rig.model.shift(7)
+        rig.model.select("2026-12-22")
+        rig.rules.answers()
+        assertEquals("2026-12-22", rig.page.selectedKey)
+        assertTrue("2026-12-22" in rig.needed.last())
     }
 
     @Test fun whileTheWeeksBookingsAreLoadingThePageSaysSoAndNothingIsShared() = runTest {

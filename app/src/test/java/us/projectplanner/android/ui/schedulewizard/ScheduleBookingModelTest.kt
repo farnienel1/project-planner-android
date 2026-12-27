@@ -66,6 +66,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.ui.booking.EditorMessage
 import us.projectplanner.android.ui.dates.OrganizationCalendar
+import us.projectplanner.android.ui.schedule.LateRulebook
 
 /**
  * The Schedule booking wizard without Android (S5; iOS `ScheduleOperativeView` / `SelectOperativesView`): picking days
@@ -166,8 +167,11 @@ open class ScheduleBookingModelTest {
             slow?.await()
             return coverage
         }
+        /** The plan takes a while to be asked for: when set, it waits for this. */
+        var planHeld: CompletableDeferred<Unit>? = null
         override suspend fun input(snapshot: ScheduleBookingSnapshot, session: Session, selection: ScheduleBookingSelection, decisions: Map<String, String>, saver: BookingSaving): BookingSaveInput? {
             inputs += selection to decisions
+            planHeld?.await()
             if (!answers) return null
             return BookingSaveInput(
                 requests = selection.people.flatMap { p ->
@@ -1539,6 +1543,258 @@ open class ScheduleBookingModelTest {
             is JsonElement -> v
             else -> error("unsupported $v")
         }
+    }
+
+    // MARK: - Select people shows a tick and a letter at once (known issue #1719)
+
+    /** Ann clashes on Monday; [asked] holds whom each plan was asked for. */
+    private fun annClashes(asked: MutableList<List<String>>) = Saver(
+        plan = { input ->
+            asked += input.requests.map { it.personName!! }.distinct()
+            plan(input, rows = if (input.requests.any { it.personId == "OP-1" }) listOf(clash(input, MONDAY)) else emptyList())
+        },
+        report = { BookingSaveReport(CONFIRMED) },
+    )
+
+    @Test
+    fun ticksAndLettersDoNotPlanEverybodyAgain() = runTest(UnconfinedTestDispatcher()) {
+        val asked = mutableListOf<List<String>>()
+        val h = backgroundScope.harness(Source().apply { existing = listOf(b9) }, annClashes(asked))
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        advanceUntilIdle()
+        val everybody = listOf(ann.name, max.name)
+        assertEquals(listOf(everybody), asked)
+        for (text in listOf("m", "ma", "max", "")) h.model.search(text)
+        for (filter in PeopleFilter.entries) h.model.filter(filter)
+        h.model.filter(PeopleFilter.ALL)
+        h.model.trade("Joiner")
+        h.model.trade("")
+        advanceUntilIdle()
+        assertEquals("no letter or filter asks for a plan", listOf(everybody), asked)
+        h.model.togglePicked(max.key)
+        h.model.search("x")
+        h.model.search("")
+        advanceUntilIdle()
+        assertEquals("a tick asks for the ticked alone", listOf(everybody, listOf(max.name)), asked)
+        assertTrue(h.model.picker.value!!.canSave)
+        h.model.togglePicked(ann.key)
+        advanceUntilIdle()
+        assertEquals(listOf(everybody, listOf(max.name), everybody), asked)
+        assertFalse(h.model.picker.value!!.canSave)
+        // A row answered changes the plan itself: asked again, for everybody and for the ticked.
+        h.model.decide(ScheduleBookingModel.requestId(ann.key, MONDAY), BookingConflictDecision.CONFIRM)
+        advanceUntilIdle()
+        assertEquals(5, asked.size)
+        assertTrue(h.model.picker.value!!.canSave)
+    }
+
+    @Test
+    fun aTickAndALetterShowWhileThePlanIsStillAsked() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { existing = listOf(b9) }
+        val h = backgroundScope.harness(source, annClashes(mutableListOf()))
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        advanceUntilIdle()
+        fun shown() = h.model.picker.value!!.rows.map { it.person.name to it.selected }
+        assertEquals(listOf(ann.name to false, max.name to false), shown())
+        source.planHeld = CompletableDeferred()
+        h.model.togglePicked(ann.key)
+        advanceUntilIdle()
+        assertEquals(listOf(ann.name to true, max.name to false), shown())
+        // Her row was there before the tick, and stays; Save follows once her own plan is there.
+        assertEquals(1, h.model.picker.value!!.rows.first().rows.size)
+        assertTrue(h.model.picker.value!!.canSave)
+        h.model.search("ann")
+        advanceUntilIdle()
+        assertEquals(listOf(ann.name to true), shown())
+        source.planHeld!!.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(h.model.picker.value!!.canSave)
+        assertEquals("ann", h.model.picker.value!!.search)
+    }
+
+    /** "Couldn't load the rules" is not kept: the next letter asks for the plan again. */
+    @Test
+    fun withNoAnswerTheNextLetterAsksForThePlanAgain() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { answers = false }
+        val h = backgroundScope.harness(source, noClash())
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        advanceUntilIdle()
+        assertTrue(h.model.picker.value!!.planUnavailable)
+        source.answers = true
+        h.model.search("a")
+        advanceUntilIdle()
+        assertFalse(h.model.picker.value!!.planUnavailable)
+        assertTrue(h.model.picker.value!!.canSave)
+    }
+
+    /** Opened again: the page waits for its own answer, never showing the last opening's. */
+    @Test
+    fun selectPeopleOpenedAgainStartsAfresh() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { existing = listOf(b9) }
+        val h = backgroundScope.harness(source, annClashes(mutableListOf()))
+        choose(h, listOf(MONDAY), listOf(max))
+        assertNull(h.model.picker.value)
+        source.planHeld = CompletableDeferred()
+        h.model.openPicker()
+        advanceUntilIdle()
+        assertNull(h.model.picker.value)
+        source.planHeld!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(false, true), h.model.picker.value!!.rows.map { it.selected })
+    }
+
+    // MARK: - Quick taps, with a rulebook that answers late (known issue #1718)
+
+    @Test
+    fun twoDaysTappedQuicklyAreBothChosen() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        h.model.ready()
+        rules.holds()
+        h.model.toggleDay(MONDAY)
+        h.model.toggleDay(TUESDAY)
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY, TUESDAY), h.model.ready().selectedDays)
+    }
+
+    /** Each is allowed alone: the second must be asked about together with the first. */
+    @Test
+    fun aWeekdayAndAWeekendDayTappedQuicklyKeepOnlyTheFirst() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        h.model.ready()
+        rules.holds()
+        h.model.toggleDay(MONDAY)
+        h.model.toggleDay(SATURDAY)
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY), h.model.ready().selectedDays)
+        assertEquals(ScheduleAlert.DateSelection("Weekends cannot be booked alongside Weekdays. Make your weekday booking first then weekend separately."), h.model.alert.value)
+    }
+
+    @Test
+    fun aDayTappedOffWhileAQuickSelectIsAnsweredStaysOff() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "scheduleQuickSelectDays")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        val today = h.model.ready().quickOptions.first { it.days == 1 }
+        rules.holds()
+        h.model.quickSelect(today)
+        h.model.toggleDay(MONDAY)
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), h.model.ready().selectedDays)
+    }
+
+    @Test
+    fun hoursPickedWhileADayIsAnsweredStay() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        // Double time and no break: hours whose figures are recorded.
+        h.model.openSheet().first.apply { pickRate(2.0); advanceUntilIdle(); setBreak(false); save() }
+        advanceUntilIdle()
+        assertEquals(WizardSlot.CUSTOM, h.model.ready().slot)
+        rules.holds()
+        h.model.toggleDay(TUESDAY)
+        h.model.selectSlot(WizardSlot.FULL_DAY)
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY, TUESDAY), h.model.ready().selectedDays)
+        assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
+    }
+
+    /** The Hours sheet is for the days tapped before it, and two quick taps open one. */
+    @Test
+    fun theHoursSheetOpensWithTheDayTappedJustBefore() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        choose(h, listOf(MONDAY), listOf(ann))
+        rules.holds()
+        h.model.toggleDay(TUESDAY)
+        h.model.openHours()
+        assertNull(h.model.sheet.value)
+        rules.answers()
+        advanceUntilIdle()
+        val sheet = h.model.sheet.value
+        assertEquals(listOf(MONDAY, TUESDAY), h.model.ready().selectedDays)
+        assertTrue(h.model.openSheet().second.perDay)
+        h.model.openHours()
+        advanceUntilIdle()
+        assertTrue(sheet === h.model.sheet.value)
+    }
+
+    /** "Add people" right after the first day: not "Select dates first". */
+    @Test
+    fun addPeopleRightAfterADayWaitsForIt() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        h.model.ready()
+        rules.holds()
+        h.model.toggleDay(MONDAY)
+        h.model.openPicker()
+        rules.answers()
+        advanceUntilIdle()
+        assertNull(h.model.alert.value)
+        assertNotNull(h.model.picker.value)
+    }
+
+    @Test
+    fun confirmNeverBooksWithoutTheDayTappedJustBefore() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val h = backgroundScope.harness(Source(), saver, engine = rules)
+        choose(h, listOf(MONDAY), listOf(ann))
+        rules.holds()
+        h.model.toggleDay(TUESDAY)
+        h.model.confirm()
+        rules.answers()
+        advanceUntilIdle()
+        assertTrue(saver.saved.isEmpty())
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY, TUESDAY), saver.saved.single().requests.map { it.dayKey })
+    }
+
+    /** A day tapped while the booking is being saved, and answered after it: the days the save cleared do not come back. */
+    @Test
+    fun aDayAnsweredAfterTheSaveBringsNoneOfTheSavedDaysBack() = runTest(UnconfinedTestDispatcher()) {
+        val rules = LateRulebook(engine(), "bookingDaysMixWeekdayAndWeekend")
+        val saver = noClash().apply { hold = CompletableDeferred() }
+        val h = backgroundScope.harness(Source(), saver, engine = rules)
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.confirm()
+        rules.holds()
+        h.model.toggleDay(TUESDAY)
+        saver.hold!!.complete(Unit)
+        advanceUntilIdle()
+        rules.answers()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), h.model.ready().selectedDays)
+    }
+
+    @Test
+    fun twoQuickTapsOnTheMonthArrowMoveTwoMonths() = runTest(UnconfinedTestDispatcher()) {
+        val months = LateRulebook(PlainCalendarRules, "clampMonthDayInZone")
+        val h = backgroundScope.harness(Source(), noClash(), calendarRules = months)
+        assertEquals("December 2026", h.model.ready().month?.title)
+        months.holds()
+        h.model.showMonth(1)
+        h.model.showMonth(1)
+        months.answers()
+        advanceUntilIdle()
+        assertEquals("February 2027", h.model.ready().month?.title)
     }
 
     /** The calendar's rulebook, with no answer while [answers] is false. */
