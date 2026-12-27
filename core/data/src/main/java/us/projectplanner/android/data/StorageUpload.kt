@@ -106,7 +106,7 @@ class StorageUploader(
     private val named = HashSet<Long>()
 
     /**
-     * The moment (UTC ms) a new file is named with: [nowMs], or the next one that no other file has. A stored name is the person and
+     * The moment (UTC ms) a new file is named with: [nowMs], or the next one that no other file has had since the app was opened. A stored name is the person and
      * the millisecond (`storedFileObjectName`), so of two files that start in one the second would take the first's place, and the
      * clean-up of the one would delete the other. The whole app has one uploader, so this holds between pages too.
      */
