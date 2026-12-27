@@ -332,6 +332,22 @@ class MaterialCatalogueUploadTest {
         assertEquals(null, runner.run.value)
     }
 
+    /** An upload that throws: its own words are for developers, so the page says "Please try again.". */
+    @Test
+    fun aRunThatThrowsSaysNothingOfTheErrorsOwn() = runTest {
+        val fake = CatalogueUploading { _, _, _, _, _, onProgress ->
+            onProgress(CatalogueUploadProgress(CatalogueUploadPhase.Saving, 2, 4))
+            throw IllegalStateException("null cannot be cast to non-null type kotlin.String")
+        }
+        val runner = CatalogueUploadRunner(fake, backgroundScope)
+        assertTrue(runner.start(session(), rows, 0, 0, CatalogueUploadMode.Replace))
+        runCurrent()
+        assertEquals(
+            CatalogueUploadRunner.Run.Finished("org1", "u1", CatalogueUploadMode.Replace, CatalogueUploadOutcome.Stopped(2, 4, message = null)),
+            runner.run.value,
+        )
+    }
+
     private companion object {
         /** `MATERIAL_CATALOGUE_IMPORT_NOT_LOADED_MESSAGE` (1.127.0). */
         const val NOT_LOADED = "Your catalogue could not be read, so nothing was changed. Check your connection and try again."

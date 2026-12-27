@@ -65,6 +65,8 @@ class PersonLeaveAdjustTest {
     private var lateRefusals = 0
     /** What the server is said to have, when it is looked at. */
     private var outcome = "notSaved"
+    /** A rule whose call throws. */
+    private var broken: String? = null
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "syncWriteAllowed" to { _ -> JsonPrimitive(true) },
@@ -94,7 +96,8 @@ class PersonLeaveAdjustTest {
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
-            rules[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned: $function")
+            if (function == broken) throw IllegalStateException("null cannot be cast to non-null type kotlin.String")
+            else rules[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned: $function")
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { call(it.function, it.args) }
     }
 
@@ -191,6 +194,17 @@ class PersonLeaveAdjustTest {
         press(model)
         assertEquals(listOf("N1", "N2"), sink.sets.map { it.first })
         assertEquals("the form said it itself", 0 to 0, notices to lateRefusals)
+    }
+
+    /** The error's own words are for developers: the form says its own sentence. */
+    @Test fun aSaveThatThrowsSaysNothingOfTheErrorsOwn() = runTest(UnconfinedTestDispatcher()) {
+        broken = "annualLeaveAdjustmentCreateFields"
+        val model = page(adjuster())
+        press(model)
+        assertNull(model.form().error)
+        assertTrue(model.form().notSaved)
+        assertFalse(model.form().saving)
+        assertTrue(sink.sets.isEmpty())
     }
 
     /** Nobody can tell: no error, the form stays usable, and the second press writes the same document. */
