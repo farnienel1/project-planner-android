@@ -59,6 +59,7 @@ import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.ManagedJob
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ScheduleHoursChoice
+import us.projectplanner.android.data.SavedHere
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookLabourDraft
@@ -847,18 +848,70 @@ class BookLabourModelTest {
         assertEquals(listOf(true), h.closed)
     }
 
+    /**
+     * RULEBOOK §37, 1.199.0: Ann is saved and Max refused. The page stays as it was, and the next press books the rest: the save
+     * is told who the page has saved, and nobody is asked about them again.
+     */
     @Test
-    fun aRefusedBookingShowsTheOutcomeAndItsOkCloses() = runTest(UnconfinedTestDispatcher()) {
-        val refused = BookingRequestResult.NotSaved("Max is on leave")
+    fun aPartlyRefusedPartyKeepsThePageAndTheNextPressBooksTheRest() = runTest(UnconfinedTestDispatcher()) {
         val problem = outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Max is on leave")
-        val saver = Saver(plan = { plan() }, report = { BookingSaveReport(problem, mapOf(BookLabourModel.requestId(max.userId, DAY) to refused)) })
-        val h = backgroundScope.harness(Source(snapshot()), saver)
-        bookMaxToTheOffice(h)
+        val source = Source(snapshot())
+        val planned = mutableListOf<SavedHere?>()
+        val saver = Saver(plan = { planned += it.savedHere; plan() }, report = { BookingSaveReport(CONFIRMED) })
+        saver.report = { input ->
+            val savedHere = SavedHere(listOf(SavedHere.Booking(input.requests.first { it.requestId == BookLabourModel.requestId(ann.userId, DAY) }, "B-1")), setOf("OP-1"), null)
+            BookingSaveReport(problem, savedHere = savedHere)
+        }
+        val h = backgroundScope.harness(source, saver)
+        h.model.ready()
+        h.model.toggleMultiSelect()
+        advanceUntilIdle()
+        h.model.selectAll()
+        advanceUntilIdle()
+        h.model.continueWithSelected()
+        advanceUntilIdle()
+        h.model.openOther()
+        advanceUntilIdle()
+        h.model.pickLocation("office")
+        advanceUntilIdle()
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
         val alert = h.model.alert.value as BookLabourAlert.Outcome
         assertEquals(problem, alert.report.outcome)
-        assertEquals(emptyList<Boolean>(), h.closed)
         h.model.alertDone(closes = alert.report.outcome.closesScreen)
+        advanceUntilIdle()
+        assertEquals("the page stays open", emptyList<Boolean>(), h.closed)
+        val ui = h.model.ready()
+        assertTrue("on the same step, with the same people", ui.step is BookLabourStep.Slot)
+        assertEquals(listOf("Ann Ay", "Max Mo"), ui.party.map { it.name })
+        assertFalse(ui.saving)
+
+        // Ann's booking has reached the list, so she is booked that day.
+        source.blocks = { listOf(MultiPersonBookingBlock(ann.userId, ann.name, listOf(DAY), "Already booked that day")) }
+        saver.report = { BookingSaveReport(CONFIRMED) }
+        h.model.pickSlot("FULL DAY")
+        advanceUntilIdle()
+        assertNull(h.model.alert.value)
+        assertEquals("the plan knows them", listOf(null, listOf("B-1")), planned.map { it?.bookings?.map { b -> b.documentId } })
+        assertEquals("and the save", listOf("B-1"), saver.saved.last().savedHere?.bookings?.map { it.documentId })
         assertEquals(listOf(true), h.closed)
+    }
+
+    /** Back after a partly refused save: the page below is told something was booked. */
+    @Test
+    fun backAfterAPartlyRefusedSaveSaysSomethingWasBooked() = runTest(UnconfinedTestDispatcher()) {
+        val problem = outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Refused")
+        for (kept in listOf(true, false)) {
+            val saver = Saver(plan = { plan() }, report = { input ->
+                BookingSaveReport(problem, savedHere = if (kept) SavedHere(listOf(SavedHere.Booking(input.requests.first(), "B-1")), setOf("M"), null) else null)
+            })
+            val h = onHoursPage(saver = saver)
+            h.model.hoursSave()
+            advanceUntilIdle()
+            h.model.alertDone(closes = problem.closesScreen)
+            repeat(4) { if (h.closed.isEmpty()) h.model.back(); advanceUntilIdle() }
+            assertEquals(listOf(kept), h.closed)
+        }
     }
 
     @Test
@@ -1911,7 +1964,7 @@ class BookLabourModelTest {
     fun aTapOnSaveAfterItsMessageClosedThePageBooksNothingMore() = runTest(UnconfinedTestDispatcher()) {
         val reports = listOf(
             BookingSaveReport(outcome(BookingSaveOutcomeText.PENDING_SYNC, "Booking saved — Pending sync", "Saved on this phone.")),
-            BookingSaveReport(outcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Max is on leave")),
+            BookingSaveReport(outcome(BookingSaveOutcomeText.NOTHING_TO_SAVE, "Nothing to save", "Nothing new to save. These people are already booked at these times.")),
             BookingSaveReport(CONFIRMED),
         )
         for (report in reports) {
@@ -2190,8 +2243,8 @@ class BookLabourModelTest {
         const val MIX = "Weekends cannot be booked alongside Weekdays. Make your weekday booking first then weekend separately."
 
         /**
-         * A finished save as `bookingSaveOutcome` words it (1.125.0, P187): every kind but `notSaved` clears the choices
-         * and closes the screen.
+         * A finished save as `bookingSaveOutcome` answers it (1.125.0, P187): every kind but `notSaved` clears the choices
+         * and closes the screen (the app keeps the page for `savedWithProblem` too, RULEBOOK §37, 1.199.0).
          */
         fun outcome(kind: String, title: String, message: String) = BookingSaveOutcome.Finished(
             BookingSaveOutcomeText(kind, title, message, clearsSelection = kind != BookingSaveOutcomeText.NOT_SAVED, closesScreen = kind != BookingSaveOutcomeText.NOT_SAVED),

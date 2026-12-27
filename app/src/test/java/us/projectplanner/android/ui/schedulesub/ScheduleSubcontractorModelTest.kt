@@ -631,6 +631,28 @@ class ScheduleSubcontractorModelTest {
         assertNull(ui.blocked)
     }
 
+    /** RULEBOOK §37, 1.199.0: one day refused keeps the page and what was picked; the saver leaves the day it has saved out at the next press. */
+    @Test
+    fun aPartlyRefusedSaveKeepsThePageForTheRest() = runTest(UnconfinedTestDispatcher()) {
+        val problem = finished(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Missing or insufficient permissions.", clears = true)
+        var saves = 0
+        val h = backgroundScope.harness(saver = { _, request ->
+            SubcontractorSaveReport(if (saves++ == 0) problem else CONFIRMED, request.days.map { it.dayKey })
+        })
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(SubAlert.Outcome(problem), h.model.alert.value)
+        h.model.alertDone()
+        assertTrue(h.closed.isEmpty())
+        assertEquals("Acme Roofing" to listOf(MONDAY), h.model.ready().let { it.firmName to it.selectedDays })
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf(listOf(MONDAY)), h.closed)
+    }
+
     /** RULEBOOK §37, 1.192.0: "It is not known yet …, confirm it again": everything picked stays, and Confirm works again. */
     @Test
     fun aSaveNobodyKnowsAboutKeepsEverythingToConfirmAgain() = runTest(UnconfinedTestDispatcher()) {

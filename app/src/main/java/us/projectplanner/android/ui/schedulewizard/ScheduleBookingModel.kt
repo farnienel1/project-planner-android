@@ -38,6 +38,7 @@ import us.projectplanner.android.data.BookingSaveReport
 import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.HolidayStatus
 import us.projectplanner.android.data.NotRead
+import us.projectplanner.android.data.SavedHere
 import us.projectplanner.android.data.SchedulablePerson
 import us.projectplanner.android.data.ScheduleBookingData
 import us.projectplanner.android.data.ScheduleBookingSelection
@@ -336,6 +337,8 @@ class ScheduleBookingModel(
         val overrides: Map<String, ScheduleHoursChoice> = emptyMap(),
         val decisions: Map<String, String> = emptyMap(),
         val saving: Boolean = false,
+        /** Who this page has saved before somebody was refused: the next press books only the rest (RULEBOOK §37, 1.199.0). */
+        val savedHere: SavedHere? = null,
     )
 
     private data class Picking(val selected: List<String>, val search: String = "", val filter: PeopleFilter = PeopleFilter.ALL, val trade: String = "")
@@ -437,6 +440,7 @@ class ScheduleBookingModel(
                 false -> waiting = true
                 true -> {
                     val input = source.input(snap, session, ScheduleBookingSelection(d.days, picked, shared, overrides), d.decisions, saver)
+                        ?.copy(savedHere = d.savedHere)
                     plan = input?.let { saver.plan(it, session.timeZone) }
                     lastExisting = input?.existing.orEmpty()
                     planUnavailable = plan == null
@@ -840,7 +844,7 @@ class ScheduleBookingModel(
         val probe = if (!planning) null else source.input(snap, session, ScheduleBookingSelection(d.days, everyone, shared!!, overridesOf(d, everyone)), d.decisions, saver)
             ?.let { input -> saver.plan(input, session.timeZone)?.let { it to input.existing } }
         val chosen = if (!planning || ticked.isEmpty()) null else source.input(snap, session, ScheduleBookingSelection(d.days, ticked, shared!!, overridesOf(d, ticked)), d.decisions, saver)
-            ?.let { saver.plan(it, session.timeZone) }
+            ?.let { saver.plan(it.copy(savedHere = d.savedHere), session.timeZone) }
         val loading = covered == false
         val policyState = source.settings(snap, listOf(d.days.firstOrNull() ?: snap.todayKey))?.values?.firstOrNull()?.let(::workingHours)
         // The clash rows need the working hours and `bookingClashRowText`; without an answer nobody is shown as free
@@ -915,7 +919,7 @@ class ScheduleBookingModel(
         val shared = shared(d) ?: return null
         // Somebody ticked has left the people list since: the rest is booked, and the outcome says so (iOS `resolve`).
         return source.input(snap, session, ScheduleBookingSelection(d.days, picked, shared, overridesOf(d, picked)), d.decisions, saver)
-            ?.copy(notListed = NO_LONGER_LISTED.takeIf { picked.size < d.people.size })
+            ?.copy(notListed = NO_LONGER_LISTED.takeIf { picked.size < d.people.size }, savedHere = d.savedHere)
     }
 
     private fun finished(report: BookingSaveReport, d: Draft) {
@@ -926,7 +930,15 @@ class ScheduleBookingModel(
             return
         }
         bookedDays = if (outcome.clearsSelection) d.days else emptyList()
-        draft.update { if (outcome.clearsSelection) Draft(month = it.month) else it.copy(saving = false) }
+        draft.update {
+            if (outcome.clearsSelection) Draft(month = it.month)
+            else {
+                // Once the others are saved, whoever has left the people list is told of once: the next press is for the people shown.
+                val listed = snapshot?.people.orEmpty().map { person -> person.key }
+                val people = if (report.savedHere == null) it.people else it.people.filter { key -> key in listed }
+                it.copy(saving = false, savedHere = report.savedHere ?: it.savedHere, people = people)
+            }
+        }
         val text = (outcome as? BookingSaveOutcome.Finished)?.text
         if (text?.kind == BookingSaveOutcomeText.CONFIRMED) {
             _confirmed.value = text

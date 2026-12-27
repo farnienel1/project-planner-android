@@ -50,6 +50,7 @@ import us.projectplanner.android.data.ScheduleBookingState
 import us.projectplanner.android.data.ScheduleDayHours
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.ScheduleHoursPrefill
+import us.projectplanner.android.data.SavedHere
 import us.projectplanner.android.data.SchedulablePerson
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.Answered
@@ -1097,6 +1098,73 @@ open class ScheduleBookingModelTest {
         advanceUntilIdle()
         assertEquals("Someone you picked is no longer on the people list. Pick the people again.", saver.saved.single().notListed)
         assertEquals(listOf(ann), source.inputs.last().first.people)
+    }
+
+    /** `bookingSaveOutcome` of a partly refused save: it still answers that the screen closes (known issue 1630). */
+    private val someRefused = BookingSaveOutcome.Finished(
+        BookingSaveOutcomeText(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Some bookings not saved", "Refused", clearsSelection = true, closesScreen = true),
+    )
+
+    private fun savedHere(input: BookingSaveInput) = SavedHere(listOf(SavedHere.Booking(input.requests.first(), "B-1")), input.requests.map { it.personId }.toSet(), "G-1")
+
+    /** RULEBOOK §37, 1.199.0: Ann is saved and Max refused. The page and its choices stay, and the next press is told who it has saved. */
+    @Test
+    fun aPartlyRefusedSaveKeepsThePageAndTheNextPressBooksTheRest() = runTest(UnconfinedTestDispatcher()) {
+        val block = { input: BookingSaveInput -> listOf(MultiPersonBookingBlock(ann.key, ann.name, listOf(MONDAY), "Already booked")).takeIf { input.savedHere == null } }
+        var landed = false
+        val saver = Saver(plan = { plan(it, blocks = if (landed) block(it).orEmpty() else emptyList()) }, report = { BookingSaveReport(someRefused, savedHere = savedHere(it)) })
+        val h = backgroundScope.harness(Source(), saver)
+        choose(h, listOf(MONDAY), listOf(ann, max))
+        landed = true
+        h.model.confirm()
+        advanceUntilIdle()
+        val alert = h.model.alert.value as ScheduleAlert.Outcome
+        h.model.alertDone(closes = alert.report.outcome.closesScreen)
+        advanceUntilIdle()
+        assertTrue("the page stays open", h.closed.isEmpty())
+        val ui = h.model.ready()
+        assertEquals(listOf(MONDAY) to listOf("Ann Ay", "Max Mo"), ui.selectedDays to ui.people.map { it.name })
+        assertEquals("nobody has to be removed", null to emptyList<WizardBlock>(), ui.blocked to ui.blocks.orEmpty())
+
+        saver.report = { BookingSaveReport(CONFIRMED) }
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf(null, listOf("B-1")), saver.saved.map { it.savedHere?.bookings?.map { b -> b.documentId } })
+        h.model.confirmationClosed()
+        assertEquals(listOf(listOf(MONDAY)), h.closed)
+    }
+
+    /** Somebody ticked had left the people list while the others were saved: said once, and not again at the next press. */
+    @Test
+    fun aPersonWhoLeftTheListIsToldOfOnce() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver(plan = { plan(it) }, report = { BookingSaveReport(someRefused, savedHere = savedHere(it)) })
+        val source = Source()
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY), listOf(ann, max))
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(people = listOf(ann)))
+        advanceUntilIdle()
+        repeat(2) {
+            h.model.confirm()
+            advanceUntilIdle()
+            h.model.alertDone(closes = someRefused.closesScreen)
+            advanceUntilIdle()
+        }
+        assertEquals(listOf(true, false), saver.saved.map { it.notListed != null })
+    }
+
+    /** RULEBOOK §37, 1.199.0: midnight passes while the page is open, and Confirm is pressed the next day. */
+    @Test
+    fun midnightPassingKeepsTheDaysChosen() = runTest(UnconfinedTestDispatcher()) {
+        val saver = noClash()
+        val source = Source()
+        val h = backgroundScope.harness(source, saver)
+        choose(h, listOf(MONDAY), listOf(ann))
+        source.state.value = ScheduleBookingState.Ready(snapshot().copy(todayKey = TUESDAY))
+        advanceUntilIdle()
+        assertEquals(TUESDAY to listOf(MONDAY), h.model.ready().let { it.todayKey to it.selectedDays })
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(listOf(MONDAY), saver.saved.single().requests.map { it.dayKey })
     }
 
     @Test
