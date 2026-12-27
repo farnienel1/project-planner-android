@@ -293,6 +293,18 @@ class OrganizationVisitorsTest {
         assertEquals(listOf("ann admin null", "sam manager none"), seen.last())
     }
 
+    /** Their own company's subscription lapsed, say: the server hides their account, and they still work here. */
+    @Test fun someoneReadBeforeAndRefusedNowStaysOnTheList() = runTest {
+        val seen = seen()
+        listener.users.value = rows(ann)
+        listener.organization.value = company("sam" to "manager")
+        listener.person("sam").value = rows(sam)
+        runCurrent()
+        listener.person("sam").value = rows(sam, failed = 1).copy(fromCache = true, refused = true)
+        runCurrent()
+        assertEquals(listOf("ann admin null", "sam manager none"), seen.last())
+    }
+
     @Test fun nobodyVisitingAsksForNobody() = runTest {
         val engine = CannedEngine(answers)
         val seen = seen(engine)
