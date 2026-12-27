@@ -437,6 +437,8 @@ data class EditUserUi(
     val question: PayQuestion? = null,
     /** The details typed when they were invited are filled in and not saved ([InvitationFill.message], 1.195.0). */
     val invitationNotice: String? = null,
+    /** [saving] is what an earlier page of this person sent: the foot says so, though nothing is changed here. */
+    val waitsForEarlier: Boolean = false,
 ) {
     /**
      * iOS Edit user's "Delete user" row: shown when [EditUserState.Ready.canDelete] (not the Super Admin,
@@ -622,11 +624,11 @@ class EditUserController(
     /** The open [PayQuestion], and the message under the rate field from the last Save. */
     private data class PayChrome(val question: PayQuestion? = null, val rateError: String? = null)
 
-    private data class Chrome(val saving: Boolean, val refusal: String?, val note: String?, val sheet: TypeSheet?, val confirm: Boolean, val pay: PayChrome = PayChrome())
+    private data class Chrome(val saving: Boolean, val refusal: String?, val note: String?, val sheet: TypeSheet?, val confirm: Boolean, val pay: PayChrome = PayChrome(), val earlier: Boolean = false)
 
     private val chrome: Flow<Chrome> = combine(saving, refusal, note, sheet, confirmDeactivate) { s, r, n, t, c -> Chrome(s, r, n, t, c) }
         .combine(asking) { c, pay -> c.copy(pay = pay) }
-        .combine(sends.underWay) { c, going -> c.copy(saving = c.saving || going.isNotEmpty()) }
+        .combine(sends.underWay) { c, going -> c.copy(saving = c.saving || going.isNotEmpty(), earlier = !c.saving && going.isNotEmpty()) }
 
     val ui: StateFlow<PageState<EditUserUi>?> = combine(combine(states, invited, ::Pair).mapLatest { (state, fill) -> withInvitation(state, fill) }, draft, chrome, editing.connection, delete) { state, d, c, online, del -> Quad(state, d, c, online, del) }
         .mapLatest<_, PageState<EditUserUi>?> { (state, d, c, online, del) ->
@@ -680,6 +682,7 @@ class EditUserController(
             hasChanges = edit.hasChanges || rate.refused != null,
             online = online,
             saving = c.saving,
+            waitsForEarlier = c.earlier,
             blockingMessage = c.refusal ?: required.value,
             lineManagerMessage = required.value,
             rowNotice = d.rowLeft,

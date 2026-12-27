@@ -486,7 +486,7 @@ class EditUserControllerTest {
             val again = page(backgroundScope, "o1")
             val another = page(backgroundScope, "o2")
             runCurrent()
-            assertTrue("$case: it says Saving…", again.shown().saving && !again.shown().takesChanges)
+            assertTrue("$case: it says Saving…", again.shown().run { saving && waitsForEarlier && !takesChanges })
             assertFalse("$case: somebody else's page does not wait", another.shown().saving)
             pressAll(again)
             assertEquals("$case: sent once", 1, editing.saves.size + editing.types.size)
