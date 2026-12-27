@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.data.NotRead
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsFocused
@@ -524,6 +526,27 @@ class VariationEditorContentTest {
         rule.onNodeWithTag("variations.add.off").assertIsDisplayed()
     }
 
+    /** Row 1783: the tracker's settings were not read, so the next number is not known. */
+    @Test fun addWaitsForTheTrackersSettingsAndSaysSo() {
+        val words = "Variation numbering settings did not load. Check the connection and reload before adding variations."
+        var why by mutableStateOf<NotRead?>(NotRead.FAILED)
+        var online by mutableStateOf(true)
+        rule.setContent { WithSignal(online) { VariationsListContent(PageState.Ready(page().copy(trackerUnread = why)), "all", onFilter = {}, onBack = {}, onOpen = {}) } }
+        rule.onNodeWithTag("variations.add").assertIsNotEnabled()
+        rule.onNodeWithTag("variations.add.off").assertTextEquals(words)
+        why = NotRead.WAITING
+        rule.waitForIdle()
+        rule.onNodeWithTag("variations.add").assertIsNotEnabled()
+        rule.onNodeWithTag("variations.add.off").assertTextEquals("Loading…")
+        online = false
+        rule.waitForIdle()
+        rule.onNodeWithTag("variations.add.off").assertTextEquals(words)
+        why = null
+        rule.waitForIdle()
+        rule.onNodeWithTag("variations.add").assertIsEnabled()
+        rule.onNodeWithTag("variations.add.off").assertDoesNotExist()
+    }
+
     @Test fun whoeverMayNotSeeVariationsHasNoAdd() {
         rule.setContent { VariationsListContent(PageState.Ready(page().copy(allowed = false)), "all", onFilter = {}, onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("variations.add").assertDoesNotExist()
@@ -650,6 +673,9 @@ class VariationEditorContentTest {
         rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(page(jobStoredName = null)), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
             rule.onNodeWithTag("variations.add").assertIsDisplayed()
             rule.onNodeWithText("Add variation", useUnmergedTree = true).assertTextNotCut()
+            rule.onNodeWithTag("variations.add.off").assertUsable().assertTextNotCut()
+        }
+        rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(page().copy(trackerUnread = NotRead.FAILED)), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
             rule.onNodeWithTag("variations.add.off").assertUsable().assertTextNotCut()
         }
     }

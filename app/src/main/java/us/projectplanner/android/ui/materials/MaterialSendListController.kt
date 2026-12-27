@@ -131,7 +131,7 @@ enum class MaterialRequestType(val script: String) {
 }
 
 /** A send that could not be recorded, as the app says it once its page has gone: under "Order placed" or "Quote sent", as web's pop-up, and the [job]'s name. */
-internal fun notRecorded(type: MaterialRequestType, job: String): LateReason = LateReason.Warning(type.sentTitle, job, R.string.materials_email_not_recorded)
+internal fun notRecorded(type: MaterialRequestType, job: String?): LateReason = LateReason.Warning(type.sentTitle, job.orEmpty(), R.string.materials_email_not_recorded)
 
 /**
  * iOS `MaterialRequiredDeliveryEditor`: the required delivery ([at], ISO-8601 UTC) and the rulebook's reading of it in the

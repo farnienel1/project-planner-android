@@ -317,8 +317,9 @@ internal fun VariationTrackerContent(
                 item { EmptyCard(stringResource(R.string.variations_not_allowed), "variationTracker.notAllowed") }
                 return@stateItems
             }
-            if (t == null && ready.trackerUnread != null) {
-                item { NotReadCard(ready.trackerUnread, "variationTracker", record = true) }
+            val unread = ready.trackerUnread
+            if (t == null && unread != null) {
+                item { NotReadCard(unread, "variationTracker", record = true) }
                 return@stateItems
             }
             if (t == null) {

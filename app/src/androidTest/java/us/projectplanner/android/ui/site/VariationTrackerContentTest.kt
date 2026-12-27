@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.data.NotRead
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -122,6 +123,17 @@ class VariationTrackerContentTest {
                 onMoveBy = { id, by -> moved += id to by }, onMoveTo = { id, place -> dropped += id to place }, onNumber = { numbers += it.id },
             ),
         )
+    }
+
+    /** Row 1783: not read is not "The tracker is off for this job." */
+    @Test fun aTrackerThatWasNotReadIsNotOff() {
+        var state by mutableStateOf(page(null).let { it.copy(value = it.value.copy(trackerEnabled = false, trackerUnread = NotRead.FAILED)) })
+        rule.setContent { content(state)() }
+        rule.onNodeWithTag("variationTracker.notRead").assertIsDisplayed()
+        rule.onNodeWithTag("variationTracker.off").assertDoesNotExist()
+        state = page(null)
+        rule.waitForIdle()
+        rule.onNodeWithTag("variationTracker.off").assertIsDisplayed()
     }
 
     @Test fun theTrackerShowsTheRulebooksOrderNumbersAndLock() {
