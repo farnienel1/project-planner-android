@@ -40,6 +40,8 @@ import org.junit.Rule
 import us.projectplanner.android.MainActivity
 import us.projectplanner.android.ProjectPlannerApp
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.ui.aControl
+import us.projectplanner.android.ui.badlyNamed
 import us.projectplanner.android.ui.andAbove
 import us.projectplanner.android.ui.hardToRead
 import us.projectplanner.android.ui.legal.LegalPack
@@ -127,7 +129,7 @@ abstract class WalkRig {
             runCatching { "on the page: ${seen().texts.take(12)}" }.getOrDefault("")
         }
         val result = when { broken -> WalkBook.CRASH; found.isNotEmpty() -> WalkBook.FAULT; shut.isNotEmpty() -> WalkBook.BLOCKED; else -> WalkBook.OK }
-        book.finish(WalkBook.Line(id, person, did, (found + shut.map { "blocked here: $it" } + remarks.take(12).map { "note: $it" } + "$measured texts measured" + saw).filter { it.isNotBlank() }.joinToString(" / ").take(2_000), result))
+        book.finish(WalkBook.Line(id, person, did, (found + shut.map { "blocked here: $it" } + remarks.take(12).map { "note: $it" } + (if (remarks.size > 12) "note: and ${remarks.size - 12} more" else "") + "$measured texts measured" + saw).filter { it.isNotBlank() }.joinToString(" / ").take(2_000), result))
         // An exception out of the app's own drawing leaves nothing to go on with: the script starts the app again after this step.
         if (broken && runCatching { seen() }.isFailure) throw IllegalStateException("The app cannot go on after step $id")
     }
@@ -350,13 +352,14 @@ abstract class WalkRig {
         File(book.folder, "%03d-%s.jpg".format(book.pictures + 1, fileName(name))).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }
     }
 
-    /** Every word on the screen, against what is behind it in the picture ([hardToRead]). */
+    /** Every word on the screen, against what is behind it in the picture ([hardToRead]), and every button's name ([badlyNamed]). */
     private fun canBeRead(picture: Bitmap? = instrumentation.uiAutomation.takeScreenshot()) {
         val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return
         val all = nodes()
         val top = all.lastOrNull { it.isRoot } ?: return
-        val here = all.filter { node -> node.andAbove().last().let { it.id == top.id && it.root === top.root } }
-        hardToRead(plain, here, { it.positionOnScreen - it.positionInRoot }) { measured++ }.forEach { remark("hard to read: $it") }
+        fun onTop(node: SemanticsNode) = node.andAbove().last().let { it.id == top.id && it.root === top.root }
+        hardToRead(plain, all.filter(::onTop), { it.positionOnScreen - it.positionInRoot }) { measured++ }.forEach { remark("hard to read: $it") }
+        badlyNamed(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false).filter(::onTop)).forEach { remark(it.take(240)) }
     }
 
     internal fun fileName(name: String) = name.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)
