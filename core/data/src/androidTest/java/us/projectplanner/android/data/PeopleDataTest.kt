@@ -41,6 +41,7 @@ import us.projectplanner.android.rulebook.membershipWithLevel
 import us.projectplanner.android.rulebook.organizationLevelFor
 import us.projectplanner.android.rulebook.organizationSessionUser
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.rulebook.VisitingManagerAccess
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -460,6 +461,48 @@ class PeopleDataTest {
         suspend fun offered(id: String) = (edit.state(id).first { it is EditUserState.Ready } as EditUserState.Ready).let { it.canDelete to it.deleteAllowed }
         for (id in listOf("ollie", "mia")) assertEquals(id, true to true, offered(id))
         for (id in listOf("ada", "sue", "vi")) assertEquals(id, false to false, offered(id))
+    }
+
+    /**
+     * 1.201.1 (P968): a manager with Operatives whose own company is another one opens an operative of this company for the name used here and
+     * the qualifications: one at home here, one of another company (though an admin there) and one whose account names none. Nobody else (not
+     * an operative of this company whose stored account also holds a manager's mark), and nothing else: no Delete, photo, contact details,
+     * pay or password email. Without the rule's answer the page guesses nothing.
+     */
+    @Test fun aManagerOfAnotherCompanyOpensAnOperativeForTheNameAndTheQualifications() = runTest(timeout = 120.seconds) {
+        // At home she is the Super Admin; what she is here is on her membership of this company.
+        val valerie = doc(
+            "val", "organizationId" to "orgC", "role" to "admin", "adminAccess" to true, "isSuperAdmin" to true, "firstName" to "Val", "surname" to "Visiting",
+            "email" to "val@example.test", "passwordSet" to true, "isActive" to true,
+        )
+        val nico = doc("nico", "role" to "manager", "firstName" to "Nico", "surname" to "Nocompany", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true))
+        val mark = doc("mark", "organizationId" to "orgA", "role" to "operative", "firstName" to "Mark", "surname" to "Marked", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("operativeMode" to true, "manager" to true))
+        val members = mapOf(
+            "ada" to "admin", "mia" to "manager", "ollie" to "operative", "pat" to "operative", "gus" to "operative", "vi" to "operative", "nico" to "operative", "mark" to "operative", "val" to "manager",
+        )
+        val docs = withVisitor() + withMembers(members, creator = "ada") + mapOf("users/val" to listOf(valerie), "users/nico" to listOf(nico), "users" to withEmails() + mark)
+        val membership = doc("orgA", "role" to "manager", "manager" to true, "operatives" to true).data
+        val here = OrganizationSessionInputs(membership = membership, membersRole = "manager", creatorUserId = "ada", lineManagerRecord = null)
+        val (people, edit) = pages("val", docs, config = JsonObject(emptyMap()), otherCompany = here)
+        suspend fun page(edit: EditUserData, id: String) = edit.state(id).first { it is EditUserState.Ready } as EditUserState.Ready
+        for (id in listOf("ollie", "gus", "vi", "nico")) {
+            val opened = page(edit, id)
+            assertEquals(id, listOf(true, true, true), listOf(opened.onlyNameAndQualifications, opened.editsName, opened.visitor.editsQualifications))
+            assertEquals(id, List(7) { false }, opened.run { listOf(canEdit, canDelete, deleteAllowed, canChangePhoto, canChangeMobile, canChangeEmail, canChangeLineManager) })
+            assertEquals(id, null to null, opened.pay to opened.payNotRead)
+        }
+        for (id in listOf("ada", "mia", "val", "mark")) assertEquals(id, false to false, page(edit, id).run { opensForEdit to editsName })
+        val silent = object : RulebookEngine by engine {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+                if (function == "visitingOperativesManagerAccess") RuleAnswer.NoAnswer("no answer") else engine.call(function, args, memo)
+        }
+        assertEquals(EditUserState.RulesUnavailable, pages("val", docs, config = JsonObject(emptyMap()), otherCompany = here, rules = silent).second.state("ollie").first { it !is EditUserState.Loading })
+        assertNull("no password email of anybody's", withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { people.passwordResettable.first { it.isNotEmpty() } } })
+        // Whoever is in their own company has the page as it was: the manager with Operatives, an admin, and an operative with none.
+        for ((viewer, may) in listOf("mia" to true, "ada" to true, "pat" to false)) {
+            val own = page(pages(viewer, docs, config = JsonObject(emptyMap())).second, "ollie")
+            assertEquals(viewer, listOf(may, false, VisitingManagerAccess.NONE), listOf(own.canEdit, own.onlyNameAndQualifications, own.visitor))
+        }
     }
 
     /**

@@ -56,6 +56,7 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.uploadMaxBytes
 import us.projectplanner.android.rulebook.uploadRefusalMessage
+import us.projectplanner.android.rulebook.visitingOperativesManagerAccess
 import us.projectplanner.android.rulebook.withQualificationExpiry
 import java.io.File
 import java.time.Instant
@@ -241,7 +242,10 @@ class QualificationsEditor(
 
     private suspend fun mayPutPayOn(session: Session, person: JsonObject): Boolean? {
         val level = engine.permissionLevelOf(person) ?: return null
-        return engine.mayChangePay(session, person.text("id").orEmpty(), level, ownCompanyOf(session, person))
+        if (!(engine.mayChangePay(session, person.text("id").orEmpty(), level, ownCompanyOf(session, person)) ?: return null)) return false
+        // A manager with Operatives whose own company is another one makes the row without pay (web `newQualificationRow`, 1.201.1, P968).
+        val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
+        return !(engine.visitingOperativesManagerAccess(viewer, null, session.organizationId, creatorUserId = null) ?: return null).visiting
     }
 
     /**

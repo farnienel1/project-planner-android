@@ -225,7 +225,7 @@ internal fun EditUserContent(
                 EditUserPage(ui, ready, actions, onCancel, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo, reasonCut, tag)
             }
             // iOS `.safeAreaInset(edge: .bottom) { editUserSaveFooter }`: always in sight, above the keyboard too.
-            if (ready != null && ready.loaded.canEdit && ready.loaded.payNotRead == null && (ready.hasChanges || ready.waitsForEarlier || ready.blockingMessage != null || ready.rowNotice != null)) SaveBar(ready, actions, tag, barAtMost, reasonScroll)
+            if (ready != null && ready.offersSave && (ready.hasChanges || ready.waitsForEarlier || ready.blockingMessage != null || ready.rowNotice != null)) SaveBar(ready, actions, tag, barAtMost, reasonScroll)
         }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
@@ -298,7 +298,7 @@ private fun EditUserPage(
             TextButton(onClick = onCancel, modifier = Modifier.testTag("$tag.cancel")) {
                 Text(stringResource(R.string.edit_user_cancel), color = Color.White)
             }
-            if (ready?.loaded?.canEdit == true && ready.loaded.payNotRead == null) {
+            if (ready?.offersSave == true) {
                 TextButton(onClick = actions::save, enabled = ready.canSave, modifier = Modifier.testTag("$tag.save")) {
                     Text(stringResource(R.string.edit_user_save), color = if (ready.canSave) Color.White else Color.White.copy(alpha = 0.55f), fontWeight = FontWeight.SemiBold)
                 }
@@ -341,6 +341,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         // RULEBOOK §2: every Manage Users change is online only (iOS `OfflinePolicy.onlineOnlyMessage`).
         if (!ui.online) OnlineOnlyLine(loaded.onlineOnlyMessage)
     }
+    // A manager with Operatives whose own company is another one (1.201.1, P968; web `EditOperativeHere`): nothing else is theirs to change.
+    if (loaded.onlyNameAndQualifications) return nameAndQualificationsItems(ui, actions, tag, onQualifications, photo, reasonCut)
     val outOfSync = loaded.outOfSyncMessage
     item {
         // RULEBOOK §11 `accountTypeSyncState`: Save finishes the partly saved user type.
@@ -435,10 +437,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     if (loaded.canEdit) ui.lineManagerMessage?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.lineManagerMessage")) }
     }
-    // What the foot says, where it has no room for the whole of it (a phone on its side with the keyboard open). Spoken there.
-    if (reasonCut && loaded.canEdit) ui.footSays?.takeIf { it != ui.lineManagerMessage }?.let { message ->
-        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.refusedMessage")) }
-    }
+    if (reasonCut && loaded.canEdit) ui.footSays?.takeIf { it != ui.lineManagerMessage }?.let { message -> refusedItem(message, tag) }
     // `editUserAccess(...).sections` (1.128.0, P226): Change user type and Deactivate / Reactivate.
     val changeType = loaded.sections.changeUserType
     val activeAction = loaded.sections.activeAction
@@ -471,6 +470,32 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
     ui.note?.let { note ->
         item { Text(note, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.padding(horizontal = 22.dp, vertical = 4.dp).testTag("$tag.note")) }
     }
+}
+
+/** The whole page where only the name this company uses and the qualifications are changed ([EditUserState.Ready.onlyNameAndQualifications]). */
+private fun androidx.compose.foundation.lazy.LazyListScope.nameAndQualificationsItems(
+    ui: EditUserUi, actions: EditUserActions, tag: String, onQualifications: () -> Unit, photo: EditUserPhoto, reasonCut: Boolean,
+) {
+    item { HeaderCard(ui, photo, tag) }
+    item { SectionTitle(stringResource(R.string.edit_user_details)) }
+    item(key = "details") {
+        Card {
+            val name = ui.name
+            if (name != null) NameRows(name, ui.loaded.organizationName, enabled = ui.takesChanges, actions, tag)
+            else StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_name), nameOf(ui.loaded.summary.person), "$tag.detail.name")
+            if (ui.loaded.ghost) AppAccessRow(ui.loaded, tag)
+        }
+    }
+    if (ui.loaded.visitor.editsQualifications) {
+        item { SectionTitle(stringResource(R.string.edit_user_setup_operative)) }
+        item(key = "setup") { Card { QualificationsRow(enabled = true, tag, onQualifications) } }
+    }
+    if (reasonCut) ui.footSays?.let { message -> refusedItem(message, tag) }
+}
+
+/** What the foot says, where it has no room for the whole of it (a phone on its side with the keyboard open). Spoken there. */
+private fun androidx.compose.foundation.lazy.LazyListScope.refusedItem(message: String, tag: String) {
+    item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("$tag.refusedMessage")) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -553,6 +578,13 @@ private fun Chip(text: String, icon: ImageVector, fg: Color, bg: Color) {
     }
 }
 
+/** Somebody without a login: what "Pending" at the top means for them. */
+@Composable
+private fun AppAccessRow(loaded: EditUserState.Ready, tag: String) {
+    RowDivider(start = 58.dp)
+    StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_app_access), loaded.summary.ghostBadge, "$tag.detail.appAccess")
+}
+
 @Composable
 private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, refresh: PageRefresh?) {
     val loaded = ui.loaded
@@ -579,10 +611,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
             val none = loaded.details?.noneText?.takeIf { person.text("mobileNumber").isNullOrBlank() }
             if (mobile != null) MobileRow(mobile, enabled = ui.takesChanges && loaded.details?.read != false, actions, tag, none)
             else StaticRow(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint, stringResource(R.string.edit_user_mobile), none ?: person.textOrDash("mobileNumber"), "$tag.detail.mobile")
-        } else {
-            RowDivider(start = 58.dp)
-            StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_app_access), loaded.summary.ghostBadge, "$tag.detail.appAccess")
-        }
+        } else AppAccessRow(loaded, tag)
         RowDivider(start = 58.dp)
         val lastActive = (person["lastSeenAtMs"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
             ?.let { PersonViewModel.lastActive(it.toLong(), ui.zone) } ?: "—"
@@ -602,6 +631,12 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
         }
     }
 }
+
+@Composable
+private fun QualificationsRow(enabled: Boolean, tag: String, onQualifications: () -> Unit) = NavigationRow(
+    Icons.Rounded.School, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.qualifications_title),
+    stringResource(R.string.person_qualifications_row_subtitle), enabled = enabled, tag = "$tag.qualifications", onClick = onQualifications,
+)
 
 @Composable
 private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQualifications: () -> Unit) {
@@ -644,10 +679,7 @@ private fun SetupCard(ui: EditUserUi, actions: EditUserActions, tag: String, onQ
             PreviousRates(rates, tag, hourly = ui.pay?.hourly == true)
             RowDivider(start = 58.dp)
         }
-        NavigationRow(
-            Icons.Rounded.School, PPInk.Blue, PPInk.BlueTint, stringResource(R.string.qualifications_title),
-            stringResource(R.string.person_qualifications_row_subtitle), enabled = !ui.payLoading, tag = "$tag.qualifications", onClick = onQualifications,
-        )
+        QualificationsRow(enabled = !ui.payLoading, tag, onQualifications)
     }
     if (picking) {
         // As the list opened: Done with the same people picks nobody, though a colleague chose others while it was open.

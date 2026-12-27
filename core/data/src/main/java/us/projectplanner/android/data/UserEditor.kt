@@ -220,6 +220,8 @@ interface UserEditing {
  *    person's `users/{uid}` removed ([TaxIdsSave]).
  *
  * Each later step runs only once the one before it is confirmed, as web `sequenceProfileSave`.
+ *
+ * None of it for a manager with Operatives whose own company is another one: their page saves one document ([saveNameHere], 1.201.1).
  */
 class UserEditor(
     private val engine: RulebookEngine,
@@ -252,6 +254,8 @@ class UserEditor(
         if (!edit.hasChanges) return UserEditSave.NothingToSave
         if (!connection.value) return UserEditSave.Offline
         val loaded = edit.loaded
+        // A manager with Operatives whose own company is another one: only the name this company uses is on their page (1.201.1, P968).
+        if (loaded.onlyNameAndQualifications) return saveNameHere(engine, writer, session, edit, NOT_CONFIRMED, readWaitMillis)
         // What this company pays them is not known: nothing of the page is worked out on it, or saved (1.189.0).
         loaded.payNotRead?.let { return UserEditSave.Refused(it) }
         // The line manager fields as the rulebook writes them (`memberLineManagerWriteFields`), for the checks and the save.

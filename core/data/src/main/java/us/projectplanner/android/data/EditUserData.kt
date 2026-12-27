@@ -22,6 +22,8 @@ import us.projectplanner.android.rulebook.memberDetailText
 import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EditUserAccess
+import us.projectplanner.android.rulebook.VisitingManagerAccess
+import us.projectplanner.android.rulebook.visitingOperativesManagerAccess
 import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerCandidate
 import us.projectplanner.android.rulebook.LineManagerOptions
@@ -250,7 +252,21 @@ sealed interface EditUserState {
          * their own company is another one and they have no membership here. Null: [stored] has them as they are stored.
          */
         val togglesHeld: JsonObject? = null,
+        /**
+         * What a manager with Operatives whose own company is another one may change of this person ([visitingManagerHere], 1.201.1,
+         * P968). Asked only while [canEdit] is false, which it is for all of them.
+         */
+        val visitor: VisitingManagerAccess = VisitingManagerAccess.NONE,
     ) : EditUserState {
+        /** The page is only the name this company uses and the qualifications (web `EditOperativeHere`): none of the rest is on it. */
+        val onlyNameAndQualifications: Boolean get() = !canEdit && (visitor.editsName || visitor.editsQualifications)
+
+        /** The name is typed here: whoever may edit the person and write the name, or [visitor]. */
+        val editsName: Boolean get() = if (canEdit) canWriteName else visitor.editsName
+
+        /** "Edit profile" leads here; false is "View full profile" (web `canOpenUserEditor`). */
+        val opensForEdit: Boolean get() = canEdit || onlyNameAndQualifications
+
         /** [stored] as Change user type takes them: with the toggles as they are stored, never as their level reads them ([holdingOnly]). */
         val beforeTypeChange: JsonObject get() = togglesHeld?.let { holdingOnly(stored, it) } ?: stored
     }
@@ -294,6 +310,17 @@ internal suspend fun RulebookEngine.editUserAccessHere(
     if (!access.canEdit || access.sections.adminMembershipWrite) return access
     val accepted = operativesManagerWritesAccepted(viewer, organizationId) ?: return null
     return if (accepted) access else access.copy(canEdit = false, sections = EditUserSections.NONE)
+}
+
+/**
+ * `visitingOperativesManagerAccess` (1.201.1, P968) for [stored], a row of [StoredRoster.people]: what a manager with Operatives whose own
+ * company is another one may change of them. Both rows have the company their account names and the level, switches and Super Admin
+ * mark of the open one ([personHere], `organizationSessionUser`). Where the account names no company the rule is told the open one, as
+ * web does. Null: no answer.
+ */
+internal suspend fun RulebookEngine.visitingManagerHere(viewer: JsonObject, stored: JsonObject, creatorUserId: String?, organizationId: String): VisitingManagerAccess? {
+    val person = if (namesNoCompany(stored)) namingOwnCompany(stored, own = JsonPrimitive(organizationId)) else stored
+    return visitingOperativesManagerAccess(viewer, person, organizationId, creatorUserId)
 }
 
 /**
@@ -372,7 +399,8 @@ internal suspend fun typeRepair(
  * person is the Super Admin, 1.147.0 P282), `permissionLevelOf`, `permissionToggleRows`, `lineManagerCandidates`, `lineManagerSelectedIds`,
  * `lineManagerOptions`, `canWriteMemberName`, `memberNameWriterManagesOperative`, `accountTypeSyncState`,
  * `ANNUAL_LEAVE_ALLOWANCE_COPY`, `hasAnnualLeaveAllowance`, `sensitiveProfileBoxesShown`, `resolveSensitiveProfile`,
- * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`, `fileDeletePermission` on the photo, `ownCompanyIsAnother`; the pay rows are
+ * `maskSensitiveValue`, `SENSITIVE_VALUE_MAX`, `fileDeletePermission` on the photo, `ownCompanyIsAnother`,
+ * `visitingOperativesManagerAccess` (1.201.1, P968); the pay rows are
  * [editPay]'s. Kotlin decides nothing of its own.
  *
  * Somebody at home in another company opens too, as on web and iPhone (`editUserAccess`: an admin and the company's creator
@@ -486,6 +514,9 @@ class EditUserData(
             ?: return withoutOrganization(organization.fromCache, organization.failedSources, summary.offline)
         val creatorUserId = creatorDoc.text("creatorUserId")
         val access = engine.editUserAccessHere(viewerRow, stored, creatorUserId, session.organizationId, inputs.rowInputs.invitation) ?: return unavailable
+        // A manager with Operatives whose own company is another one: the name used here and the qualifications (1.201.1, P968).
+        val visitor = if (access.canEdit) VisitingManagerAccess.NONE else engine.visitingManagerHere(viewerRow, stored, creatorUserId, session.organizationId) ?: return unavailable
+        val onlyNameHere = visitor.editsName || visitor.editsQualifications
         // 1.147.0 (P282): the Super Admin card and wording are the rulebook's, the creator included (as iOS).
         val superAdmin = access.targetIsSuperAdmin
 
@@ -553,8 +584,8 @@ class EditUserData(
         // Their account as it is stored: what of it goes onto this company's row is `linkedRosterRowProfileFields`'s.
         val linkedRow = linkedRowInputs(summary.person, inputs.users, inputs.rowInputs.rows, inputs.rowInputs.privatePay)
 
-        // Shown where the viewer may see the pay; not while it is still loading.
-        val pay = summary.paySource?.let { source ->
+        // Shown where the viewer may see the pay; not while it is still loading, nor on a page that has no pay ([onlyNameHere]).
+        val pay = summary.paySource?.takeUnless { onlyNameHere }?.let { source ->
             editPay(engine, session, stored, level, access.canEdit, source, inputs.rowInputs.history, creatorDoc, Instant.ofEpochMilli(nowMs()).toString()) ?: return unavailable
         }
 
@@ -617,8 +648,9 @@ class EditUserData(
             canChangeEmail = typesEmail && emailElsewhere == null,
             emailElsewhereMessage = emailElsewhere,
             canChangeOwnEmail = access.canEdit && isSelf && person.flag("ghost") != true,
-            payNotRead = if (summary.payUnread == OtherCompanyPayUnread.Failed) engine.payNotReadMessage() ?: return unavailable else null,
+            payNotRead = if (summary.payUnread == OtherCompanyPayUnread.Failed && !onlyNameHere) engine.payNotReadMessage() ?: return unavailable else null,
             togglesHeld = people.togglesHeld ?: if (elsewhere) JsonObject(emptyMap()) else null,
+            visitor = visitor,
         )
     }
 

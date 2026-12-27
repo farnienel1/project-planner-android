@@ -89,6 +89,18 @@ class WarningLinksTest {
         assertEquals(emptyMap<String, String>(), none.operatives)
     }
 
+    /** 1.201.1 (P968): it opens for a manager with Operatives whose own company is another one too, for whom the page has only the name used here and the qualifications. */
+    @Test fun aCertificateOpensForWhoeverMayChangeTheQualifications() = runTest {
+        val asked = mutableListOf<JsonArray>()
+        fun visiting(opens: Boolean) = answers(canEdit = false) + mapOf<String, (JsonArray) -> JsonElement>(
+            "visitingOperativesManagerAccess" to { a -> asked += a; json("""{"visiting":true,"editsName":$opens,"editsQualifications":$opens}""") },
+        )
+        assertEquals(mapOf("qual" to "u-kay"), links(state(expired), visiting(true)).operatives)
+        assertEquals(json("""{"organizationId":"o1","creatorUserId":"boss"}"""), asked.single()[2])
+        assertEquals(emptyMap<String, String>(), links(state(expired), visiting(false)).operatives)
+        assertEquals("no answer offers nothing", emptyMap<String, String>(), links(state(expired), answers(canEdit = false)).operatives)
+    }
+
     /** The trash asks `bookingRemoveAction` with the booking as stored and its own job; anything but `delete` hides it. */
     @Test fun theTrashIsOnlyOnTheBookingsTheRulebookLetsMeDelete() = runTest {
         val asked = mutableListOf<Triple<String, String, JsonObject?>>()

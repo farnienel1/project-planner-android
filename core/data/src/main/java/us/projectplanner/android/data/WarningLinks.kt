@@ -83,8 +83,8 @@ data class WarningLinks(
 /**
  * [WarningLinks] for the list shown (parity A34, known issues #67 and #571). iOS `WarningsDetailView`:
  * `canBookLabourFromWarning`, `openOperativeTarget`, `openAnnualLeave`, `clashEntryRemovable`. Every permission is the
- * rulebook's: `canScheduleOperatives`, `editUserAccess(...).canEdit` for the account `schedulablePeople` gives the
- * certificate's Operatives row, and `bookingRemoveAction`.
+ * rulebook's: `canScheduleOperatives`, `editUserAccess(...).canEdit` or `visitingOperativesManagerAccess` for the account
+ * `schedulablePeople` gives the certificate's Operatives row, and `bookingRemoveAction`.
  */
 class WarningLinkRules(
     private val engine: RulebookEngine,
@@ -119,7 +119,10 @@ class WarningLinkRules(
             val person = people.firstOrNull { row in it.bookingIds } ?: return@mapNotNull null
             val account = accounts.firstOrNull { it.text("id") == person.userId } ?: return@mapNotNull null
             val id = account.text("id") ?: return@mapNotNull null
-            if (engine.editUserAccessHere(viewer, account, creator, organizationId)?.canEdit == true) card.key to id else null
+            // Web `canOpenOperativeFromWarning`: whoever may edit them, or only their name here and their qualifications (1.201.1, P968).
+            val access = engine.editUserAccessHere(viewer, account, creator, organizationId) ?: return@mapNotNull null
+            val opens = access.canEdit || engine.visitingManagerHere(viewer, account, creator, organizationId)?.let { it.editsName || it.editsQualifications } == true
+            if (opens) card.key to id else null
         }.toMap()
     }
 

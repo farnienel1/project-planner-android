@@ -447,10 +447,16 @@ data class EditUserUi(
     val showsDelete: Boolean get() = loaded.canDelete
 
     /** iOS: Save greyed out while saving, with nothing changed, blocked by the line manager rule, offline, or before the pay is read. Never while it could not be read ([EditUserState.Ready.payNotRead]). */
-    val canSave: Boolean get() = loaded.canEdit && hasChanges && online && !saving && !saveBlocked && !payLoading && loaded.payNotRead == null
+    val canSave: Boolean get() = offersSave && hasChanges && online && !saving && !saveBlocked && !payLoading
 
-    /** iOS `payRecordLoading`: the person's pay is still being read. Nothing on the form can be changed or pressed until it is in. */
-    val payLoading: Boolean get() = loaded.summary.pay is ProfilePay.Loading
+    /**
+     * The page has a Save: for whoever may edit the person, once their pay is known, and on the page with only the name used here and the
+     * qualifications ([EditUserState.Ready.onlyNameAndQualifications]), which are saved on a page of their own.
+     */
+    val offersSave: Boolean get() = if (loaded.onlyNameAndQualifications) loaded.editsName else loaded.canEdit && loaded.payNotRead == null
+
+    /** iOS `payRecordLoading`: the person's pay is still being read. Nothing on the form can be changed or pressed until it is in. Never on the page that has no pay. */
+    val payLoading: Boolean get() = !loaded.onlyNameAndQualifications && loaded.summary.pay is ProfilePay.Loading
 
     /** Whether the form's boxes take anything: not while saving, nor while [payLoading]. */
     val takesChanges: Boolean get() = !saving && !payLoading
@@ -660,7 +666,8 @@ class EditUserController(
         val record = edit.lineManagers?.let { pick -> rules.lineManagerFields(pick.ids, pick.none, session.uid) ?: return null }
         val person = UserEditor.draftPerson(loaded.person, edit, record)
         val label = rules.lineManagerLabel(person, loaded.roster)
-        val required = rules.lineManagerRequired(person, loaded.roster) ?: return null
+        // The page with only their name and qualifications has no line manager on it, and its Save writes none.
+        val required = if (loaded.onlyNameAndQualifications) Answered(null) else rules.lineManagerRequired(person, loaded.roster) ?: return null
         val rows = loaded.permissionRows.map { row -> d.toggles[row.field]?.takeIf { row.editable }?.let { row.copy(value = it) } ?: row }
         val trade = d.trade ?: TradePick(loaded.tradePreset, loaded.tradeCustom)
         // Of somebody whose own company is another one a trade this company has not set reads "Not set" (or why it is not known).
@@ -696,7 +703,7 @@ class EditUserController(
             tradeCustomShown = tradeCustomShown,
             entitlement = entitlement,
             pay = loaded.pay?.let { payUi(it, d, c.pay.rateError) },
-            name = if (loaded.canEdit && loaded.canWriteName) name(loaded, d) else null,
+            name = if (loaded.editsName) name(loaded, d) else null,
             mobile = if (loaded.canChangeMobile) d.mobile ?: storedMobile(loaded) else null,
             email = if (loaded.canChangeEmail || changesOwnEmail(loaded)) d.email ?: storedEmail(loaded) else null,
             question = c.pay.question,
@@ -777,7 +784,7 @@ class EditUserController(
                     rate = rate,
                 ).takeIf { it.any }
             },
-            name = name(loaded, d).takeIf { loaded.canEdit && loaded.canWriteName && (d.firstName != null || d.surname != null) && !sameName(it, name(loaded, EditUserDraft())) },
+            name = name(loaded, d).takeIf { loaded.editsName && (d.firstName != null || d.surname != null) && !sameName(it, name(loaded, EditUserDraft())) },
             mobile = d.mobile?.takeIf { loaded.canChangeMobile && it.trim() != storedMobile(loaded).trim() },
             // Any other text is sent: whether it is another address (capitals make none) `personIdentityWrites` says.
             email = d.email?.takeIf { loaded.canChangeEmail && it.trim() != storedEmail(loaded).trim() },
@@ -1322,6 +1329,6 @@ class EditUserController(
     }
 }
 
-/** The profile summary's "Edit profile" / "View full profile" gate (iOS `canOpenEditProfile`; known issue #150, P226). */
+/** The profile summary's "Edit profile" / "View full profile" gate (iOS `canOpenEditProfile`, web `canOpenUserEditor`; known issue #150, P226, P968). */
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun editGate(state: Flow<EditUserState>): Flow<Boolean?> = state.mapLatest { (it as? EditUserState.Ready)?.canEdit }
+internal fun editGate(state: Flow<EditUserState>): Flow<Boolean?> = state.mapLatest { (it as? EditUserState.Ready)?.opensForEdit }
