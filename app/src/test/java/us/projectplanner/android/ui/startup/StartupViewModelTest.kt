@@ -68,6 +68,20 @@ class StartupViewModelTest {
         assertEquals("loaded: left alone", 2, engine.starts)
     }
 
+    /** Back from the Play Store with a newer WebView, the app lock over the app: the page that asks is not there then, so it is asked here. */
+    @Test fun aPhoneThatWasTooOldIsTriedOnEachReturnToTheApp() {
+        val foregrounds = AppForegrounds()
+        val old = EngineState.Unsupported("JavaScriptSandbox")
+        val engine = Engine(ready, next = old)
+        StartupViewModel(engine, foregrounds, ReadRetries())
+        engine.state.value = old
+        foregrounds.post()
+        assertEquals("once, though it is still too old", 1, engine.starts)
+        engine.next = ready
+        foregrounds.post()
+        assertEquals(ready, engine.state.value)
+    }
+
     @Test fun theAppOpenedAgainTriesOnceMoreWhenTheRulesHadFailed() {
         val engine = Engine(failed, next = failed)
         StartupViewModel(engine, AppForegrounds(), ReadRetries())

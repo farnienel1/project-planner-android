@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.startup
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -18,6 +22,10 @@ import us.projectplanner.android.ui.applock.AppLockMainWindowCover
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.StayOnTop
 import us.projectplanner.android.ui.components.WholePageDialog
+import us.projectplanner.android.ui.components.clearOfTheSides
+import us.projectplanner.android.ui.gates.ForcedUpdateScreen
+import us.projectplanner.android.ui.session.ForcedUpdate
+import us.projectplanner.android.ui.theme.PPInk
 
 /**
  * The rules engine as the app's root shows it. [appOpen]: the rules have been there since this app was opened, so its pages are
@@ -62,6 +70,20 @@ internal fun AppUnderTheRulesPage(engine: EngineState, lockCovering: Boolean, on
         AppLockMainWindowCover(lockCovering || away, app)
     }
     if (away && !lockCovering) OverTheApp { RulesPage(engine, onRetry) }
+}
+
+/**
+ * "Update required" while [update] is: over every page, sheet and question of the app, signed in or out, in the same window (known
+ * issue #1825), and Back does nothing there. It waits while the app lock or the rules' page covers the app ([LocalAppLockCovering]),
+ * so none of the three ever puts itself over another.
+ */
+@Composable
+internal fun UpdateOverTheApp(update: ForcedUpdate?) {
+    if (update == null || LocalAppLockCovering.current) return
+    OverTheApp {
+        // As the app's own window has its pages: the phone's camera and Android's three buttons stand beside them.
+        Box(Modifier.fillMaxSize().background(PPInk.Page).clearOfTheSides()) { ForcedUpdateScreen(update.words) }
+    }
 }
 
 @Composable

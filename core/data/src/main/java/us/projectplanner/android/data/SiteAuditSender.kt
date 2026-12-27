@@ -245,6 +245,8 @@ class SiteAuditSender(
     private val photoUnreadable: (number: Int, title: String) -> String? = { _, _ -> null },
     /** Who the person signed in is in a company of theirs that is not open ([CompanyAccessReader.read]). */
     private val companyAccess: suspend (SiteAuditDraftOwner) -> CompanyAccess = { CompanyAccess.NotKnown },
+    /** [engine] as the form asks it while it is open ([problem], [openSaved]); a send never waits for the rules. */
+    private val pages: RulebookEngine = engine,
 ) : SiteAuditSending, AlsoWaiting {
     private val _states = MutableStateFlow<Map<String, SiteAuditSendState>>(emptyMap())
     override val states: StateFlow<Map<String, SiteAuditSendState>> = _states
@@ -298,7 +300,7 @@ class SiteAuditSender(
      * asked about one item at a time: its cap on photos and its job fields' limits are the personal audit's only.
      */
     override suspend fun problem(draft: SiteAuditDraft, changed: SiteAuditDraft?): Answered<String>? {
-        if (changed != null) return engine.siteAuditEditError(changed.edit(), draft.edit())
+        if (changed != null) return pages.siteAuditEditError(changed.edit(), draft.edit())
         val asked = draft.items.map { listOf(it) }.ifEmpty { listOf(emptyList()) }
         for (items in asked) {
             val shape = JsonObject(
@@ -308,14 +310,14 @@ class SiteAuditSender(
                     "items" to JsonArray(items.map { JsonObject(mapOf("id" to JsonPrimitive(it.id), "title" to JsonPrimitive(it.title))) }),
                 ),
             )
-            val refusal = engine.personalSiteAuditValidationError(shape, null, null) ?: return null
+            val refusal = pages.personalSiteAuditValidationError(shape, null, null) ?: return null
             if (refusal.value != null) return refusal
         }
         val fields = listOf(mapOf("customTitle" to draft.customTitle)) + draft.items.map {
             mapOf("title" to it.title, "location" to it.location, "assignee" to it.assignee, "comments" to it.comments, "annotations" to it.annotations)
         }
         for (texts in fields) {
-            val limit = engine.siteAuditFieldLimitError(texts) ?: return null
+            val limit = pages.siteAuditFieldLimitError(texts) ?: return null
             if (limit.value != null) return limit
         }
         return Answered(null)
@@ -650,9 +652,9 @@ class SiteAuditSender(
             is DocumentRead.Failed -> return SiteAuditOpened.NotRead
         }
         val none = SiteAuditOpened.RulesUnavailable
-        if (!(engine.mayChangeSiteAudits(session, listOf(stored))?.single() ?: return none)) return SiteAuditOpened.NotAllowed
-        val audit = engine.parseSiteAudits(listOf(StoredDocument(id, stored)), session.timeZone)?.singleOrNull() ?: return none
-        val view = siteAuditViews(engine, listOf(audit), session.timeZone)?.single() ?: return none
+        if (!(pages.mayChangeSiteAudits(session, listOf(stored))?.single() ?: return none)) return SiteAuditOpened.NotAllowed
+        val audit = pages.parseSiteAudits(listOf(StoredDocument(id, stored)), session.timeZone)?.singleOrNull() ?: return none
+        val view = siteAuditViews(pages, listOf(audit), session.timeZone)?.single() ?: return none
         val items = view.items.mapIndexed { place, item ->
             SiteAuditDraftItem(
                 item.id, photo = "", fileName = "", takenAtMs = 0, place = place, title = item.title, comments = item.comments,

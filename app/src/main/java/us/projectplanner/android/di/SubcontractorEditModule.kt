@@ -18,7 +18,7 @@ import javax.inject.Singleton
 object SubcontractorEditModule {
     @Provides @Singleton
     fun provideSubcontractorFirmEditing(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         reader: DocumentReader,
         connectivity: Connectivity,

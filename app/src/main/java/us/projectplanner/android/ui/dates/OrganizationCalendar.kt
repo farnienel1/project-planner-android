@@ -7,6 +7,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.addCalendarDayKeysEach
@@ -164,11 +165,11 @@ data class PickerMonthChoice(val firstKey: String, val lastKey: String, val name
  */
 val LocalOrganizationCalendar = staticCompositionLocalOf<OrganizationCalendar?> { null }
 
-/** The app's one [RulebookEngine], for [organizationCalendar]. */
+/** The app's one [RulebookEngine] as the pages ask it, for [organizationCalendar]. */
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface OrganizationCalendarEntryPoint {
-    fun rulebookEngine(): RulebookEngine
+    @ForPages fun rulebookEngine(): RulebookEngine
 }
 
 /** The organisation's calendar in [timeZone] (the session's `organizationTimeZone`), on the app's engine. */

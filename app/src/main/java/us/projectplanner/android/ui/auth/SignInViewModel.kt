@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.PasswordResetSender
 import us.projectplanner.android.data.offline.Connectivity
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.applock.AppLockService
 import us.projectplanner.android.ui.feedback.SignInWelcome
@@ -17,7 +18,7 @@ import javax.inject.Inject
 class SignInViewModel @Inject constructor(
     auth: AuthRepository,
     passwordReset: PasswordResetSender,
-    engine: RulebookEngine,
+    @ForPages engine: RulebookEngine,
     appLock: AppLockService,
     connectivity: Connectivity,
     signedOutNotice: SignedOutNotice,

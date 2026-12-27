@@ -124,6 +124,7 @@ import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.keptWhileReadAgain
 import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.siteAuditJob
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenSiteAudit
@@ -316,7 +317,7 @@ class SiteAuditJobsViewModel @Inject constructor() : ViewModel() {
 /** The hub's own part: whether this person may start an audit (`canOpenSiteAudit`), and the ones kept on this phone. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class SiteAuditHubViewModel @Inject constructor(private val engine: RulebookEngine, private val sender: SiteAuditSender) : ViewModel() {
+class SiteAuditHubViewModel @Inject constructor(@param:ForPages private val engine: RulebookEngine, private val sender: SiteAuditSender) : ViewModel() {
     private val session = MutableStateFlow<Session?>(null)
 
     /** False too while the rulebook has not answered: it is asked again when it is ready. */

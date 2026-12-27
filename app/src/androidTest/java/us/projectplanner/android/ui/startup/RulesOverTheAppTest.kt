@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
@@ -41,11 +42,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookStamp
+import us.projectplanner.android.ui.applock.AppLockState
+import us.projectplanner.android.ui.applock.AppLockWindow
+import us.projectplanner.android.ui.applock.Biometry
 import us.projectplanner.android.ui.applock.HeldUntilFirstUnlock
 import us.projectplanner.android.ui.applock.windowsOver
 import us.projectplanner.android.ui.components.AlertDialog
+import us.projectplanner.android.ui.components.ModalBottomSheet
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.session.ForcedUpdate
 import us.projectplanner.android.ui.theme.ProjectPlannerTheme
 
 /**
@@ -59,7 +65,9 @@ class RulesOverTheAppTest {
     private val ready = EngineState.Ready(RulebookStamp("1.0.0", "x"), 5)
     private val failed = EngineState.Failed("recovery failed")
     private val engine = mutableStateOf<EngineState>(ready)
-    private val locked = mutableStateOf(false)
+    private val lock = mutableStateOf(AppLockState(uid = "alice", enabled = true, biometry = Biometry.Fingerprint))
+    private val update = mutableStateOf<ForcedUpdate?>(null)
+    private val sheet = mutableStateOf(false)
     private val question = mutableStateOf(false)
     private var retries = 0
     private var saved = 0
@@ -88,13 +96,18 @@ class RulesOverTheAppTest {
             if (LocalRulesAway.current) RulesUnavailableRow("form", onRetry = {})
         }
         // A save's answer that does not know to wait.
+        if (sheet.value) ModalBottomSheet(onDismissRequest = { sheet.value = false }) { Text("Pick one", Modifier.testTag("form.sheet")) }
         if (question.value) AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("Not saved") }, modifier = Modifier.testTag("late.alert"))
     }
 
     @Composable
     private fun App() = ProjectPlannerTheme {
         CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
-            AppUnderTheRulesPage(engine.value, lockCovering = locked.value, onRetry = { retries++ }) { HeldUntilFirstUnlock { Form() } }
+            AppUnderTheRulesPage(engine.value, lockCovering = lock.value.covering, onRetry = { retries++ }) {
+                HeldUntilFirstUnlock { Form() }
+                UpdateOverTheApp(update.value)
+            }
+            AppLockWindow(lock.value, onUnlock = {}, onSignOut = {})
         }
     }
 
@@ -108,15 +121,25 @@ class RulesOverTheAppTest {
         rule.onNodeWithTag("form.name").assertTextContains("Half a form")
     }
 
-    /** The window that holds the words of the rules' page. */
-    private fun page(): View {
-        val root: RootForTest = rule.onNodeWithText(RULES).fetchSemanticsNode().root!!
+    private fun lock(on: Boolean) {
+        rule.runOnIdle { lock.value = lock.value.copy(locked = on) }
+        rule.waitForIdle()
+    }
+
+    /** The window that holds the [words]: the rules' page unless told otherwise. */
+    private fun page(words: SemanticsNodeInteraction = rule.onNodeWithText(RULES)): View {
+        val root: RootForTest = words.fetchSemanticsNode().root!!
         return (root as ViewRootForTest).view
     }
 
-    private fun windowsOverThePage(): Int {
-        val page = page()
+    private fun windowsOverThePage(words: SemanticsNodeInteraction = rule.onNodeWithText(RULES)): Int {
+        val page = page(words)
         return rule.runOnIdle { windowsOver(page) }
+    }
+
+    private fun back(window: View) {
+        rule.runOnUiThread { for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) window.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)) }
+        rule.waitForIdle()
     }
 
     @Test fun whatWasTypedIsThereAfterTryAgainAndNothingReachesThePageMeanwhile() {
@@ -136,8 +159,7 @@ class RulesOverTheAppTest {
         assertEquals("a tap reached the page", 1, saved)
         val window = page().rootView
         assertTrue("in the app's own window", window !== rule.activity.window.decorView)
-        rule.runOnUiThread { for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) window.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)) }
-        rule.waitForIdle()
+        back(window)
         assertEquals("Back reached the page", 0, backs)
         rule.onNodeWithText(RULES).assertIsDisplayed()
 
@@ -168,18 +190,56 @@ class RulesOverTheAppTest {
         rule.onNodeWithTag("form.name").assertTextContains("Half a form")
     }
 
-    /** The lock stands over it: the page waits for the unlock, and then says so again. */
+    /** The app's lock stands over it, whichever came first: the page waits for the unlock, and then says so again. */
     @Test fun theAppLockStandsOverIt() {
         rule.setContent { App() }
         type()
         now(failed)
-        rule.runOnIdle { locked.value = true }
+        lock(true)
+        val locked = rule.onNodeWithTag("appLock.title").assertIsDisplayed()
         rule.onNodeWithText(RULES).assertDoesNotExist()
         rule.onNodeWithTag("form.name").assertDoesNotExist()
-        rule.runOnIdle { locked.value = false }
+        now(EngineState.Starting)
+        now(failed)
+        rule.onNodeWithText(RULES).assertDoesNotExist()
+        assertEquals("nothing went up over the lock", 0, windowsOverThePage(locked))
+        lock(false)
+        rule.onNodeWithTag("appLock.title").assertDoesNotExist()
         rule.onNodeWithText(RULES).assertIsDisplayed()
         now(ready)
         rule.onNodeWithTag("form.name").assertTextContains("Half a form")
+    }
+
+    /**
+     * Known issue #1825: an update required while a sheet is open. Before, its page went under the sheet, in the app's own window.
+     * Now it is over it, Back does nothing there, and it waits for the lock and for the rules' page.
+     */
+    @Test fun theUpdatePageStandsOverAnOpenSheet() {
+        rule.setContent { App() }
+        rule.runOnIdle { sheet.value = true }
+        rule.onNodeWithTag("form.sheet").assertIsDisplayed()
+        rule.runOnIdle { update.value = ForcedUpdate(null) }
+        val title = rule.onNodeWithTag("forcedUpdate.title").assertIsDisplayed()
+        rule.waitUntil(10_000) { windowsOverThePage(title) == 0 }
+        val (sheetIn, updateIn) = page(rule.onNodeWithTag("form.sheet")) to page(title)
+        assertTrue("under the sheet", rule.runOnIdle { windowsOver(sheetIn) > windowsOver(updateIn) })
+        back(page(title).rootView)
+        title.assertIsDisplayed()
+        assertTrue("Back closed the sheet under it", sheet.value)
+
+        lock(true)
+        rule.onNodeWithTag("appLock.title").assertIsDisplayed()
+        title.assertDoesNotExist()
+        lock(false)
+        title.assertIsDisplayed()
+        now(failed)
+        rule.onNodeWithText(RULES).assertIsDisplayed()
+        title.assertDoesNotExist()
+        now(ready)
+        title.assertIsDisplayed()
+        rule.runOnIdle { update.value = null }
+        title.assertDoesNotExist()
+        rule.onNodeWithTag("form.sheet").assertIsDisplayed()
     }
 
     /** The phone turned while the page stands: the form comes back from what was kept. */
