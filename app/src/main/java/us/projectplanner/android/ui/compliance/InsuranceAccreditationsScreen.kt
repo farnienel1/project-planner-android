@@ -374,6 +374,7 @@ internal fun InsuranceAccreditationsContent(
             if (unread != null) {
                 item { NotReadCard(unread, "orgCompliance") }
                 linksItem(ui, actions)
+                if (ui.links.isNotEmpty()) item { Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { GreyedReason(ui) } }
                 return@stateItems
             }
             item { Stats(page) }
@@ -425,12 +426,18 @@ private fun ShareAndZipBar(page: CompliancePage, ui: ComplianceUi, actions: Comp
             if (ui.zipping || ui.sharing) CircularProgressIndicator(Modifier.size(20.dp).testTag(if (ui.zipping) "orgCompliance.zipping" else "orgCompliance.sharing"), strokeWidth = 2.dp)
         }
         ui.createdLink?.let { CreatedLinkCard(it.url, page.shareCard, busy = ui.sharing, actions) }
-        when {
-            ui.gateUnavailable -> RulesUnavailableRow("orgCompliance.offline", modifier = Modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "orgCompliance.offline")
-            ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
-            ui.zipOffline != null -> Text(ui.zipOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
-            ui.shareOffline != null -> Text(ui.shareOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
-        }
+        GreyedReason(ui)
+    }
+}
+
+/** Why the page's changes are grey: no answer from the rules, or the phone has no connection. Nothing when they are not. */
+@Composable
+private fun GreyedReason(ui: ComplianceUi) {
+    when {
+        ui.gateUnavailable -> RulesUnavailableRow("orgCompliance.offline", modifier = Modifier, style = MaterialTheme.typography.bodySmall, wordsTag = "orgCompliance.offline")
+        ui.saveOffline != null -> Text(ui.saveOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
+        ui.zipOffline != null -> Text(ui.zipOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
+        ui.shareOffline != null -> Text(ui.shareOffline, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2, modifier = Modifier.testTag("orgCompliance.offline"))
     }
 }
 

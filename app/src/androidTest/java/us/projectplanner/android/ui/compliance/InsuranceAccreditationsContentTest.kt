@@ -192,7 +192,7 @@ class InsuranceAccreditationsContentTest {
     /** Known issue #1920. Failed before: "Could not load this list" stood in the links' place too, so a link that was on could not be turned off. */
     @Test fun aLinkThatWasReadCanBeTurnedOffWhileTheDocumentsWereNotRead() {
         val asked = mutableListOf<String>()
-        val read = ComplianceUi(links = links, linksRead = true, linksHeading = "Links that are on: 2")
+        var read by mutableStateOf(ComplianceUi(links = links, linksRead = true, linksHeading = "Links that are on: 2"))
         rule.setContent {
             InsuranceAccreditationsContent(unreadPage(NotRead.FAILED), message = null, onBack = {}, onView = {}, ui = read, actions = ComplianceActionsUi(onTurnOffLink = { asked += "off:${it.id}" }))
         }
@@ -203,6 +203,11 @@ class InsuranceAccreditationsContentTest {
         rule.onNodeWithText("LINKS THAT ARE ON: 2").assertExists()
         rule.onNodeWithTag("orgCompliance.link.link-2.turnOff").assertUsable().assertIsEnabled().performClick()
         assertEquals(listOf("off:link-2"), asked)
+        // Grey without a signal, and the page says why.
+        rule.runOnIdle { read = read.copy(shareOffline = "Turning off a link needs a connection.") }
+        rule.onNodeWithTag("orgCompliance.link.link-2.turnOff").assertIsNotEnabled()
+        rule.onNodeWithTag("orgCompliance.page").performScrollToNode(hasTestTag("orgCompliance.offline"))
+        rule.onNodeWithText("Turning off a link needs a connection.").assertIsDisplayed()
     }
 
     /** Known issue #1920: links nobody has read either are never said to be none. */
