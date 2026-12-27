@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -42,6 +43,7 @@ import us.projectplanner.android.data.TaskHubState
 import us.projectplanner.android.data.TaskListFilters
 import us.projectplanner.android.data.TaskSearchPanel
 import us.projectplanner.android.data.TasksData
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.NewTaskJob
 import us.projectplanner.android.rulebook.TaskFilterSet
 import us.projectplanner.android.rulebook.newTaskJobs
@@ -163,6 +165,9 @@ class TasksHubViewModel @Inject constructor(
     /** Each "Try again" on the cards' buttons: a new value, so they are asked of the rulebook again. */
     private val retries = MutableStateFlow(0)
 
+    /** Each "Try again" of the page ([us.projectplanner.android.data.PlannedListener.retryAsks]), once it is open. */
+    private val asked = MutableStateFlow<Flow<Unit>?>(null)
+
     private val _controller = MutableStateFlow<TaskEditController?>(null)
     /** Start / Complete / Reopen on the cards (parity A42); null until [open]. */
     val controller: StateFlow<TaskEditController?> = _controller
@@ -196,6 +201,8 @@ class TasksHubViewModel @Inject constructor(
         }
         .let { listed -> combine(listed, tab, _search) { l, t, q -> Triple(l, t, q) } }
         .mapLatest { (l, t, q) -> build(l, t, q) }
+        // The tasks can be there and only their filters, sort or search without an answer: those are asked again too.
+        .startedAgain(asked.flatMapLatest { it ?: emptyFlow() }) { it == TasksHubUi.RulesUnavailable }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TasksHubUi.Loading)
 
     /** [filtered]: [hub]'s tasks with the filters and sort on; null while either is unread, or without the rules. */
@@ -248,6 +255,7 @@ class TasksHubViewModel @Inject constructor(
             ),
             LeaveDecisionsController(decider, viewModelScope, session) { decider.basis(session, org) },
             OwnQualificationRemindersData(shared.engine, org, session).state,
+            asked = shared.listener.retryAsks,
         )
     }
 
@@ -260,8 +268,10 @@ class TasksHubViewModel @Inject constructor(
         cards: TaskEditController,
         decisions: LeaveDecisionsController,
         reminders: Flow<OwnQualificationReminders> = flowOf(OwnQualificationReminders.None),
+        asked: Flow<Unit>? = null,
     ) {
         this.engine.value = engine
+        this.asked.value = asked
         _controller.value = cards
         _decisions.value = HubLeaveDecisions(decisions)
         source.value = tasks
@@ -271,7 +281,7 @@ class TasksHubViewModel @Inject constructor(
         val preference = TaskFilterPreference(engine, filterStore)
         this.preference = preference
         scope.value = preference.shownTo()
-        viewModelScope.launch { choices.load(preference, session.organizationId) }
+        viewModelScope.launch { choices.load(preference, session.organizationId, asked) }
         // As [JobTasksViewModel]: New task opened before the people lists were read. The tasks are only read while it waits.
         viewModelScope.launch {
             cards.form.map { it?.waitsForPeople == true && !it.busy }.distinctUntilChanged()
@@ -479,6 +489,9 @@ class JobTasksViewModel @Inject constructor(
         _controller.value?.failedTold()
     }
 
+    /** As [TasksHubViewModel.asked]. */
+    private val asked = MutableStateFlow<Flow<Unit>?>(null)
+
     /** The board as last read, for the New task form's people and job. */
     private val board: StateFlow<TaskBoardState> = source
         .flatMapLatest { it?.board ?: flowOf(TaskBoardState.Loading) }
@@ -500,6 +513,7 @@ class JobTasksViewModel @Inject constructor(
         }
         .let { listed -> combine(listed, pill, _search) { l, p, q -> Triple(l, p, q) } }
         .mapLatest { (l, p, q) -> build(l, p, q) }
+        .startedAgain(asked.flatMapLatest { it ?: emptyFlow() }) { it == JobTasksUi.RulesUnavailable }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobTasksUi.Loading)
 
     /** As [TasksHubViewModel.Listed]. */
@@ -519,17 +533,20 @@ class JobTasksViewModel @Inject constructor(
                 jobKind = kind,
                 sendScope = sends.get(),
             ),
+            asked = shared.listener.retryAsks,
         )
     }
 
     /** [open] with its parts given: every task, the job's, and what New task and a card's pencil go through. */
     internal fun open(
         session: Session, engine: RulebookEngine, board: Flow<TaskBoardState>, job: Flow<JobTasksState>, jobId: String, cards: TaskEditController,
+        asked: Flow<Unit>? = null,
     ) {
+        this.asked.value = asked
         source.value = Source(board, job, jobId)
         filtering.value = TaskListFilters(engine, session.timeZone)
         _controller.value = cards
-        viewModelScope.launch { choices.load(TaskFilterPreference(engine, filterStore), session.organizationId) }
+        viewModelScope.launch { choices.load(TaskFilterPreference(engine, filterStore), session.organizationId, asked) }
         // New task opened before the people lists were read: they come into the open form.
         viewModelScope.launch {
             combine(this@JobTasksViewModel.board, cards.form) { b, form -> (b as? TaskBoardState.Ready)?.takeIf { form?.waitsForPeople == true && !form.busy } }

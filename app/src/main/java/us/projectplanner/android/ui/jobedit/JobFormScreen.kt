@@ -60,7 +60,9 @@ import us.projectplanner.android.ui.components.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -193,6 +195,9 @@ private object FormInk {
     val ManagerBottom = Color(0xFF7F78DE)
 }
 
+/** The form is being saved: its fields and buttons are off until the answer, with what was typed still to be read. */
+private val LocalFormSaving = compositionLocalOf { false }
+
 private fun accent(smallWorks: Boolean) = if (smallWorks) FormInk.Rust else PPInk.Blue
 private fun accentTint(smallWorks: Boolean) = if (smallWorks) FormInk.RustTint else PPInk.BlueTint
 
@@ -235,7 +240,7 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
     }
     Column(Modifier.fillMaxSize().background(PPInk.Page)) {
         Box(Modifier.weight(1f)) {
-            PPPage(
+            CompositionLocalProvider(LocalFormSaving provides (ready?.busy == true)) { PPPage(
                 plainBar = true,
                 // Save is in it; a new job's Create button has its own bar at the foot.
                 barStays = !creating,
@@ -278,7 +283,7 @@ internal fun JobFormContent(ui: JobFormUi, creating: Boolean, smallWorks: Boolea
                         editBody(ui, actions, onPickManagers = { pickingManagers = true }, onPickDay = { pickingDay = it }, onSetAddress = { settingAddress = true }, onSetPin = { settingPin = true })
                     }
                 }
-            }
+            } }
             if (ready?.busy == true) {
                 Row(
                     Modifier.align(Alignment.Center).clip(RoundedCornerShape(12.dp)).background(PPInk.Card).padding(16.dp).testTag("jobForm.saving"),
@@ -529,6 +534,7 @@ private fun PlainField(value: String, placeholder: String, postcode: Boolean, ta
             typed.type(it)
             onChange(it)
         },
+        enabled = !LocalFormSaving.current,
         singleLine = singleLine,
         textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Ink),
         cursorBrush = SolidColor(PPInk.Blue),
@@ -548,7 +554,7 @@ private fun PlainField(value: String, placeholder: String, postcode: Boolean, ta
 /** iOS `setPinOnMapRow`: opens the pin picker; says whether a pin is set. */
 @Composable
 private fun SetPinRow(smallWorks: Boolean, pinSet: Boolean, onSetPin: () -> Unit) {
-    PPCard(tag = "jobForm.setPin", onClick = onSetPin) {
+    PPCard(tag = "jobForm.setPin", onClick = if (LocalFormSaving.current) null else onSetPin) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             SmallTile(Icons.Rounded.Map, accentTint(smallWorks), accent(smallWorks))
             Spacer(Modifier.width(12.dp))
@@ -591,7 +597,7 @@ private fun TimelineCard(ui: JobFormUi.Ready, onPickDay: (String) -> Unit) {
 @Composable
 private fun DateRow(icon: ImageVector?, tint: Color, ink: Color, label: String, key: String, tag: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp).testTag(tag),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !LocalFormSaving.current, role = Role.Button, onClick = onClick).padding(vertical = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -686,7 +692,7 @@ private fun MenuRow(
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = true }
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !LocalFormSaving.current, role = Role.Button) { open = true }
                 .padding(vertical = 10.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -730,6 +736,7 @@ private fun DescriptionCard(value: String, placeholder: String, onChange: (Strin
                     typed.type(it)
                     onChange(it)
                 },
+                enabled = !LocalFormSaving.current,
                 textStyle = TextStyle(fontSize = 13.sp, color = PPInk.Ink),
                 cursorBrush = SolidColor(PPInk.Blue),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -888,7 +895,7 @@ private fun LocationSwitch(usesPin: Boolean, onChange: (Boolean) -> Unit) {
                 fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = PPInk.Ink,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp)).background(if (selected) PPInk.Card else Color.Transparent)
-                    .clickable(role = Role.Tab) { onChange(pin) }.semantics { this.selected = selected }
+                    .clickable(enabled = !LocalFormSaving.current, role = Role.Tab) { onChange(pin) }.semantics { this.selected = selected }
                     .padding(vertical = 7.dp).testTag(if (pin) "jobForm.mode.pin" else "jobForm.mode.address"),
             )
         }
@@ -923,7 +930,7 @@ private fun PinCard(ui: JobFormUi.Ready, onSetAddress: () -> Unit, onSetPin: () 
             modifier = Modifier.padding(top = 14.dp, bottom = 6.dp).testTag("jobForm.pin"),
         )
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSetPin).heightIn(min = 48.dp).padding(vertical = 12.dp).testTag("jobForm.setPin"),
+            Modifier.fillMaxWidth().clickable(enabled = !LocalFormSaving.current, role = Role.Button, onClick = onSetPin).heightIn(min = 48.dp).padding(vertical = 12.dp).testTag("jobForm.setPin"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.Map, contentDescription = null, tint = PPInk.Ink2, modifier = Modifier.size(18.dp))
@@ -933,7 +940,7 @@ private fun PinCard(ui: JobFormUi.Ready, onSetAddress: () -> Unit, onSetPin: () 
         }
         FormDivider()
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSetAddress).padding(vertical = 12.dp).testTag("jobForm.setAddress"),
+            Modifier.fillMaxWidth().clickable(enabled = !LocalFormSaving.current, role = Role.Button, onClick = onSetAddress).padding(vertical = 12.dp).testTag("jobForm.setAddress"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.TextFields, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(18.dp))
@@ -972,7 +979,7 @@ private fun ManagersEditor(ui: JobFormUi.Ready, actions: JobFormActions, onPick:
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.job_form_managers), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
             Row(
-                Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onPick).padding(horizontal = 6.dp, vertical = 6.dp).testTag("jobForm.managers.add"),
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = !LocalFormSaving.current, role = Role.Button, onClick = onPick).padding(horizontal = 6.dp, vertical = 6.dp).testTag("jobForm.managers.add"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, tint = PPInk.Blue, modifier = Modifier.size(16.dp))
@@ -1012,7 +1019,7 @@ private fun ManagerRow(manager: FormManager, onRemove: () -> Unit) {
         }
         val label = stringResource(R.string.job_form_remove_manager, name)
         Box(
-            Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onRemove)
+            Modifier.size(40.dp).clip(CircleShape).clickable(enabled = !LocalFormSaving.current, role = Role.Button, onClick = onRemove)
                 .semantics { contentDescription = label }.testTag("jobForm.manager.${manager.id}.remove"),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Rounded.RemoveCircle, contentDescription = null, tint = FormInk.Remove, modifier = Modifier.size(20.dp)) }

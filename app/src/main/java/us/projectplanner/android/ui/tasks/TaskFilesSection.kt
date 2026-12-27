@@ -121,7 +121,7 @@ private fun FileRow(file: TaskFileUi, tag: String, ui: TaskFilesUi, enabled: Boo
         if (file.state == TaskFileUi.State.UPLOADING) LinearProgressIndicator(progress = { file.percent / 100f }, modifier = Modifier.fillMaxWidth().padding(start = 44.dp, end = 14.dp, bottom = 10.dp))
         if (file.state == TaskFileUi.State.FAILED) {
             Text(file.error.orEmpty(), style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(start = 44.dp, end = 14.dp).spokenWhenItAppears().testTag("$tag.error"))
-            TextButton(onClick = onRetry, enabled = enabled, modifier = Modifier.padding(start = 32.dp).testTag("$tag.retry")) { Text(ui.retry, fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = onRetry, enabled = enabled && !ui.coming, modifier = Modifier.padding(start = 32.dp).testTag("$tag.retry")) { Text(ui.retry, fontWeight = FontWeight.SemiBold) }
         }
     }
 }
