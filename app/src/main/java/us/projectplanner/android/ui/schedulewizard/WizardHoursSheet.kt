@@ -488,6 +488,9 @@ class WizardHoursSheet(
 
     fun cancel() = finish(null)
 
+    /** Save was tapped and has no answer yet: known at once, [ui] only once its figures are worked out again. */
+    val saving: Boolean get() = inputs.value.busy
+
     fun toggleField(field: TimeField) = inputs.update { it.copy(openField = if (it.openField == field) null else field) }
 
     /** The start wheel moved. Nothing is refused here: whether the finish is after the start is asked at Save (P196). */

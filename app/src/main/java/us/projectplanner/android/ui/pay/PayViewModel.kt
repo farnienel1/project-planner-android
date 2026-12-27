@@ -800,7 +800,7 @@ data class VersionToOpen(val visit: String, val documentId: String)
 
 /** The Edit Hours sheet open over the sheet [documentId]. */
 class LineHoursSheet(val documentId: String, val sheet: WizardHoursSheet) {
-    val saving: Boolean get() = sheet.ui.value.review?.saving == true
+    val saving: Boolean get() = sheet.saving
 
     /** What is left once the pages of the sheets [closed] have closed: one being saved, and one whose save failed after its own page had, with what was chosen. */
     internal fun afterClosing(closed: Set<String>): LineHoursSheet? = takeIf { documentId !in closed || saving }

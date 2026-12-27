@@ -218,6 +218,19 @@ class WizardHoursReviewTest {
         assertNull(held.afterClosing(setOf("t1")))
     }
 
+    /** The page goes at the very moment of Save, before the sheet is drawn as saving: it stays for its answer, and the refusal is there to read. */
+    @Test fun savingIsKnownBeforeTheSheetIsDrawnAgain() = runTest {
+        val answer = CompletableDeferred<String?>()
+        val held = LineHoursSheet("t1", backgroundScope.sheet(save = { answer.await() }))
+        held.sheet.shown()
+        held.sheet.save()
+        assertTrue(held.saving)
+        held.pagesClosed(setOf("t1"))
+        assertTrue("not dropped", closed.isEmpty())
+        answer.complete("No.")
+        assertEquals("No.", held.sheet.ui.first { it.review?.refusal != null }.review!!.refusal)
+    }
+
     @Test fun timesTheRulebookRefusesAreNotSaved() = runTest(UnconfinedTestDispatcher()) {
         val sheet = backgroundScope.sheet()
         sheet.shown()
