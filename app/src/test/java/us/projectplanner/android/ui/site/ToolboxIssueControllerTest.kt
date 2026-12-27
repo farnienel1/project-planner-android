@@ -584,7 +584,7 @@ class ToolboxIssueControllerTest {
         fun RamsToSign.used() = listOf(rams.id, rams.title, rams.trade, rams.version, this.copy)
         assertEquals(left.signing!!.used(), back.signing!!.used())
         assertEquals("the same people are left out", first.ready().people, c.ready().people)
-        assertEquals(asked.recipientUserIds, back.signing!!.requests.single().getValue("recipientUserIds").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(asked.recipientUserIds, back.signing.requests.single().getValue("recipientUserIds").jsonArray.map { it.jsonPrimitive.content })
         c.edit { it.copy(peopleSearch = "bo") }
         c.reopen(kept)
         assertEquals("the phone was only turned: the open page stays", "bo", c.form.value!!.peopleSearch)

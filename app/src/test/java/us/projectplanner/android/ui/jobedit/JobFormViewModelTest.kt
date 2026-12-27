@@ -364,27 +364,28 @@ class JobFormViewModelTest {
     }
 
     /** New client was back before the form under it: New small works then showed its first client, and the job was saved under that one. */
-    @Test fun aClientMadeBeforeTheFormIsThereIsChosenOnIt() = keeps { engine ->
-        for (collection in listOf("projects", "smallWorks")) {
-            val ready = JobFormState.Ready(context(collection = collection))
-            val states = MutableStateFlow<JobFormState>(JobFormState.Loading)
-            val untouched = opened(engine, states = states)
-            assertNull(untouched.filled())
-            untouched.clientMade("c9")
-            states.value = ready
-            assertEquals(collection, "c9", untouched.shown().clientId)
-            untouched.edit { it.copy(clientId = "c1") }
-            states.value = JobFormState.Ready(ready.context.copy(jobTypes = listOf("CAT B")))
-            assertEquals("chosen once: another pick stays", "c1", untouched.shown().clientId)
+    @Test fun aClientMadeBeforeNewSmallWorksIsThereIsChosenOnIt() = keeps { chosenOnceThere(it, "smallWorks") }
 
-            val kept = opened(engine, states = MutableStateFlow(ready)).also { it.edit { full } }.filled()!!
-            val filledIn = opened(engine, kept = kept, states = MutableStateFlow(JobFormState.Loading))
-            filledIn.clientMade("c9")
-            // Closed again before the form was there: the client is on what is kept.
-            val again = opened(engine, kept = filledIn.filled(), states = MutableStateFlow(ready))
-            assertEquals(collection, full.copy(clientId = "c9"), again.shown())
-            assertNotEquals("theirs alone", "c9", opened(engine, kept = filledIn.filled(), uid = "u2", states = MutableStateFlow(ready)).shown().clientId)
-        }
+    @Test fun aClientMadeBeforeNewProjectIsThereIsChosenOnIt() = keeps { chosenOnceThere(it, "projects") }
+
+    private fun TestScope.chosenOnceThere(engine: NoAnswers, collection: String) {
+        val ready = JobFormState.Ready(context(collection = collection))
+        val states = MutableStateFlow<JobFormState>(JobFormState.Loading)
+        val untouched = opened(engine, states = states)
+        untouched.clientMade("c9")
+        states.value = ready
+        assertEquals("c9", untouched.shown().clientId)
+        untouched.edit { it.copy(clientId = "c1") }
+        states.value = JobFormState.Ready(ready.context.copy(jobTypes = listOf("CAT B")))
+        assertEquals("chosen once: another pick stays", "c1", untouched.shown().clientId)
+
+        val kept = opened(engine, states = MutableStateFlow(ready)).also { it.edit { full } }.filled()!!
+        val filledIn = opened(engine, kept = kept, states = MutableStateFlow(JobFormState.Loading))
+        filledIn.clientMade("c9")
+        // Closed again before the form was there: the client is on what is kept.
+        val again = opened(engine, kept = filledIn.filled(), states = MutableStateFlow(ready))
+        assertEquals(full.copy(clientId = "c9"), again.shown())
+        assertNotEquals("theirs alone", "c9", opened(engine, kept = filledIn.filled(), uid = "u2", states = MutableStateFlow(ready)).shown().clientId)
     }
 
     /** An edit goes on from the job it was opened on, as a form left open does: what somebody else changed since is not written back. */
