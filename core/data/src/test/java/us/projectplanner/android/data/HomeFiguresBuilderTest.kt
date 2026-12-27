@@ -149,6 +149,7 @@ class HomeFiguresBuilderTest {
         operativeMode: Boolean = false,
         warnings: HomeWarningsCount = HomeWarningsCount.Count(2),
         chosen: HomeStoredChoice = HomeStoredChoice.Loaded(null),
+        tasks: List<JsonObject> = listOf(obj("id" to "t1"), obj("id" to "t2")),
     ) = HomeFiguresInputs(
         viewer = viewer(operativeMode),
         users = listOf(obj("id" to "u1", "email" to "me@example.test")),
@@ -156,7 +157,7 @@ class HomeFiguresBuilderTest {
         managers = listOf(obj("id" to "m1", "email" to "m@example.test", "name" to "Not passed")),
         bookings = listOf(obj("id" to "b1", "operativeId" to "op1", "dayKey" to "2026-12-09", "dateMs" to 1L, "status" to "Confirmed", "notes" to "x")),
         managerBookings = listOf(obj("id" to "s1", "userId" to "m1", "dateMs" to 2L, "locationType" to "project", "notes" to "x")),
-        tasks = listOf(obj("id" to "t1"), obj("id" to "t2")),
+        tasks = tasks,
         jobs = emptyList(),
         leave = listOf(obj("id" to "h1", "userId" to "m1", "startDayKey" to "2026-12-09")),
         nonWorkingDayKeys = listOf("2026-12-25"),
@@ -209,6 +210,20 @@ class HomeFiguresBuilderTest {
         assertEquals("2 active", header.chips.warnings)
         assertNull(state.customise)
         assertNull(state.taskLimit)
+    }
+
+    /** Known issue #1930: `parseTaskDocument` says `dueDateMs`, `homeOverviewMetrics` reads `dueDate`. Fails without the fix: no due date went in, so "Tasks Due Today" was 0. */
+    @Test fun theFiguresGetEachTasksDueDate() = runTest {
+        val due = 1_765_270_800_000L
+        for (role in listOf("manager", "operative", "admin")) {
+            metricsInput = null
+            build(role, inputs(operativeMode = role == "operative", tasks = listOf(obj("id" to "t1", "status" to "To Do", "dueDateMs" to due))))
+            val task = metricsInput!!["tasks"]!!.jsonArray.single().jsonObject
+            assertEquals(role, JsonPrimitive(due), task["dueDate"])
+            assertEquals("the rest of the task stays", listOf("t1", "To Do"), listOf("id", "status").map { task[it]!!.jsonPrimitive.content })
+        }
+        build("manager", inputs(tasks = listOf(obj("id" to "t1", "dueDateMs" to null))))
+        assertEquals("none stays none", JsonNull, metricsInput!!["tasks"]!!.jsonArray.single().jsonObject["dueDate"])
     }
 
     @Test fun theTasksCountGetsTheInputsAsTheRulebookReadsThem() = runTest {
