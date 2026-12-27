@@ -444,7 +444,7 @@ class ToolboxIssuer(
                 is TransactionResult.Failed -> {
                     val open = if (result.code in REFUSED_BY_SERVER) press.before else press.open
                     keep(talk, open)
-                    val full = healthSafetyPageFull(engine, result.code, result.message)
+                    val full = healthSafetyPageFull(engine, result.code, result.serverWords)
                     if (open.isEmpty() && full != null) ToolboxIssueOutcome.Refused(full)
                     else if (open.isEmpty() && result.code == UNAVAILABLE) engine.offlineOnlineOnlyMessage()?.let(ToolboxIssueOutcome::Offline) ?: ToolboxIssueOutcome.RulesUnavailable
                     else notSent(open, result.message)

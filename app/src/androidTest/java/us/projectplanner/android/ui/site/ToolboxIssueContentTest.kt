@@ -455,7 +455,7 @@ class ToolboxIssueContentTest {
         says(ToolboxIssueOutcome.Refused("Choose a toolbox talk."), "Choose a toolbox talk.")
         says(ToolboxIssueOutcome.Offline("Connect to the internet to change this"), "Connect to the internet to change this")
         says(ToolboxIssueOutcome.RulesUnavailable, "Couldn't load the rules — try again")
-        says(ToolboxIssueOutcome.Failed("Missing permission."), "The talk was not sent. Missing permission. Try again.")
+        says(ToolboxIssueOutcome.Failed("Check your connection and try again."), "The talk was not sent. Check your connection and try again.")
         says(ToolboxIssueOutcome.Failed(""), "The talk was not sent. Try again.")
         // The rulebook's own sentences, one under the other; the screen adds none.
         says(ToolboxIssueOutcome.NobodyNew, "Nobody new.", listOf("Nobody new."))

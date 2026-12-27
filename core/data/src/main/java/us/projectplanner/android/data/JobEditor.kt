@@ -182,7 +182,7 @@ sealed interface JobSaveOutcome {
     /** The rulebook refused it (the job was deleted elsewhere: `EDIT_OF_MISSING_DOCUMENT_MESSAGE`). */
     data class Refused(val message: String) : JobSaveOutcome
 
-    /** The server refused it or it could not be sent; [message] is Firestore's. */
+    /** The server refused it or it could not be sent; [message] is why in plain words. */
     data class Failed(val message: String?) : JobSaveOutcome
 }
 

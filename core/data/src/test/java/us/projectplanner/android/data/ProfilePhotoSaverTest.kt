@@ -111,7 +111,7 @@ class ProfilePhotoSaverTest {
         FileLinks { p ->
             linksAsked += p
             if (linkHangs) awaitCancellation()
-            if (linkFails) throw IllegalStateException("Object does not exist") else url
+            if (linkFails) throw FileLinkUnreachable(storageUnreachable()) else url
         },
         OfflineGate(engine),
         online,
@@ -241,15 +241,15 @@ class ProfilePhotoSaverTest {
     }
 
     @Test fun aFailedUploadWritesNothing() = runTest {
-        store.fail = IllegalStateException("User does not have permission to access this object.")
-        assertEquals(ProfilePhotoOutcome.Failed("User does not have permission to access this object."), saver().save(session, jpeg()))
+        store.fail = storageRefused()
+        assertEquals(ProfilePhotoOutcome.Failed("The server refused it."), saver().save(session, jpeg()))
         assertTrue(linksAsked.isEmpty())
         assertTrue(sink.written.isEmpty())
     }
 
     @Test fun aFailedLinkLeavesTheStoredPhotoAsItWas() = runTest {
         linkFails = true
-        assertEquals(ProfilePhotoOutcome.Failed("Object does not exist"), saver().save(session, jpeg()))
+        assertEquals(ProfilePhotoOutcome.Failed("Check your connection and try again."), saver().save(session, jpeg()))
         assertEquals(1, store.puts.size)
         assertTrue(store.deletes.isEmpty())
         assertTrue(sink.written.isEmpty())

@@ -98,7 +98,7 @@ sealed interface PersonalAuditOutcome {
      */
     data object NotSaveable : PersonalAuditOutcome
 
-    /** Storage or Firestore refused or failed it; [message] is the platform's, if any. */
+    /** Storage or Firestore refused or failed it; [message] is why in the rulebook's words, if it has any. */
     data class Failed(val message: String?) : PersonalAuditOutcome
 
     /**

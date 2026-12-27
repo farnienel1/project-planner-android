@@ -332,7 +332,7 @@ class HealthSafetyUploadsTest {
 
     @Test fun aRefusedRowDeletesItsFileAndSaysWhy() = runTest {
         sink.transactionErrors += Refusal("permission-denied")
-        assertEquals(HsUploadOutcome.Failed("refused: permission-denied"), save())
+        assertEquals(HsUploadOutcome.Failed("The server refused it."), save())
         assertEquals(listOf(ramsFile), store.deletes)
     }
 
@@ -384,7 +384,7 @@ class HealthSafetyUploadsTest {
         assertTrue(store.deletes.isEmpty())
         timeOut()
         reader.answer = DocumentRead.Missing
-        assertEquals("it is not there", HsUploadOutcome.Failed("refused: deadline-exceeded"), save())
+        assertEquals("it is not there", HsUploadOutcome.Failed("Check your connection and try again."), save())
         assertEquals(listOf(ramsFile), store.deletes)
     }
 

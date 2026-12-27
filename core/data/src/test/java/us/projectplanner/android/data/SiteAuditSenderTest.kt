@@ -68,7 +68,7 @@ class SiteAuditSenderTest {
             bytes += file.readBytes().toList()
             stuck?.let { withContext(NonCancellable) { it.await() } }
             if (hangs) awaitCancellation()
-            failing?.let { if (path.endsWith(it)) throw IllegalStateException("Storage refused") }
+            failing?.let { if (path.endsWith(it)) throw storageRefused() }
         }
         override suspend fun delete(path: String) { deletes += path }
     }
@@ -427,7 +427,7 @@ class SiteAuditSenderTest {
         r.objects.failing = "5001.jpg"
         r.link = { path -> "https://files.test/$path".takeUnless { path.endsWith("5001.jpg") } }
         r.sender.submit(session, r.twoPhotos())
-        assertEquals(SiteAuditSendState.NotSent("Storage refused"), r.state())
+        assertEquals(SiteAuditSendState.NotSent("The server refused it."), r.state())
         assertTrue(r.sink.committed.isEmpty())
         assertEquals(listOf(true, false), r.kept().single().items.map { it.imageUrl != null })
         r.objects.failing = null

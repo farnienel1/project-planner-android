@@ -54,7 +54,7 @@ class PersonalSiteAuditEditorTest {
         /** The 1-based put that never finishes (until cancelled). */
         var hangPut: Int? = null
         override suspend fun put(path: String, file: File, contentType: String) {
-            if (failPut == puts.size + 1) throw IllegalStateException("Storage refused")
+            if (failPut == puts.size + 1) throw storageRefused()
             puts += path
             if (hangPut == puts.size) awaitCancellation()
         }
@@ -375,7 +375,7 @@ class PersonalSiteAuditEditorTest {
         deletable = false
         val r = rig()
         r.store.failPut = 2
-        assertEquals(PersonalAuditOutcome.Failed("Storage refused"), r.editor.save(session, draft))
+        assertEquals(PersonalAuditOutcome.Failed("The server refused it."), r.editor.save(session, draft))
         assertTrue(r.sink.written.isEmpty())
         assertTrue(r.store.deletes.isEmpty())
     }
@@ -386,7 +386,7 @@ class PersonalSiteAuditEditorTest {
         deletable = true
         val r = rig()
         r.store.failPut = 2
-        assertEquals(PersonalAuditOutcome.Failed("Storage refused"), r.editor.save(session, draft))
+        assertEquals(PersonalAuditOutcome.Failed("The server refused it."), r.editor.save(session, draft))
         assertTrue(r.sink.written.isEmpty())
         assertEquals(listOf("organizations/org1/personalSiteAudits/u1/audit1/u1_1000.jpg"), r.store.puts)
         assertEquals(

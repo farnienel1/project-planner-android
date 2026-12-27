@@ -12,7 +12,7 @@
     <string name="tbs_nobody_pending">No pending recipients to remind.</string>
     <string name="tbs_remind_gone">This talk is no longer on the job, so nobody was reminded.</string>
     <string name="tbs_not_sent">The reminder was not sent. Try again.</string>
-    <string name="tbs_not_sent_reason">The reminder was not sent. %1$s Try again.</string>
+    <string name="tbs_not_sent_reason">The reminder was not sent. %1$s</string>
     <plurals name="tbs_not_told">
         <item quantity="one">%1$d person could not be notified. They still see the talk to sign in the app.</item>
         <item quantity="other">%1$d people could not be notified. They still see the talk to sign in the app.</item>

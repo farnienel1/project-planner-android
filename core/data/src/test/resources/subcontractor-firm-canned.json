@@ -280,6 +280,9 @@
   }
  },
  "calls": [
+  {"function":"serverErrorReason","args":["permission-denied"],"answer":"The server refused it."},
+  {"function":"serverErrorReason","args":["unavailable"],"answer":"Check your connection and try again."},
+  {"function":"serverErrorReason","args":[null],"answer":null},
   {
    "function": "canManageSubcontractors",
    "args": [

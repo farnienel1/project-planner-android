@@ -472,7 +472,7 @@ sealed interface PickerNote {
 
     data object RulesUnavailable : PickerNote
 
-    /** "Your list was not saved. …" (iOS `MyWorksPicksSaveOutcome.refused`) with Firestore's or the rulebook's reason. */
+    /** "Your list was not saved. …" (iOS `MyWorksPicksSaveOutcome.refused`) with the rulebook's reason. */
     data class Failed(val message: String) : PickerNote
 
     /**

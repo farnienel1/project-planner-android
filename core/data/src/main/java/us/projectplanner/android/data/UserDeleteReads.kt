@@ -77,11 +77,11 @@ class FirestoreUserDeleteReads(
 
 /** [body]'s answer within [limit]; later than that, why in the rulebook's words (`READ_TIMED_OUT_MESSAGE`). */
 internal suspend fun <T> readInTime(engine: RulebookEngine, limit: Duration, body: suspend () -> T): ServerRead<T> = try {
-    withTimeoutOrNull(limit) { ServerRead.Found(body()) } ?: ServerRead.Failed(null, engine.textConstant("READ_TIMED_OUT_MESSAGE") ?: "Please try again.")
+    withTimeoutOrNull(limit) { ServerRead.Found(body()) } ?: ServerRead.Failed(null, engine.textConstant("READ_TIMED_OUT_MESSAGE") ?: PLEASE_TRY_AGAIN)
 } catch (e: CancellationException) {
     throw e
 } catch (e: FirebaseFirestoreException) {
-    ServerRead.Failed(e.code.name.lowercase().replace('_', '-'), e.localizedMessage ?: "Please try again.")
+    ServerRead.Failed(firestoreErrorCode(e), engine.failureReasonOrRetry(e))
 } catch (e: Exception) {
-    ServerRead.Failed(null, e.localizedMessage ?: "Please try again.")
+    ServerRead.Failed(null, engine.failureReasonOrRetry(e))
 }

@@ -36,6 +36,7 @@ import us.projectplanner.android.rulebook.healthSafetySignatureWriteFields
 import us.projectplanner.android.rulebook.normalizeDocumentIds
 import us.projectplanner.android.rulebook.healthSafetySignedOfflineLabel
 import us.projectplanner.android.rulebook.parseHealthSafetyDocument
+import us.projectplanner.android.rulebook.serverErrorReason
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.toolboxTakeBackCopy
 
@@ -112,7 +113,7 @@ sealed interface ToolboxSignOutcome {
 
     /**
      * A signature kept to sync ([PendingSync]) that the server refused later (iOS `queueOfflineSignature`'s "Your
-     * signature made offline was not saved. … Please sign again."); [message] is Firestore's, null when it gave none.
+     * signature made offline was not saved. … Please sign again."); [message] is why in plain words, null when it gave none.
      * [lost]: kept before the app was closed, and the server's copy does not have it (iOS `applyPendingSignatures`' "A
      * signature you made while offline did not reach the server.").
      */
@@ -262,10 +263,10 @@ class ToolboxSigner(
             if (error == null) scope.launch { saveIssueStatuses(session, path, request.jobId) }
             else scope.launch {
                 // Read as the writer reads any refusal (`editOfMissingDocumentIsRefused`), so a deleted document is
-                // worded by the rulebook; otherwise Firestore's own words (iOS `error.localizedDescription`).
+                // worded by the rulebook; otherwise the rulebook's reason, or none (the page then says its own sentence).
                 val refusal = writer.outcomeOf(error)
-                val words = (refusal as? WriteResult.Refused)?.message ?: error.localizedMessage
-                val full = (refusal as? WriteResult.Failed)?.let { healthSafetyPageFull(engine, it.code, it.message) }
+                val words = (refusal as? WriteResult.Refused)?.message ?: engine.serverErrorReason((refusal as? WriteResult.Failed)?.code)?.value
+                val full = (refusal as? WriteResult.Failed)?.let { healthSafetyPageFull(engine, it.code, it.serverWords) }
                 val failure = full?.let(ToolboxSignOutcome::PageFull) ?: ToolboxSignOutcome.LateFailed(words?.trim()?.ifEmpty { null })
                 untold.update { it + Untold(session.uid, request.jobId, failure, keep) }
             }
@@ -299,7 +300,7 @@ class ToolboxSigner(
             // `syncWriteAllowed` refused the trigger: it has no words of its own, so the page says it was not saved.
             WriteResult.NotAllowed -> ToolboxSignOutcome.Invalid
             is WriteResult.Refused -> ToolboxSignOutcome.Failed(result.message)
-            is WriteResult.Failed -> healthSafetyPageFull(engine, result.code, result.message)?.let(ToolboxSignOutcome::PageFull) ?: ToolboxSignOutcome.Failed(result.message)
+            is WriteResult.Failed -> healthSafetyPageFull(engine, result.code, result.serverWords)?.let(ToolboxSignOutcome::PageFull) ?: ToolboxSignOutcome.Failed(result.message)
         }
     }
 

@@ -61,7 +61,7 @@ class PayeClaimEditorTest {
         /** The 1-based put that lands in Storage but whose success answer is lost to a Cancel at the same moment. */
         var landsAsCancelled: Int? = null
         override suspend fun put(path: String, file: File, contentType: String) {
-            if (failPut == puts.size + 1) throw IllegalStateException("Storage refused")
+            if (failPut == puts.size + 1) throw storageRefused()
             if (landsAsCancelled == puts.size + 1) {
                 puts += path
                 throw kotlinx.coroutines.CancellationException("Cancel landed as the upload finished")
@@ -567,7 +567,7 @@ class PayeClaimEditorTest {
         val r = rig()
         r.store.failPut = 2
         val outcome = r.editor.save(session, "expense", null, draft, emptyList(), listOf(photo(), photo(), photo()), obj(), emptyList(), "GBP")
-        assertEquals(ClaimOutcome.Failed("Storage refused"), outcome)
+        assertEquals(ClaimOutcome.Failed("The server refused it."), outcome)
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg"), r.store.puts)
         // The failed upload's path was recorded before it started, so it is tried too (that delete is harmless).
         assertEquals(listOf("organizations/org1/payeClaims/u1/u1_1.jpg", "organizations/org1/payeClaims/u1/u1_2.jpg"), r.store.deletes)

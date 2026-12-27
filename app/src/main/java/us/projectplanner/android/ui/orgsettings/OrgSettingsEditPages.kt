@@ -408,7 +408,7 @@ private fun NoteLine(note: OrgNote, page: OrgSettingsSave, tag: String, logoWord
         OrgNote.RulesUnavailable -> SaveNoteLine(stringResource(R.string.engine_failed), ok = false, tag = tag, side = side)
         // Schedule options: iOS "Not saved" alert's sentence, with the reason after it.
         is OrgNote.Failed -> SaveNoteLine(if (page == OrgSettingsSave.Schedule) stringResource(R.string.org_schedule_not_saved, note.message) else note.message, ok = false, tag = tag, side = side)
-        // The logo's upload or link failed; Storage may give no words (iOS shows `error.localizedDescription`).
+        // The logo's upload or link failed; blank only when the rulebook gave no words.
         is OrgNote.LogoFailed -> {
             val fallback = logoWords?.saveFailed ?: stringResource(R.string.engine_failed)
             SaveNoteLine(note.message.ifBlank { fallback }, ok = false, tag = tag, side = side)

@@ -73,7 +73,7 @@ sealed interface LeaveDecisionResult {
      */
     data class Closed(val message: String) : LeaveDecisionResult
 
-    /** The server refused it or it could not be sent; [message] is Firestore's. */
+    /** The server refused it or it could not be sent; [message] is why in plain words. */
     data class Failed(val message: String) : LeaveDecisionResult
 }
 

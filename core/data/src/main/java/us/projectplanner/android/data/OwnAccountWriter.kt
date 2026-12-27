@@ -64,7 +64,7 @@ sealed interface OwnSave {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : OwnSave
 
-    /** The server refused it, or it could not be sent or kept to be sent. [message] is Firestore's or the rulebook's. */
+    /** The server refused it, or it could not be sent or kept to be sent. [message] is in the rulebook's words. */
     data class Failed(val message: String) : OwnSave
 
     /**

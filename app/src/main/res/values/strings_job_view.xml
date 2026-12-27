@@ -16,5 +16,5 @@
     <string name="job_view_can_see">Can see this job</string>
     <string name="job_view_hidden">Hidden from this job</string>
     <!-- A tick that could not be saved: Firestore's message. -->
-    <string name="job_view_save_failed">Couldn\'t save this change: %1$s. Please try again.</string>
+    <string name="job_view_save_failed">Couldn\'t save this change. %1$s</string>
 </resources>

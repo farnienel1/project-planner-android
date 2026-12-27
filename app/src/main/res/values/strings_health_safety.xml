@@ -58,7 +58,8 @@
     <string name="hs_signed_on">Signed %1$s</string>
     <string name="hs_open">Open</string>
     <string name="hs_remove">Remove</string>
-    <string name="hs_change_failed">Your change was not saved. %1$s Try again.</string>
+    <!-- The reason says what to do itself, as failureMessage puts it in the place of "Try again.". -->
+    <string name="hs_change_failed">Your change was not saved. %1$s</string>
     <string name="hs_change_not_saved">Your change was not saved. Try again.</string>
     <!-- Hub (iOS managerHub, HSStatTile). -->
     <string name="hs_manager_access">Manager access</string>
@@ -95,7 +96,7 @@
     <string name="hs_signature_image">Your signature</string>
     <string name="hs_signature_loading">Loading signature…</string>
     <string name="hs_signature_not_loaded">Signature not loaded. Tap to try again.</string>
-    <string name="hs_sign_failed">Your signature was not saved. %1$s Try again.</string>
+    <string name="hs_sign_failed">Your signature was not saved. %1$s</string>
     <string name="hs_sign_not_saved">Your signature was not saved. Try again.</string>
     <!-- iOS ProjectHealthSafetyViewModel.queueOfflineSignature, when the server refuses a signature made offline. -->
     <string name="hs_sign_offline_failed">Your signature made offline was not saved. %1$s Please sign again.</string>

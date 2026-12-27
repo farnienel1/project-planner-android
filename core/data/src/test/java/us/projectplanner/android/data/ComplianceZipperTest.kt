@@ -150,6 +150,16 @@ class ComplianceZipperTest {
         assertEquals(ComplianceZipOutcome.RulesUnavailable, zipper(engine = noLimit).zip(listOf(item("a.pdf")), "2026-12-11"))
     }
 
+    /** The phone's own words ("… (Not a directory)") are for developers: the page says its own sentence. */
+    @Test
+    fun aZipThatCannotBeWrittenSaysNothingOfThePhonesOwn() = runTest {
+        objects["organizations/org1/compliance/a.pdf"] = "A".toByteArray()
+        root.mkdirs()
+        share.writeText("a file where the folder should be")
+        assertEquals(ComplianceZipOutcome.Failed(null), zipper().zip(listOf(item("a.pdf")), "2026-12-11"))
+        assertTrue(work.listFiles().isNullOrEmpty())
+    }
+
     @Test
     fun aDownloaderErrorIsNotDownloaded() = runTest {
         val engine = CannedEngine(answers("onlineOnly"))

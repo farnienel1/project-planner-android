@@ -192,7 +192,7 @@ sealed interface SettingsSave {
     /** The rulebook refused the draft; [message] is its sentence (a validation error, the stale-save message). */
     data class Invalid(val message: String) : SettingsSave
 
-    /** The server refused it or it could not be sent; [message] is Firestore's, [code] its error code text. */
+    /** The server refused it or it could not be sent; [message] is why in plain words, [code] its error code text. */
     data class Failed(val message: String, val code: String? = null) : SettingsSave
 
     /**
@@ -1174,6 +1174,12 @@ class OrganisationSettingsEditor(
 
     override suspend fun logoTooLarge(): String? = engine.uploadRefusalMessage(COMPANY_LOGO_UPLOAD_KIND, "too_large")
 
+    /** The logo did not go up, or its link did not come: the card's own sentence (`COMPANY_LOGO_COPY`) with [reason] after it. */
+    private suspend fun logoNotUp(reason: String?): SettingsSave.Failed {
+        val own = engine.companyLogoCopy()?.saveFailed
+        return SettingsSave.Failed(if (own == null) reason.orEmpty() else engine.failureSentence(own, reason), LOGO_UPLOAD_FAILED_CODE)
+    }
+
     /**
      * The company logo (RULEBOOK §24, P111 b), in iOS's order (`CompanyDetailsEditView.save` after the details:
      * `uploadOrganizationLogo` / `uploadOrganizationLogoFile`, then `updateOrganizationCompanyLogoURL`):
@@ -1220,7 +1226,7 @@ class OrganisationSettingsEditor(
                     is UploadOutcome.Failed -> {
                         // It may still have landed (a lost answer).
                         discardStalled(started) { up.deleteEach(listOf(it)) }
-                        return SettingsSave.Failed(uploaded.message.orEmpty(), LOGO_UPLOAD_FAILED_CODE)
+                        return logoNotUp(uploaded.message)
                     }
                 }
                 var sent = false
@@ -1230,7 +1236,7 @@ class OrganisationSettingsEditor(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        return SettingsSave.Failed(e.message.orEmpty(), LOGO_UPLOAD_FAILED_CODE)
+                        return logoNotUp(engine.failureReason(e))
                     }
                     val fields = engine.companyLogoWriteFields(link) ?: return SettingsSave.RulesUnavailable
                     // The last point a Discard can stop it: past here the write is Firestore's.

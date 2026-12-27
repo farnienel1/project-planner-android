@@ -49,7 +49,7 @@ sealed interface ProfilePhotoOutcome {
     /** The rulebook refused it (`uploadAllowed`, `photoPrepareRefusal`, `homeCompanyEditRefusal`) with [message]. Nothing sent. */
     data class Refused(val message: String) : ProfilePhotoOutcome
 
-    /** Storage or Firestore refused it or it could not be sent; [message] is the platform's, if any. */
+    /** Storage or Firestore refused it or it could not be sent; [message] is why in the rulebook's words, if it has any. */
     data class Failed(val message: String?) : ProfilePhotoOutcome
 }
 
@@ -181,7 +181,7 @@ class ProfilePhotoSaver(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return ProfilePhotoOutcome.Failed(e.message)
+            return ProfilePhotoOutcome.Failed(engine.failureReason(e))
         }
         val fields = engine.profilePhotoWriteFields(url) ?: return ProfilePhotoOutcome.RulesUnavailable
         val result = if (kept) {

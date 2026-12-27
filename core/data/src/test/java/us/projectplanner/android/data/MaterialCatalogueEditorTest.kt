@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -261,6 +262,13 @@ class MaterialCatalogueEditorTest {
         val cached = FakeReader(DocumentRead.Found(plain(stored) as Map<String, Any?>, fromCache = true))
         val result = editor(engine(), sink, cached).update(session(), "id1", cable.copy(name = "X"), cable)
         assertEquals(CatalogueSave.Failed("Please try again."), result)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    @Test fun anItemTheServerWouldNotShowSaysSoInPlainWords() = runTest {
+        val refused = FakeReader(DocumentRead.Failed(FirebaseFirestoreException("PERMISSION_DENIED: Missing or insufficient permissions.", FirebaseFirestoreException.Code.PERMISSION_DENIED)))
+        val sink = FakeSink()
+        assertEquals(CatalogueSave.Failed("The server refused it."), editor(engine(), sink, refused).update(session(), "id1", cable.copy(name = "X"), cable))
         assertTrue(sink.written.isEmpty())
     }
 

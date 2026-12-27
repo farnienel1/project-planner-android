@@ -596,6 +596,7 @@ private fun CsvAlertDialog(
             ),
             onDismiss,
         )
+        CsvAlert.NotMade -> ImportError(stringResource(R.string.catalogue_csv_retry), onDismiss)
         CsvAlert.CannotRead -> ImportError(stringResource(R.string.catalogue_csv_cannot_access), onDismiss)
         CsvAlert.NoRows -> ImportError(stringResource(R.string.catalogue_csv_no_rows), onDismiss)
         is CsvAlert.RulesUnavailable -> AlertDialog(

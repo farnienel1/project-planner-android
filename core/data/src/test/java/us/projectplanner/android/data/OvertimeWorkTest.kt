@@ -376,7 +376,7 @@ class OvertimeWorkTest {
      * person does. Fails without the cure: they were told at once, and a refusal was told to nobody.
      */
     @Test fun theManagersHearOfASlowRequestOnlyOnceTheServerHasIt() = runTest {
-        val w = world("sam", OvertimeCanned.engine(given = listOf("newRecordSaveOutcome", "editOfMissingDocumentIsRefused").associateWith { cannedWriteRules.getValue(it) }))
+        val w = world("sam", OvertimeCanned.engine(given = listOf("newRecordSaveOutcome", "editOfMissingDocumentIsRefused", "serverErrorReason").associateWith { cannedWriteRules.getValue(it) }))
         val p = page(w, "sam", emptyList())
         val choices = JsonObject(mapOf("b1" to choice("tick"), "b2" to choice("cross")))
         val refusal = Refusal("permission-denied", "NOT ALLOWED")
@@ -395,7 +395,7 @@ class OvertimeWorkTest {
             if (case.endsWith("looked for")) writes.sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
             writes.sink.finish!!(if (case.startsWith("yes")) null else refusal)
             assertEquals(case, if (case == "yes" || case.startsWith("stored")) listOf("lee", "ann") else emptyList(), told())
-            assertEquals(case, if (case == "no") listOf(LateReason.Words("NOT ALLOWED", "Overtime request · 26 Nov – 25 Dec")) else emptyList(), heard)
+            assertEquals(case, if (case == "no") listOf(LateReason.Words("The server refused it.", "Overtime request · 26 Nov – 25 Dec")) else emptyList(), heard)
             assertEquals(case, if (case.endsWith("looked for")) listOf("Overtime request · 26 Nov – 25 Dec") else emptyList(), unconfirmed)
         }
     }

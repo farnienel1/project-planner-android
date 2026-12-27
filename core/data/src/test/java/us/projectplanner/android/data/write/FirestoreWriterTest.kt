@@ -199,10 +199,26 @@ class FirestoreWriterTest {
         )
     }
 
-    @Test fun anotherRefusalIsFirestoresMessage() = runTest {
-        val sink = FakeSink().apply { answerAtOnce = Result.failure(Refusal("permission-denied")) }
-        val result = writer(sink).update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true)
-        assertEquals(WriteResult.Failed("refused: permission-denied", "permission-denied"), result)
+    /** RULEBOOK §36 (1.200.0): why in plain words. Firestore's own are kept beside it, never as the message. */
+    @Test fun anotherRefusalSaysWhyInTheRulebooksWords() = runTest {
+        suspend fun update(refusal: Refusal, engine: CannedEngine = CannedEngine(rules)) = writer(FakeSink().apply { answerAtOnce = Result.failure(refusal) }, engine)
+            .update("users/u1", write, "u1", SyncWriteTrigger.USER_ACTION, withMetadata = true)
+        val refused = Refusal("permission-denied", "PERMISSION_DENIED: Missing or insufficient permissions.")
+        val result = update(refused)
+        assertEquals(WriteResult.Failed("The server refused it.", "permission-denied"), result)
+        assertEquals("PERMISSION_DENIED: Missing or insufficient permissions.", (result as WriteResult.Failed).serverWords)
+        assertEquals("a code without a reason", WriteResult.Failed("Please try again.", "internal"), update(Refusal("internal", "INTERNAL: stream reset")))
+        assertEquals("no rulebook answer", WriteResult.Failed("Please try again.", "permission-denied"), update(refused, CannedEngine(rules - "serverErrorReason")))
+    }
+
+    @Test fun aTransactionTheServerRefusesSaysWhyInTheRulebooksWords() = runTest {
+        suspend fun run(refusal: Refusal, engine: CannedEngine = CannedEngine(rules)) =
+            writer(FakeSink().apply { transactionErrors.addLast(refusal) }, engine).transaction("u1", SyncWriteTrigger.USER_ACTION) { }
+        val result = run(Refusal("permission-denied", "PERMISSION_DENIED: Missing or insufficient permissions."))
+        assertEquals(TransactionResult.Failed("The server refused it.", "permission-denied"), result)
+        assertEquals("PERMISSION_DENIED: Missing or insufficient permissions.", (result as TransactionResult.Failed).serverWords)
+        assertEquals(TransactionResult.Failed("Please try again.", "aborted"), run(Refusal("aborted", "ABORTED: Too much contention on these documents.")))
+        assertEquals(TransactionResult.Failed("Please try again.", "unavailable"), run(Refusal("unavailable", "UNAVAILABLE: End of stream"), CannedEngine(rules - "serverErrorReason")))
     }
 
     @Test fun pendingCountsEachWrite() {
