@@ -614,10 +614,11 @@ class CatalogueEditorControllerTest {
             val late = CompletableDeferred<CatalogueSave>()
             val model = CoroutineScope(coroutineContext + Job())
             // The real engine runs its script on another thread: nothing asked of it with a cancelled scope is answered.
-            val rules = object : RulebookEngine by engine() {
-                override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            val canned = engine()
+            val rules = object : RulebookEngine by canned {
+                override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
                     currentCoroutineContext().ensureActive()
-                    return if (function == CatalogueEditorController.PERMISSION_MESSAGE) RuleAnswer.Value(JsonPrimitive("You don't have permission")) else engine().call(function, args, memo)
+                    return calls.map { if (it.function == CatalogueEditorController.PERMISSION_MESSAGE) RuleAnswer.Value(JsonPrimitive("You don't have permission")) else canned.batch(listOf(it)).single() }
                 }
             }
             val c = CatalogueEditorController(rules, FakeEditing().apply { answers += CatalogueSave.WaitingForServer(ServerConfirmation { late.await() }) }, model, session)
