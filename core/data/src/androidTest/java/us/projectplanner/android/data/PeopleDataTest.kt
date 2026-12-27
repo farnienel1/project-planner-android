@@ -465,8 +465,9 @@ class PeopleDataTest {
 
     /**
      * 1.201.1 (P968): a manager with Operatives whose own company is another one opens an operative of this company for the name used here and
-     * the qualifications: one at home here, one of another company (though an admin there) and one whose account names none. Nobody else,
-     * and nothing else: no Delete, photo, contact details, pay or password email.
+     * the qualifications: one at home here, one of another company (though an admin there) and one whose account names none. Nobody else (not
+     * an operative of this company whose stored account also holds a manager's mark), and nothing else: no Delete, photo, contact details,
+     * pay or password email. Without the rule's answer the page guesses nothing.
      */
     @Test fun aManagerOfAnotherCompanyOpensAnOperativeForTheNameAndTheQualifications() = runTest(timeout = 120.seconds) {
         // At home she is the Super Admin; what she is here is on her membership of this company.
@@ -475,8 +476,11 @@ class PeopleDataTest {
             "email" to "val@example.test", "passwordSet" to true, "isActive" to true,
         )
         val nico = doc("nico", "role" to "manager", "firstName" to "Nico", "surname" to "Nocompany", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("manager" to true))
-        val members = mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "pat" to "operative", "gus" to "operative", "vi" to "operative", "nico" to "operative", "val" to "manager")
-        val docs = withVisitor() + withMembers(members, creator = "ada") + mapOf("users/val" to listOf(valerie), "users/nico" to listOf(nico), "users" to withEmails())
+        val mark = doc("mark", "organizationId" to "orgA", "role" to "operative", "firstName" to "Mark", "surname" to "Marked", "passwordSet" to true, "isActive" to true, "permissions" to mapOf("operativeMode" to true, "manager" to true))
+        val members = mapOf(
+            "ada" to "admin", "mia" to "manager", "ollie" to "operative", "pat" to "operative", "gus" to "operative", "vi" to "operative", "nico" to "operative", "mark" to "operative", "val" to "manager",
+        )
+        val docs = withVisitor() + withMembers(members, creator = "ada") + mapOf("users/val" to listOf(valerie), "users/nico" to listOf(nico), "users" to withEmails() + mark)
         val membership = doc("orgA", "role" to "manager", "manager" to true, "operatives" to true).data
         val here = OrganizationSessionInputs(membership = membership, membersRole = "manager", creatorUserId = "ada", lineManagerRecord = null)
         val (people, edit) = pages("val", docs, config = JsonObject(emptyMap()), otherCompany = here)
@@ -487,7 +491,12 @@ class PeopleDataTest {
             assertEquals(id, List(7) { false }, opened.run { listOf(canEdit, canDelete, deleteAllowed, canChangePhoto, canChangeMobile, canChangeEmail, canChangeLineManager) })
             assertEquals(id, null to null, opened.pay to opened.payNotRead)
         }
-        for (id in listOf("ada", "mia", "val")) assertEquals(id, false to false, page(edit, id).run { opensForEdit to editsName })
+        for (id in listOf("ada", "mia", "val", "mark")) assertEquals(id, false to false, page(edit, id).run { opensForEdit to editsName })
+        val silent = object : RulebookEngine by engine {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+                engine.call(if (function == "visitingOperativesManagerAccess") "noSuchRule" else function, args, memo)
+        }
+        assertEquals(EditUserState.RulesUnavailable, pages("val", docs, config = JsonObject(emptyMap()), otherCompany = here, rules = silent).second.state("ollie").first { it !is EditUserState.Loading })
         assertNull("no password email of anybody's", withContext(Dispatchers.Default) { withTimeoutOrNull(3_000) { people.passwordResettable.first { it.isNotEmpty() } } })
         // Whoever is in their own company has the page as it was: the manager with Operatives, an admin, and an operative with none.
         for ((viewer, may) in listOf("mia" to true, "ada" to true, "pat" to false)) {

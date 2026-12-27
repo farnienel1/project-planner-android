@@ -607,15 +607,16 @@ class EditUserContentTest {
             override fun save() { calls += "save" }
         }
         val here = loaded(canEdit = false, viewerIsAdmin = false).copy(organizationName = "Example Build", visitor = VisitingManagerAccess(visiting = true, editsName = true, editsQualifications = true))
-            .let { it.copy(summary = it.summary.copy(pay = ProfilePay.NotLoaded)) }
+            .let { it.copy(ghost = true, summary = it.summary.copy(pay = ProfilePay.NotLoaded, ghostBadge = "No app login")) }
         val page = ui(here, hasChanges = true).copy(name = NameEdit("Olly", "Operative"))
-        val shown = listOf("name", "firstName", "surname", "nameNote", "qualifications")
+        val shown = listOf("name", "firstName", "surname", "nameNote", "detail.appAccess", "qualifications")
         fun to(tag: String) = rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.$tag")).let { rule.onNodeWithTag("editUser.$tag") }
         rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(page), actions, onCancel = {}, onQualifications = { calls += "qualifications" }) }) { _ ->
             for (tag in shown) to(tag).assertUsable()
             rule.onNodeWithTag("editUser.saveFooter").assertUsable()
         }
         to("nameNote").assertTextEquals("The name Example Build uses for them. Their other companies keep their own.")
+        to("detail.appAccess").assert(hasAnyDescendant(hasText("No app login")))
         // The last row is in sight, and nothing under it.
         to("qualifications").performClick()
         for (tag in listOf(

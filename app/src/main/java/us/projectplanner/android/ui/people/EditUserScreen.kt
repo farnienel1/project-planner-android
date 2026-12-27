@@ -483,6 +483,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.nameAndQualifications
             val name = ui.name
             if (name != null) NameRows(name, ui.loaded.organizationName, enabled = ui.takesChanges, actions, tag)
             else StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_name), nameOf(ui.loaded.summary.person), "$tag.detail.name")
+            if (ui.loaded.ghost) AppAccessRow(ui.loaded, tag)
         }
     }
     if (ui.loaded.visitor.editsQualifications) {
@@ -577,6 +578,13 @@ private fun Chip(text: String, icon: ImageVector, fg: Color, bg: Color) {
     }
 }
 
+/** Somebody without a login: what "Pending" at the top means for them. */
+@Composable
+private fun AppAccessRow(loaded: EditUserState.Ready, tag: String) {
+    RowDivider(start = 58.dp)
+    StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_app_access), loaded.summary.ghostBadge, "$tag.detail.appAccess")
+}
+
 @Composable
 private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, refresh: PageRefresh?) {
     val loaded = ui.loaded
@@ -603,10 +611,7 @@ private fun DetailsCard(ui: EditUserUi, actions: EditUserActions, tag: String, r
             val none = loaded.details?.noneText?.takeIf { person.text("mobileNumber").isNullOrBlank() }
             if (mobile != null) MobileRow(mobile, enabled = ui.takesChanges && loaded.details?.read != false, actions, tag, none)
             else StaticRow(Icons.Rounded.Phone, PPInk.Green, PPInk.GreenTint, stringResource(R.string.edit_user_mobile), none ?: person.textOrDash("mobileNumber"), "$tag.detail.mobile")
-        } else {
-            RowDivider(start = 58.dp)
-            StaticRow(Icons.Rounded.Person, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_app_access), loaded.summary.ghostBadge, "$tag.detail.appAccess")
-        }
+        } else AppAccessRow(loaded, tag)
         RowDivider(start = 58.dp)
         val lastActive = (person["lastSeenAtMs"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
             ?.let { PersonViewModel.lastActive(it.toLong(), ui.zone) } ?: "—"
