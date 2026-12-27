@@ -326,10 +326,10 @@ private fun TabBar(
     val angle = jiggleAngle(editing)
     val bar = layout.bar.mapNotNull(MainTab::ofPage)
     val more = layout.more.mapNotNull(MainTab::ofPage)
-    // iOS `tabRow`: every tab, More and Done an equal share (`frame(maxWidth: .infinity)`).
     val swap by rememberUpdatedState(onSwap)
     // The tabs that can be moved, the bar's and then those under More: a move without dragging swaps a tab with its neighbour here.
     val movable = (bar + more).filter { it != MainTab.Home }
+    // iOS `tabRow`: every tab, More and Done an equal share (`frame(maxWidth: .infinity)`).
     val button: @Composable (MainTab, Modifier) -> Unit = { tab, modifier ->
         key(tab) {
             val place = movable.indexOf(tab)
