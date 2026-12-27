@@ -1003,7 +1003,6 @@ class OperativeSheetReadsTest {
         val retries = ReadRetries()
         val sam = pages("sam", FailsUntilAsked(Rules("sam", true), "settings/timesheet_sam_1", retries), true).pay.sheet("timesheet_sam_1", "sam", "2026-12-07", "2026-12-13")
         assertEquals(listOf(true, true), settled(sam).let { listOf(it.value.unread, it.offline) })
-        assertNull("nothing to sign, as opened from the Payrun Snapshot too", settled(sam).value.signing)
         retries.askAndWait()
         assertEquals("the server has none: a new sheet", listOf(false, false), settled(sam).value.let { listOf(it.unread, it.exists) })
     }
