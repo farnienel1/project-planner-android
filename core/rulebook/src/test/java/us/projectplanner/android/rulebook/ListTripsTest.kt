@@ -211,6 +211,20 @@ class ListTripsTest {
         }
     }
 
+    /** Every question carries the whole approvals, or the whole scope: so many go in a trip as those leave room for. Failed before: 250 went, whatever they carried. */
+    @Test fun warningsTripsAreSizedByWhatEveryQuestionCarries() = runBlocking<Unit> {
+        val long = JsonObject(mapOf("keys" to JsonArray(List(500) { text("key-$it") })))
+        val perTrip = tripSizeCarrying(long)
+        assertTrue("several trips", perTrip in 100 until READ_EACH_PER_TRIP)
+        val rows = people(251)
+        for (each in listOf<suspend (RulebookEngine) -> List<Boolean>?>({ it.isWarningActiveEach(rows, long) }, { it.isWarningRowInScopeEach(long, rows) })) {
+            val engine = TripEngine { JsonPrimitive(true) }
+            assertEquals(List(251) { true }, each(engine))
+            assertEquals(rows.chunked(perTrip).map { it.size }, engine.trips.map { it.size })
+            assertNull(each(TripEngine(failAt = 250) { JsonPrimitive(true) }))
+        }
+    }
+
     /** One question of many without an answer: no list where a wrong figure or a wrong button would follow, a gap where the page goes on without that one. */
     @Test fun oneMissingAnswerOfMany() = runBlocking<Unit> {
         val many = people(251)

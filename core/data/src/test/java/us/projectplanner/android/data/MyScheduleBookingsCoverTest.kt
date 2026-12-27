@@ -600,6 +600,27 @@ class MyScheduleBookingsCoverTest {
         assertEquals("the ids", 2, rig.engine.tripsWith("normalizeDocumentId"))
     }
 
+    /**
+     * Bookings that write their jobs otherwise than the jobs do: the lists are asked about once for the week. Failed before: once for each booking.
+     * One without an answer is a page without its rules, as when each was asked about by itself.
+     */
+    @Test fun whoMayChangeTheWeeksBookingsIsAskedOnce() = runTest {
+        suspend fun week(each: Int, missing: Boolean = false) = Rig(this).apply {
+            idsWithoutCase()
+            listener.jobs.value = mapOf("projects" to (1..5).map { job("job-$it", "project $it") }, "smallWorks" to listOf(job("job-1", "small 1")))
+            listener.labour.value = mapOf("2026-12-24" to server(*(1..each).map { labour("l$it", "JOB-$it", if (it == 1) "smallWorks" else "projects") }.toTypedArray()))
+            listener.managers.value = mapOf("2026-12-24" to server(*(1..each).map { schedule("m$it", "Job-$it", "project", "projects") }.toTypedArray()))
+            // The first ask is where the booking is; every later one, who may change it.
+            var asks = 0
+            if (missing) engine.extra["normalizeDocumentId"] = { a -> (a[0] as JsonPrimitive).content.let { if (it == "JOB-2" && ++asks > 1) JsonNull else JsonPrimitive(it.lowercase()) } }
+            show("2026-12-24")
+        }
+        val five = week(each = 5)
+        assertEquals((1..5).associate { "l$it" to if (it == 1) "small 1" else "project $it" } + (1..5).associate { "m$it" to "project $it" }, five.askedOf())
+        assertEquals("ten bookings, no more trips than four", week(each = 2).engine.tripsWith("normalizeDocumentId"), five.engine.tripsWith("normalizeDocumentId"))
+        assertEquals(MyScheduleState.RulesUnavailable, week(each = 5, missing = true).shown)
+    }
+
     /** Two jobs whose ids differ in case only: a booking is on the first of them, however it writes the id. */
     @Test fun ofTwoJobsWithOneIdTheFirstIsTheBookings() = runTest {
         val rig = Rig(this)

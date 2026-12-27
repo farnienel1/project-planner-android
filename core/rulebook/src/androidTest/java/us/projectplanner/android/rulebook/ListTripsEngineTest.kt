@@ -1,12 +1,20 @@
 package us.projectplanner.android.rulebook
 
+import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.completeWith
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Known issue #125: list wrappers that now go to the real packed rulebook in trips ([batchInTrips]) give, for a list
@@ -60,6 +68,26 @@ class ListTripsEngineTest {
     @Test fun rosterSegmentsForMoreThanOneTripAreTheOneAtATimeAnswers() = runTest {
         val all = answered(engine.userRosterSegments(many))
         assertEquals(many.map { answered(engine.userRosterSegments(listOf(it))).single() }, all)
+    }
+
+    /** Known issue #1761 (3): a page that asks from the main thread does not have its lists measured there. */
+    @Test fun theRealEngineMeasuresOffTheMainThread() = runTest {
+        val rules = engine // started, and not on the main thread
+        fun onMain() = Looper.myLooper() == Looper.getMainLooper()
+        val asked = AtomicReference<Boolean?>()
+        val measured = AtomicReference<Boolean?>()
+        val answers = CompletableDeferred<List<RuleAnswer>>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // Unconfined: it starts here, on the main thread, and never holds it.
+            CoroutineScope(Dispatchers.Unconfined).launch {
+                asked.set(onMain())
+                val calls = many.take(3).map { RuleCall("taskViewerRole", JsonArray(listOf(it))) }
+                answers.completeWith(runCatching { rules.batchInTrips(calls, TripSize { measured.set(onMain()); 2 }) })
+            }
+        }
+        assertEquals(many.take(3).map { answered(rules.taskViewerRoles(listOf(it))).single() }, answers.await().map { it.valueOrNull() })
+        assertEquals("asked on the main thread", true, asked.get())
+        assertEquals("measured off it", false, measured.get())
     }
 
     // MARK: - Asked in trips since known issues #1720 and #1761: each answer is the one-by-one wrapper's

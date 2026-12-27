@@ -236,6 +236,8 @@ suspend fun RulebookEngine.jobWithId(jobs: List<JsonObject>, id: String): Answer
  */
 private suspend fun RulebookEngine.jobsWithIds(jobs: List<JsonObject>, ids: List<String>): List<JsonObject?>? {
     if (jobs.isEmpty() || ids.isEmpty()) return ids.map { null }
+    // One id written as its job writes it: found by going through the list, with nothing made for the others.
+    ids.singleOrNull()?.let { id -> jobs.firstOrNull { it.text("id") == id } }?.let { return listOf(it) }
     val written = HashMap<String, JsonObject>()
     for (job in jobs) job.text("id")?.let { written.putIfAbsent(it, job) }
     val others = ids.filter { it !in written }.distinct()
