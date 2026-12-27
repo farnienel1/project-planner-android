@@ -127,7 +127,7 @@ class VariationTrackerContentTest {
 
     /** Row 1783: not read is not "The tracker is off for this job." */
     @Test fun aTrackerThatWasNotReadIsNotOff() {
-        var state by mutableStateOf(page(null).let { it.copy(value = it.value.copy(trackerEnabled = false, trackerUnread = NotRead.FAILED)) })
+        var state by mutableStateOf(page(null).let { it.copy(value = it.value.copy(trackerUnread = NotRead.FAILED)) })
         rule.setContent { content(state)() }
         rule.onNodeWithTag("variationTracker.notRead").assertIsDisplayed()
         rule.onNodeWithTag("variationTracker.off").assertDoesNotExist()

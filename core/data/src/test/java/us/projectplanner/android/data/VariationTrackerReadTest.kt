@@ -15,7 +15,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.data.write.cannedWorkDocuments
 import us.projectplanner.android.rulebook.EngineState
@@ -24,9 +23,10 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.rulebook.VariationTrackerText
 
 /**
- * A job's tracker document on its Variations page (known issue #1783): not read is not "off". Plumbing only: the rulebook's
+ * A job's tracker document on its Variations page (known issue #1783): not read is not the usual one, which the rulebook answers for no document. Plumbing only: the rulebook's
  * answers are stand-ins in the shapes the packed rulebook gives (`SiteDataTest` runs the real ones on the emulator).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,14 +60,19 @@ class VariationTrackerReadTest {
             "variationParentIdForms" -> json("""["job-1"]""")
             "variationParentName" -> JsonPrimitive("P1 · High Street")
             "parseVariationLogDocument" -> json("[]")
-            // As the packed reader: no document reads as a tracker that is off, with the usual prefix.
-            "parseVariationTrackerDocument" -> json(if (a[1] is JsonObject) """{"enabled":false,"prefix":"HS-","padding":4}""" else """{"enabled":false,"prefix":"VO-","padding":3}""")
+            // As the packed reader: no document reads as a tracker that is on, with the usual prefix.
+            "parseVariationTrackerDocument" -> json(if (a[1] is JsonObject) """{"enabled":true,"orderLocked":false,"prefix":"HS-","padding":4}""" else """{"enabled":true,"orderLocked":false,"prefix":"VO-","padding":3}""")
             "resolveOrganizationCurrency" -> JsonPrimitive("GBP")
             "openVariationCount", "variationNewLabourHours" -> JsonPrimitive(0)
             "variationListTotals" -> json("""{"labourHours":0,"costTotal":0}""")
             "formatMoney", "variationHoursText" -> JsonPrimitive("0")
             "dayKeyInOrganizationZone" -> JsonPrimitive("2026-12-08")
             "payrollTimePolicyTimeline" -> json("{}")
+            "isJobManager", "canRenumberVariations" -> JsonPrimitive(true)
+            "variationRenumberPlan" -> json("""{"rows":[],"changes":[],"refused":null}""")
+            VariationTrackerText.ORDER_LOCKED_MESSAGE, VariationTrackerText.UNLOCK_ORDER_BUTTON_LABEL, VariationTrackerText.NUMBER_NOTE,
+            VariationTrackerText.REOPEN_BUTTON_LABEL, VariationTrackerText.CHANGE_NUMBER_BUTTON_LABEL, VariationTrackerText.USE_AGAIN_BUTTON_LABEL,
+            -> JsonPrimitive(function)
             else -> null
         }
     }
@@ -81,22 +86,24 @@ class VariationTrackerReadTest {
         override fun listenDocument(path: String): Flow<PlannedRows> = if ("/variationTrackers/" in path) tracker else flowOf(rows())
     }
 
-    @Test fun aTrackerThatWasNotReadIsNotATrackerThatIsOff() = runTest {
+    @Test fun aTrackerThatWasNotReadIsNotTheUsualOne() = runTest {
         val engine = Engine()
         val listener = Listener()
         val user = JsonObject(mapOf("id" to JsonPrimitive("u1")))
         val session = Session("u1", null, "org1", "Acme", "Europe/London", "admin", user, user)
         val org = OrganizationData(engine, listener, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { 1796724000000L })
         var shown: SiteState<VariationsPage> = SiteState.Loading
-        backgroundScope.launch { VariationsData(engine, org, listener, session, "job-1", "projects", backgroundScope).page.collect { shown = it } }
+        backgroundScope.launch { VariationsData(engine, org, listener, session, "job-1", "projects", backgroundScope, withTracker = true).page.collect { shown = it } }
         fun page(rows: PlannedRows): VariationsPage {
             listener.tracker.value = rows
             runCurrent()
             return (shown as? SiteState.Ready)?.value ?: error("got $shown, not canned: ${engine.missed}")
         }
-        assertNull("the server says that the job has none", page(rows()).trackerUnread)
-        assertEquals("no signal, and none kept", NotRead.WAITING, page(PlannedRows(emptyList(), fromCache = true, failedSources = 0)).trackerUnread)
-        assertEquals(NotRead.FAILED, page(PlannedRows(emptyList(), fromCache = true, failedSources = 1)).trackerUnread)
+        /** What is said, whether the Tracker page has a tracker, and whether that one can be changed. */
+        fun shown(rows: PlannedRows) = page(rows).let { listOf(it.trackerUnread, it.tracker != null, it.tracker?.base != null) }
+        assertEquals("the server says that the job has none", listOf(null, true, true), shown(rows()))
+        assertEquals("no signal, and none kept", listOf(NotRead.WAITING, true, false), shown(PlannedRows(emptyList(), fromCache = true, failedSources = 0)))
+        assertEquals("it could not be read", listOf(NotRead.FAILED, false, false), shown(PlannedRows(emptyList(), fromCache = true, failedSources = 1)))
         val kept = page(PlannedRows(listOf(StoredDocument("job-1", JsonObject(emptyMap()))), fromCache = true, failedSources = 0))
         assertEquals("this phone's copy says how to number", listOf(null, "HS-", 4), listOf(kept.trackerUnread, kept.numberPrefix, kept.numberPadding))
     }

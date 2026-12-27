@@ -201,13 +201,19 @@ class SiteDataTest {
         assertNull((VariationsData(engine, read.org, read.listener, read.session, "p-now", "projects", read.scope).page.first { it !is SiteState.Loading } as SiteState.Ready).missing)
     }
 
-    /** Known issue #1783: the rulebook reads "no document" as a tracker that is off, so the page says whether it was read at all. */
-    @Test fun aTrackerThatWasNotReadIsNotOff() = runTest(timeout = 120.seconds) {
+    /**
+     * Known issue #1783: the rulebook reads "no document" as a tracker that is on with the usual numbers, so the page says whether it
+     * was read at all: nothing can be changed before it has come, and after a failed read there is no tracker to show.
+     */
+    @Test fun aTrackerThatWasNotReadIsNotTheUsualOne() = runTest(timeout = 120.seconds) {
         for ((failed, said) in listOf(null to null, 0 to NotRead.WAITING, 1 to NotRead.FAILED)) {
             val w = world()
             w.listener.notRead = { source -> failed?.takeIf { "/variationTrackers/" in source } }
-            val page = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
-            assertEquals("failed reads: $failed", said to false, page.trackerUnread to page.trackerEnabled)
+            val page = ready(VariationsData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope, withTracker = true).page)
+            assertEquals("failed reads: $failed", said, page.trackerUnread)
+            assertTrue("no document reads as on", page.trackerEnabled)
+            assertEquals("shown, failed reads: $failed", failed != 1, page.tracker != null)
+            assertEquals("can be changed, failed reads: $failed", failed == null, page.tracker?.base != null)
         }
     }
 

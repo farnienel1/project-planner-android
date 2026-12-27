@@ -357,12 +357,16 @@ class VariationsData(
                 numberHistory = row.siteRows("numberHistory").map { it.text("from").orEmpty() to it.text("to").orEmpty() },
             )
         }
-        // The managers list is waited for only when the Tracker page is asked for and the tracker is on.
-        val tracker = if (withTracker && trackerOn) {
+        // The managers list is waited for only when the Tracker page is asked for and the tracker is on. The rulebook reads "no document"
+        // as a tracker that is on with the usual numbers, so without a read of it nobody knows that: after a failed one there is no
+        // tracker to show (as the website, whose tracker stays unknown), and until it has come nothing can be moved or renumbered.
+        val trackerUnread = trackerRows.notRead()
+        val tracker = if (withTracker && trackerOn && trackerUnread != NotRead.FAILED) {
             if (managers is Live.RulesUnavailable) return SiteState.RulesUnavailable
             if (managers !is Live.Rows) return SiteState.Loading
             if (managers.failedSources > 0) offline = true
             VariationTrackerBuilder(engine, session.timeZone).build(jobId, kind, viewer.viewer.viewer, role, jobs, managers.items, merged, live, trackerRow, listTotals)
+                ?.let { if (trackerUnread == null) it else it.copy(base = null) }
                 ?: return SiteState.RulesUnavailable
         } else null
         val today = engine.dayKeyInOrganizationZone(Instant.now().toString(), session.timeZone) ?: return SiteState.RulesUnavailable
@@ -386,7 +390,7 @@ class VariationsData(
                 fullDayHours = engine.variationNewLabourHours(shortcuts) ?: return SiteState.RulesUnavailable,
                 hourShortcuts = shortcuts,
                 jobStoredName = jobStoredName,
-                trackerUnread = trackerRows.notRead(),
+                trackerUnread = trackerUnread,
             ),
             offline,
             unread = if (views.isEmpty()) notReadAmong(collectionRows, fallbackRows, itemRows) else null,

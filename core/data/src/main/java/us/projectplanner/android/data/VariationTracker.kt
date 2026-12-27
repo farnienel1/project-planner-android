@@ -67,7 +67,7 @@ data class VariationTracker(
     val unlockLabel: String,
     /** `VARIATION_TRACKER_NUMBER_NOTE`. */
     val numberNote: String,
-    /** What a new order or number is worked out from; null when the person may not reorder ([canReorder]). */
+    /** What a new order or number is worked out from; null when the person may not reorder ([canReorder]) or the tracker's settings were not read yet. */
     val base: VariationTrackerBase? = null,
     /** The tracker's number form (`parseVariationTrackerDocument` `prefix`, `padding`). */
     val prefix: String = "",
