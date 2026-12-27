@@ -190,6 +190,7 @@ class MaterialSendListViewModel @Inject constructor(private val emailSending: Ma
 
     /** Said over the app when it comes once this page has closed ([SaysWhatFailed]): the send goes on after Back. */
     override val failed: Flow<LateReason?> get() = _controller.flatMapLatest { it?.failed ?: flowOf(null) }
+    override val unread: Flow<LateReason?> get() = _controller.flatMapLatest { it?.unread ?: flowOf(null) }
 
     override fun failedTold() {
         _controller.value?.failedTold()

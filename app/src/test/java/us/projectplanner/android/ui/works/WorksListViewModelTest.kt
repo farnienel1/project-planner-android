@@ -222,6 +222,70 @@ class WorksListViewModelTest {
         assertFalse(h.model.sheet.value!!.saving)
     }
 
+    /** Known issue #1870: Save tapped once "Couldn't load the rules" already stood saved the list without that tick. */
+    @Test fun saveAsksAgainForATickThatHadNoAnswer() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        h.engine.silent += "myWorksPicksAfterToggle"
+        h.model.togglePick("j2", picked = true)
+        assertNull("the message stands", h.model.sheet.value!!.shown)
+        // A search or a chip does not bring the rows back without the tick.
+        h.model.pickerSearch("")
+        assertNull(h.model.sheet.value!!.shown)
+        assertEquals(listOf(FeedbackEvent.ACTION_REFUSED), played { h.model.savePicker() })
+        assertTrue("not without the tick", h.sink.sets.isEmpty())
+        assertNull(h.model.sheet.value!!.shown)
+        assertFalse(h.model.sheet.value!!.saving)
+
+        // The rules are back: one tap.
+        h.engine.silent.clear()
+        h.model.savePicker()
+        assertEquals(listOf("j1", "j2"), h.sink.sets.single().first["projects"])
+        assertNull(h.model.sheet.value)
+    }
+
+    /** Try again under the message asks for the tick too, and shows its row ticked. */
+    @Test fun tryAgainAsksForATickThatHadNoAnswer() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        val h = harness(retries = retries)
+        h.model.openPicker()
+        h.engine.silent += "myWorksPicksAfterToggle"
+        h.model.togglePick("j2", picked = true)
+        retries.askAndWait()
+        assertNull("still no answer", h.model.sheet.value!!.shown)
+        h.engine.silent.clear()
+        retries.askAndWait()
+        assertEquals(listOf("j1", "j2"), h.model.sheet.value!!.shown!!.map { it.id })
+        assertTrue(h.model.sheet.value!!.isPicked("j2"))
+    }
+
+    /** Only a tick holds Save back: a search the rulebook has no answer to changes nothing in the list. */
+    @Test fun aSearchWithoutAnAnswerDoesNotHoldSaveBack() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        h.model.togglePick("j2", picked = true)
+        h.engine.silent += "worksListSearch"
+        h.model.pickerSearch("acme")
+        assertNull(h.model.sheet.value!!.shown)
+        h.model.savePicker()
+        assertEquals(listOf("j1", "j2"), h.sink.sets.single().first["projects"])
+        assertNull(h.model.sheet.value)
+    }
+
+    /** The list was saved on another device and the ticks could not be laid over it: Save asks again, and never puts the older list back. */
+    @Test fun ticksThatCouldNotBeLaidOverANewerListAreAskedForBySave() = runTest(UnconfinedTestDispatcher()) {
+        val changed = MutableStateFlow<WorksListState>(list)
+        val h = harness(list = changed)
+        h.model.openPicker()
+        h.model.togglePick("j2", picked = true)
+        h.engine.silent += "myWorksPicksAfterToggle"
+        changed.value = list.copy(picker = list.picker!!.copy(storedIds = listOf("j9")))
+        assertNull(h.model.sheet.value!!.shown)
+        h.engine.silent.clear()
+        h.model.savePicker()
+        assertEquals(listOf("j9", "j2"), h.sink.sets.single().first["projects"])
+    }
+
     /** iOS `catch { errorMessage = … }`: nothing could be handed over, so the sheet stays with the ticks and says why. */
     @Test fun aSaveNobodyTookKeepsTheSheetOpenWithItsTicks() = runTest(UnconfinedTestDispatcher()) {
         val h = harness()

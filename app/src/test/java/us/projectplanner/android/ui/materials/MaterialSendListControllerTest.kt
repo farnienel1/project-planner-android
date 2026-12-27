@@ -587,6 +587,57 @@ class MaterialSendListControllerTest {
         }
     }
 
+    /** What the app says itself of [c] once its page has closed ([OpenPages.sayWhatFailed]); [close]: a tapped notice closes it. */
+    private class Heard(c: MaterialSendListController, scope: CoroutineScope) {
+        val said = mutableListOf<LateReason>()
+        private val page = Page(Routes.JOB_MATERIAL_SEND_LIST, mapOf("id" to "j1"))
+        private val pages = OpenPages().apply { now(listOf(page)) }
+        private val model = object : SaysWhatFailed {
+            override val failed = c.failed
+            override val unread = c.unread
+            override fun failedTold() = c.failedTold()
+        }
+
+        init {
+            pages.sayWhatFailed(model, scope, page) { said += it }
+        }
+
+        fun close() = pages.now(emptyList())
+    }
+
+    /** Known issue #1873: a notice tapped while the message page says "Saving…" closes the list as well; the refusal was said to nobody. */
+    @Test fun aMobileRefusedIsSaidWhenTheWholeListHasClosed() = runTest {
+        val refused = WholesalerSave.Failed("The server refused it.", ServerReason("The server refused it."))
+        val words = "Could not save the mobile number. The server refused it."
+        for (whenRefused in listOf("the list has closed", "its contact's page is open", "only the message page has closed")) {
+            val answer = CompletableDeferred<WholesalerSave>()
+            val c = whatsAppController(FakeWholesalers(true, WholesalerSave.WaitingForServer(ServerConfirmation { answer.await() })))
+            val app = Heard(c, backgroundScope)
+            fun settle() { advanceUntilIdle(); runCurrent() }
+            c.toggleContact("c2")
+            c.beginWhatsApp(list)
+            settle()
+            c.setPhone("07700 900456")
+            val firm = c.whatsApp.value!!.recipient!!.wholesalerName
+            c.saveMobile()
+            settle()
+            when (whenRefused) {
+                "the list has closed" -> app.close()
+                "only the message page has closed" -> c.closeWhatsApp()
+            }
+            settle()
+            answer.complete(refused)
+            settle()
+            val readOnThePage = whenRefused == "its contact's page is open"
+            if (readOnThePage) assertEquals(WhatsAppHint.Reason(words), c.whatsApp.value!!.hint)
+            // Its message over the list, not read yet, goes with the list.
+            app.close()
+            settle()
+            assertEquals(whenRefused, if (readOnThePage) emptyList<LateReason>() else listOf<LateReason>(LateReason.Words(words, firm)), app.said)
+            assertNull(whenRefused, c.mobileAlert.value)
+        }
+    }
+
     /** Another company or a changed access takes the page, not the save. */
     @Test fun aMobileBeingSavedOutlivesItsPagesModel() = runTest(UnconfinedTestDispatcher()) {
         val slow = CompletableDeferred<WholesalerSave>()

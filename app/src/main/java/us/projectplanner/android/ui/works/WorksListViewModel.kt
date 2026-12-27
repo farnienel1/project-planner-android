@@ -214,7 +214,7 @@ class WorksListViewModel @Inject constructor(
         viewModelScope.launch {
             list.collect { state -> pickerChanged(engine, (state as? WorksListState.Ready)?.picker) }
         }
-        // Try again on the ⚙ sheet's list: its rows are asked for again, with the ticks as they are.
+        // Try again on the ⚙ sheet's list: a tick without an answer and its rows are asked for again, the other ticks as they are.
         if (asked != null) viewModelScope.launch {
             asked.collect { sheetState.value?.let { if (it.ready && it.shown == null) refreshShown(engine) } }
         }
@@ -277,20 +277,33 @@ class WorksListViewModel @Inject constructor(
         val sheet = sheetState.value ?: return
         if (!sheet.ready || sheet.saving) return
         lastTick = viewModelScope.launch {
-            // One tick at a time, each on the list the one before gave (and never during a replay).
-            pickLock.withLock {
-                val before = sheetState.value ?: return@withLock
-                val next = engine.myWorksPicksAfterToggle(before.ids, jobId, picked)
-                sheetState.update { open ->
-                    when {
-                        open == null -> null
-                        next == null -> open.copy(shown = null)
-                        else -> open.copy(ids = next, toggles = open.toggles + (jobId to picked))
-                    }
-                }
-            }
+            // Answered together with one before it that had no answer: the rows come back.
+            if (answerTicks(engine, jobId to picked) && sheetState.value?.shown == null) refreshShown(engine)
         }
     }
+
+    /**
+     * Asks the rulebook for the list after each tick it gave no answer to yet, then after [tick]: one at a time, each on the
+     * list the one before gave (and never during a replay). False: no answer again. The sheet says so and keeps the ticks
+     * ([PickerSheet.waiting]); Save and Try again ask for them once more (known issue #1870).
+     */
+    private suspend fun answerTicks(engine: RulebookEngine, tick: Pair<String, Boolean>? = null): Boolean = pickLock.withLock {
+        val ticks = sheetState.value?.waiting.orEmpty() + listOfNotNull(tick)
+        for ((n, asked) in ticks.withIndex()) {
+            val ids = sheetState.value?.ids ?: return@withLock false
+            val next = engine.myWorksPicksAfterToggle(ids, asked.first, asked.second)
+            if (next == null) {
+                sheetState.update { it?.copy(shown = null, waiting = ticks.drop(n)) }
+                return@withLock false
+            }
+            sheetState.update { it?.copy(ids = next, toggles = it.toggles + asked, waiting = ticks.drop(n + 1)) }
+        }
+        true
+    }
+
+    /** True once every tick has its answer; those without one are asked for again ([answerTicks]). */
+    private suspend fun ticksAnswered(engine: RulebookEngine): Boolean =
+        sheetState.value?.waiting.isNullOrEmpty() || answerTicks(engine)
 
     fun pickerChip(tab: String) {
         val engine = data.value?.first ?: return
@@ -319,12 +332,13 @@ class WorksListViewModel @Inject constructor(
         viewModelScope.launch {
             // A tick the rulebook has not answered yet is part of the list that is saved. Cancelled meanwhile, nothing is.
             lastTick?.join()
-            val picked = sheetState.value?.takeIf { it.saving } ?: return@launch
-            // The rulebook gave no answer to that tick: the sheet says so, and nothing is saved without it.
-            if (open.shown != null && picked.shown == null) {
+            // Nor is anything saved without a tick the rulebook gives no answer to: the sheet stays and says so.
+            if (!ticksAnswered(engine)) {
+                if (sheetState.value?.saving == true) Feedback.saved(FeedbackOutcomes.own(OwnSave.RulesUnavailable))
                 sheetState.update { it?.copy(saving = false) }
                 return@launch
             }
+            val picked = sheetState.value?.takeIf { it.saving } ?: return@launch
             var generation: Int? = null
             // Online behind a queued My list, this waits for the queue to send it, as iOS waits for Firestore's answer
             // ([OwnAccountWriter.saveMyWorksPicks]); the haptic plays once, when it settles.
@@ -383,7 +397,11 @@ class WorksListViewModel @Inject constructor(
             ids = ids?.let { engine.myWorksPicksAfterToggle(it, jobId, tick) }
         }
         val replayed = ids
-        sheetState.update { if (replayed == null) it?.copy(shown = null) else it?.copy(ids = replayed) }
+        // No answer: the ticks wait, on the list saved elsewhere, so that Save never puts the older list over it.
+        sheetState.update {
+            if (replayed == null) it?.copy(ids = picker.storedIds, toggles = emptyList(), waiting = open.toggles + it.waiting, shown = null)
+            else it?.copy(ids = replayed)
+        }
         refreshShown(engine)
     }
 
@@ -391,6 +409,8 @@ class WorksListViewModel @Inject constructor(
     private fun refreshShown(engine: RulebookEngine) {
         shownJob?.cancel()
         shownJob = viewModelScope.launch {
+            // No row shows while a tick waits for its answer: it would look as if nobody had made it.
+            if (!ticksAnswered(engine)) return@launch
             val open = sheetState.value ?: return@launch
             val inChip = open.inChip()
             val kept = engine.worksListSearch(inChip.map { it.job }, open.search)
@@ -398,7 +418,7 @@ class WorksListViewModel @Inject constructor(
                 val byId = inChip.associateBy { it.id }
                 jobs.mapNotNull { job -> (job["id"] as? JsonPrimitive)?.content?.let(byId::get) }
             }
-            sheetState.update { it?.copy(shown = shown) }
+            sheetState.update { it?.copy(shown = if (it.waiting.isEmpty()) shown else null) }
         }
     }
 
@@ -407,6 +427,7 @@ class WorksListViewModel @Inject constructor(
         rows = picker.rows.mapNotNull(PickerRow::from),
         ids = picker.storedIds,
         toggles = emptyList(),
+        waiting = emptyList(),
         startsFromPrefill = picker.startsFromPrefill,
         counts = picker.counts,
         tabIds = picker.tabIds,

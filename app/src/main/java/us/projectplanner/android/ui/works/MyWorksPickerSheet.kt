@@ -86,6 +86,8 @@ data class PickerSheet(
     val rows: List<PickerRow> = emptyList(),
     val ids: List<String> = emptyList(),
     val toggles: List<Pair<String, Boolean>> = emptyList(),
+    /** Ticks the rulebook gave no answer to: not in [ids] yet, asked for again before the rows show and before anything is saved. */
+    val waiting: List<Pair<String, Boolean>> = emptyList(),
     val startsFromPrefill: Boolean = false,
     /** The chip picked: `all`, `active`, `upcoming` or `completed`. Never changes [ids]. */
     val chip: String = "all",
@@ -96,7 +98,7 @@ data class PickerSheet(
     val tabIds: Map<String, Set<String>> = emptyMap(),
     /** There is no row because the jobs were not read: the sheet says so instead of "none", and there is nothing to save. */
     val unread: NotRead? = null,
-    /** The rows the chip and `worksListSearch` keep; null when the rules gave no answer. */
+    /** The rows the chip and `worksListSearch` keep; null when the rules gave no answer, to these or to a tick ([waiting]). */
     val shown: List<PickerRow>? = emptyList(),
     /**
      * The rulebook's online-only message while offline, when `offlineAvailability("works.my_list")` says online only

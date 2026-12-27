@@ -156,6 +156,36 @@ class WizardHoursReviewTest {
         }
     }
 
+    /** Closed while the rules were missing, it went on asking for its figures at each Try again until the page went. */
+    @Test fun aClosedSheetHearsNoTryAgain() = runTest(UnconfinedTestDispatcher()) {
+        for (function in listOf("unpaidBreakAppliesOnDay", "payrollHoursResult")) {
+            val asks = MutableSharedFlow<Unit>()
+            silent = function
+            val sheet = backgroundScope.sheet(asked = asks)
+            assertTrue(function, sheet.shown().rulesUnavailable)
+            sheet.cancel()
+            silent = null
+            priced.clear()
+            asks.emit(Unit)
+            advanceUntilIdle()
+            assertEquals(function, emptyList<ScheduleHoursChoice>(), priced)
+            assertEquals(function, 0, asks.subscriptionCount.value)
+        }
+    }
+
+    /** Edit Hours that goes with its timesheet's page is closed as by Cancel: it hears no Try again of the pages after it. */
+    @Test fun theHoursSheetOfAClosedTimesheetHearsNoTryAgain() = runTest(UnconfinedTestDispatcher()) {
+        val asks = MutableSharedFlow<Unit>()
+        val held = LineHoursSheet("t1", backgroundScope.sheet(asked = asks))
+        held.sheet.shown()
+        held.pagesClosed(setOf("t2"))
+        assertTrue("another sheet's page", asks.subscriptionCount.value > 0 && closed.isEmpty())
+        held.pagesClosed(setOf("t1"))
+        advanceUntilIdle()
+        assertEquals(0, asks.subscriptionCount.value)
+        assertEquals(listOf<ScheduleHoursChoice?>(null), closed)
+    }
+
     @Test fun aRefusedSaveKeepsTheSheetOpenAndSaysWhy() = runTest(UnconfinedTestDispatcher()) {
         var answer: String? = "You can't change this booking from the timesheet."
         val sheet = backgroundScope.sheet(save = { answer })
