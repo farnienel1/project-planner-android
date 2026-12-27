@@ -115,7 +115,7 @@ class ClientEditContentTest {
                 1 -> ClientsPage(PageState.Ready(emptyList()), c, onBack = {}, onClient = {})
                 2 -> ClientDetailPage(PageState.Ready(ClientDetailUi(acme, emptyList())), c, PageGate.Open, onBack = {}, onJob = {})
                 // Clients that were not read: New is grey there too, so the page says why.
-                else -> ClientsPage(PageState.Ready(emptyList(), offline = true, unread = NotRead.OFFLINE), c, onBack = {}, onClient = {})
+                else -> ClientsPage(PageState.Ready(emptyList(), offline = true, unread = NotRead.WAITING), c, onBack = {}, onClient = {})
             }
         }
         val grey = listOf(listOf("clients.new"), listOf("clients.new", "clients.createFirst"), listOf("clientDetails.edit"), listOf("clients.new"))
