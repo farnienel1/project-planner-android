@@ -735,7 +735,7 @@ class MaterialSendListControllerTest {
         advanceUntilIdle()
         c.dismissSendError()
         change("after")
-        assertEquals("after an email that did not go it can be changed again", listOf("after", "after@other.test"), c.email.value.run { listOf(name, email) })
+        assertEquals("after an email that did not go it can be changed again", listOf("after", "after@other.test"), c.email.value.let { listOf(it.name, it.email) })
         assertEquals(setOf("m2") to setOf("c1", "c2"), c.selection.value.run { lineIds to contactIds })
         assertTrue(c.email.value.plainText)
     }
