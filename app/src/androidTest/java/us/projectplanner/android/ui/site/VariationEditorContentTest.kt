@@ -675,6 +675,9 @@ class VariationEditorContentTest {
             rule.onNodeWithText("Add variation", useUnmergedTree = true).assertTextNotCut()
             rule.onNodeWithTag("variations.add.off").assertUsable().assertTextNotCut()
         }
+    }
+
+    @Test fun whyAddWaitsForTheTrackerFitsUnderEachCondition() {
         rule.showUnderEachCondition(content = { VariationsListContent(PageState.Ready(page().copy(trackerUnread = NotRead.FAILED)), "all", onFilter = {}, onBack = {}, onOpen = {}) }) {
             rule.onNodeWithTag("variations.add.off").assertUsable().assertTextNotCut()
         }
