@@ -444,6 +444,25 @@ class PeopleDataTest {
     }
 
     /**
+     * Delete follows the rulebook's answer for an admin of a second company, on Edit user and on the row in Manage users: this
+     * company's own people as for any admin here, never its creator, the Super Admin, another admin or somebody from elsewhere.
+     */
+    @Test fun anAdminOfASecondCompanyIsOfferedDeleteAsTheRulebookSays() = runTest(timeout = 120.seconds) {
+        val vic = doc(
+            "vic", "organizationId" to "orgB", "role" to "operative", "firstName" to "Vic", "surname" to "Visiting", "email" to "vic@example.test",
+            "passwordSet" to true, "isActive" to true, "permissions" to mapOf("operativeMode" to true),
+        )
+        val sue = doc("sue", "organizationId" to "orgA", "role" to "admin", "isSuperAdmin" to true, "firstName" to "Sue", "surname" to "Super", "passwordSet" to true, "isActive" to true)
+        val members = mapOf("ada" to "admin", "mia" to "manager", "ollie" to "operative", "sue" to "admin", "vic" to "admin", "vi" to "operative")
+        val docs = withVisitor() + withMembers(members, creator = "ada") + mapOf("users/vic" to listOf(vic), "users" to stored().getValue("users") + sue)
+        val here = OrganizationSessionInputs(membership = null, membersRole = "admin", creatorUserId = "ada", lineManagerRecord = null)
+        val edit = pages("vic", docs, config = JsonObject(emptyMap()), otherCompany = here).second
+        suspend fun offered(id: String) = (edit.state(id).first { it is EditUserState.Ready } as EditUserState.Ready).let { it.canDelete to it.deleteAllowed }
+        for (id in listOf("ollie", "mia")) assertEquals(id, true to true, offered(id))
+        for (id in listOf("ada", "sue", "vi")) assertEquals(id, false to false, offered(id))
+    }
+
+    /**
      * A manager with Operatives may not edit a visitor, nor read their membership: this company's own entries for Vi say whether
      * she is active here (1.191.0), on the page as in the list.
      */

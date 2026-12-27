@@ -1162,6 +1162,43 @@ class UserDeleterTest {
         assertTrue(s.sink.batches.isEmpty())
     }
 
+    /**
+     * Delete follows the rulebook's answer for an admin of a second company: `userDeleteRefusal` is told their level here, and
+     * nothing on Android asks whose own company theirs is ([UserDeleter], and `editUserAccess` for the pages).
+     */
+    @Test
+    fun anAdminOfASecondCompanyDeletesAsTheRulebookSays() = runTest {
+        val here = JsonObject(admin + ("homeOrganizationId" to JsonPrimitive("org2")))
+        val visiting = Session(
+            uid = "a1", email = "a@x.test", organizationId = "org1", organizationName = "Org", timeZone = "Europe/London", permissionLevel = "admin", user = here, userDocument = here,
+            otherCompany = OrganizationSessionInputs(membership = json("""{"role":"admin"}"""), membersRole = "admin", creatorUserId = "c1", lineManagerRecord = null),
+        )
+        val s = setup()
+        val asked = mutableListOf<JsonArray>()
+        var refusal: JsonElement = JsonNull
+        val access = json(
+            """{"canEdit":true,"targetIsSuperAdmin":false,"sections":{"lineManagers":true,"allowance":true,"sensitive":true,"permissions":true,"changeUserType":true,"activeAction":true,"adminMembershipWrite":true,"trade":true}}""",
+        )
+        val engine = CannedEngine(s.engine.answers + mapOf<String, (JsonArray) -> JsonElement>(
+            "userDeleteRefusal" to { args -> asked += args; refusal },
+            "editUserAccess" to { _ -> access },
+        ))
+        val deleter = UserDeleter(engine, FirestoreWriter(engine, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(s.jobs), MutableStateFlow(true))
+        assertEquals("what the pages go by", true, engine.editUserAccessHere(here, operative, "c1", "org1")!!.canEdit)
+        for ((code, said) in listOf("creator" to "The company owner cannot be deleted.", "super_admin" to "The super admin cannot be deleted.")) {
+            refusal = JsonPrimitive(code)
+            assertEquals(UserDeleteResult.Refused(said), deleter.delete(visiting, loaded()))
+        }
+        assertTrue(s.sink.batches.isEmpty())
+        refusal = JsonNull
+        assertEquals(UserDeleteResult.Deleted(null), deleter.delete(visiting, loaded()))
+        for (args in asked) {
+            assertEquals(canned["staffAccountRoleAdmin"], args[0].jsonObject["role"])
+            assertEquals(listOf("org1", "org1"), listOf(args[1].jsonObject["homeOrganizationId"], args[2].jsonObject["organizationId"]).map { it!!.jsonPrimitive.content })
+        }
+        assertFalse("no question about their own company", engine.calls.any { it == "operativesManagerWritesAccepted" || it == "ownCompanyIsAnother" })
+    }
+
     @Test
     fun aRuleRefusalWritesNothing() = runTest {
         val s = setup(refusal = JsonPrimitive("self"))
