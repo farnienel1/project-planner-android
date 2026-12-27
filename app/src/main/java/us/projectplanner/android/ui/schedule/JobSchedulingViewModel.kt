@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
@@ -447,7 +448,8 @@ class JobSchedulingViewModel @Inject constructor(
      */
     val bookPeople: StateFlow<Long> = _bookPeople
 
-    @Volatile private var shown: Shown? = null
+    private val shownNow = MutableStateFlow<Shown?>(null)
+    private var shown by shownNow::value
 
     private val _editor = MutableStateFlow<BookingEditorController?>(null)
 
@@ -713,7 +715,12 @@ class JobSchedulingViewModel @Inject constructor(
         } else {
             null
         }
-        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace, asked = retryAsks) { request -> finishEdit(controller, session, target, request) }
+        // The grid hears a colleague's save while the editor is open.
+        val now = shownNow.mapNotNull { week ->
+            val bookings = week?.state?.people.orEmpty().asSequence().flatMap { it.cells }.flatMap { it.bookings }
+            bookings.firstOrNull { keyOf(it) == key }?.let { bookingEditor.withUnsentEdits(session, it.booking) }
+        }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace, asked = retryAsks, stored = now) { request -> finishEdit(controller, session, target, request) }
         editorScopes[controller] = scope
         if (!_editor.compareAndSet(null, controller)) {
             editorScopes.remove(controller)
@@ -791,7 +798,7 @@ class JobSchedulingViewModel @Inject constructor(
                     ) {
                         sends.launch {
                             val saved = GridEditRouting.saveOutcome(
-                                bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary, target.leaveGroup)
+                                bookingEditor.saveEdit(session, target.access, request.booking ?: target.booking, request.next, request.rate, request.summary, target.leaveGroup)
                                     .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             )
                             say(saved, saveWords(saved))

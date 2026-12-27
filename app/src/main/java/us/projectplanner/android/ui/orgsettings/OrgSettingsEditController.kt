@@ -297,9 +297,9 @@ class OrgSettingsEditController(
     private fun clearNote(page: OrgSettingsSave) = mutable.update { it.copy(notes = it.notes - page) }
 
     /** [page]'s draft [changed] by hand, or put back to what the page was opened with ([DraftFollower.edited]). */
-    private fun edited(page: OrgSettingsSave, changed: OrgEditState.() -> OrgEditState) {
+    private fun edited(page: OrgSettingsSave, reminder: Boolean = false, changed: OrgEditState.() -> OrgEditState) {
         val before = mutable.value
-        mutable.value = followers.first { it.page == page }.edited(before, before.changed().copy(notes = before.notes - page), base)
+        mutable.value = followers.first { it.page == page }.edited(before, before.changed().copy(notes = before.notes - page), base, reminder)
     }
 
     // MARK: Company details
@@ -770,7 +770,9 @@ class OrgSettingsEditController(
                 return@launch
             }
             // What was typed meanwhile stays: only the rows are the answer's.
-            currentPayRuns()?.let { payRuns(it.copy(timesheetSubmission = moved.timesheetSubmission)) }
+            val current = currentPayRuns() ?: return@launch
+            edited(OrgSettingsSave.PayRuns, reminder = true) { copy(payRuns = current.copy(timesheetSubmission = moved.timesheetSubmission)) }
+            refreshReminder()
         }
     }
 

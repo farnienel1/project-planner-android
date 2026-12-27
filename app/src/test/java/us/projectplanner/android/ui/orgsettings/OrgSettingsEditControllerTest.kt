@@ -146,9 +146,12 @@ class OrgSettingsEditControllerTest {
         var datesHold: CompletableDeferred<Unit>? = null
         override suspend fun withPaymentDate(draft: PayRunsDraft, index: Int, text: String): PayRunsDraft {
             datesHold?.await()
-            return draft.copy(paymentDates = draft.paymentDates.toMutableList().also { it[index] = text }, note = "moved")
+            return draft.copy(paymentDates = draft.paymentDates.toMutableList().also { it[index] = text }, note = "moved").withRows(text)
         }
-        override suspend fun withRecurringPayDay(draft: PayRunsDraft, weekday: String) = draft.copy(recurringPayDay = weekday)
+        override suspend fun withRecurringPayDay(draft: PayRunsDraft, weekday: String) = draft.copy(recurringPayDay = weekday).withRows(weekday)
+        /** The reminder rows the rulebook gives a payment day; none: they stay. */
+        var rowsFor: Map<String, JsonArray> = emptyMap()
+        private fun PayRunsDraft.withRows(payday: String) = copy(timesheetSubmission = rowsFor[payday] ?: timesheetSubmission)
         /** As `paymentRunSettingsAfterModeChange(...).draft`: the pair together; date ranges get the defaults when not two. */
         var modeAnswers = true
         val modeAsks = mutableListOf<Pair<PayRunsDraft, String>>()
@@ -204,6 +207,10 @@ class OrgSettingsEditControllerTest {
         var deadlineHold: CompletableDeferred<Unit>? = null
         override suspend fun withDeadline(draft: PayRunsDraft, index: Int, edit: SheetDeadlineEdit): PayRunsDraft? {
             deadlineHold?.await()
+            (draft.timesheetSubmission.getOrNull(index) as? JsonObject)?.let { row ->
+                val own = JsonObject(row + mapOf("deadlineDay" to JsonPrimitive(edit.deadlineDay), "customised" to JsonPrimitive(true)))
+                return draft.copy(timesheetSubmission = JsonArray(draft.timesheetSubmission.toMutableList().also { it[index] = own }))
+            }
             return draft.copy(note = "ignored", timesheetSubmission = JsonArray(listOf(JsonPrimitive("$index:${edit.deadlineDay}")))).takeIf { leaveMonths }
         }
         override suspend fun withDeadlineReset(draft: PayRunsDraft, index: Int) = draft.copy(timesheetSubmission = JsonArray(listOf(JsonPrimitive("reset $index")))).takeIf { leaveMonths }
@@ -1069,6 +1076,50 @@ class OrgSettingsEditControllerTest {
         // The second run's date was never touched here: it is no change, so the save leaves theirs.
         assertEquals(listOf("25", "5") to listOf("20", "5"), change<PayRunsDraft>(OrgSettingsSave.PayRuns, saves.payRunsCall!!.first) { it.paymentDates })
         assertEquals(9 to 7, change<WarningsDraft>(OrgSettingsSave.Warnings, saves.warningsCall) { it.days })
+    }
+
+    /**
+     * A timesheet reminder of the admin's own, moved to the 3rd and tapped back to the 2nd while a colleague chose the 4th and
+     * another time. Fails without the fix: the page jumped to the 4th, with nothing left to save.
+     */
+    @Test fun aReminderDayTappedBackStaysAgainstAColleagues() = scope {
+        fun row(day: Int, minutes: Int) = JsonObject(mapOf("deadlineDay" to JsonPrimitive(day), "deadlineMinutes" to JsonPrimitive(minutes), "customised" to JsonPrimitive(true)))
+        fun runs(first: JsonObject, second: JsonObject = row(20, 540)) = twoRuns.copy(timesheetSubmission = JsonArray(listOf(first, second)))
+        val (c, saves) = controller(edit = base(payRuns = runs(row(2, 540))))
+        c.deadline(0, SheetDeadlineEdit(deadlineDay = 3))
+        val now = runs(row(4, 600), row(21, 540))
+        c.baseChanged(base(payRuns = now))
+        c.deadline(0, SheetDeadlineEdit(deadlineDay = 2))
+        assertTrue(c.unsaved(OrgSettingsSave.PayRuns))
+        c.save(OrgSettingsSave.PayRuns)
+        // The day is a change of what is saved now; the time and the second run were never touched here, so the save leaves theirs.
+        assertEquals(runs(row(4, 540)), saves.opened[OrgSettingsSave.PayRuns])
+        assertEquals(runs(row(2, 540)), saves.payRunsCall!!.first)
+    }
+
+    /**
+     * The reminder went along with a payment day, or the run mode, that was changed and put back, while a colleague chose the
+     * 12th for it: nothing was chosen in it here, so theirs shows and nothing is left to save. Fails without the fix: the 10th
+     * that belongs to the payment day stayed, and Save put it over theirs.
+     */
+    @Test fun aReminderMovedByThePaymentDayIsNoChoice() = scope {
+        fun rows(day: Int) = JsonArray(listOf(JsonObject(mapOf("deadlineDay" to JsonPrimitive(day)))))
+        val opened = twoRuns.copy(paymentDates = listOf("15", "5"), recurringPayDay = "friday", timesheetSubmission = rows(10))
+        val there = listOf<(OrgSettingsEditController) -> Unit>({ it.paymentDate(0, "16") }, { it.recurringPayDay("monday") }, { it.payRunMode("recurring_timeframe"); it.recurringPayDay("monday") })
+        val back = listOf<(OrgSettingsEditController) -> Unit>({ it.paymentDate(0, "15") }, { it.recurringPayDay("friday") }, { it.recurringPayDay("friday"); it.payRunMode("date_ranges") })
+        for ((change, putBack) in there zip back) {
+            val (c, saves) = controller(edit = base(payRuns = opened))
+            saves.rowsFor = mapOf("15" to rows(10), "16" to rows(11), "friday" to rows(10), "monday" to rows(11))
+            change(c)
+            assertEquals(rows(11), c.currentPayRuns()!!.timesheetSubmission)
+            val now = opened.copy(timesheetSubmission = rows(12))
+            c.baseChanged(base(payRuns = now))
+            putBack(c)
+            // The stand-in's own mark on a moved date.
+            c.payRuns(c.currentPayRuns()!!.copy(note = opened.note))
+            assertEquals(now, c.currentPayRuns())
+            assertFalse(c.unsaved(OrgSettingsSave.PayRuns))
+        }
     }
 
     /** What the rulebook makes of the words typed goes to their own box, which takes no other words while it is typed in. */

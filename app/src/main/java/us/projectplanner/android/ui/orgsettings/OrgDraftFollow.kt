@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.orgsettings
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CoverDraft
 import us.projectplanner.android.data.CutOffDraft
@@ -61,13 +63,14 @@ internal class DraftFollower<T : Any>(
      * The draft was [before], and one of its parts was changed by hand while somebody else had saved something else. A box typed
      * back to what it had, or a list ticked back, is no change: the page follows the server again. A choice put back is what the
      * person wants, so it is a change of what is saved now ([tapped]). Not while this page is saved, as in [baseChanged].
+     * [reminder]: see [Tapped.reminder].
      */
-    fun edited(before: OrgEditState, state: OrgEditState, base: OrgSettingsEditBase?): OrgEditState {
+    fun edited(before: OrgEditState, state: OrgEditState, base: OrgSettingsEditBase?, reminder: Boolean = false): OrgEditState {
         val now = base?.let(savedIn) ?: return state
         val draft = draftOf(state) ?: return state
         val opened = from ?: return state
         if (now == opened || state.saving == page) return state
-        from = tapped(Tapped(opened, draftOf(before) ?: now, draft, now))
+        from = tapped(Tapped(opened, draftOf(before) ?: now, draft, now, reminder))
         return baseChanged(state, base)
     }
 
@@ -82,8 +85,11 @@ internal class DraftFollower<T : Any>(
     }
 }
 
-/** A page's draft [before] and [after] one change, beside what it was opened with ([from]) and what is saved [now]. */
-internal class Tapped<T>(val from: T, private val before: T, private val after: T, private val now: T) {
+/**
+ * A page's draft [before] and [after] one change, beside what it was opened with ([from]) and what is saved [now].
+ * [reminder]: the change was made in a timesheet reminder itself, not by the rulebook as a payment day or run mode was chosen.
+ */
+internal class Tapped<T>(val from: T, private val before: T, private val after: T, private val now: T, val reminder: Boolean = false) {
     /** A choice as saved now when this change put it back to what the page was opened with, else as opened. */
     operator fun <V> invoke(choice: (T) -> V): V = if (choice(after) != choice(before) && choice(after) == choice(from)) choice(now) else choice(from)
 }
@@ -112,6 +118,10 @@ internal fun draftFollowers(): List<DraftFollower<*>> = listOf(
             paymentDates = t.from.paymentDates.mapIndexed { i, day -> t { it.paymentDates.getOrElse(i) { day } } },
             recurringStart = t { it.recurringStart }, recurringEnd = t { it.recurringEnd }, recurringPayDay = t { it.recurringPayDay },
             reminderDays = t { it.reminderDays }, payePayday = t { it.payePayday },
+            // Each day and time chosen in a timesheet reminder is a choice of its own; one that the rulebook moved is none.
+            timesheetSubmission = if (!t.reminder) t.from.timesheetSubmission else JsonArray(t.from.timesheetSubmission.mapIndexed { i, row ->
+                if (row !is JsonObject) row else JsonObject(row.mapValues { (part, opened) -> t { (it.timesheetSubmission.getOrNull(i) as? JsonObject)?.get(part) } ?: opened })
+            }),
         )
     }, ::followPayRuns),
     DraftFollower(OrgSettingsSave.Warnings, { it.warnings }, { copy(warnings = it) }, { it.warnings }, { t ->
