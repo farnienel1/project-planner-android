@@ -384,4 +384,13 @@ class HealthSafetyUploadsTest {
         }
         assertTrue(sink.committedMerges.isEmpty())
     }
+
+    /** Two documents that start in one millisecond are two files. */
+    @Test fun twoFilesOfOneMillisecondAreTwoFiles() = runTest {
+        sink.docs[path] = obj("ramsDocuments" to listOf<Any>())
+        val both = uploads()
+        save(with = both)
+        save(rams.copy(id = "NEW2"), with = both)
+        assertEquals(listOf(ramsFile, ramsFile.replace("_5000", "_5001")), store.puts)
+    }
 }

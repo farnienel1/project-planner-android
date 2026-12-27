@@ -105,9 +105,12 @@ data class WhatsAppUi(
 
 /**
  * The Send list's choices (iOS `selectedMaterialIds`, `selectedContactIds`). [touched]: the person has changed a line's
- * tick; until then every line shown is ticked, also lines the server adds after the page opened.
+ * tick; [whole]: the ticks were set on the server's list. From either on they are the person's: a line that comes later is
+ * shown without a tick. Until then (the phone's own copy, which may miss lines) every line shown is ticked.
  */
-data class SendListSelection(val lineIds: Set<String> = emptySet(), val contactIds: Set<String> = emptySet(), val touched: Boolean = false)
+data class SendListSelection(
+    val lineIds: Set<String> = emptySet(), val contactIds: Set<String> = emptySet(), val touched: Boolean = false, val whole: Boolean = false,
+)
 
 /** The lines "Draft ready to send" ticks, as the Send list's page address carries them (no document id has a "/"); none is none, not every line. */
 internal fun materialLinesArg(lineIds: List<String>): String = lineIds.joinToString("/")
@@ -514,11 +517,15 @@ class MaterialSendListController(
 
     /**
      * Every line shown is ticked (iOS `.task`: `selectedMaterialIds = all` when the sheet opens), or only those of [ticked],
-     * each time the list changes, until the person changes a line's tick; after that their choice is kept.
+     * once: on the first list the server has answered ([MaterialSendList.linesRead]), and on the phone's own copy before it. After
+     * that, or once the person changes a tick, no tick changes by itself: a line a colleague adds waits for the person's own.
      */
     fun listReady(list: MaterialSendList) {
         latest = list
-        _selection.update { s -> if (s.touched) s else s.copy(lineIds = list.lines.mapNotNull { it.text("id") }.filter { ticked == null || it in ticked }.toSet()) }
+        _selection.update { s ->
+            if (s.touched || s.whole) s
+            else s.copy(lineIds = list.lines.mapNotNull { it.text("id") }.filter { ticked == null || it in ticked }.toSet(), whole = list.linesRead)
+        }
         if (_delivery.value.at == null) readDelivery(list.deliveryAt)
     }
 

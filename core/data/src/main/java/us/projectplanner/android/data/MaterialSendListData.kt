@@ -62,6 +62,8 @@ data class MaterialSendList(
     val cutOff: String? = null,
     /** What each line's status is called, by status (`MATERIAL_STATUS_LABELS`). */
     val statusLabels: Map<String, String> = emptyMap(),
+    /** [lines] are the server's; false: the phone's own copy, which the server may still add to. */
+    val linesRead: Boolean = true,
 )
 
 /**
@@ -169,6 +171,7 @@ class MaterialSendListData(
                     deliveryAt = deliveryAt,
                     cutOff = cutOff,
                     statusLabels = statusLabels,
+                    linesRead = lines.serverAnswered && lines.failedSources == 0,
                 ),
                 fromCache = jobs.fromCache || lines.fromCache || wholesalers.fromCache,
                 failedSources = jobs.failedSources + lines.failedSources + wholesalers.failedSources + orgDoc.failedSources,

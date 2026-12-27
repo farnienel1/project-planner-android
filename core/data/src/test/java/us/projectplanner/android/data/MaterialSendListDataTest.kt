@@ -153,4 +153,14 @@ class MaterialSendListDataTest {
         val state = MaterialSendListData.assemble(engine(), sources(lines = live(rows("lines"), failed = 1)), "j1", "2026-12-10", delivery) as ReadState.Ready
         assertEquals(1, state.failedSources)
     }
+
+    /** The page's ticks wait for the server's lines: the phone's own copy may miss some, and so may a read that failed. */
+    @Test fun theLinesAreReadOnceTheServerHasAnsweredThem() = runTest {
+        suspend fun read(lines: Live) =
+            (MaterialSendListData.assemble(engine(), sources(lines = lines), "j1", "2026-12-10", delivery) as ReadState.Ready).value.linesRead
+        assertEquals(true, read(live(rows("lines"))))
+        assertEquals(false, read(Live.Rows(rows("lines"), fromCache = true, failedSources = 0, serverAnswered = false)))
+        assertEquals(false, read(Live.Rows(rows("lines"), fromCache = true, failedSources = 1, serverAnswered = true)))
+        assertEquals("a line of their own on its way to the server", true, read(Live.Rows(rows("lines"), fromCache = true, failedSources = 0, serverAnswered = true)))
+    }
 }

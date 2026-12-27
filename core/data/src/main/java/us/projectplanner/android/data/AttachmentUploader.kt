@@ -17,7 +17,6 @@ import us.projectplanner.android.rulebook.healthSafetyFileStoragePath
 import us.projectplanner.android.rulebook.taskCopy
 import us.projectplanner.android.rulebook.taskFileStoragePath
 import us.projectplanner.android.rulebook.taskViewerRole
-import java.util.concurrent.atomic.AtomicLong
 
 /** A file that is up: where it is in Storage (only to take it back) and its download link, which is what is stored. */
 @Serializable
@@ -99,9 +98,6 @@ class AttachmentUploader(
     /** The phone's clock (UTC ms), as iOS `unixMillisecondsNow`: it only names the file. */
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) : AttachmentUploads, StoredFileRemover {
-    /** The moment the last file was named with: two files picked together never get one name. */
-    private val named = AtomicLong()
-
     override suspend fun checkBeforeCopy(kind: String, fileName: String, declaredType: String?, sizeBytes: Long) = uploader.checkPickBeforeCopy(kind, fileName, declaredType, sizeBytes)
 
     override suspend fun check(kind: String, source: UploadSource) = uploader.check(kind, source)
@@ -130,7 +126,7 @@ class AttachmentUploader(
     }
 
     private suspend fun pathOf(session: Session, place: AttachmentPlace, fileName: String): String? {
-        val moment = named.updateAndGet { maxOf(it + 1, nowMs()) }
+        val moment = uploader.momentFor(nowMs())
         val org = session.organizationId
         return when (place) {
             is AttachmentPlace.Deadline -> engine.healthSafetyFileStoragePath(org, place.jobId, DEADLINES, session.uid, fileName, moment)

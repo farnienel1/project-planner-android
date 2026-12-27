@@ -244,7 +244,7 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
-    // Each list the page shows ticks its lines (the drafts alone from "Draft ready to send") until the person changes a tick.
+    // Ticks its lines (the drafts alone from "Draft ready to send") until the server's list is here or the person changes a tick.
     LaunchedEffect(c) { viewModel.list.collect { state -> (state as? ReadState.Ready)?.let { c.listReady(it.value) } } }
     val selection by c.selection.collectAsState()
     val needsRecipient by c.needsRecipient.collectAsState()

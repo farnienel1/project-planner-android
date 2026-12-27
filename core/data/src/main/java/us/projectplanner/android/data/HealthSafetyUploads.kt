@@ -148,7 +148,7 @@ class HealthSafetyUploads(
         }
         val ids = engine.healthSafetyDocumentIds(jobId, isSmallWorks)?.ifEmpty { null } ?: return HsUploadOutcome.RulesUnavailable
         if (session.organizationId.isBlank() || ids.any { it.isBlank() || '/' in it }) return HsUploadOutcome.Failed(null)
-        val ms = nowMs()
+        val ms = if (file == null) nowMs() else uploader.momentFor(nowMs())
         val input = input(session, document, ms) ?: return HsUploadOutcome.RulesUnavailable
         if (document is HsNewDocument.Talk) talkFileRefusal(file)?.let { return it }
         val paths = ids.map { siteDocumentPath(session.organizationId, "settings", it) }

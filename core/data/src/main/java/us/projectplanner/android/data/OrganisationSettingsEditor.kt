@@ -1197,7 +1197,7 @@ class OrganisationSettingsEditor(
             is CompanyLogoChange.Upload -> {
                 val up = uploader ?: return SettingsSave.RulesUnavailable
                 val l = links ?: return SettingsSave.RulesUnavailable
-                val now = nowMs()
+                val now = up.momentFor(nowMs())
                 // The path is heard just before the bytes go (as the claims do), so a Discard landing as the upload
                 // finishes, when its success answer can be lost, still deletes the new file.
                 var started: String? = null

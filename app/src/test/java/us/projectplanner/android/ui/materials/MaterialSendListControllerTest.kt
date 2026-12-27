@@ -139,15 +139,36 @@ class MaterialSendListControllerTest {
         assertEquals(emptySet<String>(), none.selection.value.lineIds)
     }
 
+    /** The page opens on the phone's own copy, which may miss lines: what the server's list adds to it is ticked too. */
     @Test fun linesTheServerAddsAreTickedUntilATickIsChanged() = runTest {
         val c = MaterialSendListController(engine(), this, sender)
-        c.listReady(list.copy(lines = list.lines.take(1)))
+        c.listReady(list.copy(lines = list.lines.take(1), linesRead = false))
         assertEquals(setOf("m1"), c.selection.value.lineIds)
         c.listReady(list)
         assertEquals(setOf("m1", "m2"), c.selection.value.lineIds)
         c.toggleLine("m2")
         c.listReady(list)
         assertEquals(setOf("m1"), c.selection.value.lineIds)
+    }
+
+    /** iOS sets the ticks once, as the sheet opens: a line a colleague adds after that is not sent unseen. */
+    @Test fun aLineThatComesWhileTheListIsOpenIsNotTicked() = runTest {
+        val c = MaterialSendListController(engine(), this, sender)
+        c.listReady(list.copy(lines = list.lines.take(1)))
+        c.listReady(list)
+        assertEquals(setOf("m1"), c.selection.value.lineIds)
+        assertEquals(listOf("m1"), c.selectedLines(list).map { it["id"]!!.jsonPrimitive.content })
+        c.toggleLine("m2")
+        assertEquals("the person can still tick it", setOf("m1", "m2"), c.selection.value.lineIds)
+    }
+
+    /** A colleague changes a line, and the server's list comes only then: what was taken off stays off. */
+    @Test fun aTickTakenOffStaysOffWhenALineIsChanged() = runTest {
+        val c = MaterialSendListController(engine(), this, sender)
+        c.listReady(list.copy(linesRead = false))
+        c.toggleLine("m1")
+        c.listReady(list.copy(lines = list.lines.map { JsonObject(it + ("quantityText" to JsonPrimitive("99"))) }))
+        assertEquals(setOf("m2"), c.selection.value.lineIds)
     }
 
     @Test fun theLastRowStaysWhileTheNextIsWorkedOut() = runTest {

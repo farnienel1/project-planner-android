@@ -271,4 +271,11 @@ class CompanyLogoSaveTest {
         assertEquals(tooLarge, editor().logoTooLarge())
         assertEquals(LogoPhotoCheck.RulesUnavailable, editor(CannedEngine(answers - "detectUploadContentType")).logoPhotoCheck(jpeg))
     }
+
+    /** Two logos that start in one millisecond are two files: the one's clean-up never deletes the other. */
+    @Test fun twoLogosOfOneMillisecondAreTwoFiles() = runTest {
+        val editor = editor()
+        repeat(2) { editor.saveCompanyLogo(session(), upload()) }
+        assertEquals(listOf("u1_1700000000000.png", "u1_1700000000001.png"), store.puts.map { it.first.substringAfterLast('/') })
+    }
 }
