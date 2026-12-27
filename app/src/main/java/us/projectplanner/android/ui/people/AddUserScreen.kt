@@ -810,7 +810,7 @@ private fun Footer(ui: AddUserUi, actions: AddUserActions) {
             }
             val shape = RoundedCornerShape(15.dp)
             Row(
-                Modifier.weight(1f).heightIn(min = 52.dp).clip(shape).background(if (enabled) PPInk.Blue else PPInk.SlateTint)
+                Modifier.weight(1f).heightIn(min = 52.dp).clip(shape).background(if (enabled) PPInk.BlueFill else PPInk.SlateTint)
                     .clickable(enabled = enabled, role = Role.Button) { if (ui.review) actions.create() else actions.next() }
                     .padding(horizontal = 14.dp, vertical = 8.dp).testTag("$TAG.next"),
                 horizontalArrangement = Arrangement.Center,
@@ -868,7 +868,7 @@ private fun Success(ui: AddUserUi, created: AddUserResult.Created, actions: AddU
         Spacer(Modifier.height(12.dp))
         val shape = RoundedCornerShape(15.dp)
         Box(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(PPInk.Blue).clickable(role = Role.Button, onClick = onClose).testTag("$TAG.done"),
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(PPInk.BlueFill).clickable(role = Role.Button, onClick = onClose).testTag("$TAG.done"),
             contentAlignment = Alignment.Center,
         ) { Text(stringResource(R.string.add_user_done), color = Color.White, fontWeight = FontWeight.SemiBold) }
     }
@@ -894,7 +894,7 @@ private fun Info(text: String) {
 @Composable
 private fun Callout(text: String, tag: String) {
     Text(
-        text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.Red,
+        text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PPInk.RedText,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PPInk.RedTint).padding(12.dp).testTag(tag),
     )
 }

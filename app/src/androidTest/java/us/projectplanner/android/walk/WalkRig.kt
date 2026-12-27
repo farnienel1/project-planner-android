@@ -40,6 +40,8 @@ import org.junit.Rule
 import us.projectplanner.android.MainActivity
 import us.projectplanner.android.ProjectPlannerApp
 import us.projectplanner.android.rulebook.EngineState
+import us.projectplanner.android.ui.andAbove
+import us.projectplanner.android.ui.hardToRead
 import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.ui.settings.AppearancePreference
 import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
@@ -347,7 +349,9 @@ abstract class WalkRig {
     /** Every word on the screen, against what is behind it in the picture ([hardToRead]). */
     private fun canBeRead(picture: Bitmap? = instrumentation.uiAutomation.takeScreenshot()) {
         val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return
-        hardToRead(plain, nodes()).forEach { remark("hard to read: $it") }
+        val all = nodes()
+        val top = all.lastOrNull { it.isRoot } ?: return
+        hardToRead(plain, all.filter { it.andAbove().last() == top }) { it.positionOnScreen - it.positionInRoot }.forEach { remark("hard to read: $it") }
     }
 
     internal fun fileName(name: String) = name.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)

@@ -605,11 +605,11 @@ private fun Pill(text: String, on: Boolean, tag: String, enabled: Boolean = true
         text,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
-        color = if (on) Color.White else if (brand) PPInk.Blue else PPInk.Ink,
+        color = if (on) Color.White else if (brand) PPInk.BlueText else PPInk.Ink,
         modifier = Modifier
             .alpha(if (enabled) 1f else 0.4f)
             .clip(CircleShape)
-            .background(if (on) PPInk.Blue else PPInk.Card)
+            .background(if (on) PPInk.BlueFill else PPInk.Card)
             .then(if (on) Modifier else Modifier.border(0.5.dp, PPInk.Line, CircleShape))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { selected = on }

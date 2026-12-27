@@ -492,8 +492,8 @@ private fun DatesSection(r: ScheduleBookingUi.Ready, actions: ScheduleBookingAct
                     option.label,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (on) Color.White else PPInk.Blue,
-                    modifier = Modifier.alpha(if (chipsOn) 1f else 0.4f).clip(CircleShape).background(if (on) PPInk.Blue else PPInk.BlueTint)
+                    color = if (on) Color.White else PPInk.BlueText,
+                    modifier = Modifier.alpha(if (chipsOn) 1f else 0.4f).clip(CircleShape).background(if (on) PPInk.BlueFill else PPInk.BlueTint)
                         .clickable(enabled = chipsOn, role = Role.Button) { actions.onQuick(option.days) }
                         .semantics { selected = on }
                         .padding(horizontal = 12.dp, vertical = 7.dp).testTag("scheduleOperative.quick.${option.id}"),

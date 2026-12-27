@@ -97,7 +97,7 @@ internal fun TradeSuggestions(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    trade, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.Blue,
+                    trade, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = PPInk.BlueText,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(PPInk.BlueTint).padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }

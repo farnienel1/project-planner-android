@@ -83,7 +83,7 @@ internal fun CatalogueActions(manage: CatalogueManage, loaded: Boolean, onUpload
                 ) {
                     Icon(Icons.Rounded.Download, contentDescription = null, tint = MaterialsTheme.Primary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.catalogue_upload_download), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialsTheme.Primary)
+                    Text(stringResource(R.string.catalogue_upload_download), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialsTheme.PrimaryText)
                 }
                 Button(
                     onClick = onAdd,
@@ -170,7 +170,7 @@ internal fun CategoryChips(chips: List<String>, tag: String, modifier: Modifier 
     Row(modifier.horizontalScroll(rememberScrollState()).testTag(tag), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         chips.forEach { chip ->
             Text(
-                chip, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.Primary, maxLines = 1,
+                chip, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialsTheme.PrimaryText, maxLines = 1,
                 modifier = Modifier.clip(CircleShape).background(MaterialsTheme.PrimaryTint).clickable(role = Role.Button) { onPick(chip) }
                     .padding(horizontal = 10.dp, vertical = 5.dp).testTag("$tag.$chip"),
             )
@@ -307,7 +307,7 @@ private fun CatalogueEditorPage(
                             val selected = m == (input.contentMeasure ?: measures.first())
                             Text(
                                 m, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                                color = if (selected) MaterialsTheme.Primary else PPInk.Ink,
+                                color = if (selected) MaterialsTheme.PrimaryText else PPInk.Ink,
                                 modifier = Modifier.clip(RoundedCornerShape(10.dp))
                                     .background(if (selected) MaterialsTheme.PrimaryTint else PPInk.Card)
                                     .spokenAsChosen(selected).clickable(role = Role.RadioButton) { onMeasure(m) }

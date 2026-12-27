@@ -312,7 +312,7 @@ internal fun HomeAvatarButton(avatar: HomeAvatar?, onClick: () -> Unit, modifier
         RemotePhoto(avatar?.photoUrl, 40.dp) {
             // Drawn as on the iPhone (`HomeView.profileInitials`): 13 points, medium, not growing with the phone's text size.
             val points = with(LocalDensity.current) { 13.dp.toSp() }
-            Box(Modifier.size(40.dp).background(PPInk.Blue), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).background(PPInk.BlueFill), contentAlignment = Alignment.Center) {
                 Text(
                     avatar?.initials.orEmpty(),
                     fontSize = points, lineHeight = with(LocalDensity.current) { 16.dp.toSp() }, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1,

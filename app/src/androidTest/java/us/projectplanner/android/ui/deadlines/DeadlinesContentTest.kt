@@ -184,11 +184,11 @@ class DeadlinesContentTest {
         rule.onNodeWithTag("deadline.ring").assertIsDisplayed().assertContentDescriptionEquals("Due in 2 days")
     }
 
-    /** iOS `heroGradient(for:)`: the card behind the name is red, amber, green, grey or blue by the rulebook's tone. */
+    /** iOS `heroGradient(for:)`: the card behind the name is red, amber, green, grey or blue by the rulebook's tone, deep enough for its white words. */
     @Test fun theDetailsCardHasTheColourOfItsTone() {
         var card by mutableStateOf(firstFix)
         rule.setContent { DeadlineDetailContent(inDetail(card), card.id, onBack = {}) }
-        for ((tone, colour) in listOf("red" to Color(0xFFEF6257), "amber" to Color(0xFFF0A03A), "green" to Color(0xFF22B87C), "grey" to Color(0xFF7D8A9C), "primary" to Color(0xFF3F86FF))) {
+        for ((tone, colour) in listOf("red" to Color(0xFFD13B31), "amber" to Color(0xFFA86514), "green" to Color(0xFF0F8556), "grey" to Color(0xFF667488), "primary" to Color(0xFF2E69FB))) {
             card = firstFix.copy(tone = tone)
             rule.waitForIdle()
             val hero = rule.onNodeWithTag("deadline.hero").captureToImage()

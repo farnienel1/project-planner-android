@@ -94,14 +94,19 @@ internal fun toneColour(tone: String): Pair<Color, Color> = when (tone) {
     else -> PPInk.Slate to PPInk.SlateTint
 }
 
-/** iOS `DLDetailHero.heroGradient(for:)`: a deadline page's card, top left to bottom right. Display only. */
+/**
+ * iOS `DLDetailHero.heroGradient(for:)`: a deadline page's card, top left to bottom right. Display only.
+ *
+ * iOS's hues, deeper where its white words could not be read on them (its light amber is 2.1:1 and its light green 2.6:1
+ * under white): white is at least 4.5:1 on every stop, in both modes (known issue #23, `InkContrastTest`).
+ */
 internal fun deadlineHeroColours(tone: String): List<Color> = when (tone) {
-    "red" -> listOf(ppDynamic(Color(0xFFEF6257), Color(0xFFC3453B)), ppDynamic(Color(0xFFD13B31), Color(0xFF8E2C25)))
-    "amber" -> listOf(ppDynamic(Color(0xFFF0A03A), Color(0xFFC07C21)), ppDynamic(Color(0xFFD9821A), Color(0xFF8E5A12)))
-    "green" -> listOf(ppDynamic(Color(0xFF22B87C), Color(0xFF178A5C)), ppDynamic(Color(0xFF12A46A), Color(0xFF0E6B46)))
-    "grey" -> listOf(ppDynamic(Color(0xFF7D8A9C), Color(0xFF5A6676)), ppDynamic(Color(0xFF667488), Color(0xFF434D5B)))
-    // iOS `HS.heroBlue`.
-    else -> listOf(ppDynamic(Color(0xFF3F86FF), Color(0xFF3A6FE0)), ppDynamic(Color(0xFF2F6BFF), Color(0xFF2A55C4)), ppDynamic(Color(0xFF1E4FD8), Color(0xFF1B3A93)))
+    "red" -> listOf(ppDynamic(Color(0xFFD13B31), Color(0xFFC3453B)), ppDynamic(Color(0xFFB02F27), Color(0xFF8E2C25)))
+    "amber" -> listOf(ppDynamic(Color(0xFFA86514), Color(0xFFA1681C)), Color(0xFF8E5A12))
+    "green" -> listOf(ppDynamic(Color(0xFF0F8556), Color(0xFF168559)), Color(0xFF0E6B46))
+    "grey" -> listOf(ppDynamic(Color(0xFF667488), Color(0xFF5A6676)), ppDynamic(Color(0xFF525F70), Color(0xFF434D5B)))
+    // iOS `HS.heroBlue`, from its middle shade on.
+    else -> listOf(ppDynamic(Color(0xFF2E69FB), Color(0xFF3A6FE0)), ppDynamic(Color(0xFF265DE8), Color(0xFF2A55C4)), ppDynamic(Color(0xFF1E4FD8), Color(0xFF1B3A93)))
 }
 
 /** Under the header: the search, Filter with how many are on, and the grouping (iOS `segments`). */

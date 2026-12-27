@@ -804,7 +804,7 @@ private fun NoUsersYet(onAdd: (() -> Unit)?, addEnabled: Boolean, tag: String) {
         if (onAdd != null) {
             Spacer(Modifier.height(24.dp))
             Box(
-                Modifier.heightIn(min = 48.dp).clip(CircleShape).background(PPInk.Blue).alpha(if (addEnabled) 1f else 0.55f)
+                Modifier.heightIn(min = 48.dp).clip(CircleShape).background(PPInk.BlueFill).alpha(if (addEnabled) 1f else 0.55f)
                     .clickable(enabled = addEnabled, role = Role.Button, onClick = onAdd).padding(horizontal = 22.dp, vertical = 12.dp).testTag("$tag.addFirstUser"),
                 contentAlignment = Alignment.Center,
             ) { Text(stringResource(R.string.people_add_first_user), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White, textAlign = TextAlign.Center) }
@@ -1105,7 +1105,7 @@ private fun ProfileInitials(initials: String) {
 private fun EditProfileButton(canEdit: Boolean, onEdit: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.Blue)
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.BlueFill)
                 .clickable(role = Role.Button, onClick = onEdit).padding(vertical = 12.dp)
                 .testTag(if (canEdit) "userProfile.edit" else "userProfile.viewFull"),
             horizontalArrangement = Arrangement.Center,

@@ -257,7 +257,7 @@ private fun SaveBar(ui: EditUserUi, actions: EditUserActions, tag: String, atMos
                 )
             }
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.Blue).alpha(if (ui.canSave) 1f else 0.55f)
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(PPInk.BlueFill).alpha(if (ui.canSave) 1f else 0.55f)
                     .clickable(enabled = ui.canSave, role = Role.Button, onClick = actions::save).padding(vertical = 13.dp).testTag("$tag.saveFooter"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -942,7 +942,7 @@ internal fun ChangeUserTypeSheet(sheet: TypeSheet, name: String, actions: EditUs
                 item {
                     val enabled = sheet.canApply
                     Box(
-                        Modifier.padding(20.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(PPInk.Blue)
+                        Modifier.padding(20.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(PPInk.BlueFill)
                             .alpha(if (enabled) 1f else 0.55f).clickable(enabled = enabled, role = Role.Button) { actions.applyType() }
                             .padding(vertical = 12.dp).testTag("$tag.apply"),
                         contentAlignment = Alignment.Center,

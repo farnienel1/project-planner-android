@@ -476,7 +476,7 @@ private fun Capsule(text: String, on: Boolean, tag: String, icon: ImageVector? =
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.clip(CircleShape)
-            .background(if (on) PPColor.Brand else PPColor.Brand.copy(alpha = 0.12f))
+            .background(if (on) PPInk.BrandFill else PPColor.Brand.copy(alpha = 0.12f))
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 36.dp)
             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -569,7 +569,7 @@ private fun ContinueBar(r: BookLabourUi.Ready, actions: BookLabourActions) {
             onClick = actions.onContinue,
             enabled = r.continueEnabled,
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PPColor.Brand, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("bookLabourFlow.continue"),
         ) {
             Text(
@@ -728,7 +728,7 @@ private fun BookToCell(column: BookToColumn, selected: BookToColumn?, enabled: B
             .testTag("bookLabourFlow.${column.name.lowercase()}"),
     ) {
         Icon(icon, null, tint = ink, modifier = Modifier.size(20.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = ink, textAlign = TextAlign.Center)
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = if (on) PPInk.textFor(accent) else ink, textAlign = TextAlign.Center)
     }
 }
 

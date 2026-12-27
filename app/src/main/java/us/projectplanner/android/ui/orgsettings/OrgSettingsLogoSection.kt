@@ -88,7 +88,7 @@ internal fun LazyListScope.companyLogoSection(edit: OrgEditState, actions: OrgEd
                 if (words != null) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val go = enabled && !edit.logoChecking
                     Box(
-                        Modifier.clip(RoundedCornerShape(10.dp)).background(PPColor.Brand)
+                        Modifier.clip(RoundedCornerShape(10.dp)).background(PPInk.BrandFill)
                             .clickable(enabled = go, role = Role.Button, onClick = actions.pickLogoPhoto)
                             .heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 8.dp).testTag("$tag.uploadLogoJPEG"),
                         contentAlignment = Alignment.CenterStart,

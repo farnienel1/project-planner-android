@@ -543,7 +543,7 @@ private fun CsvAlertDialog(
             text = { Text(stringResource(R.string.catalogue_csv_replace_confirm), modifier = Modifier.testTag("catalogueCsv.replaceConfirm")) },
             confirmButton = {
                 TextButton(onClick = onConfirmReplace, modifier = Modifier.testTag("catalogueCsv.replaceConfirm.continue")) {
-                    Text(stringResource(R.string.catalogue_csv_continue), color = MaterialsTheme.Success, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.catalogue_csv_continue), color = MaterialsTheme.SuccessText, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {

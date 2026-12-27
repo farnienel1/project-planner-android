@@ -231,6 +231,9 @@ object PPInk {
     /** #7C4DDB light ([Violet]'s own, 5.3:1). #7D53FF dark: 4.6:1 ([Violet] #A78BFF 2.7). */
     val VioletFill: Color get() = ppDynamic(Color(0xFF7C4DDB), Color(0xFF7D53FF))
 
+    /** #64748B in both modes ([Slate]'s own light value, 4.8:1). Dark mode's [Slate] #94A3B8 is 2.6 under white. */
+    val SlateFill: Color = Color(0xFF64748B)
+
     /**
      * Words on a solid amber fill (amber is too light for white in either mode: white on [Amber] is 3.1:1 light, 1.8
      * dark; on [PPColor.WarningAmber] 1.8): the light ink, fixed, 5.8:1 or better on every amber the app fills with.

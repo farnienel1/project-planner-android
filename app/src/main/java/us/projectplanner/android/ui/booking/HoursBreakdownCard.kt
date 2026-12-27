@@ -44,7 +44,9 @@ internal object RevampColors {
     val Canvas: Color get() = ppDynamic(Color(0xFFF7F8FA), Color(0xFF12141A))
     val Surface: Color get() = ppDynamic(Color.White, Color(0xFF1C1F28))
     val Ink: Color get() = ppDynamic(Color(0xFF0B1020), Color(0xFFF3F5F8))
-    val Muted: Color get() = ppDynamic(Color(0xFF6B7280), Color(0xFF9EA7B5))
+
+    /** iOS's #6B7280 in light mode, a shade deeper: 4.7:1 on the grouped grey (#F2F2F7), where iOS's is 4.3:1. */
+    val Muted: Color get() = ppDynamic(Color(0xFF666D7A), Color(0xFF9EA7B5))
     val Border: Color get() = ppDynamic(Color(0xFFEEF0F3), Color(0xFF2E3240))
     val SearchBorder: Color get() = ppDynamic(Color(0xFFE5E7EB), Color(0xFF383D4C))
     val Blue: Color get() = ppDynamic(Color(0xFF185FA5), Color(0xFF61A7E8))
