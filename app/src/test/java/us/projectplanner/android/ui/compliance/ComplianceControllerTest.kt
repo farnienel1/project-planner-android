@@ -441,7 +441,7 @@ class ComplianceControllerTest {
             suspend fun <T> say(what: String, answer: T): T = if (what != slow) answer else try { awaitCancellation() } finally { letGo += what }
             fun bring(file: PickedComplianceFile, slowly: Boolean) {
                 val form = r.controller.pickStarted()!!
-                val facts = PickedFacts(file.pickedName, null, "application/pdf")
+                val facts = PickedFacts(file.name, null, "application/pdf")
                 launch {
                     r.controller.bring(form, "Unreadable", facts = { if (slowly) say("name", facts) else facts }) { if (slowly) say("copy", file.source.file) else file.source.file }
                 }
