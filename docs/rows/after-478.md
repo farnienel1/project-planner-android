@@ -1,5 +1,0 @@
-# Rows from branch after-478
-
-## docs/ANDROID_KNOWN_ISSUES.md
-
-| 1693 | ~~**A Morning or an Afternoon was counted as custom hours on two pages**~~ (27 Dec 2026; the website chat's list). **Fixed** (branch `after-478`): a timesheet's Edit Hours and Edit booking asked the hours, the tiles and the breakdown for the times on the wheels as custom hours, so a Morning of 07:30 to 12:00 said 4.5h where the rulebook pays 4h by its slot; the amount and the save were right. Now they are asked for the slot the save would leave on the booking (`timesheetReviewBookingEditWrites`, `editSlotSave`), as on the website (its #657 for Edit Hours), until the times are changed. As before: the overtime rate card is offered for the times on the wheels, as on the iPhone, and a timesheet's lunch question asks about them as custom hours, as on the website. The iPhone's main still counts custom hours for a half day (`OperativeCustomHoursSheet.probeBooking`); its chat was told on 27 Dec | None on Android | The iPhone session takes the same cure |
