@@ -1715,6 +1715,35 @@ open class ScheduleBookingModelTest {
         assertEquals(WizardSlot.FULL_DAY, h.model.ready().slot)
     }
 
+    /** "Full day" is on for the Monday still drawn, but not offered on the Saturday tapped since: Saturday keeps its own hours. */
+    @Test
+    fun aSlotNotOfferedOnTheDaysTappedSinceLeavesTheirHours() = runTest(UnconfinedTestDispatcher()) {
+        // Only the page is drawn from this one: while it is held, the page stays as it was.
+        val rules = LateRulebook(engine(), "SCHEDULE_QUICK_SELECT_OPTIONS")
+        val h = backgroundScope.harness(Source(), noClash(), engine = rules)
+        choose(h, listOf(MONDAY), listOf(ann))
+        h.model.selectSlot(WizardSlot.CUSTOM)
+        advanceUntilIdle()
+        // Double time and no break: hours whose figures are recorded.
+        h.model.openSheet().first.apply { pickRate(2.0); advanceUntilIdle(); setBreak(false); save() }
+        advanceUntilIdle()
+        val drawn = h.model.ready()
+        assertTrue(WizardSlotUi(WizardSlot.FULL_DAY, true) in drawn.slots)
+        rules.holds()
+        h.model.toggleDay(MONDAY)
+        h.model.toggleDay(SATURDAY)
+        advanceUntilIdle()
+        assertEquals("the page has not followed yet", drawn, h.model.ready())
+        h.model.selectSlot(WizardSlot.FULL_DAY)
+        rules.answers()
+        advanceUntilIdle()
+        val ui = h.model.ready()
+        assertEquals(listOf(SATURDAY), ui.selectedDays)
+        assertEquals(WizardSlot.CUSTOM, ui.slot)
+        assertEquals("07:30" to "13:00", ui.customTimes)
+        assertNull(ui.blocked)
+    }
+
     /** The Hours sheet is for the days tapped before it, and two quick taps open one. */
     @Test
     fun theHoursSheetOpensWithTheDayTappedJustBefore() = runTest(UnconfinedTestDispatcher()) {
