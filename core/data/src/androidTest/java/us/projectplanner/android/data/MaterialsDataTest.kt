@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -494,11 +495,30 @@ class MaterialsDataTest {
         }
     }
 
+    /** The page once the lists and the company's email claims are in: until then no new entry is offered. */
+    private suspend fun loaded(data: MyQualificationsData): MyQualifications.Listed =
+        ready(data.state.filterNot { ((it as? ReadState.Ready)?.value as? MyQualifications.NotLinked)?.loading == true }) as MyQualifications.Listed
+
+    /**
+     * 1.199.0 (§11): Nina's entry is only on the email this company gave her. It opens by the company's email claim, and no second
+     * one is offered; with the email given to somebody else the entry is not hers.
+     */
+    @Test fun anEntryOnTheEmailUsedHereOpens() = runTest(timeout = 120.seconds) {
+        val session = session("ada")
+        val given = doc("op-nina", "firstName" to "Nina", "lastName" to "New", "email" to "Nina@acme.test", "isActive" to true)
+        suspend fun page(owner: String): MyQualifications.Listed {
+            val rows = Listener(stored + ("operatives" to stored.getValue("operatives") + given) + ("userEmails" to listOf(doc("nina@acme.test", "userId" to owner))))
+            return loaded(MyQualificationsData(engine, OrganizationData(engine, rows, session, MutableStateFlow(null), flowOf(emptyList()), scope, nowMs = now), session, "nina"))
+        }
+        assertEquals("op-nina" to null, page("nina").let { it.operativeId to it.newRowFor })
+        assertEquals("nina" to "nina", page("ollie").let { it.operativeId to it.newRowFor?.text("id") })
+    }
+
     /** Staff can: an admin's own page, and somebody else's from Edit user, start empty and the first save makes the row (P674). */
     @Test fun anAdminStartsARowForSomebodyWithNone() = runTest(timeout = 120.seconds) {
         val session = session("ada")
         for (who in listOf("ada", "nina")) {
-            val page = ready(MyQualificationsData(engine, org(session), session, who).state) as MyQualifications.Listed
+            val page = loaded(MyQualificationsData(engine, org(session), session, who))
             assertEquals(listOf(who, who), listOf(page.operativeId, page.newRowFor?.text("id")))
             assertTrue(page.items.isEmpty())
         }
