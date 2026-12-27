@@ -106,7 +106,10 @@ class MoveBookingViewModelTest {
             "formatOverviewHours" -> canned["overviewHours"]!!.jsonObject.entries.first { it.key.toDouble() == a[0].jsonPrimitive.content.toDouble() }.value
             "customHoursBreakWarning" -> JsonNull
             "overtimeRateCreateControl" -> canned["createControl"]
-            "overtimeMultiplierMoveFields" -> canned["moveKeep"]
+            // payeOvertime.ts, for rates other than the organisation's.
+            "overtimeMultiplierMoveFields" -> a[0].jsonObject.let { if (it["stored"] == it["chosen"]) canned["moveKeep"] else JsonObject(mapOf("otMultiplierOverride" to it.getValue("chosen"))) }
+            "overtimeMultiplierValidationError" -> JsonNull
+            "overtimeMultiplierWriteFields" -> json(if (a[1] == JsonNull && a[0] != JsonNull) """{"set":{},"remove":["otMultiplierOverride"]}""" else """{"set":{},"remove":[]}""")
             // Who may, and what is stored.
             "parseBookingDocument" -> json("""{"ok":true}""").let { JsonObject(it + ("booking" to row(a[0].jsonPrimitive.content, a[1].jsonObject))) }
             "canWriteBooking", "bookingRemoveAction" -> {
@@ -243,6 +246,21 @@ class MoveBookingViewModelTest {
         runCurrent()
         move(rig, "job-1")
         assertEquals("${rig.model.notice.value} ${rig.engine.unanswered}", listOf("job-1" to "J100 High St"), rig.waiting)
+    }
+
+    /**
+     * A colleague stores an overtime rate while the editor is open, and here the organisation's is picked: theirs is taken away.
+     * Fails without the fix: compared with the booking as opened, which had none, there was nothing to save.
+     */
+    @Test fun aRateIsComparedWithTheOneAColleagueStoredMeanwhile() = runTest {
+        val rig = Rig()
+        val editor = openEditor(rig)
+        rig.model.shown = session to day(elsewhere = false).let { it.copy(labourDocuments = mapOf("b1" to JsonObject(booked + ("otMultiplierOverride" to JsonPrimitive(2.0))))) }
+        runCurrent()
+        editor.pickRate(null)
+        editor.save()
+        runCurrent()
+        assertEquals("${rig.model.notice.value} ${rig.engine.unanswered}", listOf(json("""{"r":["otMultiplierOverride"]}""")["r"]), rig.outbox.entries.value.map { it.payload["remove"] })
     }
 
     /** The person's other booking at that time is asked about before anything is kept. */
