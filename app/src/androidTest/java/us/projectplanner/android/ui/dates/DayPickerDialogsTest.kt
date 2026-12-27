@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.dates
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -9,8 +12,10 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -31,6 +36,11 @@ import us.projectplanner.android.ui.SmallPhoneLargeFont
 @RunWith(AndroidJUnit4::class)
 class DayPickerDialogsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    /** A calendar that goes with the day underneath reads its month again first, as when it was opened. */
+    private fun waitForChosenDay(day: Int) = rule.waitUntil(20_000) {
+        rule.onAllNodes(decemberDay(day) and isSelected()).fetchSemanticsNodes().size == 1
+    }
 
     /** A calendar day cell for [day] of December (English, either "December 15, 2026" or "15 December 2026"). */
     private fun decemberDay(day: Int) = SemanticsMatcher("December $day") { node ->
@@ -151,6 +161,73 @@ class DayPickerDialogsTest {
         rule.onNode(decemberDay(10)).assertIsEnabled().performClick()
         rule.waitForIdle()
         assertEquals(listOf("picked:${PickedDay.utcMillis("2026-12-10")}"), events)
+    }
+
+    /** Left open over midnight: the day shown underneath moves on, and the calendar with it, to its month. */
+    @Test fun dateOverviewsCalendarFollowsTheDayShownUnderneath() {
+        var day by mutableStateOf("2026-12-31")
+        val bounds = DayPickerBounds("2026-12-31", "2025-12-31", "2027-12-31")
+        rule.setContent { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = { events += "picked:$it" }, dayKey = day) } }
+        rule.waitForDayGrid("December 2026")
+        rule.onNode(decemberDay(31) and isSelected()).assertExists()
+        rule.runOnIdle { day = "2027-01-01" }
+        rule.waitForDayGrid("January 2027")
+        rule.onNodeWithTag("dateOverview.calendar.day.2027-01-01").assertIsSelected()
+        assertEquals("moved on by itself, not picked", emptyList<String>(), events)
+    }
+
+    /** Two days tapped quickly: the first one's late answer does not take the calendar back to it. */
+    @Test fun dateOverviewsCalendarStaysOnTheDayTappedLast() {
+        var day by mutableStateOf("2026-12-12")
+        val bounds = DayPickerBounds("2026-12-12", "2025-12-12", "2027-12-12")
+        rule.setContent { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = {}, dayKey = day) } }
+        rule.waitForDayGrid("December 2026")
+        rule.onNode(decemberDay(15)).performClick()
+        rule.onNode(decemberDay(17)).performClick()
+        listOf("2026-12-15", "2026-12-17").forEach { answer ->
+            rule.runOnIdle { day = answer }
+            rule.waitForIdle()
+            rule.onNode(decemberDay(17) and isSelected()).assertExists()
+        }
+        // Answered: from here on a day that moves on by itself is followed again.
+        rule.runOnIdle { day = "2026-12-18" }
+        waitForChosenDay(18)
+    }
+
+    /** A tap the rulebook never answered holds nothing up: the day that moves on by itself is still followed. */
+    @Test fun dateOverviewsCalendarFollowsTheDayAlsoAfterATapWithoutAnAnswer() {
+        var day by mutableStateOf("2026-12-12")
+        val bounds = DayPickerBounds("2026-12-12", "2025-12-12", "2027-12-12")
+        rule.setContent { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = {}, dayKey = day) } }
+        rule.waitForDayGrid("December 2026")
+        rule.onNode(decemberDay(15)).performClick()
+        waitForChosenDay(15)
+        rule.runOnIdle { day = "2026-12-13" }
+        waitForChosenDay(13)
+    }
+
+    /** A picker that comes back after Android closed the app shows the page's day, not the one tapped last. */
+    @Test fun chooseADayBroughtBackShowsThePagesDay() {
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent { WithOrgCalendar(calendar) { ChooseDayCard("2026-12-09", onPicked = {}, onDismiss = {}) } }
+        rule.waitForDayGrid("December 2026")
+        rule.onNode(decemberDay(8)).performClick()
+        waitForChosenDay(8)
+        restoration.emulateSavedInstanceStateRestore()
+        waitForChosenDay(9)
+    }
+
+    /** My Schedule's page moved on to the new day under the open picker: yesterday can be tapped again. */
+    @Test fun chooseADayFollowsThePagesDay() {
+        var day by mutableStateOf("2026-12-08")
+        rule.setContent { WithOrgCalendar(calendar) { ChooseDayDialog(day, onPicked = { events += "picked:$it" }, onDismiss = { events += "dismiss" }) } }
+        rule.waitForDayGrid("December 2026")
+        rule.runOnIdle { day = "2026-12-09" }
+        rule.waitForIdle()
+        rule.onNode(decemberDay(9) and isSelected()).assertExists()
+        rule.onNode(decemberDay(8)).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("picked:${PickedDay.utcMillis("2026-12-08")}", "dismiss"), events)
     }
 
     @Test fun atTwiceTheFontSizeTheCalendarsDaysCanStillBeReachedAndPicked() {

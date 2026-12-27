@@ -39,6 +39,7 @@ import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -96,6 +97,39 @@ class ClientEditContentTest {
         rule.setContent { ClientDetailContent(PageState.Ready(ClientDetailUi(acme, emptyList())), {}, {}, onEdit = { opened += it }) }
         rule.onNodeWithTag("clientDetails.edit").performClick()
         assertEquals(listOf(row), opened)
+    }
+
+    /** iOS `canSave`: without a signal New, Create Client and Edit are grey, and the page says why; with one they work again. */
+    @Test fun offlineTheButtonsOnThePagesAreGreyAndSayWhy() {
+        val deleting = Deleting()
+        var answer: ClientSave? = ClientSave.OnlineOnly(offline)
+        val signal = MutableStateFlow(false)
+        val c = controller(object : ClientEditing by deleting {
+            override val connection = signal
+            override suspend fun blocked() = answer
+        })
+        var page by mutableStateOf(0)
+        rule.setContent {
+            when (page) {
+                0 -> ClientsPage(PageState.Ready(listOf(acme)), c, onBack = {}, onClient = {})
+                1 -> ClientsPage(PageState.Ready(emptyList()), c, onBack = {}, onClient = {})
+                2 -> ClientDetailPage(PageState.Ready(ClientDetailUi(acme, emptyList())), c, PageGate.Open, onBack = {}, onJob = {})
+                // Clients that were not read: New is grey there too, so the page says why.
+                else -> ClientsPage(PageState.Ready(emptyList(), offline = true, unread = NotRead.WAITING), c, onBack = {}, onClient = {})
+            }
+        }
+        val grey = listOf(listOf("clients.new"), listOf("clients.new", "clients.createFirst"), listOf("clientDetails.edit"), listOf("clients.new"))
+        grey.forEachIndexed { index, buttons ->
+            rule.runOnIdle { page = index }
+            rule.onNodeWithText(offline).assertIsDisplayed()
+            buttons.forEach { rule.onNodeWithTag(it).assertIsNotEnabled() }
+        }
+        rule.runOnIdle { answer = null; signal.value = true }
+        grey.forEachIndexed { index, buttons ->
+            rule.runOnIdle { page = index }
+            rule.onNodeWithText(offline).assertDoesNotExist()
+            buttons.forEach { rule.onNodeWithTag(it).assertIsEnabled() }
+        }
     }
 
     @Test fun aNewClientIsTypedAndCreated() {

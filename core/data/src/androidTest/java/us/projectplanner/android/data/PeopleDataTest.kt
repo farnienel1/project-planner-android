@@ -579,9 +579,14 @@ class PeopleDataTest {
      * newest first, kept to this person's rows; a history the server refused is never taken for an empty one.
      */
     @Test fun editUsersPayRowsAreTheRulebooks() = runTest(timeout = 120.seconds) {
-        fun rate(id: String, user: String, amount: Int, at: String) =
-            doc(id, "userId" to user, "operativeId" to "", "dayRate" to amount, "payBasis" to "day", "effectiveAt" to Timestamp(Instant.parse(at).epochSecond, 0))
-        val rows = listOf(rate("r1", "ollie", 150, "2026-09-01T00:00:00Z"), rate("r0", "ollie", 140, "2026-05-11T00:00:00Z"), rate("r9", "gus", 999, "2026-06-01T00:00:00Z"))
+        fun rate(id: String, user: String, amount: Int, at: String, basis: String? = "day") = doc(
+            id, *(listOf("userId" to user, "operativeId" to "", "dayRate" to amount, "effectiveAt" to Timestamp(Instant.parse(at).epochSecond, 0)) + listOfNotNull(basis?.let { "payBasis" to it })).toTypedArray(),
+        )
+        val rows = listOf(
+            rate("r1", "ollie", 150, "2026-09-01T00:00:00Z"), rate("r0", "ollie", 20, "2026-05-11T00:00:00Z", basis = "hourly"),
+            // An old row that stores no basis is a day rate.
+            rate("r00", "ollie", 130, "2026-02-02T00:00:00Z", basis = null), rate("r9", "gus", 999, "2026-06-01T00:00:00Z"),
+        )
         val docs = stored() + ("operativeDayRateHistory" to rows)
         suspend fun pay(viewer: String, docs: Map<String, List<StoredDocument>>, failing: Set<String> = emptySet(), until: (EditPay) -> Boolean): EditPay {
             val state = pages(viewer, docs, failing = failing).second.state("ollie").first { s -> s is EditUserState.Ready && s.pay?.let(until) == true }
@@ -593,8 +598,8 @@ class PeopleDataTest {
         assertEquals(150.0, ada.amount.amount!!, 0.0)
         assertEquals("£", ada.currencySymbol)
         assertTrue(ada.canChange)
-        assertEquals(listOf("£150.00", "£140.00"), ada.previousRates.map { it.amount })
-        assertEquals(listOf("r0", "r1"), ada.history!!.map { it.text("id") })
+        assertEquals(listOf("£150.00" to false, "£20.00" to true, "£130.00" to false), ada.previousRates.map { it.amount to it.hourly })
+        assertEquals(listOf("r00", "r0", "r1"), ada.history!!.map { it.text("id") })
         assertTrue("a manager who looks after operatives sets an operative's pay", pay("mia", docs) { true }.canChange)
         val refused = withContext(Dispatchers.Default) {
             withTimeoutOrNull(3_000) { pay("ada", docs, failing = setOf("operativeDayRateHistory")) { it.history != null } }

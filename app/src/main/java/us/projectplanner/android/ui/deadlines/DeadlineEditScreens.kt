@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SportsScore
+import androidx.compose.material3.IconButton
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -158,6 +160,8 @@ internal fun DeadlineFormContent(
     fileComing: Boolean = false,
     /** "Stop waiting" for it. */
     onStopWaiting: () -> Unit = {},
+    /** "No due date" tapped, and "Clear due date" ([DeadlineFormUi.mayClearDue]). */
+    onAddDue: () -> Unit = {}, onClearDue: () -> Unit = {},
 ) {
     val f = ui.fields
     var picking by rememberSaveable { mutableStateOf<PickingDay?>(null) }
@@ -207,7 +211,9 @@ internal fun DeadlineFormContent(
                     DayLine(RowTile(Icons.Rounded.CalendarToday, HS.Blue, HS.BlueBg), stringResource(R.string.deadline_form_starts), ui.startText, "deadlineForm.start") { picking = PickingDay.Start }
                 }
                 RowDivider(start = 62.dp)
-                DayLine(RowTile(Icons.Rounded.SportsScore, PPInk.Blue, PPInk.BlueTint), stringResource(R.string.deadline_form_due), ui.dueText, "deadlineForm.due") { picking = PickingDay.Due }
+                val due = RowTile(Icons.Rounded.SportsScore, PPInk.Blue, PPInk.BlueTint)
+                if (f.dueDayKey == null) FieldLine(due, stringResource(R.string.deadline_form_due), stringResource(R.string.deadline_form_no_due), "deadlineForm.due", chosen = false, spokenClick = stringResource(R.string.deadline_form_add_due), onClick = onAddDue)
+                else FieldLine(due, stringResource(R.string.deadline_form_due), ui.dueText.ifEmpty { stringResource(R.string.deadline_form_choose_day) }, "deadlineForm.due", chosen = ui.dueText.isNotEmpty(), end = { if (ui.mayClearDue) ClearDue(onClearDue) }) { picking = PickingDay.Due }
             }
         }
         // iOS `whoSection`: the people on this job, then everybody else with their search.
@@ -324,14 +330,23 @@ private fun DayLine(tile: RowTile, label: String, day: String, tag: String, onCl
 
 /** A label over what is chosen, tapped to change it (iOS `DLFieldRow`): the days, "File" and "Site audit". */
 @Composable
-private fun FieldLine(tile: RowTile, label: String, value: String, tag: String, enabled: Boolean = true, chosen: Boolean = true, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+private fun FieldLine(
+    tile: RowTile, label: String, value: String, tag: String, enabled: Boolean = true, chosen: Boolean = true, spokenClick: String? = null, end: @Composable () -> Unit = {}, onClick: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClickLabel = spokenClick, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         tile.Draw(tag)
         Column(Modifier.weight(1f)) {
             RowLabel(label)
             Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (chosen) PPInk.Ink else PPInk.Ink2, modifier = Modifier.testTag("$tag.value"))
         }
+        end()
     }
+}
+
+/** iOS "Clear due date": the x beside a day put in on a deadline stored without one. */
+@Composable
+private fun ClearDue(onClick: () -> Unit) = IconButton(onClick = onClick, modifier = Modifier.testTag("deadlineForm.due.clear")) {
+    Icon(Icons.Rounded.Cancel, stringResource(R.string.deadline_form_clear_due), tint = PPInk.Ink2, modifier = Modifier.size(20.dp))
 }
 
 /** The small label over a row's value, in capitals (iOS `DLFieldRow`). */

@@ -8,6 +8,15 @@
     <string name="list_not_read_message">This list hasn\'t loaded on this phone. Anything in it appears when you\'re back online.</string>
     <string name="list_not_read_failed">Could not load this list</string>
     <string name="list_not_read_failed_message">Check your connection and try again.</string>
+    <!-- The lists the iPhone names (Core/ListNotRead.swift), whether not read yet or failed; and one whose rows a search hides. -->
+    <string name="list_not_read_named">Couldn’t load %1$s</string>
+    <string name="list_clients">clients</string>
+    <string name="list_subcontractors">sub contractors</string>
+    <string name="list_wholesalers">wholesalers</string>
+    <string name="list_materials">materials</string>
+    <string name="list_notifications">notifications</string>
+    <string name="list_search_none">No %1$s match your search.</string>
+    <string name="list_search_none_message">Try another word.</string>
     <!-- A figure of a list that was not read. -->
     <string name="figure_not_known">–</string>
     <string name="menu_section_navigate">Navigate</string>

@@ -37,6 +37,16 @@ class NoDeadEndsTest {
         assertEquals("sentences that only say something isn't built", emptyList<Pair<String, String>>(), found)
     }
 
+    /**
+     * No sentence names a part of the app's own workings. The one left is the iPhone's too, word for word
+     * (`MaterialRequestEmailClient.swift`).
+     */
+    @Test fun noSentenceNamesThePartsBehindTheApp() {
+        val workings = listOf("firestore", "firebase", "sync id", "document id", "cloud function", "collection")
+        val found = shown.filter { (name, text) -> name != "materials_email_not_configured" && workings.any { it in text.lowercase() } }
+        assertEquals("sentences that name a part behind the app", emptyList<String>(), found.map { it.first })
+    }
+
     private val main = File("src/main/java/us/projectplanner/android")
 
     /** Every shipped Kotlin file's code, without comments, by its path under the app's package. */
@@ -111,6 +121,14 @@ class NoDeadEndsTest {
         // `onboardingChecklist`'s destinations, as `HomeCardsContractTest` reads them from the packed rulebook.
         val steps = listOf("companyDetails", "workingHours", "paymentRuns", "manageUsers", "projects", "insuranceAccreditations")
         assertEquals("Getting started steps that do nothing", emptyList<String>(), steps.filter { onboardingTarget(it, "Insurance") == null })
+    }
+
+    /** Delete my account is offered on each page in front of the app that has it on the iPhone, and on no other. */
+    @Test fun thePagesInFrontOfTheAppOfferDeleteMyAccountAsOnTheIphone() {
+        val gates = code.getValue("ui/AppRoot.kt").substringAfter("private fun SignedInScreens(").substringBefore("\n}\n").split(Regex("""(?m)^        (?:is )?(?=SessionGate\.)""")).drop(1)
+        assertTrue("the gates were read", gates.size > 8)
+        val deletes = gates.filter { "onDelete = delete" in it || "onDeleteAccount = delete" in it }.map { it.substringAfter("SessionGate.").takeWhile(Char::isLetter) }
+        assertEquals(listOf("OrganizationRefused", "Deactivated", "SubscriptionLapsed", "NoOrganization", "LegalTerms"), deletes)
     }
 
     /** A route without a case falls to "This page couldn't be opened", which is a dead end. */

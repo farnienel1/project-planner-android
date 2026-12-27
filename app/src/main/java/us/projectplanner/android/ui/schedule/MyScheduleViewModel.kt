@@ -32,6 +32,7 @@ import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.DailyOverviewInput
+import us.projectplanner.android.data.followOrganizationDay
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.MyScheduleData
 import us.projectplanner.android.data.MyScheduleState
@@ -55,6 +56,7 @@ import us.projectplanner.android.rulebook.flag
 import us.projectplanner.android.rulebook.noBookingsText
 import us.projectplanner.android.rulebook.offlinePendingSyncLabel
 import us.projectplanner.android.rulebook.organizationWeek
+import us.projectplanner.android.rulebook.organizationWeekDayKeysOf
 import us.projectplanner.android.rulebook.pageDayKey
 import us.projectplanner.android.rulebook.scheduleCalendarCopy
 import us.projectplanner.android.rulebook.taskViewerRole
@@ -227,6 +229,9 @@ class MyScheduleViewModel @Inject constructor(
     private val data = MutableStateFlow<MyScheduleWeeks?>(null)
     private val selected = MutableStateFlow<String?>(null)
     private var session: Session? = null
+
+    /** The organisation's day the page last took for today ([followMidnight]); null: not known yet. Written under [dayTurns]. */
+    private var today: String? = null
     private var need: ((List<String>) -> Unit)? = null
     /** Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]), for the Edit booking sheet. */
     private var retryAsks: Flow<Unit>? = null
@@ -274,14 +279,16 @@ class MyScheduleViewModel @Inject constructor(
             MyScheduleData(engine, ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries), shared.bankHolidays, buildsOn = Dispatchers.Default)
         }
 
-    /** [open] with where the weeks come from and who downloads the days (tests answer for themselves). */
+    /** [open] with where the weeks come from, who downloads the days and what the clock says (tests answer for themselves). */
     internal fun open(
-        session: Session, visit: String, dayKey: String?, need: (List<String>) -> Unit, asked: Flow<Unit>? = null, weeks: (CoroutineScope) -> MyScheduleWeeks,
+        session: Session, visit: String, dayKey: String?, need: (List<String>) -> Unit, asked: Flow<Unit>? = null, nowMs: () -> Long = System::currentTimeMillis,
+        weeks: (CoroutineScope) -> MyScheduleWeeks,
     ) {
         val started = visits.start(visit) {
             mode.value = Mode.Asking
             data.value = null
             selected.value = null
+            today = null
             neededDays.value = emptyList()
             multiDayPicker.value?.reset()
             // A new visit starts with no editor and nothing of the last visit's week to edit from.
@@ -314,15 +321,33 @@ class MyScheduleViewModel @Inject constructor(
                 // The page's day, else today in the organisation's zone (never the phone's). One `select`, so the week
                 // downloaded is the one shown.
                 askUntilAnswered({ mode.value = Mode.Unanswered }, asked) {
-                    engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(System.currentTimeMillis()), session.timeZone)?.let { today ->
-                        show(engine.pageDayKey(dayKey) ?: today)
+                    engine.dayKeyInOrganizationZone(DailyOverviewInput.iso(nowMs()), session.timeZone)?.let { key ->
+                        show(engine.pageDayKey(dayKey) ?: key)
+                        today = key
                         true
                     }
                 }
             }
             mode.value = next
+            if (next != Mode.Locked) followMidnight(session, operative, nowMs)
         }
     }
+
+    /**
+     * The page left open over midnight in the organisation's zone (iOS `onOrganizationDayChange`): the manager view that showed
+     * today moves on to the new day, and the operative view to the new day's week when its own held today. A day or a week the
+     * person chose stays, and so does an open booking form's day. No answer for the week shown: asked again.
+     */
+    private suspend fun followMidnight(session: Session, operative: Boolean, nowMs: () -> Long) =
+        engine.followOrganizationDay(session.timeZone, nowMs, { today }) { key ->
+            dayTurns.withLock {
+                val shown = selected.value
+                val wasToday = if (!operative || shown == null) shown == today
+                else today in (engine.organizationWeek(shown, session.timeZone)?.let(::organizationWeekDayKeysOf) ?: return@withLock)
+                if (wasToday) show(key)
+                today = key
+            }
+        }
 
     /** Day changes run one after another, as Daily Overview's, so two quick taps on the arrow move two days. */
     private val dayTurns = Mutex()

@@ -200,7 +200,9 @@
     <string name="variation_editor_trade_name">Trade name</string>
     <string name="variation_editor_trade_name_spoken">Custom trade name</string>
     <string name="variation_editor_trade_note">Saved to your organisation’s trade list for next time.</string>
-    <string name="variation_editor_trade_not_saved">The variation is saved, but “%1$s” was not added to your trade list. %2$s</string>
+    <!-- iOS `VariationTrades.notAddedMessage` under OfflineStatusBanner's title. -->
+    <string name="variation_editor_trade_not_added_title">Trade not added</string>
+    <string name="variation_editor_trade_not_added">Variation saved. The new trade was not added to the company list.</string>
     <string name="variation_editor_add_separate">Add separate</string>
     <string name="variation_editor_merge">Merge</string>
     <string name="variation_editor_merged">%1$s merged — %2$s hrs</string>

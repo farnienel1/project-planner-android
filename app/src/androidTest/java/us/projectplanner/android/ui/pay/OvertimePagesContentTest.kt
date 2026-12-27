@@ -91,6 +91,14 @@ class OvertimePagesContentTest {
         rule.onNodeWithTag("pay.overtimePeople.row.vi").assertIsDisplayed()
     }
 
+    /** The website's and the iPhone's word under a name while the pay type is on its way; it was blank. */
+    @Test fun aPayTypeOnItsWayReadsLoading() {
+        rule.setContent { OvertimePeopleContent(PageState.Ready(listOf(people[0], PersonRow("cat", "Cat Coming", payLoading = true))), "Users' overtime", onBack = {}, onOpen = {}) }
+        rule.onNodeWithTag("pay.overtimePeople.row.cat.subtitle", useUnmergedTree = true).assertTextEquals("Loading…")
+        rule.onNodeWithTag("overtime.users.filter.1").performClick()
+        rule.onNodeWithTag("pay.overtimePeople.row.cat").assertDoesNotExist()
+    }
+
     /** Their change of employment type has no day any calendar has (RULEBOOK §8, 1.190.0): the website's words, under Everyone only. */
     @Test fun somebodyWhosePayTypeCannotBeReadIsNeitherPayeNorSelfEmployed() {
         rule.setContent { OvertimePeopleContent(PageState.Ready(listOf(people[1], PersonRow("sam", "Sam Odd", payUnread = true))), "Users' overtime", onBack = {}, onOpen = {}) }

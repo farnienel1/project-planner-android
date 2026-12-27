@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.booking
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -139,6 +141,7 @@ class BookingEditorControllerTest {
         canDelete: Boolean = true,
         noAnswer: Set<String> = emptySet(),
         deleteInPlace: (suspend () -> BookingEditResult)? = null,
+        saveInPlace: (suspend (BookingEditRequest.Save) -> BookingEditResult)? = null,
         retries: ReadRetries? = null,
         job: JsonObject? = null,
     ): BookingEditorController {
@@ -159,7 +162,7 @@ class BookingEditorControllerTest {
         // On the test's scheduler, so `advanceUntilIdle` runs the editor's work (a `backgroundScope` would not be run).
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         scopes += scope
-        return BookingEditorController(Canned(noAnswer), target, ZONE, scope, deleteInPlace, asked = retries?.asked) { requests += it }
+        return BookingEditorController(Canned(noAnswer), target, ZONE, scope, deleteInPlace, saveInPlace, asked = retries?.asked) { requests += it }
     }
 
     @Test fun anUntouchedSaveAsksNothingAndSendsNothing() = runTest {
@@ -218,10 +221,10 @@ class BookingEditorControllerTest {
         val c = editor("am", job = ownJob)
         c.offerJobs(choices)
         advanceUntilIdle()
-        assertEquals(EditorJob("J100 High St", moved = false, choices), c.ui.value.job)
+        assertEquals(EditorJob("J100 High St", choices), c.ui.value.job)
         c.pickJob(offered[1])
         advanceUntilIdle()
-        assertEquals("J200 Low Rd", c.ui.value.job?.place)
+        assertEquals("named, with the job it moves from", EditorJob("J200 Low Rd", choices, movedFrom = "J100 High St"), c.ui.value.job)
         assertEquals("Wed 9 Dec · J200 Low Rd", c.ui.value.subtitle)
         c.save()
         advanceUntilIdle()
@@ -476,6 +479,60 @@ class BookingEditorControllerTest {
         advanceUntilIdle()
         assertEquals(emptyList<BookingEditRequest?>(), requests)
         assertEquals(EditorMessage.RulesUnavailable, c.ui.value.error)
+    }
+
+    // MARK: - A firm's booking: saved with the editor open (iOS `SubcontractorBookingEditSheet.saveBooking`)
+
+    /** Refused: open, with why and what was typed; the same press may be made again. */
+    @Test fun aRefusedFirmSaveKeepsTheEditorOpenWithWhatWasTyped() = runTest {
+        val answers = ArrayDeque(listOf(BookingEditResult.Refused("Only admins."), BookingEditResult.Unreadable, BookingEditResult.PendingSync))
+        val sent = mutableListOf<BookingEditRequest.Save>()
+        val c = editor("custom", saveInPlace = { sent += it; answers.removeFirst() })
+        advanceUntilIdle()
+        c.setStart(7 * 60 + 30)
+        c.save(breakWarningConfirmed = true)
+        advanceUntilIdle()
+        assertEquals("still open: nothing handed over", emptyList<BookingEditRequest?>(), requests)
+        assertEquals(BookingEditRouting.Outcome.Message(BookingEditRouting.MessageKind.TEXT, "Only admins."), c.ui.value.notSaved)
+        assertEquals("07:30", c.ui.value.startText)
+        c.closeNotSaved()
+        advanceUntilIdle()
+        assertNull(c.ui.value.notSaved)
+        c.save(breakWarningConfirmed = true)
+        advanceUntilIdle()
+        assertEquals("a refusal with no words of its own", BookingEditRouting.MessageKind.UNREADABLE, c.ui.value.notSaved?.kind)
+        c.closeNotSaved()
+        c.save(breakWarningConfirmed = true)
+        advanceUntilIdle()
+        assertEquals("saved, or waiting on this phone: closed", listOf<BookingEditRequest?>(null), requests)
+        assertEquals(listOf("07:30", "07:30", "07:30"), sent.map { it.summary.startTime })
+    }
+
+    /** While it is on its way: a wheel on Save, and no second press. */
+    @Test fun aFirmSaveIsSentOnce() = runTest {
+        val answer = CompletableDeferred<BookingEditResult>()
+        var saves = 0
+        val c = editor("custom", saveInPlace = { saves++; answer.await() })
+        advanceUntilIdle()
+        c.save(breakWarningConfirmed = true)
+        advanceUntilIdle()
+        assertTrue(c.ui.value.saving)
+        c.save(breakWarningConfirmed = true)
+        advanceUntilIdle()
+        answer.complete(BookingEditResult.Confirmed)
+        advanceUntilIdle()
+        assertEquals(1, saves)
+        assertEquals(listOf<BookingEditRequest?>(null), requests)
+    }
+
+    @Test fun aFirmSaveWithNoRulebookAnswerSaysSoInTheEditor() = runTest {
+        val c = editor("custom", saveInPlace = { BookingEditResult.RulesUnavailable })
+        advanceUntilIdle()
+        c.save(breakWarningConfirmed = true)
+        advanceUntilIdle()
+        assertEquals(emptyList<BookingEditRequest?>(), requests)
+        assertEquals(EditorMessage.RulesUnavailable, c.ui.value.error)
+        assertFalse(c.ui.value.saving)
     }
 
     private companion object {

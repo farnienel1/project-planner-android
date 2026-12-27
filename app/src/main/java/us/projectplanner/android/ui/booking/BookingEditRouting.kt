@@ -114,6 +114,9 @@ object BookingEditRouting {
          * itself, so the page shows nothing. Only the app says it, once the page has closed ([lateReason]).
          */
         data class NotDeletedInEditor(val why: Message) : Outcome
+
+        /** The same for a firm's booking that was not saved, for [why]. */
+        data class NotSavedInEditor(val why: Message) : Outcome
     }
 
     /**
@@ -146,6 +149,16 @@ object BookingEditRouting {
         val outcome = saveOutcome(result)
         if (outcome !is Outcome.Message || outcome.kind !in REFUSED) return outcome
         return Outcome.NotSaved(target.about, outcome)
+    }
+
+    /**
+     * [editOutcome] of a firm's booking, saved with its editor open: a refusal, or no rulebook answer, is the editor's own to
+     * say ([Outcome.NotSavedInEditor]).
+     */
+    fun editOutcomeInEditor(result: BookingEditResult, target: BookingEditTarget): Outcome = when (val outcome = editOutcome(result, target)) {
+        is Outcome.NotSaved -> Outcome.NotSavedInEditor(outcome.why)
+        is Outcome.Message -> if (outcome.kind == MessageKind.RULES_UNAVAILABLE) Outcome.NotSavedInEditor(outcome) else outcome
+        else -> outcome
     }
 
     /** Edit booking's save on Daily Overview and My Schedule that had leave to ask about and whose page had been left: nothing was saved. */

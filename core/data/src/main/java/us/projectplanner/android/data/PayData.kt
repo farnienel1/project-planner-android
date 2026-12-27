@@ -534,9 +534,13 @@ data class OvertimeHub(
  * Somebody whose overtime the viewer may open. [paye]: `isPayeAccount` of their pay type; null while it is not known (web says
  * neither then), and when nobody chose one here: [typeNotSet] is then `EMPLOYMENT_TYPE_NOT_SET_LABEL`, only of somebody whose own
  * company is another one, and they are under Everyone alone. [payUnread]: it cannot be known, as their change of employment type
- * has no day any calendar has ([payTypeUnread]); they are under Everyone alone too, and the row says so.
+ * has no day any calendar has ([payTypeUnread]), or the read of their pay was refused or failed; they are under Everyone alone too,
+ * and the row says so. [payLoading]: their pay is still being read, and the row says "Loading…" (web `UsersList`, iOS
+ * `AppUser.employmentTypeTitle`).
  */
-data class PersonRow(val id: String, val name: String, val paye: Boolean? = null, val typeNotSet: String? = null, val payUnread: Boolean = false)
+data class PersonRow(
+    val id: String, val name: String, val paye: Boolean? = null, val typeNotSet: String? = null, val payUnread: Boolean = false, val payLoading: Boolean = false,
+)
 
 /** A pending overtime request on the ranges page: `overtimeRequestTitle`, how many [lines] it has, and its own days. */
 data class OvertimeWaiting(val id: String, val title: String, val lines: Int, val start: String, val end: String)
@@ -2330,24 +2334,31 @@ class PayData(
                     RosterPayProfiles.Loading -> flowOf(if (fromRows) emptyMap() else types)
                     RosterPayProfiles.Off -> flowOf(payTypes(people.map { it to null }))
                     is RosterPayProfiles.Read -> readPayTypes(people, state)
-                    is RosterPayProfiles.Unavailable -> flowOf(engine.personPayProfiles(people, state.cached)?.let { theirs -> payTypes(people.zip(theirs).filter { it.second != null }) })
+                    is RosterPayProfiles.Unavailable -> flowOf(engine.personPayProfiles(people, state.cached)?.let { theirs ->
+                        val (held, none) = people.zip(theirs).partition { it.second != null }
+                        payTypes(held)?.plus(none.associate { (person, _) -> person.text("id").orEmpty() to PayType.Unread })
+                    })
                 }.map { read ->
                     if (read == null) return@map PayLoad.RulesUnavailable
                     if (state != RosterPayProfiles.SwitchLoading) fromRows = state == RosterPayProfiles.Off || (state as? RosterPayProfiles.Read)?.kept != null
                     types = read
-                    PayLoad.Ready(rows.map { row -> read[row.id].let { type -> row.copy(paye = type?.paye, typeNotSet = notSetLabel.takeIf { type?.notSet == true }, payUnread = type?.unread == true) } }, b.offline, unread = b.rosterUnread.takeIf { rows.isEmpty() })
+                    PayLoad.Ready(rows.map { row -> read[row.id].let { type -> row.copy(paye = type?.paye, typeNotSet = notSetLabel.takeIf { type?.notSet == true }, payUnread = type?.unread == true, payLoading = type == null) } }, b.offline, unread = b.rosterUnread.takeIf { rows.isEmpty() })
                 }
             }
         })
     }.distinctUntilChanged()
 
     /** One person's pay type: PAYE or not, nobody chose one here ([notSet], [idsWithoutType]), or it could not be read ([unread], [payTypeUnread]). */
-    private data class PayType(val paye: Boolean?, val notSet: Boolean, val unread: Boolean)
+    private data class PayType(val paye: Boolean?, val notSet: Boolean, val unread: Boolean) {
+        companion object {
+            val Unread = PayType(null, notSet = false, unread = true)
+        }
+    }
 
     /**
      * [payTypes] of [people] from the profiles [state] read. Somebody with none there is asked for by themselves first
-     * ([OwnPayProfile]): the server may have refused it, and that is not "no profile". They are left out until then. Somebody whose
-     * pay is on their users row ([offFor]) is read from there.
+     * ([OwnPayProfile]): the server may have refused it, or the read failed, and that is not "no profile" ([PayType.Unread]). They
+     * are left out until it answers. Somebody whose pay is on their users row ([offFor]) is read from there.
      */
     private suspend fun readPayTypes(people: List<JsonObject>, state: RosterPayProfiles.Read): Flow<Map<String, PayType>?> {
         val read = people.zip(engine.personPayProfiles(people, state.bySubject) ?: return flowOf(null))
@@ -2359,6 +2370,7 @@ class PayData(
         return combine(missing.map { reader.read(it, state) }) { answers ->
             if (answers.any { it == null }) null
             else payTypes(known + missing.indices.filter { answers[it]?.loaded == true }.map { missing[it] to answers[it]?.profile })
+                ?.plus(missing.indices.filter { answers[it]?.refused == true || answers[it]?.failed == true }.associate { missing[it].text("id").orEmpty() to PayType.Unread })
         }
     }
 

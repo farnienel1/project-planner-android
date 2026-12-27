@@ -102,7 +102,7 @@ class SubcontractorFirmEditContentTest {
         rule.onNodeWithTag("subcontractors.row.f2").assertExists()
         // A trade without a firm is not an empty list (known issue #1678): only without any firm does it say to add the first one.
         ui = ui.copy(shown = emptyList())
-        rule.onNodeWithText("No sub contractors match.").assertExists()
+        rule.onNodeWithText("No sub contractors match your search.").assertExists()
         rule.onNodeWithTag("subcontractors.empty").assertDoesNotExist()
         ui = ui.copy(firms = emptyList())
         rule.onNodeWithText("Add your first sub contractor to start booking them to projects and small works.").assertExists()

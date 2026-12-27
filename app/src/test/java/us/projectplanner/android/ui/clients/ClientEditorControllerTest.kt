@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.clients
 
+import kotlinx.coroutines.launch
 import us.projectplanner.android.ui.nav.LeftPage
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.CompletableDeferred
@@ -142,6 +143,21 @@ class ClientEditorControllerTest {
         editing.connection.value = true
         assertNull("asked again when the connection changes", c.ui().blocked)
         assertTrue(c.ui().saveEnabled)
+    }
+
+    /** New, Create Client and Edit on the pages, before any form is open: grey only while the phone knows it is offline. */
+    @Test fun thePagesKnowThatNothingCanBeSavedOffline() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing()
+        val said = mutableListOf<String?>()
+        backgroundScope.launch { controller(editing).offline.collect { said += it } }
+        editing.blockedAnswer = ClientSave.OnlineOnly("Connect to the internet to change this")
+        editing.connection.value = false
+        editing.blockedAnswer = null
+        editing.connection.value = true
+        // No answer from the rulebook: the form says so, with its Try again.
+        editing.blockedAnswer = ClientSave.RulesUnavailable
+        editing.connection.value = false
+        assertEquals(listOf(null, "Connect to the internet to change this", null, null), said)
     }
 
     @Test fun deleteAsksFirstThenClosesThePage() = runTest(UnconfinedTestDispatcher()) {

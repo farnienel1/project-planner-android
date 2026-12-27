@@ -55,6 +55,24 @@ class HelpContentTest {
         }
     }
 
+    /** Known issue #1302: the iPhone's launch words for the two lists, with none about how they are stored. */
+    @Test fun helpSpeaksOfListsNotOfHowTheyAreStored() {
+        var topic by mutableStateOf<HelpTopic?>(null)
+        rule.setContent { topic?.let { HelpTopicContent(it, onDone = {}) } ?: HelpContent(onBack = {}, onTopic = {}) }
+        for ((question, answer) in listOf(
+            1 to "Projects and Small Works are separate lists. Small Works are typically smaller jobs that you want to track separately. Both work in the same way.",
+            6 to "Job types are optional. When creating or editing a project/small works, select a job type from the dropdown, or leave it empty to show 'N/A'. " +
+                "Changing job type does not move the item between Projects and Small Works - those are determined by which list it was created in.",
+        )) {
+            scrollTo("help.page", "help.faq.$question")
+            rule.onNodeWithTag("help.faq.$question").performClick()
+            rule.onNodeWithTag("help.faq.$question.answer", useUnmergedTree = true).assertTextEquals(answer)
+        }
+        rule.runOnIdle { topic = HelpTopic.SmallWorks }
+        scrollTo("categoryHelp.page", "categoryHelp.step.1")
+        rule.onNodeWithText("Tap the + button to create a new small works job. These are separate from regular projects and have their own list.").assertExists()
+    }
+
     /** No app has a button that deletes a job, so Help does not say it is only Android that can't. */
     @Test fun helpDoesNotSayAnotherAppDeletesJobs() {
         rule.setContent { HelpContent(onBack = {}, onTopic = {}) }

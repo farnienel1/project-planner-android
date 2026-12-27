@@ -58,6 +58,6 @@ class BookingNotices {
 
     private fun BookingEditRouting.Outcome?.isAlert(): Boolean = when (this) {
         is BookingEditRouting.Outcome.NotSaved, is BookingEditRouting.Outcome.NotDeleted, is BookingEditRouting.Outcome.DeletedWithWarning -> true
-        is BookingEditRouting.Outcome.Message, is BookingEditRouting.Outcome.NotDeletedInEditor, BookingEditRouting.Outcome.Silent, null -> false
+        is BookingEditRouting.Outcome.Message, is BookingEditRouting.Outcome.NotDeletedInEditor, is BookingEditRouting.Outcome.NotSavedInEditor, BookingEditRouting.Outcome.Silent, null -> false
     }
 }

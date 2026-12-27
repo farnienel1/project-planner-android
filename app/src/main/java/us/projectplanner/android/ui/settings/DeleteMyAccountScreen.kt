@@ -210,7 +210,7 @@ class DeleteMyAccountViewModel @Inject constructor(
     }
 
     /**
-     * From a gate (deactivated, subscription lapsed, no organisation, terms): no roster is loaded there, so nothing is
+     * From a gate (deactivated, lapsed, no organisation, company refused, terms): no roster is loaded there, so nothing is
      * asked before the press; the server decides and its answers (hand over, company names) shape the page, as iOS
      * when it has no organisation loaded.
      */

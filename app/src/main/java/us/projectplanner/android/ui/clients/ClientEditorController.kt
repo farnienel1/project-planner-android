@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.clients
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -8,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -69,6 +71,10 @@ class ClientEditorController(
     private val user: suspend () -> JsonObject?,
     private val onCreated: (String) -> Unit = {},
 ) {
+    /** `OFFLINE_ONLINE_ONLY_MESSAGE` while the phone knows it is offline: New, Create Client and Edit on the pages are grey too (iOS `canSave`). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val offline: Flow<String?> = editing.connection.mapLatest { (editing.blocked() as? ClientSave.OnlineOnly)?.message }
+
     private val _editor = MutableStateFlow<ClientEditorUi?>(null)
     val editor: StateFlow<ClientEditorUi?> = _editor
 

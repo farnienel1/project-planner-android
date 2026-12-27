@@ -92,9 +92,14 @@ fun GateScreen(title: String, body: String?, tag: String, onSignOut: () -> Unit,
 fun OrganizationNotFoundScreen(onRetry: () -> Unit, onSignOut: () -> Unit, onSwitch: (() -> Unit)? = null) =
     GateScreen(stringResource(R.string.org_not_found), null, "organizationNotFound", onSignOut, onRetry, onSwitch)
 
-/** The account or its company could not be read, or the company refused them ([message]). [onSwitch]: Switch organisation, when given. */
+/**
+ * The account or its company could not be read, or the company refused them ([message]). [onSwitch]: Switch organisation, when
+ * given; [onDelete]: Delete my account under Sign Out, when given (iOS `CompanyOpeningView`: where the company refused them).
+ */
 @Composable
-fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message: String? = null, onSwitch: (() -> Unit)? = null) {
+fun AccountUnreadableScreen(
+    onRetry: () -> Unit, onSignOut: () -> Unit, message: String? = null, onSwitch: (() -> Unit)? = null, onDelete: (() -> Unit)? = null,
+) {
     Centered {
         Text(message ?: stringResource(R.string.account_unreadable), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
@@ -102,6 +107,7 @@ fun AccountUnreadableScreen(onRetry: () -> Unit, onSignOut: () -> Unit, message:
         Spacer(Modifier.height(12.dp))
         onSwitch?.let { SwitchOrganisationButton("accountUnreadable", it) }
         SignOutButton("accountUnreadable", onSignOut)
+        onDelete?.let { DeleteMyAccountButton("accountUnreadable", it) }
     }
 }
 
@@ -255,16 +261,15 @@ fun GateAccountActions(tag: String, onSwitch: (() -> Unit)?, onSignOut: () -> Un
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         onSwitch?.let { SwitchOrganisationButton(tag, it) }
         SignOutButton(tag, onSignOut, asText = true)
-        onDelete?.let {
-            TextButton(onClick = it, modifier = Modifier.testTag("$tag.deleteMyAccount")) {
-                Text(
-                    stringResource(R.string.delete_account_button),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = PPInk.RedText,
-                )
-            }
-        }
+        onDelete?.let { DeleteMyAccountButton(tag, it) }
+    }
+}
+
+/** iOS `GateAccountActions`' "Delete my account": 14 medium, in red. */
+@Composable
+private fun DeleteMyAccountButton(tag: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.testTag("$tag.deleteMyAccount")) {
+        Text(stringResource(R.string.delete_account_button), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = PPInk.RedText)
     }
 }
 

@@ -42,6 +42,10 @@ data class BookingEditorUi(
     val rateSheet: RateSheet? = null,
     val breakdown: Breakdown? = null,
     val error: EditorMessage? = null,
+    /** A firm's booking is being saved with the editor open: a wheel on Save, and no second press. */
+    val saving: Boolean = false,
+    /** "Booking not saved" over the editor, with why, until its OK (iOS `SubcontractorBookingEditSheet.saveRefusalMessage`). */
+    val notSaved: BookingEditRouting.Outcome.Message? = null,
     /** `saveHoursLabel` ("Save · 11.75 hours"); null: the plain "Save". */
     val saveLabel: String? = null,
     val breakWarning: BreakWarning? = null,
@@ -82,8 +86,8 @@ data class BookingEditorUi(
     val bookingNote: String? = null,
 )
 
-/** The job row: "J100 High St", whether it was picked here ([moved]), and the picker's lists. */
-data class EditorJob(val place: String, val moved: Boolean, val jobs: PageState<BookingMoveChoices>)
+/** The job card: "J100 High St", the picker's lists, and once another job was picked here the one it is on now ([movedFrom]). */
+data class EditorJob(val place: String, val jobs: PageState<BookingMoveChoices>, val movedFrom: String? = null)
 
 /** iOS `TimesheetPayrollLineEditHoursSheet`: the line's day and job, the note over Save, and "Revised amount (this booking)" ([amount]; null: "—"). */
 data class HoursReviewUi(

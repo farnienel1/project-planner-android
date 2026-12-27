@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Settings
+import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -899,10 +900,7 @@ internal fun variationErrorText(error: VariationEditorError): String = when (err
     is VariationEditorError.EvidenceOverLimit ->
         stringResource(R.string.variation_evidence_full, error.limit) + ". " + pluralStringResource(R.plurals.variation_evidence_not_added, error.count, error.count)
     is VariationEditorError.FileNotRemoved -> stringResource(R.string.variation_evidence_not_removed, variationErrorText(error.why))
-    is VariationEditorError.TradeNotSaved -> {
-        val why = variationErrorText(error.why)
-        stringResource(R.string.variation_editor_trade_not_saved, error.trade, if (why.lastOrNull()?.isLetterOrDigit() == true) "$why." else why)
-    }
+    VariationEditorError.TradeNotAdded -> stringResource(R.string.variation_editor_trade_not_added)
 }
 
 /** [variationErrorText] where no page is drawn: what the app says once the page has closed. */
@@ -920,10 +918,7 @@ internal fun Resources.variationErrorText(error: VariationEditorError): String =
     is VariationEditorError.EvidenceOverLimit ->
         getString(R.string.variation_evidence_full, error.limit) + ". " + getQuantityString(R.plurals.variation_evidence_not_added, error.count, error.count)
     is VariationEditorError.FileNotRemoved -> getString(R.string.variation_evidence_not_removed, variationErrorText(error.why))
-    is VariationEditorError.TradeNotSaved -> {
-        val why = variationErrorText(error.why)
-        getString(R.string.variation_editor_trade_not_saved, error.trade, if (why.lastOrNull()?.isLetterOrDigit() == true) "$why." else why)
-    }
+    VariationEditorError.TradeNotAdded -> getString(R.string.variation_editor_trade_not_added)
 }
 
 @Composable
@@ -1069,7 +1064,17 @@ internal val VariationAlert.title: Int
         VariationAlert.About.EDIT -> R.string.variation_editor_edit
         VariationAlert.About.SAVE -> R.string.variation_editor_save_variation
         VariationAlert.About.SAVED -> R.string.variation_saved_title
+        VariationAlert.About.TRADE -> R.string.variation_editor_trade_not_added_title
     }
+
+/** The alert as the app says it once the page has closed; null: one it does not say. [said] and [named] give the words. */
+internal fun VariationAlert.lateReason(said: (VariationEditorError) -> String, named: (Int) -> String): LateReason? = when {
+    about == VariationAlert.About.EDIT -> null
+    // The variation is saved: never under "Change not saved".
+    about == VariationAlert.About.SAVED || about == VariationAlert.About.TRADE -> LateReason.Warning(title, said(error))
+    error == VariationEditorError.Rules -> LateReason.NoRules(named(title))
+    else -> LateReason.Words(said(error), named(title))
+}
 
 /** iOS alert "Could not update status" / OK; the same for a variation that cannot be opened to edit, or a save whose form was closed. */
 @Composable

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -359,6 +360,28 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithText("Save changes").assertIsDisplayed().performClick()
         assertEquals(listOf("save"), events)
         rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.due"))
+        rule.onNodeWithTag("deadlineForm.due.value", useUnmergedTree = true).assertTextEquals("No due date")
+    }
+
+    /** iOS "No due date": a tap puts a day in, whose x takes it out again; one that has a day has no x. */
+    @Test fun aDayIsPutInOnATapAndTakenOutWithItsCross() {
+        val undated = DeadlineSample.form(edit = true).let { it.copy(fields = it.fields.copy(dueDayKey = null), dueText = "") }
+        var ui by mutableStateOf(undated)
+        rule.setContent {
+            DeadlineFormContent(ui, {}, {}, {}, {}, {}, onAddDue = { events += "add"; ui = DeadlineSample.form(edit = true) }, onClearDue = { events += "clear"; ui = undated })
+        }
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag("deadlineForm.due"))
+        rule.onNodeWithTag("deadlineForm.due.clear").assertDoesNotExist()
+        rule.onNodeWithTag("deadlineForm.due").performClick()
+        rule.onNodeWithTag("deadlineForm.due.value", useUnmergedTree = true).assertTextEquals("Thu 10 Dec 2026")
+        rule.onNodeWithContentDescription("Clear due date").assertUsable().performClick()
+        rule.onNodeWithTag("deadlineForm.due.value", useUnmergedTree = true).assertTextEquals("No due date")
+        assertEquals(listOf("add", "clear"), events)
+        ui = DeadlineSample.form()
+        rule.waitForIdle()
+        rule.onNodeWithTag("deadlineForm.due.clear").assertDoesNotExist()
+        // A day whose words the rules have not given yet is never an empty line.
+        ui = DeadlineSample.form().copy(dueText = "")
         rule.onNodeWithTag("deadlineForm.due.value", useUnmergedTree = true).assertTextEquals("Choose a day")
     }
 

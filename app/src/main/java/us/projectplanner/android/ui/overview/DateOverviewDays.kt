@@ -47,6 +47,19 @@ class DateOverviewDays(private val engine: RulebookEngine) {
         return true
     }
 
+    /**
+     * The organisation's day has moved on, to [nowIso]'s: Date Overview left open on today shows the new day, a day picked on
+     * the calendar stays, and the calendar's ends move too (iOS `OrganizationDayWatch.shownDay`, `minDate`, `maxDate`). False
+     * when the engine had no answer (nothing moves); closed: nothing to move.
+     */
+    suspend fun movesOn(nowIso: String, timeZone: String): Boolean {
+        val before = _bounds.value ?: return true
+        val bounds = PickedDay.dateOverviewBounds(engine, nowIso, timeZone) ?: return false
+        if (_day.value == before.todayKey) _day.value = bounds.todayKey
+        _bounds.value = bounds
+        return true
+    }
+
     /** Done, or a new visit of the page: closed, with no day. */
     fun close() {
         _bounds.value = null

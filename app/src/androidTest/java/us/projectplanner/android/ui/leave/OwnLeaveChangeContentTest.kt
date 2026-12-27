@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.LeaveChangeResult
 import us.projectplanner.android.rulebook.OwnLeaveRemoveCopy
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
@@ -100,6 +101,12 @@ class OwnLeaveChangeContentTest {
     @Test fun noAnswerSaysTheRulesCouldNotBeLoaded() {
         show(ready(), LeaveChangesUi(message = LeaveChangeMessage.Error(null)))
         rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+    }
+
+    /** The iPhone's words while the figures are on their way: the rules are not to blame. */
+    @Test fun figuresStillLoadingAreSaid() {
+        show(ready(), LeaveChangesUi(message = OwnLeaveChanges.errorFor(LeaveChangeResult.FiguresLoading)))
+        rule.onNodeWithText("Your annual leave figures are still loading. Try again in a moment.").assertIsDisplayed()
     }
 
     @Test fun aSavedSlotSaysLeaveUpdated() {
