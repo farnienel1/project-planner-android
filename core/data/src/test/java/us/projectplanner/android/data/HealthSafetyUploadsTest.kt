@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
@@ -293,8 +295,13 @@ class HealthSafetyUploadsTest {
     @Test fun aLinkThatNeverComesIsGivenUp() = runTest {
         var asked = 0
         links = { asked++; awaitCancellation() }
-        assertEquals(HsUploadOutcome.LinkFailed, withTimeoutOrNull(10 * 60_000L) { save() })
-        assertEquals("15 seconds each", 45_000L, testScheduler.currentTime)
+        // Beside the test: the save cannot be stopped by then, so a link without a limit would hold the test up for ever.
+        val saving = backgroundScope.async { save() }
+        testScheduler.advanceTimeBy(45_000)
+        assertFalse("three times 15 seconds", saving.isCompleted)
+        testScheduler.runCurrent()
+        assertTrue("and no longer", saving.isCompleted)
+        assertEquals(HsUploadOutcome.LinkFailed, saving.await())
         assertEquals(listOf(3, listOf(ramsFile), 0), listOf(asked, store.deletes, sink.transactionRuns))
     }
 

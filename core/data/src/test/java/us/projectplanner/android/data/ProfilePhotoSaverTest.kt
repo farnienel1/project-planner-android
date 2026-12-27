@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -256,9 +258,13 @@ class ProfilePhotoSaverTest {
     /** Known issue #1748: the signal drops once the photo is up; Storage itself would go on trying for minutes. */
     @Test fun aLinkThatNeverComesIsGivenUp() = runTest {
         linkHangs = true
-        val outcome = withTimeoutOrNull(10 * 60_000L) { saver().save(session, jpeg()) }
-        assertEquals(ProfilePhotoOutcome.Failed("profile.jpg stopped uploading. Check your connection and retry."), outcome)
-        assertEquals(15_000L, testScheduler.currentTime)
+        // Beside the test: the save cannot be stopped by then, so a link without a limit would hold the test up for ever.
+        val saving = backgroundScope.async { saver().save(session, jpeg()) }
+        testScheduler.advanceTimeBy(15_000)
+        assertFalse(saving.isCompleted)
+        testScheduler.runCurrent()
+        assertTrue("after 15 seconds", saving.isCompleted)
+        assertEquals(ProfilePhotoOutcome.Failed("profile.jpg stopped uploading. Check your connection and retry."), saving.await())
         assertTrue(store.deletes.isEmpty() && sink.written.isEmpty())
     }
 
