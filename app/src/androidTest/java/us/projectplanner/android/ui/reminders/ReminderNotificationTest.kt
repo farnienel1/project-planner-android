@@ -42,13 +42,16 @@ class ReminderNotificationTest {
 
     @After fun tidy() = manager.cancelAll()
 
+    /** What the app posted: Android 16 puts a heading of its own (a group summary, which the app never posts) over two that alert. */
+    private fun posted() = manager.activeNotifications.filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+
     /** The notifications shown, by key; the phone lists one a moment after it is posted. */
     private fun shown(count: Int, ready: (List<Notification>) -> Boolean = { true }): Map<String?, Notification> {
         repeat(50) {
-            val now = manager.activeNotifications.map { it.notification }
+            val now = posted().map { it.notification }
             if (now.size < count || !ready(now)) Thread.sleep(100)
         }
-        return manager.activeNotifications.associate { it.tag to it.notification }
+        return posted().associate { it.tag to it.notification }
     }
 
     @Test fun eachShowsItsWordsAndTheMomentItWasDue() {

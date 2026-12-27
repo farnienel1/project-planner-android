@@ -18,10 +18,11 @@ class SessionStoreTest {
     private class Phone(val file: MemoryPreferences = MemoryPreferences()) : DataStore<Preferences> {
         var readFails: Exception? = null
         var writeFails: Exception? = null
+        var leftOnceWritten = false
         override val data: Flow<Preferences> = flow { readFails?.let { throw it }; file.data.collect { emit(it) } }
         override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
             (readFails ?: writeFails)?.let { throw it }
-            return file.updateData(transform)
+            return file.updateData(transform).also { if (leftOnceWritten) throw CancellationException("left") }
         }
     }
 
@@ -59,6 +60,21 @@ class SessionStoreTest {
         store.rememberOrganization("orgB")
         assertEquals("orgB", store.rememberedOrganizationId())
         assertEquals("orgB", SessionStore(phone).rememberedOrganizationId())
+    }
+
+    /** A switch of company that was left just as the file had it: what the full phone held before does not come back over it. */
+    @Test fun anOlderCompanyNeverStandsOverTheNewerOneInTheFile() = runTest {
+        val store = SessionStore(phone)
+        phone.writeFails = full
+        store.rememberOrganization("orgA")
+        phone.writeFails = null
+        phone.leftOnceWritten = true
+        try {
+            store.rememberOrganization("orgB")
+            fail("went on after it was left")
+        } catch (_: CancellationException) {
+            assertEquals("orgB", store.rememberedOrganizationId())
+        }
     }
 
     @Test fun aFileThatCannotBeReadRemembersNothing() = runTest {

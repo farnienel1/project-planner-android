@@ -280,7 +280,7 @@ class OwnAccountWriter(
                 trigger = SyncWriteTrigger.USER_ACTION,
                 withMetadata = false,
                 serverTimeFields = serverTime,
-                onSettledAfterTimeout = answeredLate(session, MY_LIST_ACTION),
+                onSettledAfterTimeout = answeredLate(session, MY_LIST_ACTION, isCreate = true),
                 onSending = onHandedOver,
             ),
         )
@@ -358,9 +358,9 @@ class OwnAccountWriter(
     }
 
     /** The server's answer to a change of [actionId] whose wait had run out, or whose page was left: a refusal has no page to say it. */
-    private fun answeredLate(session: Session, actionId: String, onConfirmed: () -> Unit = {}): (Throwable?) -> Unit = { error ->
+    private fun answeredLate(session: Session, actionId: String, onConfirmed: () -> Unit = {}, isCreate: Boolean = false): (Throwable?) -> Unit = { error ->
         if (error == null) onConfirmed() else lateScope.launch {
-            val why = when (val refused = writer.outcomeOf(error)) {
+            val why = when (val refused = writer.outcomeOf(error, isCreate)) {
                 is WriteResult.Refused -> refused.message
                 is WriteResult.Failed -> refused.message
                 else -> null

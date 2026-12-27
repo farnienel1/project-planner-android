@@ -333,6 +333,34 @@ class OpenPagesTest {
         assertNull("and not again on the page", alerts.value)
     }
 
+    /** One alert over another, whichever came first: the page closes over both, and each is said once. */
+    @Test fun twoAlertsLeftUnreadAreEachSaidOnce() = runTest {
+        val below = LateReason.Words("The email did not go")
+        for (underFirst in listOf(true, false)) {
+            val page = Page(Routes.WARNINGS)
+            val open = OpenPages().apply { now(listOf(page)) }
+            val top = MutableStateFlow<LateReason?>(null)
+            val under = MutableStateFlow<LateReason?>(null)
+            val model = object : SaysWhatFailed {
+                override val failed = combine(top, under) { a, b -> a ?: b }
+                override val unread = failed
+                override fun failedTold() { if (top.value != null) top.value = null else under.value = null }
+            }
+            val said = mutableListOf<LateReason>()
+            open.sayWhatFailed(model, backgroundScope, page) { said += it }
+            runCurrent()
+            for (up in if (underFirst) listOf(under to below, top to photo) else listOf(top to photo, under to below)) {
+                up.first.value = up.second
+                runCurrent()
+            }
+            assertTrue(said.isEmpty())
+            open.now(emptyList())
+            runCurrent()
+            assertEquals("the one below came first: $underFirst", listOf<LateReason>(photo, below), said)
+            assertNull(top.value ?: under.value)
+        }
+    }
+
     @Test fun aModelIsWatchedOnce() = runTest {
         val list = watched()
         pages.startAgainAfter(list, backgroundScope) { it == Page(Routes.WHOLESALERS) }

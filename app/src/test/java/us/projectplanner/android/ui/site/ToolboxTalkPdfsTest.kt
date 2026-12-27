@@ -1,7 +1,9 @@
 package us.projectplanner.android.ui.site
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -10,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
@@ -152,14 +155,49 @@ class ToolboxTalkPdfsTest {
         val pdfs = ToolboxTalkPdfs(backgroundScope, { "$it safe" }) { document, name -> written += document.reference to name; gate.await(); file }
         pdfs.make(talk)
         pdfs.make(talk.copy(reference = "second press"))
-        pdfs.done()
-        assertEquals(TalkPdf.Making, pdfs.state.value)
+        assertEquals(TalkPdf.Making("Ladders"), pdfs.state.value)
         gate.complete(Unit)
         assertEquals(TalkPdf.Made(file.file, 2, null), pdfs.state.value)
         assertEquals(listOf("TBT-GEN-001" to "Ladders safe"), written)
         pdfs.done()
         pdfs.make(talk, "Ladders signatures")
         assertEquals(TalkPdf.Made(file.file, 2, "Ladders signatures"), pdfs.state.value)
+    }
+
+    /** Known issue #1842: its page says it is on its way, and closed, nothing opens by itself later and the next one can be made. */
+    @Test fun closingThePageOfOneOnItsWayStopsIt() = runTest(UnconfinedTestDispatcher()) {
+        val gates = List(2) { CompletableDeferred<Unit>() }
+        var asked = 0
+        var stopped = 0
+        val pdfs = ToolboxTalkPdfs(backgroundScope, { it }) { _, _ ->
+            try { gates[asked++].await() } catch (e: CancellationException) { stopped++; throw e }
+            file
+        }
+        pdfs.make(talk, "Ladders signatures")
+        assertEquals(TalkPdf.Making("Ladders signatures"), pdfs.state.value)
+        pdfs.done()
+        assertEquals(1, stopped)
+        assertNull(pdfs.state.value)
+        pdfs.make(talk)
+        gates[0].complete(Unit)
+        assertEquals("the first one is not taken for it", TalkPdf.Making("Ladders"), pdfs.state.value)
+        gates[1].complete(Unit)
+        assertEquals(TalkPdf.Made(file.file, 2, null), pdfs.state.value)
+    }
+
+    /** A write that cannot be stopped half way ends after its page closed: what it came to is said to nobody. */
+    @Test fun whatEndsAfterItsPageClosedOpensNothing() = runTest(UnconfinedTestDispatcher()) {
+        for (fails in listOf(true, false)) {
+            val onDisk = CompletableDeferred<Unit>()
+            val pdfs = ToolboxTalkPdfs(backgroundScope, { it }) { _, _ ->
+                withContext(NonCancellable) { onDisk.await() }
+                if (fails) throw IOException("full") else file
+            }
+            pdfs.make(talk, "Ladders signatures")
+            pdfs.done()
+            onDisk.complete(Unit)
+            assertNull(pdfs.state.value)
+        }
     }
 
     @Test fun aFailureIsSaidAndCanBeTriedAgain() = runTest(UnconfinedTestDispatcher()) {

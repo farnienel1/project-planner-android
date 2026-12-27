@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
 import us.projectplanner.android.rulebook.PlannedQuery
@@ -84,6 +85,7 @@ class ComplianceNotReadTest {
     @Test fun aReadThatFailedDoesNotSayThereAreNone() = runTest {
         val page = pageOf(PlannedRows(emptyList(), fromCache = true, failedSources = 1, serverAnswered = true))
         assertEquals(NotRead.FAILED, page.unread)
+        assertTrue("theirs to open all the same: the page then reads the share links, a read of their own", page.value.allowed)
     }
 
     @Test fun aCompanyWithNoneStillSaysSo() = runTest {

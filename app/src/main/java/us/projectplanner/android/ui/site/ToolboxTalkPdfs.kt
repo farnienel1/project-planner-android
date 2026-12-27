@@ -39,9 +39,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,7 +83,8 @@ import java.util.UUID
 
 /** Where the talk PDF asked for has got to. */
 sealed interface TalkPdf {
-    data object Making : TalkPdf
+    /** On its way: the viewer's own page says so under [title]. */
+    data class Making(val title: String) : TalkPdf
 
     /** Made: for the share sheet, or for the in-app viewer under [previewTitle]. */
     data class Made(val file: File, val pages: Int, val previewTitle: String?) : TalkPdf
@@ -105,23 +108,29 @@ class ToolboxTalkPdfs(
     private val _state = MutableStateFlow<TalkPdf?>(null)
     val state: StateFlow<TalkPdf?> = _state
 
+    private var job: Job? = null
+
     /** Makes [document] to share, or to show in the app under [previewTitle]. Nothing while one is being made or shown. */
     fun make(document: ToolboxTalkDocument, previewTitle: String? = null) {
-        if (!_state.compareAndSet(null, TalkPdf.Making)) return
-        scope.launch {
-            _state.value = try {
+        if (!_state.compareAndSet(null, TalkPdf.Making(previewTitle ?: document.title))) return
+        job = scope.launch {
+            val made = try {
                 safeName(document.title)?.let { name -> write(document, name)?.let { TalkPdf.Made(it.file, it.pages, previewTitle) } } ?: TalkPdf.RulesUnavailable
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 TalkPdf.Failed
             }
+            // Its page was closed meanwhile: neither the file nor a failure opens anything over what is shown now.
+            ensureActive()
+            _state.value = made
         }
     }
 
-    /** The PDF was shared, its viewer closed, or the alert read. */
+    /** The PDF was shared, its page closed, or the alert read: one still being made stops. */
     fun done() {
-        if (_state.value != TalkPdf.Making) _state.value = null
+        job?.cancel()
+        _state.value = null
     }
 }
 
@@ -240,7 +249,8 @@ class ToolboxTalkPdfFiles(
 internal val LocalTalkPdfs = staticCompositionLocalOf<(ToolboxTalkDocument, String?) -> Unit> { { _, _ -> } }
 
 /**
- * What the made PDF does: the system share sheet once, or the in-app viewer until it is closed; or why there is none. One that
+ * The viewer's own page while the PDF is being made, as for a stored file to share ([us.projectplanner.android.ui.viewer.FileShareOutcome]).
+ * Then what the made one does: the system share sheet once, or that page until it is closed; or why there is none. One that
  * comes while the app lock covers the app waits; what is on screen already stays under it, so a viewer shared from keeps its page.
  */
 @Composable
@@ -250,19 +260,26 @@ internal fun ToolboxTalkPdfOutcome(pdfs: ToolboxTalkPdfs) {
     if (LocalAppLockCovering.current && state !== onScreen) return
     SideEffect { onScreen = state }
     val context = LocalContext.current
+    // One page for both, so that a PDF to look at comes on the page that said it was on its way.
+    val page: Pair<String, ViewerPhase>? = when (val pdf = state) {
+        is TalkPdf.Making -> pdf.title to ViewerPhase.Loading
+        is TalkPdf.Made -> pdf.previewTitle?.let { it to ViewerPhase.Pdf(pdf.file, pdf.pages) }
+        else -> null
+    }
+    page?.let { (title, phase) ->
+        WholePageDialog(onDismissRequest = pdfs::done) {
+            FileViewerContent(
+                FileViewerRequest("", title), phase,
+                onClose = pdfs::done, onRetry = {}, onShare = { file, type -> shareViewerFile(context, file, type) },
+            )
+        }
+    }
     when (val pdf = state) {
-        null, TalkPdf.Making -> Unit
+        null, is TalkPdf.Making -> Unit
         is TalkPdf.Made -> if (pdf.previewTitle == null) {
             ShareOnceUnlocked(pdf) {
                 pdfs.done()
                 shareViewerFile(context, pdf.file, TALK_PDF_TYPE)
-            }
-        } else {
-            WholePageDialog(onDismissRequest = pdfs::done) {
-                FileViewerContent(
-                    FileViewerRequest("", pdf.previewTitle), ViewerPhase.Pdf(pdf.file, pdf.pages),
-                    onClose = pdfs::done, onRetry = {}, onShare = { file, type -> shareViewerFile(context, file, type) },
-                )
             }
         }
         TalkPdf.Failed, TalkPdf.RulesUnavailable -> AlertDialog(
