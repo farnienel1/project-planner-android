@@ -253,6 +253,7 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
     val delivery by c.delivery.collectAsState()
     val online by viewModel.online.collectAsStateWithLifecycle()
     val whatsApp by c.whatsApp.collectAsState()
+    val mobileAlert by c.mobileAlert.collectAsState()
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -308,6 +309,7 @@ fun MaterialSendListScreen(session: Session, shared: SessionDataViewModel, viewM
             delivery = delivery,
         )
     }
+    mobileAlert?.let { WholesalerAlertDialog(it, onDismiss = c::dismissMobileAlert, onRetry = c::dismissMobileAlert) }
 }
 
 /**
