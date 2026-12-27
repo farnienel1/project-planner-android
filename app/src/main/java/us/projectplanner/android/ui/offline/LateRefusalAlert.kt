@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.stateIn
 import us.projectplanner.android.R
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.lateRefusalMessage
 import us.projectplanner.android.rulebook.lateRefusalTitle
@@ -42,7 +43,7 @@ data class LateRefusalUi(val title: String?, val booking: String?, val why: Late
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class LateRefusalViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val refusals: LateRefusals,
 ) : ViewModel() {
     val ui: StateFlow<LateRefusalUi?> = refusals.pending

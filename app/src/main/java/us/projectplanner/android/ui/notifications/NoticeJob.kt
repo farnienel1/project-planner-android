@@ -29,6 +29,7 @@ import us.projectplanner.android.data.JobTile
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.everyJobNamed
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.HealthSafetyJobDocuments
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -160,7 +161,7 @@ internal suspend fun Flow<Live?>.jobsOnceAnswered(onMiss: () -> Unit): List<Json
     everyJobNamed().onEach { if (it is Live.RulesUnavailable) onMiss() }.filterIsInstance<Live.Rows>().first().everyJob
 
 @HiltViewModel
-class NoticeJobViewModel @Inject constructor(private val engine: RulebookEngine, private val reader: DocumentReader) : ViewModel() {
+class NoticeJobViewModel @Inject constructor(@param:ForPages private val engine: RulebookEngine, private val reader: DocumentReader) : ViewModel() {
     private val result = MutableStateFlow<NoticeJob?>(null)
     internal val found: StateFlow<NoticeJob?> = result.asStateFlow()
     private var asking: Job? = null

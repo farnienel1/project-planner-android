@@ -30,7 +30,7 @@ import us.projectplanner.android.ui.materials.notRecorded
 @InstallIn(SingletonComponent::class)
 object MaterialEmailModule {
     @Provides @Singleton
-    fun provideMaterialEmailSending(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity, lateRefusals: LateRefusals): MaterialEmailSending =
+    fun provideMaterialEmailSending(@ForPages engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity, lateRefusals: LateRefusals): MaterialEmailSending =
         MaterialRequestSender(
             engine = engine,
             writer = writer,

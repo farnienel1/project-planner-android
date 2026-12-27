@@ -187,8 +187,8 @@ internal fun AppLockWindow(state: AppLockState, onUnlock: () -> Unit, onSignOut:
  * and its alert opens by itself. Looked at only while the lock's window does not have the focus, and never while the phone
  * is asking (a new window could end its prompt). The phone's own windows (its prompt, the notification shade) are not the
  * app's, and [ownWindows] is the lock's own question about signing out, so neither counts. The new window is the last one
- * added, so this never goes round in circles. The rules' own page over the app is kept there in the same way; it is never up
- * together with the lock.
+ * added, so this never goes round in circles. The rules' own page and the update page over the app are kept there in the same way;
+ * neither is ever up together with the lock.
  */
 @Composable
 internal fun StayOnTop(watching: Boolean, ownWindows: Int, onCovered: () -> Unit) {

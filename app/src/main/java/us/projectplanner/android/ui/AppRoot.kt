@@ -59,7 +59,6 @@ import us.projectplanner.android.ui.switchorg.SwitchOrganisationScreen
 import us.projectplanner.android.ui.switchorg.SwitchOrganisationViewModel
 import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusalHost
 import us.projectplanner.android.ui.switchorg.UnreadSwitchRefusalViewModel
-import us.projectplanner.android.ui.gates.ForcedUpdateScreen
 import us.projectplanner.android.ui.gates.OpeningScreen
 import us.projectplanner.android.ui.gates.OrganizationNotFoundScreen
 import us.projectplanner.android.ui.gates.SigningOutCover
@@ -80,6 +79,7 @@ import us.projectplanner.android.ui.settings.SettingsScreen
 import us.projectplanner.android.ui.startup.AppUnderTheRulesPage
 import us.projectplanner.android.ui.startup.EngineFailedScreen
 import us.projectplanner.android.ui.startup.LocalRulesAway
+import us.projectplanner.android.ui.startup.UpdateOverTheApp
 import us.projectplanner.android.ui.startup.RulesPage
 import us.projectplanner.android.ui.startup.CheckingScreen
 import us.projectplanner.android.ui.startup.StartupViewModel
@@ -167,11 +167,7 @@ fun AppRoot(startup: StartupViewModel = hiltViewModel()) {
 @Composable
 private fun ForcedUpdateOverlay(viewModel: ForcedUpdateViewModel = hiltViewModel()) {
     val update by viewModel.update.collectAsStateWithLifecycle()
-    update?.let {
-        // Back must not reach the screens underneath either.
-        BackHandler {}
-        ForcedUpdateScreen(it.words)
-    }
+    UpdateOverTheApp(update)
 }
 
 @Composable

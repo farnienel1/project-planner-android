@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthResult
 import us.projectplanner.android.data.PasswordResetSender
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import javax.inject.Inject
@@ -45,7 +46,7 @@ sealed interface ResetPasswordOutcome {
 class TabBarViewModel @Inject constructor(
     private val preference: TabOrderPreference,
     private val passwordReset: PasswordResetSender,
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
 ) : ViewModel() {
     private val _order = MutableStateFlow<List<String>>(emptyList())
 

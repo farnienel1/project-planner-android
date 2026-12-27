@@ -20,6 +20,7 @@ import kotlinx.serialization.json.booleanOrNull
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlannedRows
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.homeQuickActionChoices
 import us.projectplanner.android.rulebook.homeQuickActionHintStorageKey
@@ -68,7 +69,7 @@ sealed interface HomeQuickActionsState {
  */
 @HiltViewModel
 class HomeQuickActionsViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val listener: PlannedListener,
     private val store: HomeQuickActionStore,
 ) : ViewModel() {
@@ -104,6 +105,11 @@ class HomeQuickActionsViewModel @Inject constructor(
      */
     @Volatile private var creatorKnown = false
     private var asking: Job? = null
+
+    init {
+        // As the menu's: Try again anywhere asks for a grid that had no answer too.
+        listener.retryAsks?.let { asked -> viewModelScope.launch { asked.collect { if (_state.value == HomeQuickActionsState.RulesUnavailable) retry() } } }
+    }
 
     fun open(session: Session) {
         if (this.session == session && _state.value != HomeQuickActionsState.RulesUnavailable) return

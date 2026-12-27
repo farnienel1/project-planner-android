@@ -31,8 +31,9 @@ class StartupViewModel @Inject constructor(private val engine: RulebookEngine, f
         // phone's WebView may have been updated since the engine last looked, or be back after an update.
         if (engine.state.value is EngineState.Unsupported || engine.state.value is EngineState.Failed) retry()
         // Come back to: the rules that could not be loaded are tried again, also when they were lost while the app was away. Once
-        // for each return, so rules that cannot load say so again. (Unsupported: its page asks, `UnsupportedPhoneScreen`.)
-        viewModelScope.launch { foregrounds.returns.collect { if (engine.state.value is EngineState.Failed) engine.start() } }
+        // for each return, so rules that cannot load say so again. A phone too old for them too: its page asks as well
+        // (`UnsupportedPhoneScreen`), but under the app lock's cover there is no page, back from the Play Store.
+        viewModelScope.launch { foregrounds.returns.collect { if (engine.state.value.let { it is EngineState.Unsupported || it is EngineState.Failed }) engine.start() } }
     }
 
     fun retry() {

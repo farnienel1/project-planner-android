@@ -26,6 +26,7 @@ import us.projectplanner.android.data.MainMenuDetailsData
 import us.projectplanner.android.data.MenuDetails
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import javax.inject.Inject
@@ -42,13 +43,18 @@ import javax.inject.Inject
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class MenuViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val listener: PlannedListener,
 ) : ViewModel() {
     private val _state = MutableStateFlow<MenuState>(MenuState.Loading)
     val state: StateFlow<MenuState> = _state.asStateFlow()
     private var session: Session? = null
     private var asking: Job? = null
+
+    init {
+        // Try again on any page, or on the rules' own page over the app: the menu is asked for once, so it listens itself.
+        listener.retryAsks?.let { asked -> viewModelScope.launch { asked.collect { if (_state.value == MenuState.RulesUnavailable) retry() } } }
+    }
 
     fun open(session: Session) {
         if (this.session == session && _state.value != MenuState.RulesUnavailable) return

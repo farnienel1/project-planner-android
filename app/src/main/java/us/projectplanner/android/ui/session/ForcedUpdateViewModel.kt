@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.BuildConfig
 import us.projectplanner.android.data.PlatformConfigRepository
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.AppUpdateWords
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.appUpdateRequired
@@ -29,7 +30,7 @@ import kotlin.time.Duration.Companion.seconds
  */
 @HiltViewModel
 class ForcedUpdateViewModel @Inject constructor(
-    engine: RulebookEngine,
+    @ForPages engine: RulebookEngine,
     config: PlatformConfigRepository,
 ) : ViewModel() {
     val update: StateFlow<ForcedUpdate?> = forcedUpdate(engine, BuildConfig.VERSION_CODE, config::config)

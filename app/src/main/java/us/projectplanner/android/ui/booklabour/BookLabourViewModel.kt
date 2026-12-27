@@ -19,6 +19,7 @@ import us.projectplanner.android.data.ScheduleSources
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OutboxStore
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.ui.schedule.PageVisit
@@ -34,7 +35,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class BookLabourViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val saver: BookingSaver,
     private val connectivity: Connectivity,
     private val outbox: OutboxStore,

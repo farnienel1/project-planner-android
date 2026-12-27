@@ -38,6 +38,7 @@ import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.LastSynced
 import us.projectplanner.android.data.offline.ReplaySessionContext
 import us.projectplanner.android.data.offline.SessionListsReplayReads
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.ui.nav.OpenPages
 import us.projectplanner.android.ui.settings.accountData
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -55,7 +56,7 @@ import javax.inject.Inject
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SessionDataViewModel @Inject constructor(
-    val engine: RulebookEngine,
+    @param:ForPages val engine: RulebookEngine,
     val listener: PlannedListener,
     private val config: PlatformConfigRepository,
     nagerDate: NagerDateSource,
