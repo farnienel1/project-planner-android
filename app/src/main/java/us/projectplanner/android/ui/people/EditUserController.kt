@@ -437,7 +437,7 @@ data class EditUserUi(
     val question: PayQuestion? = null,
     /** The details typed when they were invited are filled in and not saved ([InvitationFill.message], 1.195.0). */
     val invitationNotice: String? = null,
-    /** [saving] is what an earlier page of this person sent: the foot says so, though nothing is changed here. */
+    /** [saving] is not this page's Save, but what an earlier page of this person sent, or a change of user type: the foot says so. */
     val waitsForEarlier: Boolean = false,
 ) {
     /**

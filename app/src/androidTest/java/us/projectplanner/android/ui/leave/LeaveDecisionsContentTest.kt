@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -180,14 +181,19 @@ class LeaveDecisionsContentTest {
         assertEquals(listOf("confirm"), calls)
     }
 
-    /** Cancel on a Decline already sent would take nothing back. */
+    /** Cancel on a Decline already sent would take nothing back; without an answer the sheet does not hold the person for long. */
     @Test fun cancelIsOffWhileADeclineIsOnItsWay() {
         var sending by mutableStateOf(true)
+        rule.mainClock.autoAdvance = false
         rule.setContent {
             DeclineRequestDialog(DeclineDraft("h2", "Ollie Op", "Fri 18 Dec · AM", "Busy"), enabled = !sending, onReason = {}, onCancel = { calls += "cancel" }, onConfirm = {}, sending = sending)
         }
+        rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithTag("leave.decline.cancel").assertIsNotEnabled()
+        rule.mainClock.advanceTimeBy(15_000)
+        rule.onNodeWithTag("leave.decline.cancel").assertIsEnabled()
         sending = false
+        rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithTag("leave.decline.cancel").performClick()
         assertEquals(listOf("cancel"), calls)
     }
