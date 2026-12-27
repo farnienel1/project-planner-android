@@ -172,9 +172,10 @@ class LongListsContentTest {
         // Everything above it on the form is as it was left, and the search box still has the keyboard.
         scrollTo("deadlineForm.page", "deadlineForm.name")
         rule.onNodeWithTag("deadlineForm.name").assertTextContains("1st fix")
+        scrollTo("deadlineForm.page", "deadlineForm.searchPeople")
+        rule.onNodeWithTag("deadlineForm.searchPeople").assertTextContains("person").assertIsFocused()
         // Somebody new on the job while the search is typed in: the box is still the same one.
         rule.runOnIdle { ui = ui.copy(people = listOf(DeadlinePerson("live000", "Live 000", "On this job", isLive = true)) + ui.people) }
-        scrollTo("deadlineForm.page", "deadlineForm.searchPeople")
         rule.onNodeWithTag("deadlineForm.searchPeople").assertTextContains("person").assertIsFocused()
         for (id in listOf("live150", "x150")) {
             scrollTo("deadlineForm.page", "deadlineForm.person.$id")
