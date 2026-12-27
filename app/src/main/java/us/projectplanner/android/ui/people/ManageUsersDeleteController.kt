@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.UserDeleteResult
@@ -46,13 +45,13 @@ data class RowDeleteTarget(val id: String, val question: DeleteUserQuestion?)
  * `UserStore.deleteUser`). Online only, as iOS (`smartCache.isOnline`).
  *
  * [load] gives a person's Edit user state (the same reads Edit user makes); the menu opens once it has answered. [question] is
- * the rulebook's `deleteUserQuestion` for a parsed users document ([us.projectplanner.android.data.UserDeleter.question]).
+ * the rulebook's `deleteUserQuestion` for that person ([us.projectplanner.android.data.UserDeleter.question]).
  */
 class ManageUsersDeleteController(
     private val scope: CoroutineScope,
     private val session: Session,
     private val load: (String) -> Flow<EditUserState>,
-    private val question: suspend (JsonObject) -> DeleteUserQuestion?,
+    private val question: suspend (EditUserState.Ready) -> DeleteUserQuestion?,
     private val deleting: UserDeleting,
     private val notices: UserDeleteNotices,
     private val online: StateFlow<Boolean>,
@@ -111,7 +110,7 @@ class ManageUsersDeleteController(
     private fun ask(person: Pair<String, EditUserState.Ready>) {
         asking?.cancel()
         asking = scope.launch {
-            val words = question(person.second.person)
+            val words = question(person.second)
             ensureActive()
             _ui.value = _ui.value.copy(confirm = RowDeleteTarget(person.first, words))
         }

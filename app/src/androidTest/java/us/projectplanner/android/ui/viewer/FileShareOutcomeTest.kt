@@ -36,7 +36,7 @@ class FileShareOutcomeTest {
     private fun show(fetch: suspend () -> FetchOutcome): FileShares {
         // Read here: the file is placed on a background thread, where the test may not ask for the activity.
         val folder = File(rule.activity.cacheDir, "viewer").apply { mkdirs() }
-        val shares = FileShares(CoroutineScope(Dispatchers.Main), { _, _ -> fetch() }, { it }, { folder }, { 1_000 })
+        val shares = FileShares(CoroutineScope(Dispatchers.Main), { _, _ -> fetch() }, { it }, { name, _ -> name }, { folder }, { 1_000 })
         rule.setContent {
             CompositionLocalProvider(LocalAppLockCovering provides covering.value) {
                 FileShareOutcome(shares) { _, file, type -> shared += file.name to type }

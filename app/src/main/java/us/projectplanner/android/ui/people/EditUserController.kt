@@ -329,8 +329,8 @@ interface EditUserRules {
      */
     suspend fun stopsSelfBooking(before: JsonObject, after: JsonObject, roster: List<JsonObject>): Boolean? = false
 
-    /** The words asked before a delete by the signed-in person ([UserDeleter.question]); null without an answer. */
-    suspend fun deleteQuestion(session: Session, person: JsonObject): DeleteUserQuestion? = null
+    /** The words asked before the person of [loaded] is deleted by the signed-in one ([UserDeleter.question]); null without an answer. */
+    suspend fun deleteQuestion(session: Session, loaded: EditUserState.Ready): DeleteUserQuestion? = null
 }
 
 class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs: () -> Long = System::currentTimeMillis) : EditUserRules {
@@ -341,7 +341,7 @@ class EngineEditUserRules(private val engine: RulebookEngine, private val nowMs:
         return engine.canSelfBookAnnualLeave(after, roster)?.not()
     }
 
-    override suspend fun deleteQuestion(session: Session, person: JsonObject): DeleteUserQuestion? = UserDeleter.question(engine, session, person)
+    override suspend fun deleteQuestion(session: Session, loaded: EditUserState.Ready): DeleteUserQuestion? = UserDeleter.question(engine, session, loaded)
 
     override suspend fun lineManagerRequired(person: JsonObject, roster: List<JsonObject>): Answered<String>? = engine.lineManagerRequiredError(person, roster)
 
@@ -1164,7 +1164,7 @@ class EditUserController(
         refusal.value = null
         questionJob?.cancel()
         questionJob = scope.launch {
-            val question = rules.deleteQuestion(session, loaded.person)
+            val question = rules.deleteQuestion(session, loaded)
             ensureActive()
             delete.update { it.copy(confirm = true, question = question) }
         }

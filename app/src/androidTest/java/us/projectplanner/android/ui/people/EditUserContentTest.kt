@@ -161,8 +161,12 @@ class EditUserContentTest {
         tradeTypes = listOf(StaffTradeType("Electrician", "Electrician"), StaffTradeType("Plumber", "Plumber"), StaffTradeType("Other", "Other")),
     )
 
-    /** As `deleteUserQuestion` answers for Olly (the contract's own sentence). */
-    private val question = DeleteUserQuestion("Delete user?", "Are you sure you want to delete Olly Operative? This action cannot be undone.", "Cancel", "Delete")
+    /** As `deleteUserQuestion` answers for Olly since 1.201.0 (the contract's own sentences). */
+    private val question = DeleteUserQuestion(
+        "Delete user?",
+        "Delete Olly Operative? Their bookings from today on are removed; past ones stay. If they also work for another company on Project Planner, they lose their access there too. This cannot be undone.",
+        "Cancel", "Delete",
+    )
 
     private fun ui(
         loaded: EditUserState.Ready = loaded(), online: Boolean = true, hasChanges: Boolean = false, typeSheet: TypeSheet? = null,
@@ -913,7 +917,7 @@ class EditUserContentTest {
         val actions = Recorder()
         rule.setContent { EditUserContent(PageState.Ready(ui(loaded(canDelete = true), confirmDelete = true)), actions, onCancel = {}) }
         rule.onNodeWithText("Delete user?").assertUsable()
-        rule.onNodeWithText("Are you sure you want to delete Olly Operative? This action cannot be undone.").assertUsable()
+        rule.onNodeWithText(question.message).assertUsable()
         rule.onNodeWithTag("editUser.deleteCancel").assertUsable()
         rule.onNodeWithTag("editUser.deleteConfirm").assertUsable().performClick()
         assertEquals(listOf("confirmDelete"), actions.calls)
@@ -959,7 +963,7 @@ class EditUserContentTest {
         override suspend fun tradeLabel(preset: String, custom: String): String? = preset
         override suspend fun tradeNeedsWords(preset: String): Boolean? = false
         override suspend fun rowNotUpdated(person: JsonObject, reason: String?): String? = null
-        override suspend fun deleteQuestion(session: Session, person: JsonObject): DeleteUserQuestion? = question
+        override suspend fun deleteQuestion(session: Session, loaded: EditUserState.Ready): DeleteUserQuestion? = question
     }
 
     /** Known issue #1431: your own email is a box too. Save has the new address confirmed, says where the link went, and OK closes the page. */

@@ -34,6 +34,17 @@ class EditUserPayRulesTest {
         assertEquals(engine.organizationDayStartMs(today, zone), now.effectiveAtMs)
     }
 
+    /** 1.201.0 (§4.4, §8): taken back before it counts, whatever day is picked, there is no change to store. */
+    @Test fun aPlannedChangeTakenBackIsNoChange() = runTest {
+        // Far enough ahead to be still to come whenever this runs.
+        val planned = EmploymentTerms("self_employed", "paye", ms("2099-01-05T00:00:00Z"))
+        for (day in listOf(null, "2099-01-05", "2099-02-01")) {
+            assertEquals("$day", EmploymentTerms("paye"), engine.applyEmploymentTypeChange(planned, "paye", day?.let { engine.organizationDayStartMs(it, zone)!! }, zone))
+        }
+        val counted = EmploymentTerms("self_employed", "paye", ms("2026-01-05T00:00:00Z"))
+        assertEquals("one that has counted keeps the days before today", "self_employed", engine.applyEmploymentTypeChange(counted, "paye", null, zone)!!.transitionFrom)
+    }
+
     // MARK: Day rate and its history
 
     private suspend fun change(next: Double?, history: List<kotlinx.serialization.json.JsonObject>?) = engine.payRateChangeWrites(

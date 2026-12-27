@@ -169,7 +169,30 @@ class ToolboxTalkPdfsTest {
     @Test fun theFileHasTheIPhonesName() {
         assertEquals("ToolboxTalk-Working_at_Height-1798104600.pdf", ToolboxTalkPdfFiles.fileName(false, "Working at Height", 1_798_104_600_999))
         assertEquals("CustomTBT-Signatures-Hot-works-1798104600.pdf", ToolboxTalkPdfFiles.fileName(true, "Hot-works", 1_798_104_600_000))
-        assertEquals("a very long title still fits a file name", "ToolboxTalk-${"é".repeat(60)}-1.pdf", ToolboxTalkPdfFiles.fileName(false, "é".repeat(300), 1_000))
+    }
+
+    /** The title in the name is the rulebook's: safe (`fileNameSafeText`), then shortened to 60 characters (`fileNameWithin`, 1.201.0). */
+    @Test fun aLongTitleIsShortenedByTheRulebook() = runTest {
+        val answers = mutableMapOf<String, (JsonArray) -> JsonElement>("fileNameSafeText" to { JsonPrimitive("Hot-works") }, "fileNameWithin" to { JsonPrimitive("Hot") })
+        val asked = mutableListOf<Pair<String, JsonArray>>()
+        val engine = object : RulebookEngine {
+            override val state = MutableStateFlow<EngineState>(EngineState.Starting)
+            override suspend fun start() = Unit
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+                asked += function to args
+                return answers[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned")
+            }
+            override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
+        }
+        assertEquals("Hot", ToolboxTalkPdfFiles.safeTitle(engine, "Hot/works"))
+        assertEquals(
+            listOf("fileNameSafeText" to JsonArray(listOf(JsonPrimitive("Hot/works"))), "fileNameWithin" to JsonArray(listOf(JsonPrimitive("Hot-works"), JsonPrimitive(60)))), asked,
+        )
+        for (function in listOf("fileNameSafeText", "fileNameWithin")) {
+            val kept = answers.remove(function)!!
+            assertNull(function, ToolboxTalkPdfFiles.safeTitle(engine, "Hot/works"))
+            answers[function] = kept
+        }
     }
 
     @Test fun signingOutRemovesEveryTalkPdfAndNothingElse() = runBlocking {

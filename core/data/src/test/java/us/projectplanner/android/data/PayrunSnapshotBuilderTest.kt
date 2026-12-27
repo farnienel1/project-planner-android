@@ -215,6 +215,22 @@ class PayrunSnapshotBuilderTest {
         for (missing in listOf("payrunSnapshotBookingChanges", "parsePayrollTimePolicyState", "parsePayrunSnapshotSheet")) assertNull(missing, changes(Canned(rules - missing)))
     }
 
+    /**
+     * 1.201.0 (§7): what `parsePayrunSnapshotSheet` answers goes on whole, to `payrunSnapshotBookingChanges` and to
+     * `payrunSnapshotRows`: without `emptyDraft` a sheet somebody only opened, all its days on signed ones, is waited for.
+     */
+    @Test fun aSheetsAnswerGoesOnWhole() = runTest {
+        val read = obj("documentId" to s("timesheet_ollie_1795996800"), "userId" to s("ollie"), "signedOff" to JsonPrimitive(false), "emptyDraft" to JsonPrimitive(true), "later" to s("than this build"))
+        val engine = Canned(rules + ("parsePayrunSnapshotSheet" to { a: JsonArray -> if (a[0] == read["documentId"]) read else JsonNull }))
+        val answer = changes(engine)!!
+        assertEquals(JsonObject(read + ("sheet" to stored.sheets[0].data)), (engine.argsOf("payrunSnapshotBookingChanges").single().jsonObject["sheets"] as JsonArray).single())
+        val builder = PayrunSnapshotBuilder(engine, zone)
+        val input = builder.input(obj(), listOf(ollie), null, emptyList(), answer.sheets, stored, labour, site, jobs, operatives, "orgA")!!
+        builder.rows(input, PayrunPeriod("custom", "2026-11-30", "2026-12-06", "Custom"))!!
+        val asked = (engine.argsOf("payrunSnapshotRows").single().jsonObject["sheets"] as JsonArray).single().jsonObject
+        assertEquals(read, JsonObject(asked - "bookingsChange"))
+    }
+
     /** `roster`: "each with their own pay laid over while private pay is on". The date stays as the rules read it. */
     @Test fun aPersonsOwnPayIsLaidOverForTheQuestion() = runTest {
         val engine = Canned(rules)

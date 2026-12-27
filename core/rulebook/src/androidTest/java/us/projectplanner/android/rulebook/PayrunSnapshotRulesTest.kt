@@ -77,6 +77,10 @@ class PayrunSnapshotRulesTest {
         assertEquals(listOf("r1", "pat", "expense", "GBP"), listOf("id", "userId", "kind", "currency").map { claims.single()[it]!!.jsonPrimitive.content })
         val sheets = engine.parsePayrunSnapshotSheets(listOf(sheetDocument()), zone)!!
         assertEquals(listOf("ollie", "2026-11-30", "2026-12-06", "timesheet_ollie_1795996800"), listOf("userId", "startDayKey", "endDayKey", "documentId").map { sheets.single()[it]!!.jsonPrimitive.content })
+        // 1.201.0: signed by the person it is no empty draft; only opened, it is, and the answer says so.
+        assertNull(sheets.single()["emptyDraft"])
+        val opened = StoredDocument("timesheet_ollie_1795996800", obj("userId" to s("ollie"), "weekStartKey" to s("2026-11-30"), "weekEndKey" to s("2026-12-06")))
+        assertEquals(JsonPrimitive(true), engine.parsePayrunSnapshotSheets(listOf(opened), zone)!!.single()["emptyDraft"])
         val profiles = engine.parsePayProfiles(listOf(StoredDocument("pat", obj("userId" to s("pat"), "employmentType" to s("paye"), "dayRate" to JsonPrimitive(200)))))!!
         assertEquals(obj("subjectId" to s("pat"), "fields" to obj("dayRate" to JsonPrimitive(200), "employmentType" to s("paye"))), profiles.single())
     }
