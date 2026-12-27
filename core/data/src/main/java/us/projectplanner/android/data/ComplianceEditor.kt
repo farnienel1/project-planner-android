@@ -190,7 +190,7 @@ class ComplianceEditor(
         val today = todayKey(session) ?: return ComplianceOutcome.RulesUnavailable
         checkDetails(section, details, today)?.let { return it }
         val docPath = engine.orgComplianceDocumentPath(session.organizationId) ?: return ComplianceOutcome.RulesUnavailable
-        val uploadedAt = nowMs()
+        val uploadedAt = uploader.momentFor(nowMs())
         // The path is noted before its bytes are sent: an upload that lands as it is stopped, or whose answer is lost, is in
         // Storage all the same, so it is deleted again (as `SubcontractorDocumentEditor`).
         var started: String? = null
