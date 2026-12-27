@@ -1999,6 +1999,14 @@ class OrgSettingsEditControllerTest {
         exclusionList(users, null) { _, hidden -> told = hidden; emptyList() }.first { it is AccountLoad.Ready }
         assertEquals(setOf("away1"), told)
     }
+
+    /** While one colleague has not been read, the list says so: a stored id that is not on it may be theirs. */
+    @Test fun theListSaysThatNotEverybodyWasRead() = runTest(UnconfinedTestDispatcher()) {
+        suspend fun missing(more: Boolean) = (exclusionList(flowOf(Live.Rows(emptyList(), fromCache = false, failedSources = 0, moreToCome = more)), null) { _, _ -> emptyList() }
+            .first { it is AccountLoad.Ready } as AccountLoad.Ready).missing
+        assertEquals(NotRead.WAITING, missing(more = true))
+        assertNull(missing(more = false))
+    }
 }
 
 /** `validateInvoicingSettings`' sentence for a second run that stops before the 31st. */

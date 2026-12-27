@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.orgsettings
 
+import us.projectplanner.android.data.NotRead
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
@@ -523,6 +526,24 @@ class OrgSettingsContentTest {
         rule.onNodeWithText("Works here, but you cannot see their account", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Removed user", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("No longer a current user of this organisation", substring = true).assertDoesNotExist()
+    }
+
+    /** A colleague who has not been read yet is not called removed; once everybody was read, whoever is not there is. */
+    @Test fun aColleagueWhoWasNotReadIsNotCalledRemoved() {
+        val strangers = warningsPeople.value.filter { it.id !in warningsBase.warnings!!.excluded }
+        var people by mutableStateOf<AccountLoad<List<ExcludablePerson>>>(AccountLoad.Ready(strangers, missing = NotRead.WAITING))
+        rule.setContent {
+            OrgSettingsEditContent(OrgSection.Warnings, settings.copy(edit = warningsBase), warningsState, OrgEditActions(), onBack = {}, people = people)
+        }
+        rule.onNodeWithTag("orgSettings.warnings.page").performScrollToNode(hasTestTag("orgSettings.warnings.openFullExclusionList"))
+        rule.onNodeWithTag("orgSettings.warnings.openFullExclusionList").performClick()
+        rule.onAllNodesWithText("Not loaded yet", useUnmergedTree = true).assertCountEquals(warningsBase.warnings!!.excluded.size)
+        rule.onNodeWithText("Removed user", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("No longer a current user of this organisation", substring = true).assertDoesNotExist()
+        people = AccountLoad.Ready(strangers)
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Not loaded yet", useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodesWithText("Removed user", useUnmergedTree = true).assertCountEquals(warningsBase.warnings!!.excluded.size)
     }
 
     /** Two people are left out and who they are is not known: never "No users excluded" beside the number 2. */

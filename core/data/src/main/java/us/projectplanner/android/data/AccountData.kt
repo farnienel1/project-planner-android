@@ -70,8 +70,11 @@ import us.projectplanner.android.rulebook.visibleNotificationPreferenceKeys
 sealed interface AccountLoad<out T> {
     data object Loading : AccountLoad<Nothing>
     data object RulesUnavailable : AccountLoad<Nothing>
-    /** [unread]: the page's own list has nothing in it and was not read ([NotRead]). */
-    data class Ready<T>(val value: T, val offline: Boolean = false, val unread: NotRead? = null) : AccountLoad<T>
+    /**
+     * [unread]: the page's own list has nothing in it and was not read ([NotRead]). [missing]: what is not in [value] was not
+     * read, so nobody can say that it is not there.
+     */
+    data class Ready<T>(val value: T, val offline: Boolean = false, val unread: NotRead? = null, val missing: NotRead? = null) : AccountLoad<T>
 }
 
 /** The Settings hub (iOS `SettingsView`). Display values only; every decision is a rulebook answer. */
