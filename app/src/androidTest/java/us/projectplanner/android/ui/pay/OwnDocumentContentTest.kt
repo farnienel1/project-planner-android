@@ -64,7 +64,7 @@ class OwnDocumentContentTest {
         ),
         "Sam Self", decided = true,
     )
-    private val ready = OwnDocumentOffer.Ready(request, "Include UTR and VAT numbers", counterSigned = true)
+    private val ready = OwnDocumentOffer.Ready(request, "Include UTR and VAT numbers")
     private val words = OwnDocumentWords("Generate Timesheet", "Timesheet generated successfully", "Share timesheet", "The rulebook's blank UTR words.")
     private val changed = "Timesheet pending manager signature — Generate Timesheet unlocks after your line manager counter-signs again."
     private val toSign = "Add any expenses or price work, then sign your timesheet. Your line manager will counter-sign before you can generate it."
@@ -91,8 +91,9 @@ class OwnDocumentContentTest {
         }
         rule.onNodeWithTag("pay.sheet.statusCard.kicker", useUnmergedTree = true).assertTextEquals("NEXT: GENERATE YOUR TIMESHEET")
         rule.onNodeWithTag("pay.sheet.statusCard.generate").performClick()
-        to("pay.sheet.document.editNote").assertTextEquals("To edit this timesheet, please go to the signed off timesheets page, export it and then edit within the exported timesheets tab.")
         to("pay.sheet.document.taxIds").assertIsOff().performClick()
+        // The manager's own sentence is not theirs to follow (1.201.0): the top of the page says whom to ask.
+        rule.onNodeWithText("exported timesheets", substring = true, ignoreCase = true).assertDoesNotExist()
         rule.onNodeWithTag("pay.sheet.document.taxIds").assertIsOn()
         to("pay.sheet.document.generate").performClick()
         assertEquals(listOf(false to false, true to false), presses)
@@ -225,7 +226,7 @@ class OwnDocumentContentTest {
     @Test fun itStaysReadableAtTheLargestTextInDarkModeAndOnASmallPhone() = rule.showUnderEachCondition(content = {
         SheetContent(PageState.Ready(sheet(ready, OwnSheetStatus("Signed off", "done", "Next: generate your timesheet"))), onBack = {}, document = OwnDocumentActions(words, OwnDocumentUi("k", message = "Failed to generate the timesheet PDF.")))
     }) {
-        for (tag in listOf("pay.sheet.statusCard.generate", "pay.sheet.document.editNote", "pay.sheet.document.taxIds", "pay.sheet.document.generate", "pay.sheet.document.message")) {
+        for (tag in listOf("pay.sheet.statusCard.generate", "pay.sheet.document.taxIds", "pay.sheet.document.generate", "pay.sheet.document.message")) {
             to(tag).assertExists()
             rule.assertTextsNotCut(tag)
         }
