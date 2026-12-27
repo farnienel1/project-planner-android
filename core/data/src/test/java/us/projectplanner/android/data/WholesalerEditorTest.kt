@@ -378,6 +378,19 @@ class WholesalerEditorTest {
         assertRefused("only a mobile", "n9", opened, bolt.copy(contacts = bolt.contacts + WholesalerContactInput("n9", phone = "07700 900123")))
     }
 
+    /** Bea was stored without an email before: a mobile typed for her is saved, and she is no reason to refuse. */
+    @Test fun aContactStoredWithoutAnEmailStillSaves() = runTest {
+        val engine = engine()
+        val sink = server(canned["refs"]!!.jsonObject["storedHalf"]!!.jsonObject)
+        val half = bolt.copy(contacts = listOf(bolt.contacts[0], bolt.contacts[1].copy(email = "")))
+        val input = half.copy(contacts = listOf(half.contacts[0], half.contacts[1].copy(phone = "07700 900002")))
+        val result = editor(engine, sink).save(session, WholesalerOpened("w2", half), input)
+        assertEquals(engine.missed.toString(), WholesalerSave.Saved, result)
+        val (al, bea) = contacts(sink.committedUpdates.single().second)
+        assertEquals("al@bolt.test", al["email"])
+        assertEquals(listOf("C2", "Bea", "", "07700 900002"), listOf("id", "name", "email", "phone").map { bea[it] })
+    }
+
     /** "Add contact" pressed and nothing typed: the row is left out without a word, as before. */
     @Test fun aRowLeftEmptyIsNoReasonToRefuse() = runTest {
         val engine = engine()
