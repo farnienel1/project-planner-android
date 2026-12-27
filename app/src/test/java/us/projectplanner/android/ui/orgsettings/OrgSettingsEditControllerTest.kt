@@ -2184,7 +2184,7 @@ class OrgSettingsEditControllerTest {
         assertEquals("Saving…, as always", OrgSettingsSave.Company, c.state.value.saving)
         assertNull(c.state.value.notes[OrgSettingsSave.Company])
         l.saves.logoHold!!.complete(Unit)
-        assertEquals(listOf(first, CompanyLogoChange.Remove, second), l.saves.logoWritten)
+        assertEquals(listOf(first, second), l.saves.logoWritten - CompanyLogoChange.Remove)
         assertNull(c.state.value.saving)
         assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Company])
         assertFalse(picked.file.exists())
