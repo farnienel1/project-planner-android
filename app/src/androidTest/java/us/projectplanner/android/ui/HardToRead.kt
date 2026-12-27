@@ -19,9 +19,10 @@ import kotlin.math.pow
  * Left out: what is turned off (it may be faint), what is partly out of sight, and what lies behind the tab bar.
  *
  * [nodes]: those of one window, unmerged. [picture]: of the window, or of the whole screen with [shift] from the one to the other.
- * [onLooked] is told of every text that was measured, so a check that sees nothing can't pass for a page without faults.
+ * [onLooked] is told of every text that was measured and what came of it, so a check that sees nothing can't pass for a page
+ * without faults.
  */
-internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (SemanticsNode) -> Offset = { Offset.Zero }, onLooked: () -> Unit = {}): List<Faint> {
+internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (SemanticsNode) -> Offset = { Offset.Zero }, onLooked: (Measured) -> Unit = {}): List<Measured> {
     val bar = nodes.firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == "tab.bar" }
     return nodes.mapNotNull { node ->
         val words = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
@@ -30,16 +31,17 @@ internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (Sem
         if (bar != null && node.boundsInRoot.overlaps(bar.boundsInRoot) && node.andAbove().none { it.id == bar.id }) return@mapNotNull null
         val lines = node.linesInRoot() ?: return@mapNotNull null
         val best = bestContrast(picture, lines.translate(shift(node))) ?: return@mapNotNull null
-        onLooked()
         val tag = node.andAbove().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
-        if (best >= 3.0) null else Faint(words.take(60), tag, best)
+        Measured(words.take(60), tag, best).also(onLooked).takeIf { it.faint }
     }.distinct()
 }
 
 /** [words] on what is tagged [tag] stand out from what is behind them by only [contrast] to 1. */
-internal data class Faint(val words: String, val tag: String?, val contrast: Double) {
-    /** The same words in the same place, whatever was measured: over a picture that moves, it is never twice the same. */
-    fun isAlso(other: Faint) = words == other.words && tag == other.tag
+internal data class Measured(val words: String, val tag: String?, val contrast: Double) {
+    val faint: Boolean get() = contrast < 3.0
+
+    /** Which words these are, whatever was measured: over a picture that moves, it is never twice the same. */
+    val which: Pair<String, String?> get() = words to tag
 
     override fun toString() = "\"$words\" (${"%.2f".format(contrast)}:1, $tag)"
 }

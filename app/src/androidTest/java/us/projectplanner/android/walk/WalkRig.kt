@@ -43,7 +43,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.ui.aControl
 import us.projectplanner.android.ui.badlyNamed
 import us.projectplanner.android.ui.andAbove
-import us.projectplanner.android.ui.Faint
+import us.projectplanner.android.ui.Measured
 import us.projectplanner.android.ui.hardToRead
 import us.projectplanner.android.ui.legal.LegalPack
 import us.projectplanner.android.ui.settings.AppearancePreference
@@ -75,6 +75,10 @@ abstract class WalkRig {
 
     /** How many texts [canBeRead] measured in this step. */
     private var measured = 0
+
+    /** What it found hard to read in this step, and what it read without trouble. */
+    private val faint = linkedMapOf<Pair<String, String?>, Measured>()
+    private val clear = mutableSetOf<Pair<String, String?>>()
 
     @Before
     fun onlyAgainstTheEmulators() {
@@ -117,6 +121,8 @@ abstract class WalkRig {
         shut.clear()
         remarks.clear()
         measured = 0
+        faint.clear()
+        clear.clear()
         book.start(id, person, did)
         var broken = false
         val saw = try {
@@ -129,6 +135,7 @@ abstract class WalkRig {
             runCatching { seen().let { File(book.folder, "${fileName(id)}-stopped.txt").writeText("tags:\n${it.tags.sorted().joinToString("\n")}\n\nwords:\n${it.texts.joinToString("\n")}\n") } }
             runCatching { "on the page: ${seen().texts.take(12)}" }.getOrDefault("")
         }
+        faint.filterKeys { it !in clear }.values.forEach { remark("hard to read: $it") }
         val result = when { broken -> WalkBook.CRASH; found.isNotEmpty() -> WalkBook.FAULT; shut.isNotEmpty() -> WalkBook.BLOCKED; else -> WalkBook.OK }
         book.finish(WalkBook.Line(id, person, did, (found + shut.map { "blocked here: $it" } + remarks.take(12).map { "note: $it" } + (if (remarks.size > 12) "note: and ${remarks.size - 12} more" else "") + "$measured texts measured" + saw).filter { it.isNotBlank() }.joinToString(" / ").take(2_000), result))
         // An exception out of the app's own drawing leaves nothing to go on with: the script starts the app again after this step.
@@ -356,21 +363,23 @@ abstract class WalkRig {
     /**
      * Every word on the screen, against what is behind it in the picture ([hardToRead]), and every button's name ([badlyNamed]).
      * A word is written down only when a second picture, taken once the page has come to rest, says the same: on 27 December 280
-     * words were "hard to read" because the first picture was of the page still moving, where the words no longer stood.
+     * words were "hard to read" because the first picture was of the page still moving, where the words no longer stood. Words
+     * that were clear once in the step are not faint either ([step]): on their way up they pass behind the phone's own bar.
      */
     private fun canBeRead(picture: Bitmap? = instrumentation.uiAutomation.takeScreenshot()) {
-        val first = faint(picture) { measured++ }
+        fun looked(at: Measured) { if (!at.faint) clear += at.which }
+        val first = measure(picture) { measured++; looked(it) }
         if (first.isNotEmpty()) {
             pass(600)
             rule.waitForIdle()
             Thread.sleep(400)
-            val second = faint(instrumentation.uiAutomation.takeScreenshot()) {}
-            first.filter { one -> second.any(one::isAlso) }.forEach { remark("hard to read: $it") }
+            val second = measure(instrumentation.uiAutomation.takeScreenshot(), ::looked).map { it.which }
+            first.filter { it.which in second }.forEach { faint.putIfAbsent(it.which, it) }
         }
         badlyNamed(onTop(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false))).forEach { remark(it.take(240)) }
     }
 
-    private fun faint(picture: Bitmap?, onLooked: () -> Unit): List<Faint> {
+    private fun measure(picture: Bitmap?, onLooked: (Measured) -> Unit): List<Measured> {
         val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return emptyList()
         return hardToRead(plain, onTop(nodes()), { it.positionOnScreen - it.positionInRoot }, onLooked)
     }
