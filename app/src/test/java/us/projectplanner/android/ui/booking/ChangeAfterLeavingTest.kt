@@ -23,6 +23,7 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import us.projectplanner.android.R
+import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.BookingPersonPay
