@@ -167,13 +167,19 @@ internal fun AddUserContent(ui: PageState<AddUserUi>, actions: AddUserActions, o
         )
     }
     ready?.form?.former?.takeUnless { LocalAppLockCovering.current }?.let { offer ->
-        // RULEBOOK 1.59.0 §11 (web's Add User): both answers save; a tap outside or Back returns to the form.
+        // RULEBOOK 1.59.0 §11: both answers save; Cancel, a tap outside or Back returns to the form and adds nobody. The
+        // iPhone's three buttons in its order, under each other: side by side they do not fit.
         AlertDialog(
             onDismissRequest = actions::dismissFormer,
             title = { Text(offer.title) },
             text = { Text(offer.message, modifier = Modifier.testTag("$TAG.formerPerson.message")) },
-            confirmButton = { TextButton(onClick = { actions.answerFormer(link = true) }, modifier = Modifier.testTag("$TAG.formerPerson.link")) { Text(offer.link) } },
-            dismissButton = { TextButton(onClick = { actions.answerFormer(link = false) }, modifier = Modifier.testTag("$TAG.formerPerson.separate")) { Text(offer.keepSeparate) } },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = { actions.answerFormer(link = false) }, modifier = Modifier.testTag("$TAG.formerPerson.separate")) { Text(offer.keepSeparate) }
+                    TextButton(onClick = { actions.answerFormer(link = true) }, modifier = Modifier.testTag("$TAG.formerPerson.link")) { Text(offer.link) }
+                    TextButton(onClick = actions::dismissFormer, modifier = Modifier.testTag("$TAG.formerPerson.cancel")) { Text(stringResource(R.string.add_user_cancel)) }
+                }
+            },
         )
     }
 }

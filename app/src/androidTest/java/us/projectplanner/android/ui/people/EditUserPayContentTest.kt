@@ -46,7 +46,7 @@ class EditUserPayContentTest {
     private val pay = EditPayUi(
         employmentType = "self_employed", employmentDate = "Effective immediately", hourly = false, rateText = "200.00", currencySymbol = "£",
         canChange = true, saveNote = "Pay is a day rate or an hourly rate, not both.", rateError = null,
-        previousRates = listOf(PreviousRate("1 Dec 2026", null), PreviousRate("11 May 2026", "£180.00")),
+        previousRates = listOf(PreviousRate("1 Dec 2026", null, hourly = false), PreviousRate("11 May 2026", "£180.00", hourly = false), PreviousRate("2 Feb 2026", "£18.50", hourly = true)),
     )
     private val calls = mutableListOf<String>()
     private val actions = object : EditUserActions by NoEditUserActions {
@@ -72,7 +72,7 @@ class EditUserPayContentTest {
             MobileRow(mobile, enabled, actions, "editUser")
             EmploymentRows(pay, enabled, actions, "editUser")
             RateField(pay, enabled, actions, "editUser")
-            PreviousRates(pay.previousRates, "editUser", pay.hourly)
+            PreviousRates(pay.previousRates, "editUser")
         }
     }
 
@@ -128,8 +128,22 @@ class EditUserPayContentTest {
         rule.setContent { Rows(pay) }
         rule.onNodeWithText("1 Dec 2026").performScrollTo()
         rule.onNodeWithText("Not set").assertExists()
-        rule.onNodeWithText("£180.00").assertExists()
+        rule.onNodeWithText("£180.00/day").assertExists()
         rule.onNodeWithText("Day rate").assertExists()
+    }
+
+    /** Each earlier amount says whether it is for a day or an hour, by its own basis and not by what the person is paid by now. */
+    @Test fun anEarlierRateSaysWhatItIsForUnderEachCondition() {
+        var hourly by mutableStateOf(false)
+        rule.showUnderEachCondition(content = { Rows(pay.copy(hourly = hourly)) }) { condition ->
+            for (now in listOf(false, true)) {
+                rule.runOnIdle { hourly = now }
+                for (words in listOf("Previous rates", "£180.00/day", "£18.50/hr")) {
+                    val text = rule.onNodeWithText(words).performScrollTo().assertUsable().assertTextNotCut()
+                    if (condition.dark) text.assertStandsOutInDark()
+                }
+            }
+        }
     }
 
     @Test fun anHourlyPersonsRateIsNamedSoAndATypeNotTheirsToChangeIsReadOnly() {
@@ -196,7 +210,7 @@ class EditUserPayContentTest {
     @Test fun aTypeChangeIsConfirmedFirst() {
         rule.setContent { PayQuestionDialog(PayQuestion.ConfirmEmployment("paye"), actions, "editUser") }
         rule.onNodeWithText("Change Employment Type?").assertExists()
-        rule.onNodeWithTag("editUser.employmentConfirm").assertTextEquals("You are changing employment type to PAYE. This affects timesheet access and day-rate handling.")
+        rule.onNodeWithTag("editUser.employmentConfirm").assertTextEquals("You are changing employment type to PAYE. This affects timesheet access and rate handling.")
         rule.onNodeWithTag("editUser.employmentConfirm.yes").performClick()
         rule.onNodeWithTag("editUser.payQuestion.cancel").performClick()
         assertEquals(listOf("confirm", "close"), calls)

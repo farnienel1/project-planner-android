@@ -129,6 +129,7 @@ class AddUserContentTest {
         override fun dismissSameName() { calls += "dismiss" }
         override fun sendEmailAgain() { calls += "send again" }
         override fun answerFormer(link: Boolean) { calls += "link $link" }
+        override fun dismissFormer() { calls += "dismiss former" }
         override fun linkAgain() { calls += "link again" }
         val updates = mutableListOf<(AddUserForm) -> AddUserForm>()
         override fun update(change: (AddUserForm) -> AddUserForm) { updates += change }
@@ -285,6 +286,25 @@ class AddUserContentTest {
         listOf(JsonObject(emptyMap())), "This email belonged to a former person",
         "Jane Smith used this email before they were deleted. Link their old bookings, leave and history to this person?", "Link their old records", "Keep separate",
     )
+
+    /** The iPhone's three buttons, one under the other: both answers can be read and pressed, and Cancel adds nobody. */
+    @Test fun aFormerPersonsQuestionCanBeCancelledUnderEachCondition() {
+        val actions = Recorder()
+        rule.showUnderEachCondition(content = { AddUserContent(PageState.Ready(ui(filled.copy(step = 4, former = offer))), actions, onClose = {}) }) { condition ->
+            actions.calls.clear()
+            val buttons = listOf("separate" to "Keep separate", "link" to "Link their old records", "cancel" to "Cancel")
+            for ((button, words) in buttons) {
+                val tag = "addUser.formerPerson.$button"
+                rule.onNodeWithTag(tag).assertUsable().performClick()
+                rule.textOf(tag).assertTextEquals(words).assertTextNotCut()
+                if (condition.dark) rule.textOf(tag).assertStandsOutInDark()
+            }
+            assertEquals(listOf("link false", "link true", "dismiss former"), actions.calls)
+            val tops = buttons.map { rule.onNodeWithTag("addUser.formerPerson.${it.first}").getUnclippedBoundsInRoot().top }
+            assertEquals("in the iPhone's order", tops.sorted(), tops)
+            rule.onNodeWithTag("addUser.formerPerson.message").assertUsable()
+        }
+    }
 
     /** A deleted person had this email (§11, 1.59.0): the rulebook's question and both answers. */
     @Test fun aFormerPersonsEmailIsAskedAbout() {
