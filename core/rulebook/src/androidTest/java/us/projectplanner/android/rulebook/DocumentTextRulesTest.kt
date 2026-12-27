@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -14,7 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** DocumentTextRules.kt against the real packed rulebook: every sample the contract gives of both functions. */
+/** DocumentTextRules.kt against the real packed rulebook: every sample the contract gives of its functions. */
 @RunWith(AndroidJUnit4::class)
 class DocumentTextRulesTest {
     private val engine get() = TestEngine.engine
@@ -36,6 +37,13 @@ class DocumentTextRulesTest {
         for (sample in samples("fileNameSafeText")) {
             val value = sample.getValue("args").jsonArray.first() as? JsonPrimitive ?: continue
             if (value.isString) assertEquals(sample.toString(), sample.getValue("expected").jsonPrimitive.content, engine.fileNameSafeText(value.content))
+        }
+    }
+
+    @Test fun aLongFileNameIsTheContracts() = runTest {
+        for (sample in samples("fileNameWithin")) {
+            val (name, max) = sample.getValue("args").jsonArray.map { it.jsonPrimitive }
+            assertEquals(sample.toString(), sample.getValue("expected").jsonPrimitive.content, engine.fileNameWithin(name.content, max.int))
         }
     }
 }

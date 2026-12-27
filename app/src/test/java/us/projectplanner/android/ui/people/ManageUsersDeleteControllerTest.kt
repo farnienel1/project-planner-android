@@ -78,7 +78,7 @@ class ManageUsersDeleteControllerTest {
         state: (String) -> Flow<EditUserState> = { flowOf(ready()) },
         deleting: FakeDeleting = FakeDeleting(),
         online: Boolean = true,
-        words: suspend (JsonObject) -> DeleteUserQuestion? = { question(it.getValue("id").jsonPrimitive.content) },
+        words: suspend (EditUserState.Ready) -> DeleteUserQuestion? = { question(it.stored.getValue("id").jsonPrimitive.content) },
     ): Run {
         val notices = UserDeleteNotices()
         val connection = MutableStateFlow(online)

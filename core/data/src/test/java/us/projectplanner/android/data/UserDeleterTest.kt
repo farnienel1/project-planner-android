@@ -537,22 +537,29 @@ class UserDeleterTest {
         runCurrent()
     }
 
-    /** P483: the question is told of the signed-in person what the delete is (`userDeleteWrites`): it says whether today's bookings go. */
+    /**
+     * P483: the question is told of the signed-in person what the delete is (`userDeleteWrites`): it says whether today's bookings
+     * go. Since 1.201.0 also whether the person's own company is another one, by the company their stored account names, as the
+     * delete itself goes by.
+     */
     @Test
     fun theQuestionIsToldWhoDeletesAsTheDeleteIs() = runTest {
         val manager = json("""{"isSuperAdmin":false,"isAdmin":false,"isManager":true,"isOperativeMode":false}""")
-        for ((role, manages) in listOf(canned["staffAccountRoleAdmin"]!! to false, manager to true)) {
+        val admins = canned["staffAccountRoleAdmin"]!!
+        for ((role, manages, own) in listOf(Triple(admins, false, "org1"), Triple(manager, true, "org1"), Triple(admins, false, "org2"))) {
+            val person = loaded().let { it.copy(stored = JsonObject(it.stored + ("organizationId" to JsonPrimitive(own)))) }
             val asked = mutableListOf<JsonArray>()
             val rules = mapOf<String, (JsonArray) -> JsonElement>(
                 "staffAccountRoleOf" to { _ -> role },
                 "canManageOperatives" to { _ -> JsonPrimitive(true) },
+                "ownCompanyIsAnother" to { a -> JsonPrimitive(a[0].jsonObject["homeOrganizationId"] != a[0].jsonObject["organizationId"]) },
                 "deleteUserQuestion" to { a -> asked += a; json("""{"title":"T","message":"M","cancel":"C","confirm":"D"}""") },
             )
-            assertEquals(DeleteUserQuestion("T", "M", "C", "D"), UserDeleter.question(CannedEngine(rules), session, operative))
+            assertEquals(DeleteUserQuestion("T", "M", "C", "D"), UserDeleter.question(CannedEngine(rules), session, person))
             assertEquals(json("""{"email":"o1@x.test","firstName":"Olly","surname":"Operative"}"""), asked.single()[0])
-            assertEquals(JsonPrimitive(manages), asked.single()[1].jsonObject["actorManagesOperatives"])
+            assertEquals(JsonObject(mapOf("actorManagesOperatives" to JsonPrimitive(manages), "ownCompanyIsAnother" to JsonPrimitive(own != "org1"))), asked.single()[1])
             for (missing in rules.keys - (if (manages) emptySet<String>() else setOf("canManageOperatives"))) {
-                assertEquals(missing, null, UserDeleter.question(CannedEngine(rules - missing), session, operative))
+                assertEquals(missing, null, UserDeleter.question(CannedEngine(rules - missing), session, person))
             }
         }
     }

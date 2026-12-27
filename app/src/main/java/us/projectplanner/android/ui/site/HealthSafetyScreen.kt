@@ -110,6 +110,7 @@ import us.projectplanner.android.data.UploadSource
 import us.projectplanner.android.data.keptWhileReadAgain
 import us.projectplanner.android.rulebook.RamsSignatureCopy
 import us.projectplanner.android.rulebook.fileNameSafeText
+import us.projectplanner.android.rulebook.fileNameWithin
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import us.projectplanner.android.ui.components.IconTile
@@ -324,8 +325,8 @@ class HealthSafetyViewModel @Inject constructor(
         val pictures = SignaturePictures(reader, session.organizationId)
         _pictures.value = pictures
         val temporary = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
-        _pdfs.value = ToolboxTalkPdfs(viewModelScope, shared.engine::fileNameSafeText, ToolboxTalkPdfFiles(context.resources, shared.engine, session.timeZone, picture = pictures::read, folder = temporary)::write)
-        _shares.value = FileShares(viewModelScope, files::fetch, shared.engine::fileNameSafeText, temporary)
+        _pdfs.value = ToolboxTalkPdfs(viewModelScope, { ToolboxTalkPdfFiles.safeTitle(shared.engine, it) }, ToolboxTalkPdfFiles(context.resources, shared.engine, session.timeZone, picture = pictures::read, folder = temporary)::write)
+        _shares.value = FileShares(viewModelScope, files::fetch, shared.engine::fileNameSafeText, shared.engine::fileNameWithin, temporary)
         val smallWorks = kind == "smallWorks"
         _uploading.value = HealthSafetyUploadController(
             engine = shared.engine,

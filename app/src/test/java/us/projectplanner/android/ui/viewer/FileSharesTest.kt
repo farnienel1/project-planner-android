@@ -19,7 +19,7 @@ import java.io.File
 
 /**
  * "Download / share" on a stored file (parity A54), as iOS `HSRemoteFileCache` and the share sheet. The fetch is faked (its
- * rulebook answers are tested in `StoredFileFetcherTest`), and so is `fileNameSafeText` (`DocumentTextRulesTest`).
+ * rulebook answers are tested in `StoredFileFetcherTest`), and so are `fileNameSafeText` and `fileNameWithin` (`DocumentTextRulesTest`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FileSharesTest {
@@ -30,8 +30,10 @@ class FileSharesTest {
     private fun download(bytes: String = "%PDF-1.4", name: String = "a.pdf", type: String? = "application/pdf", server: String? = null) =
         FetchOutcome.Fetched(File(temp.root, "view-1").apply { writeText(bytes) }, name, type, server)
 
-    private fun TestScope.shares(safeName: suspend (String) -> String? = { it.replace('/', '-') }, fetch: suspend (String, FetchMode) -> FetchOutcome) =
-        FileShares(this, fetch, safeName, { temp.root }, { 1_798_104_600_999 }, StandardTestDispatcher(testScheduler)) { PHONE_TYPES[it] }
+    private fun TestScope.shares(
+        safeName: suspend (String) -> String? = { it.replace('/', '-') }, within: suspend (String, Int) -> String? = { name, _ -> name },
+        fetch: suspend (String, FetchMode) -> FetchOutcome,
+    ) = FileShares(this, fetch, safeName, within, { temp.root }, { 1_798_104_600_999 }, StandardTestDispatcher(testScheduler)) { PHONE_TYPES[it] }
 
     private fun FileShares.failure() = ((state.value as FileShare.Waiting).phase as ViewerPhase.Failed).problem
 
@@ -103,12 +105,19 @@ class FileSharesTest {
 
     @Test fun withoutTheRulebooksNameNothingIsSharedAndItCanBeTriedAgain() = runTest {
         var safe: String? = null
-        val shares = shares({ safe }) { _, _ -> download() }
+        var short: String? = "Roof"
+        val shares = shares({ safe }, { _, _ -> short }) { _, _ -> download() }
         shares.start(roof)
         advanceUntilIdle()
         assertEquals(FileShare.Waiting(roof, ViewerPhase.RulesUnavailable), shares.state.value)
         assertEquals(emptyList<String>(), temp.root.list()!!.toList())
         safe = "Roof.pdf"
+        short = null
+        shares.start(roof)
+        advanceUntilIdle()
+        assertEquals("nor without its shorter name", FileShare.Waiting(roof, ViewerPhase.RulesUnavailable), shares.state.value)
+        assertEquals(emptyList<String>(), temp.root.list()!!.toList())
+        short = "Roof"
         shares.start(roof)
         advanceUntilIdle()
         assertEquals("Roof.pdf", (shares.state.value as FileShare.Ready).file.name)
@@ -129,15 +138,16 @@ class FileSharesTest {
         assertEquals("the download is deleted", emptyList<String>(), temp.root.list()!!.toList())
     }
 
-    /** iOS `HSRemoteFileCache.download`: `{name}-{seconds}.{extension}`. */
-    @Test fun theNameIsTheIPhones() {
-        fun name(name: String, link: String) = FileShares.fileName(name, link, 1_000)
+    /** iOS `HSRemoteFileCache.download`: `{name}-{seconds}.{extension}`; what a very long one becomes is the rulebook's (`fileNameWithin`, 1.201.0). */
+    @Test fun theNameIsTheIPhones() = runTest {
+        suspend fun name(name: String, link: String) = FileShares.fileName(name, link, 1_000) { long, max -> if (long.length <= max) long else "$max of ${long.length}" }
         assertEquals("Roof v1.2-1.pdf", name("Roof v1.2.pdf", "a.pdf"))
         assertEquals("the record's own, when the link has none", "Roof-1.docx", name("Roof.docx", "a"))
         assertEquals("PDF, when neither has one", "Roof-1.pdf", name("Roof", ""))
         assertEquals("a point inside a name is not an extension", "Mr. Smith-1.pdf", name("Mr. Smith", ""))
         assertEquals("document-1.pdf", name(".pdf", ""))
-        assertEquals("${"é".repeat(60)}-1.pdf", name("é".repeat(300) + ".pdf", ""))
+        assertEquals("60 of 300-1.pdf", name("é".repeat(300) + ".pdf", ""))
+        assertNull(FileShares.fileName("Roof.pdf", "a.pdf", 1_000) { _, _ -> null })
     }
 
     private companion object {

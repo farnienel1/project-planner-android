@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 // The day and time printed on a document, and a name inside a file name. iOS has no wrapper for either: it formats the
-// signature time (`HSTalkSignatureTimestamp`) and builds the file name in Swift.
+// signature time (`HSTalkSignatureTimestamp`) and builds the file name in Swift, which it never shortens.
 
 /**
  * `savedReportTimeText({ generatedAtMs, timeZone })` for many moments: "24 Nov 2026, 14:05" on the organisation's clock,
@@ -23,3 +23,7 @@ suspend fun RulebookEngine.dayAndTimeTextEach(moments: List<Double?>, timeZone: 
 /** `fileNameSafeText(value)` (1.166.0): [value] with every character a file name cannot hold as "-". */
 suspend fun RulebookEngine.fileNameSafeText(value: String): String? =
     (call("fileNameSafeText", JsonArray(listOf(JsonPrimitive(value)))).valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+
+/** `fileNameWithin(name, max)` (1.201.0, §16): [name] in at most [max] characters, its ending (".pdf") kept; one that fits stays as it is. */
+suspend fun RulebookEngine.fileNameWithin(name: String, max: Int): String? =
+    (call("fileNameWithin", JsonArray(listOf(JsonPrimitive(name), JsonPrimitive(max)))).valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
