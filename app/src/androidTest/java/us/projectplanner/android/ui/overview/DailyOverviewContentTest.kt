@@ -417,7 +417,7 @@ class DailyOverviewContentTest {
         rule.showUnderEachCondition(content = {
             DailyOverviewContent(
                 OverviewUi.Ready(view().copy(otherGroups = listOf(PlaceGroup("office", "Office", listOf(long))), editableRowIds = setOf("m1"))),
-                onClose = {}, onToday = {}, onBack = {}, onNext = {},
+                onClose = {}, onBack = {}, onNext = {},
             )
         }) { _ ->
             rule.onNodeWithTag("dailyOverview.row.m1").assertUsable()
