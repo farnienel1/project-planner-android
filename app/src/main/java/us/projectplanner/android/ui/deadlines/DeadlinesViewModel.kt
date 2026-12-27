@@ -36,6 +36,7 @@ import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.attachableAudits
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.rulebook.DeadlineHistoryLine
 import us.projectplanner.android.rulebook.DeadlineListChoices
 import us.projectplanner.android.rulebook.text
@@ -186,6 +187,9 @@ class DeadlinesViewModel @Inject constructor(
     private var session: Session? = null
     private var editor: DeadlineEditor? = null
 
+    /** Each "Try again" of the page ([us.projectplanner.android.data.PlannedListener.retryAsks]), once it is open. */
+    private var asked: Flow<Unit>? = null
+
     /** Makes the form's controller, once the rulebook says this person may change deadlines (`canManageDeadlines`). */
     private var makeController: (() -> DeadlineEditController)? = null
 
@@ -207,7 +211,9 @@ class DeadlinesViewModel @Inject constructor(
             if (source == null) flowOf(DeadlinesUi.Loading)
             else merge(
                 combine(source.state.onEach(::shown), choices) { state, chosen -> state to chosen }
-                    .mapLatest { (state, chosen) -> present(state, chosen, source::list) },
+                    .mapLatest { (state, chosen) -> present(state, chosen, source::list) }
+                    // The deadlines can be there and only `deadlineList` without an answer: Try again asks it again.
+                    .startedAgain(asked) { it == DeadlinesUi.RulesUnavailable },
                 source.reminderLines(::jobLine).transform { job -> session?.let { reminderRows.write(it, job) } },
             )
         }
@@ -218,7 +224,7 @@ class DeadlinesViewModel @Inject constructor(
         val (editor, uploads, context) = Triple(editors.get(), uploaders.get(), app.get())
         this.editor = editor
         val source = DeadlinesData(shared.engine, shared.organization(session), shared.listener, session, jobId, kind, viewModelScope)
-        show(session, source) {
+        show(session, source, shared.listener.retryAsks) {
             DeadlineEditController(
                 shared.engine, editor, viewModelScope, session, current = { latest }, formChoices = source::formChoices,
                 attaching = DeadlineAttaching(
@@ -232,8 +238,9 @@ class DeadlinesViewModel @Inject constructor(
     }
 
     /** The page on [source]; [controller] is made once this person may change deadlines. Apart from [open] so a test can call it. */
-    internal fun show(session: Session, source: DeadlinesPage, controller: () -> DeadlineEditController) {
+    internal fun show(session: Session, source: DeadlinesPage, asked: Flow<Unit>? = null, controller: () -> DeadlineEditController) {
         this.session = session
+        this.asked = asked
         makeController = controller
         data.value = source
     }

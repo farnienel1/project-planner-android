@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.overview
 import us.projectplanner.android.data.BookingEditResult
 import kotlinx.coroutines.async
 import us.projectplanner.android.data.followOrganizationDay
+import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.feedback.FeedbackEvent
 import us.projectplanner.android.ui.feedback.withFeedback
 import androidx.lifecycle.ViewModel
@@ -414,7 +415,7 @@ class DailyOverviewViewModel @Inject constructor(
                 val (session, overview, dayKey) = triple
                 // The screen's rows show "Pending sync" (iOS `PendingSyncIndicator`); Home's card does not.
                 val marks = if (slot != Slot.TODAY) pending else flowOf(BookingPendingSync.NONE)
-                combine(overview.day(dayKey), marks) { state, queued -> present(session, if (slot == Slot.TODAY) state.onHome() else state, slot, queued) }
+                dayUi(overview.day(dayKey), marks, retryAsks) { state, queued -> present(session, if (slot == Slot.TODAY) state.onHome() else state, slot, queued) }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewUi.Loading)
 
@@ -700,6 +701,14 @@ class DailyOverviewViewModel @Inject constructor(
     /** The screen has shown the notice [id] (a newer one stays). */
     fun noticeShown(id: Long) = notices.done(id)
 }
+
+/**
+ * A day as its screen shows it, from the day read and what waits to be sent ([marks]). The day can be there and only its words
+ * without an answer: [present] is then asked again on each Try again ([asked]), as the day itself is.
+ */
+internal fun dayUi(
+    day: Flow<DailyOverviewState>, marks: Flow<BookingPendingSync>, asked: Flow<Unit>?, present: suspend (DailyOverviewState, BookingPendingSync) -> OverviewUi,
+): Flow<OverviewUi> = combine(day, marks) { state, queued -> present(state, queued) }.startedAgain(asked) { it == OverviewUi.RulesUnavailable }
 
 /**
  * The bookings to download for the days shown ([shown]: today, the day picked, Date Overview's day): each day and the day

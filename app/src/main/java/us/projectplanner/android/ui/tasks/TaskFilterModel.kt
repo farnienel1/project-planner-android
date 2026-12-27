@@ -1,6 +1,7 @@
 package us.projectplanner.android.ui.tasks
 
 import androidx.annotation.StringRes
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import us.projectplanner.android.R
 import us.projectplanner.android.data.TaskBoardState
@@ -67,9 +68,15 @@ class TaskFilterChoices(private val scope: String) {
     private var preference: TaskFilterPreference? = null
     private var organizationId: String = ""
 
-    suspend fun load(preference: TaskFilterPreference, organizationId: String) {
+    /** [asked]: each Try again. While the rulebook had no answer both are read again: the tasks wait for them. */
+    suspend fun load(preference: TaskFilterPreference, organizationId: String, asked: Flow<Unit>? = null) {
         this.preference = preference
         this.organizationId = organizationId
+        read(preference)
+        asked?.collect { if (state.value == RememberedTaskFilters.RulesUnavailable) read(preference) }
+    }
+
+    private suspend fun read(preference: TaskFilterPreference) {
         val filters = preference.filters(scope, organizationId)
         val sort = preference.sort(scope, organizationId)
         state.value = if (filters == null || sort == null) RememberedTaskFilters.RulesUnavailable else RememberedTaskFilters.Ready(filters, sort)
