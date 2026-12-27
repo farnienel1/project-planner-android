@@ -332,10 +332,13 @@ class TaskFilesController(
         if (!uploading) change { o -> o.copy(kept = o.kept.copy(audit = audit?.let { DeadlineAudit(it.id, it.title) })) }
     }
 
-    /** "Retry" on a file that did not go up: that one now, the others with the next save. */
+    /**
+     * "Retry" on a file that did not go up: that one now, the others with the next save. Not while another one is on its way
+     * here: nothing is added while files go up, so that one would be dropped.
+     */
     fun retry(key: String) {
         val now = open ?: return
-        if (!uploading) retrying = scope.launch { send(now.picks.filter { it.key == key }) }
+        if (!busy) retrying = scope.launch { send(now.picks.filter { it.key == key }) }
     }
 
     // MARK: - Sending
