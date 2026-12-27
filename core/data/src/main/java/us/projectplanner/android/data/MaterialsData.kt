@@ -99,7 +99,7 @@ internal fun PlannedListener.readRows(
     }
 }.startedAgain(retryAsks) { it is Live.RulesUnavailable }.distinctUntilChanged()
 
-private fun <T> Live.Rows.ready(value: T) = ReadState.Ready(value, fromCache, failedSources, missing = missingNotRead())
+private fun <T> Live.Rows.ready(value: T) = ReadState.Ready(value, fromCache, failedSources)
 
 /** `[collection] where projectId in jobIdQueryValues([jobId])` (iOS `JobKeys.queryValues(for:)`), as [untilAnswered]. */
 internal fun jobQueries(engine: RulebookEngine, collection: String, jobId: String): Flow<List<PlannedQuery>?> = untilAnswered {
@@ -486,7 +486,7 @@ class MaterialCatalogueData(
         .mapLatest { live ->
             when (live) {
                 Live.RulesUnavailable -> ReadState.RulesUnavailable
-                is Live.Rows -> load(live.items)?.let { live.ready(it).copy(unread = live.notRead()) } ?: ReadState.RulesUnavailable
+                is Live.Rows -> load(live.items)?.let { live.ready(it).copy(unread = live.notRead(), missing = live.missingNotRead()) } ?: ReadState.RulesUnavailable
             }
         }
         .startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }
@@ -590,7 +590,7 @@ class WholesalersData(
         .mapLatest { live ->
             when (live) {
                 Live.RulesUnavailable -> ReadState.RulesUnavailable
-                is Live.Rows -> engine.wholesalerList(live.items, "")?.let { live.ready(it).copy(unread = live.notRead()) } ?: ReadState.RulesUnavailable
+                is Live.Rows -> engine.wholesalerList(live.items, "")?.let { live.ready(it).copy(unread = live.notRead(), missing = live.missingNotRead()) } ?: ReadState.RulesUnavailable
             }
         }
         .startedAgain(listener.retryAsks) { it == ReadState.RulesUnavailable }

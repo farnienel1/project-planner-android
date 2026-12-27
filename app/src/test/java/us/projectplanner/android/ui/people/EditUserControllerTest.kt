@@ -979,7 +979,6 @@ class EditUserControllerTest {
     fun aPersonWhoCouldNotBeReadIsNotGone() = runTest {
         val states = MutableStateFlow<EditUserState>(EditUserState.Unread(NotRead.WAITING))
         val controller = EditUserController(backgroundScope, session, FakeEditing(), FakeRules(), states)
-        backgroundScope.launch { controller.ui.collect {} }
         runCurrent()
         assertEquals(PageState.RecordUnread(NotRead.WAITING), controller.ui.value)
         states.value = EditUserState.NotFound(offline = false)
