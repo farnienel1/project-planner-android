@@ -323,7 +323,7 @@ class EditUserControllerTest {
         val told = LateRefusals({ uid.value }, { company })
         private var pageOpen = true
         val controller = EditUserController(
-            model, session, editing, FakeRules(), MutableStateFlow<EditUserState>(ready()), pageOpen = { pageOpen },
+            model, session, editing, FakeRules(), MutableStateFlow<EditUserState>(ready().copy(person = json("""{"id":"o1","displayName":"$olly"}"""))), pageOpen = { pageOpen },
             sendScope = PageSends(uid, "a1", UnconfinedTestDispatcher(test.testScheduler)),
         )
         private val page = Page(Routes.EDIT_USER, mapOf("id" to "o1"))
