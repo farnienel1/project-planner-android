@@ -411,6 +411,20 @@ class DailyOverviewContentTest {
         }
     }
 
+    /** A person's name beside their hours and Type chip: they go under it where one of its words would be split. */
+    @Test fun aLongNameIsWholeUnderEachCondition() {
+        val long = PersonRow("m1", "Christopher Harrington", "CH", "07:30–16:00", "8h", "manager", personKey = "P2", tone = "standard")
+        rule.showUnderEachCondition(content = {
+            DailyOverviewContent(
+                OverviewUi.Ready(view().copy(otherGroups = listOf(PlaceGroup("office", "Office", listOf(long))), editableRowIds = setOf("m1"))),
+                onClose = {}, onToday = {}, onBack = {}, onNext = {},
+            )
+        }) { _ ->
+            rule.onNodeWithTag("dailyOverview.row.m1").assertUsable()
+            for (words in listOf("name", "type")) rule.onNodeWithTag("dailyOverview.row.m1.$words", useUnmergedTree = true).assertUsable().assertTextNotCut()
+        }
+    }
+
     /** The day shrinks to fit its line, as on the iPhone: a long one was cut off on a 412 dp phone. */
     @Test fun aLongDayIsWholeAtNormalText() {
         rule.showAtNormalTextOn(content = {

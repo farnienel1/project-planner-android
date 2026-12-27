@@ -380,6 +380,18 @@ class HealthSafetyContentTest {
         rule.onAllNodesWithText("Pending").assertCountEquals(2)
     }
 
+    /** A signer's name beside the tick and beside Pending: they go under it where one of its words would be split. */
+    @Test fun aSignersLongNameIsWholeUnderEachCondition() {
+        val long = tracked.copy(signers = tracked.signers.take(2).map { it.copy(name = "Christopher Harrington") })
+        rule.showUnderEachCondition(content = { TrackIssueContent(long, onClose = {}) }) { _ ->
+            for (row in listOf("hsTrackIssue.signedList.0", "hsTrackIssue.awaitingList.0")) {
+                rule.onNodeWithTag("hsTrackIssue.page").performScrollToNode(hasTestTag(row))
+                rule.onNodeWithTag("$row.name", useUnmergedTree = true).assertUsable().assertTextNotCut()
+            }
+            rule.onNodeWithTag("hsTrackIssue.awaitingList.0.pending", useUnmergedTree = true).assertUsable().assertTextNotCut()
+        }
+    }
+
     /** Rulebook 1.198.0 (§39): asked first, in the rulebook's words. */
     @Test fun removeIsInTheBarAndAsksFirst() {
         var removed = 0

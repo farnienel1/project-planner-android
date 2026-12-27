@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +34,7 @@ import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
+import us.projectplanner.android.ui.components.BesideOrUnder
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -97,9 +98,9 @@ internal fun CustomSignedTalkContent(issue: HsIssueView, onClose: () -> Unit, on
 @Composable
 private fun Acknowledgement(signer: HsSignerView, tag: String) {
     Column(Modifier.fillMaxWidth().padding(14.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(signer.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
+        // Signed / Awaiting ends the row as on the iPhone; it goes under the name where a word of it would be split.
+        BesideOrUnder(8.dp, Modifier.fillMaxWidth(), atEdge = true) {
+            Text(signer.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = Modifier.testTag("$tag.name"))
             SitePill(
                 stringResource(if (signer.signed) R.string.hs_status_signed else R.string.hs_status_awaiting),
                 if (signer.signed) HS.Green else HS.Amber, if (signer.signed) HS.GreenBg else HS.AmberBg,

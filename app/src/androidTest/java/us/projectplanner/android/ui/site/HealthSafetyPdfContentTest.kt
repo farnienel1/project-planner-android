@@ -165,4 +165,15 @@ class HealthSafetyPdfContentTest {
         }
         rule.onNodeWithTag("hsCustomSigned.share").assertUsable()
     }
+
+    /** A signer's name beside Signed or Awaiting: the badge goes under it where one of its words would be split. */
+    @Test fun aSignersLongNameIsWholeUnderEachCondition() {
+        val long = uploaded.copy(signers = uploaded.signers.map { it.copy(name = "Christopher Harrington") })
+        rule.showUnderEachCondition(content = { CustomSignedTalkContent(long, {}, {}, {}) }) { _ ->
+            for (tag in listOf("hsCustomSigned.person.0", "hsCustomSigned.person.1")) {
+                rule.onNodeWithTag("hsCustomSigned.page").performScrollToNode(hasTestTag(tag))
+                rule.assertTextsNotCut(tag)
+            }
+        }
+    }
 }

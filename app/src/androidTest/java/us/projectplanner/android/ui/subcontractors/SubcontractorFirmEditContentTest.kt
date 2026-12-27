@@ -189,6 +189,17 @@ class SubcontractorFirmEditContentTest {
         assertNotEquals(website, address)
     }
 
+    /** The firm's trade and "12 Operatives": the count goes under the trade where "Operatives" would be split. */
+    @Test fun aFirmsCountOfOperativesIsWholeUnderEachCondition() {
+        val firm = FirmUi("f9", "Bolt Ltd", "Mechanical and Electrical", null, null, List(12) { FirmPersonUi("c$it", "Al Ash", "Fixer", null) })
+        rule.showUnderEachCondition(content = {
+            SubcontractorsContent(PageState.Ready(SubcontractorsUi(listOf(firm), canManage = true)), {}, {})
+        }) { _ ->
+            rule.onNodeWithTag("subcontractors.page").performScrollToNode(hasTestTag("subcontractors.row.f9"))
+            rule.onNodeWithTag("subcontractors.row.f9.count", useUnmergedTree = true).assertUsable().assertTextEquals("12 Operatives").assertTextNotCut()
+        }
+    }
+
     @Test fun aFirmOpensItsSheetsOnlyForWhoMayChangeIt() {
         val did = mutableListOf<String>()
         var may by mutableStateOf(true)

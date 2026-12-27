@@ -483,6 +483,19 @@ class ToolboxIssueContentTest {
         }
     }
 
+    /** A trade beside "Select all" and a person's name beside "Live": those go under where a word would be split. */
+    @Test fun aLongNameAndTradeAreWholeUnderEachCondition() {
+        val long = ToolboxPeopleGroup("Groundworker", listOf(ToolboxPerson("U-2", "Christopher Harrington", "Groundworker", true)))
+        val page = issuePage.copy(people = people.copy(groups = listOf(long), eligibleUserIds = listOf("U-2")))
+        rule.showUnderEachCondition(content = { ToolboxIssueContent(form, pageFor(form, page), false, actions) }) { _ ->
+            reach("toolboxIssue.group.Groundworker.title").assertUsable().assertTextNotCut()
+            rule.textOf("toolboxIssue.group.Groundworker").assertTextNotCut()
+            reach("toolboxIssue.people.Groundworker")
+            rule.onNodeWithTag("toolboxIssue.person.U-2").assertUsable()
+            for (words in listOf("name", "live")) rule.onNodeWithTag("toolboxIssue.person.U-2.$words", useUnmergedTree = true).assertUsable().assertTextNotCut()
+        }
+    }
+
     @Test fun theLibraryStaysUsableUnderEachCondition() {
         rule.showUnderEachCondition(content = { ToolboxLibraryContent(form, pageFor(form), actions, onClose = {}, onPick = {}) }) { _ ->
             reach("toolboxLibrary.search", "toolboxLibrary.page").assertUsable()
