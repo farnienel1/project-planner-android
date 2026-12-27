@@ -253,6 +253,34 @@ class VariationTrackerContentTest {
         assertEquals(listOf("n3" to 1), dropped)
     }
 
+    /** Known issue #1103: held near the bottom the list scrolls on, and the row can be dropped on a place that was not on the screen; back up the same way. */
+    @Test fun aRowHeldNearTheEdgeScrollsTheList() {
+        val many = (1..30).map { VariationTrackerRow("n$it", "VO-0" + "$it".padStart(2, '0'), pinned = false, status = "open", heading = "Work $it", pinnedText = null) }
+        rule.setContent(content(page(movable.copy(rows = many, count = 30))))
+        reach("variationTracker.row.n3")
+        fun hold(id: String, toBottom: Boolean) {
+            val row = rule.onNodeWithTag("variationTracker.row.$id").fetchSemanticsNode().boundsInRoot
+            val page = rule.onNodeWithTag("variationTracker.page").fetchSemanticsNode().boundsInRoot
+            rule.mainClock.autoAdvance = false
+            rule.onNodeWithTag("variationTracker.row.$id").performTouchInput {
+                down(Offset(width / 4f, height / 2f))
+                advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+                moveBy(Offset(0f, if (toBottom) 10f else -10f))
+                moveBy(Offset(0f, (if (toBottom) page.bottom - 4f else page.top + 4f) - row.center.y))
+            }
+            rule.mainClock.advanceTimeBy(15_000)
+            rule.mainClock.autoAdvance = true
+        }
+        hold("n3", toBottom = true)
+        rule.onNodeWithTag("variationTracker.row.n30").assertIsDisplayed()
+        rule.onNodeWithTag("variationTracker.row.n3").performTouchInput { up() }
+        assertEquals("to the end, past what was in sight", listOf("n3" to 29), dropped)
+        hold("n29", toBottom = false)
+        rule.onNodeWithTag("variationTracker.row.n1").assertIsDisplayed()
+        rule.onNodeWithTag("variationTracker.row.n29").performTouchInput { up() }
+        assertEquals("and to the start", "n29" to 0, dropped.last())
+    }
+
     /** Known issue #901 (1), iOS `.contextMenu`: a long press offers Change number; a tap does nothing on an open row. */
     @Test fun aLongPressOffersChangeNumber() {
         rule.setContent(content(page(movable)))

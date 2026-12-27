@@ -3,6 +3,12 @@ package us.projectplanner.android.ui.site
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -275,10 +281,12 @@ internal fun VariationTrackerContent(
 ) {
     val page = (state as? PageState.Ready)?.value
     val tracker = page?.tracker
+    val list = rememberLazyListState()
     PPPage(
         title = stringResource(R.string.variation_tracker_title),
         tag = "variationTracker",
         onBack = onBack,
+        listState = list,
         header = {
             // Not read: no "0 variations" over it.
             if (page != null && tracker != null && (state as? PageState.Ready)?.unread == null) {
@@ -317,21 +325,53 @@ internal fun VariationTrackerContent(
             item { InfoCard(t, gate, busy, canMove, calls.onUnlock) }
             message?.let { m -> item { MessageBanner(m, t.labels.reopen, canReopen = canMove && !busy, calls.onReopen, calls.onDismiss) } }
             item { GroupTitle(stringResource(R.string.variation_tracker_group)) }
-            item { TrackerRows(moving ?: t.rows, t, canMove, busy, calls) }
+            item { TrackerRows(moving ?: t.rows, t, canMove, busy, list, calls) }
         }
     }
 }
 
-/** The rows; a drag drops the row among the open ones, by how many of them it is below. */
+/**
+ * The rows; a drag drops the row among the open ones, by how many of them it is below. With the finger near the top or bottom of
+ * what is in sight, [list] scrolls on under it, as the iPhone's does, so a row reaches every place of a long list in one drag.
+ */
 @Composable
-private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTracker, canMove: Boolean, busy: Boolean, calls: VariationTrackerCalls) {
+private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTracker, canMove: Boolean, busy: Boolean, list: ScrollableState, calls: VariationTrackerCalls) {
     val open = rows.filterNot { it.pinned }.map { it.id }
     val centres = remember { mutableStateMapOf<String, Float>() }
     var dragging by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
     var held by remember { mutableStateOf<String?>(null) }
     val drop by rememberUpdatedState(calls.onMoveTo)
-    PPCard(tag = "variationTracker.rows") {
+    // Where the finger holds the row, from its middle; the rows' own place on the page and the part of it in sight.
+    var grip by remember { mutableFloatStateOf(0f) }
+    var pulled by remember { mutableStateOf(false) }
+    var whole by remember { mutableStateOf(Rect.Zero) }
+    var inSight by remember { mutableStateOf(Rect.Zero) }
+    val edge = with(LocalDensity.current) { SCROLL_EDGE.toPx() }
+    LaunchedEffect(dragging, pulled) {
+        val id = dragging ?: return@LaunchedEffect
+        if (!pulled) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val finger = (centres[id] ?: break) + grip + offset
+            val near = when {
+                whole.bottom > inSight.bottom + 1f && finger > inSight.bottom - edge -> (finger - inSight.bottom + edge) / edge
+                whole.top < inSight.top - 1f && finger < inSight.top + edge -> (finger - inSight.top - edge) / edge
+                else -> 0f
+            }.coerceIn(-1f, 1f)
+            // The row stays under the finger: what the page moves up, it goes further down.
+            if (near != 0f) offset += list.dispatchRawDelta(near * SCROLL_EDGES_A_SECOND * edge * (now - last) / 1_000_000_000f)
+            last = now
+        }
+    }
+    PPCard(
+        tag = "variationTracker.rows",
+        modifier = Modifier.onGloballyPositioned {
+            whole = Rect(it.positionInRoot(), it.size.toSize())
+            inSight = it.boundsInRoot()
+        },
+    ) {
         rows.forEachIndexed { index, row ->
             val movable = canMove && !row.pinned
             val drag = if (!movable || busy) Modifier else Modifier.pointerInput(row.id, open) {
@@ -340,12 +380,15 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
                     onDragStart = {
                         dragging = row.id
                         offset = 0f
+                        grip = it.y - size.height / 2f
+                        pulled = false
                         moved = Offset.Zero
                     },
                     onDrag = { change, amount ->
                         change.consume()
                         offset += amount.y
                         moved += amount
+                        if (moved.getDistance() >= viewConfiguration.touchSlop) pulled = true
                     },
                     onDragEnd = {
                         val at = centres[row.id]?.plus(offset)
@@ -398,6 +441,10 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
         }
     }
 }
+
+/** How near the top or bottom a dragged row scrolls the page, and how fast at the very edge: so many times that room in a second. */
+private val SCROLL_EDGE = 72.dp
+private const val SCROLL_EDGES_A_SECOND = 8f
 
 @Composable
 private fun MoveButton(icon: ImageVector, label: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
