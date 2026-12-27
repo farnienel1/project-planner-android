@@ -182,6 +182,20 @@ class MaterialRequestSenderTest {
         assertEquals(listOf("r1" to "One Off", "r1" to "Ana"), greeted(refused.sent))
     }
 
+    /** Pressed again while the first order's records are still being written: the same email, so with the same names. */
+    @Test fun aNamePutRightWhileTheOrderIsRecordedIsStillTheSameEmail() = runTest {
+        val transport = FakeTransport(sentAnswer)
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val s = sender(engine(), sink, transport)
+        val first = async { s.send(session, input()) }
+        testScheduler.runCurrent()
+        assertFalse("its records are not written yet", first.isCompleted)
+        val second = async { s.send(session, renamed()) }
+        testScheduler.runCurrent()
+        assertEquals(List(2) { "r1" to "One Off" }, greeted(transport.sent))
+        listOf(first, second).awaitAll()
+    }
+
     /** Two contacts with one address get one email: greeted by the first one's name, as on web. An address nobody is sent to is not named. */
     @Test fun oneAddressIsGreetedByItsFirstName() = runTest {
         val twice = input().let { it.copy(recipients = it.recipients + MaterialSendRecipient("Sam's twin", "SAM@supplies.test", null)) }

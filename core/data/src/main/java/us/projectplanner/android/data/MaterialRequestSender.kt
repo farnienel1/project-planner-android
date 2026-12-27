@@ -276,7 +276,10 @@ class MaterialRequestSender(
                 } finally {
                     // Only now is the same email a new one, unless it was pressed again meanwhile: that press may end as
                     // not confirmed, and its Send again is still this email.
-                    synchronized(retryIds) { if (retryIds[signature] === kept && kept.presses.lastOrNull() === press) retryIds.remove(signature) }
+                    synchronized(retryIds) {
+                        kept.sending--
+                        if (retryIds[signature] === kept && kept.presses.lastOrNull() === press) retryIds.remove(signature)
+                    }
                 }
                 MaterialSendResult.Sent(
                     recipientCount = if (answer.failed.isEmpty()) input.recipients.size else answer.sentCount,
@@ -297,8 +300,9 @@ class MaterialRequestSender(
         } }
     }
 
+    /** One that was sent counts as being sent until its records are written: pressed again before that, it is still this email. */
     private fun ended(kept: Kept, answer: MaterialEmailAnswer) = synchronized(retryIds) {
-        kept.sending--
+        if (answer !is MaterialEmailAnswer.Sent) kept.sending--
         if (answer == MaterialEmailAnswer.Unconfirmed) kept.unconfirmed = true
     }
 
