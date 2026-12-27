@@ -1477,6 +1477,31 @@ class OperativeSheetReadsTest {
         assertEquals(listOf("changed"), sheet.expenses.filter { it.declinedWaiting != null }.map { it.id })
     }
 
+    /**
+     * Known issue #1981: Sam added a receipt, under the login he has now, to a sheet kept under his older one. Failed before: the entries
+     * were read without his other logins, so his line manager's page had no file and no count, and his own no count.
+     */
+    @Test fun aFileAddedUnderThePresentLoginIsOnAnOlderLoginsSheet() = runTest(UnconfinedTestDispatcher()) {
+        val file = json("""{"path":"organizations/orgA/payeClaims/sam/sam_1796724000000.jpg","name":"Receipt","kind":"photo"}""")
+        val entry = json("""{"id":"e1","title":"Tolls","dayKey":"2026-12-08","amount":20,"managerDecision":"pending","managerRevisedAmount":null}""")
+        val read = mapOf<String, (JsonArray) -> JsonElement>(
+            // As the packed rule: a file of a login that is neither the sheet's own nor one it was given is left out.
+            "parseTimesheetEntries" to { a ->
+                val his = JsonPrimitive("sam") in (a[2].jsonObject["ownerUserIds"] as? JsonArray).orEmpty()
+                obj("priceWorkEntries" to empty, "expenseEntries" to JsonArray(listOf(JsonObject(entry + ("evidence" to JsonArray(if (his) listOf(file) else emptyList()))))))
+            },
+            "timesheetEntryEffectiveAmount" to { a -> a[2] },
+            "timesheetLineAmountShown" to { a -> obj("amount" to a[0].jsonObject.getValue("amount"), "was" to JsonNull) },
+            "claimEvidenceCountText" to { a -> JsonPrimitive("files: ${a[0].jsonPrimitive.content}") },
+        )
+        suspend fun expense(viewer: String, answers: Map<String, (JsonArray) -> JsonElement>) =
+            settled(pages(viewer, Rules(viewer, enforced = true), true, answers).pay.sheet("timesheet_sam-old_1", "sam", "2026-12-07", "2026-12-13")).value.expenses.single()
+        val reviewed = expense("mia", reviewing + cannedMakeChangesRules + read)
+        assertEquals(listOf(file), reviewed.evidence)
+        assertEquals("files: 1", reviewed.evidenceCount)
+        assertEquals("his own page counts it too", "files: 1", expense("sam", cannedMakeChangesRules + rules + read).evidenceCount)
+    }
+
     /** The ⚙ box opens in whole pence, rounded by the rulebook (`roundPennies`; its own answers, node): 1.005 is 1.00, not 1.01. */
     @Test fun theAmountBoxOpensInTheRulebooksPennies() = runTest(UnconfinedTestDispatcher()) {
         val pennies = mapOf(22.125 to 22.13, 22.135 to 22.14, 1.005 to 1.0)
