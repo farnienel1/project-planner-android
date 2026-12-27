@@ -528,6 +528,13 @@ class UserAdder(
         val lineManagerError = engine.lineManagerRequiredError(lineManagerDraft, context.roster) ?: return rules
         lineManagerError.value?.let { return AddUserResult.Refused(it) }
 
+        // 3b. Pressed again before the server has answered: still not known. The phone's own copy has them already, and would say
+        // that somebody has this name, or that the email is in use.
+        val (organizationId, emailLower) = engine.inviteEmailOrgLookup(session.organizationId, invite.email) ?: return rules
+        if (organizationId.isEmpty() || emailLower.isEmpty()) return AddUserResult.Refused(LOOKUP_MESSAGE)
+        val key = keyOf(session, emailLower)
+        if (isUnanswered(key)) return AddUserResult.Failed(NOT_CONFIRMED_MESSAGE)
+
         // 4. Same name (owner decision 10 Nov): a warning; no answer saves nothing.
         sameName(context, invite.firstName, invite.surname, nameConfirmed)?.let { return it }
 
@@ -546,8 +553,6 @@ class UserAdder(
         }
 
         // 5. The invitation, then the checks iOS and web make on it before writing.
-        val (organizationId, emailLower) = engine.inviteEmailOrgLookup(session.organizationId, invite.email) ?: return rules
-        if (organizationId.isEmpty() || emailLower.isEmpty()) return AddUserResult.Refused(LOOKUP_MESSAGE)
         val timesheets = engine.defaultTimesheetsEnabled(permissions["operativeMode"].isOn(), invite.employmentType) ?: return rules
         val invitation = engine.invitationCreateFields(
             JsonObject(
@@ -583,10 +588,7 @@ class UserAdder(
             return AddUserResult.Refused(OPERATIVES_ONLY_MESSAGE)
         }
 
-        // 6. Who already has this email (`resolveInviteEmailClaim`, read from the server). Pressed again before the server has
-        // answered: it is still not known, and the phone's own copy would say that the email is in use.
-        val key = keyOf(session, emailLower)
-        if (isUnanswered(key)) return AddUserResult.Failed(NOT_CONFIRMED_MESSAGE)
+        // 6. Who already has this email (`resolveInviteEmailClaim`, read from the server).
         val claimed = when (val read = claimInput(organizationId, emailLower)) {
             is ClaimInput.Read -> read
             ClaimInput.NotRead -> return AddUserResult.Refused(claimUnreadMessage(emailLower))
@@ -805,14 +807,16 @@ class UserAdder(
 
     private suspend fun sendAppAccess(session: Session, ghost: JsonObject, ghostId: String, email: String): AppAccessResult {
         val rules = AppAccessResult.RulesUnavailable
+        // As Add user's. The ghost has a key of their own as well: with another email they would be invited twice.
+        val ghostKey = keyOf(session, "$USERS/$ghostId")
+        if (isUnanswered(ghostKey)) return AppAccessResult.Refused(NOT_CONFIRMED_MESSAGE)
         val viewer = JsonObject(session.userDocument + ("id" to JsonPrimitive(session.uid)))
         val refusal = engine.ghostUpgradeRefusalMessage(viewer, ghost, email) ?: return rules
         refusal.value?.let { return AppAccessResult.Refused(it) }
         val (organizationId, emailLower) = engine.inviteEmailOrgLookup(session.organizationId, email) ?: return rules
         if (organizationId.isEmpty() || emailLower.isEmpty()) return AppAccessResult.Refused(LOOKUP_MESSAGE)
-        // The ghost's own key as well: with another email they would be invited twice.
-        val keys = setOf(keyOf(session, emailLower), keyOf(session, "$USERS/$ghostId"))
-        if (keys.any(::isUnanswered)) return AppAccessResult.Refused(NOT_CONFIRMED_MESSAGE)
+        val key = keyOf(session, emailLower)
+        if (isUnanswered(key)) return AppAccessResult.Refused(NOT_CONFIRMED_MESSAGE)
         val read = when (val claimed = claimInput(organizationId, emailLower)) {
             is ClaimInput.Read -> claimed
             ClaimInput.NotRead -> return AppAccessResult.Refused(claimUnreadMessage(emailLower))
@@ -833,7 +837,7 @@ class UserAdder(
         val unsent = UnsentInvite(organizationId, emailLower, invitationId, session.uid)
         suspend fun given() = AppAccessResult.Given(emailLower, this.email.send(unsent), unsent)
         fun refused(failed: AddUserResult) = if (failed is AddUserResult.Failed) AppAccessResult.Refused(failed.message) else rules
-        val sent = sendOnce(session, keys, batch) { error ->
+        val sent = sendOnce(session, setOf(key, ghostKey), batch) { error ->
             val stored = writer.storedAfterAll(engine, error, plan.invitationPath, plan.invitation)
             val result = if (stored) given() else refused(failure(writer.outcomeOf(error!!)) ?: return@sendOnce)
             late.accessGiven(session, "${ghost.text("firstName").orEmpty()} ${ghost.text("surname").orEmpty()}".trim(), result)

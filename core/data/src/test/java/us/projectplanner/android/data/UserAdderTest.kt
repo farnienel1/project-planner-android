@@ -1196,10 +1196,8 @@ class UserAdderTest {
                 assertEquals(engine.missed.toString(), AppAccessResult.Refused(UserAdder.NOT_CONFIRMED_MESSAGE), adder.giveAppAccess(session(), storedGhost, email))
             }
         }
-        val anotherEmail = json("""{"function":"ghostUpgradeRefusal","args":[$admin,$storedGhost,"other@x.test"],"answer":null}""")
-        val lookup = json("""{"function":"inviteEmailOrgLookupConstraints","args":["org1","other@x.test"],"answer":{"organizationId":"org1","email":"other@x.test"}}""")
         for (error in listOf(null, Refusal("permission-denied", "NOT ALLOWED"))) {
-            val s = setup(first = upgradeAnswers() + lateRules() + anotherEmail + lookup)
+            val s = setup(first = upgradeAnswers() + lateRules())
             s.pressWithoutAnAnswer { s.ask() }.invoke(error)
             val told = if (error == null) AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1")) else AppAccessResult.Refused("NOT ALLOWED")
             assertEquals(listOf<Pair<String, Any>>("Gus Ghost" to told), s.heard.all)
