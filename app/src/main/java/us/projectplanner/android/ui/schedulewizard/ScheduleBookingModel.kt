@@ -726,6 +726,10 @@ class ScheduleBookingModel(
         if (slot == WizardSlot.CUSTOM) return openHours()
         if (slot == ready.slot && !ready.mixed) return
         inTurn {
+            // The days may have changed since the page was drawn: a slot that is not offered on them leaves the hours as they are.
+            val d = draft.value
+            val hours = slotFor(d.days, d.copy(slot = slot, custom = null)) ?: return@inTurn post(ScheduleAlert.RulesUnavailable)
+            if (hours.slot != slot) return@inTurn
             draft.update { it.copy(slot = slot, custom = null, overrides = emptyMap(), decisions = emptyMap()) }
             slotChangedAt = draft.value
         }
