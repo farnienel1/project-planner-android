@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -365,7 +366,7 @@ private fun BreakdownCard(sheet: SheetDetail, managed: ManagerSheet, ui: SheetRe
 private fun ManagerFigures(totals: ManagerTotals, sheet: SheetDetail) {
     RowDivider()
     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FigureRow(stringResource(R.string.pay_manager_hours, totals.shiftCount, totals.hours), totals.standardLabour, "pay.manager.hours")
+        FigureRow(pluralStringResource(R.plurals.pay_manager_hours, totals.shiftCount, totals.shiftCount, totals.hours), totals.standardLabour, "pay.manager.hours")
         FigureRow(stringResource(R.string.pay_manager_overtime), totals.overtimeLabour, "pay.manager.overtime")
         FigureRow(stringResource(R.string.pay_manager_price_work, sheet.priceWork.size), totals.priceWork, "pay.manager.priceWork")
         FigureRow(stringResource(R.string.pay_manager_expenses, sheet.expenses.size), totals.expenses, "pay.manager.expenses")

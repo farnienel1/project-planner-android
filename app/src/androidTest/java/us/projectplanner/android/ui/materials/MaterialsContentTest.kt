@@ -459,7 +459,7 @@ class MaterialsContentTest {
         rule.onNodeWithTag("wholesalers.count.value", useUnmergedTree = true).assertTextEquals("1")
         rule.onNodeWithTag("wholesalers.contacts.value", useUnmergedTree = true).assertTextEquals("3")
         rule.onNodeWithTag("wholesalers.row.w-acme.contacts", useUnmergedTree = true).assertTextEquals("3 contacts")
-        rule.onNodeWithTag("wholesalers.row.w-acme.more", useUnmergedTree = true).assertTextEquals("+1 more contacts")
+        rule.onNodeWithTag("wholesalers.row.w-acme.more", useUnmergedTree = true).assertTextEquals("+1 more contact")
         rule.onNodeWithText("No email", useUnmergedTree = true).assertExists()
         rule.onNodeWithTag("wholesalers.row.w-acme").performClick()
         assertEquals(listOf("w-acme"), opened)

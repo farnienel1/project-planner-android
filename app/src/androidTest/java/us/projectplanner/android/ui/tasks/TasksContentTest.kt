@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -40,6 +41,7 @@ import us.projectplanner.android.data.TaskSearchPanel
 import us.projectplanner.android.rulebook.NewTaskJob
 import us.projectplanner.android.rulebook.TaskEmptyWords
 import us.projectplanner.android.data.StoredLink
+import us.projectplanner.android.ui.assertStandsOut
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertEveryControlIsNamed
 import us.projectplanner.android.ui.assertLiftedTile
@@ -234,6 +236,16 @@ class TasksContentTest {
         rule.onNodeWithText("Created by Bo Boss").assertIsDisplayed()
         rule.onNodeWithTag("jobTasks.pill.mine").performClick()
         assertEquals(listOf("mine"), picked)
+    }
+
+    /** The pale page's own colours: they were the navy header's, white on white, and only the chosen one could be read. */
+    @Test fun aJobsTasksPillsCanBeReadOnThePage() {
+        rule.setContent {
+            JobTasksContent(JobTasksUi.Ready(tabs, "active", listOf(late), offline = false), onBack = {}, onPill = {}, onOpenTask = {})
+        }
+        for (pill in listOf("mine", "active", "overdue", "completed")) {
+            rule.onNodeWithTag("jobTasks.pill.$pill").performScrollTo().assertStandsOut()
+        }
     }
 
     @Test fun anEmptyJobTab() {

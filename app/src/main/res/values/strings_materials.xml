@@ -85,7 +85,10 @@
     <string name="wholesalers_contacts_many">%1$d contacts</string>
     <string name="wholesalers_primary">PRIMARY</string>
     <string name="wholesalers_no_email">No email</string>
-    <string name="wholesalers_more_contacts">+%1$d more contacts</string>
+    <plurals name="wholesalers_more_contacts">
+        <item quantity="one">+%1$d more contact</item>
+        <item quantity="other">+%1$d more contacts</item>
+    </plurals>
     <string name="wholesaler_title">Wholesaler</string>
     <string name="wholesaler_contacts_header">CONTACTS · %1$d</string>
     <string name="wholesaler_no_contacts">Add your first contact in Edit.</string>

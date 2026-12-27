@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -309,7 +310,7 @@ internal fun OrgSettingsHubContent(
                             { onOpen(Routes.INSURANCE_ACCREDITATIONS, emptyMap()) }, c.hubSubtitle,
                             trailing = {
                                 if (c.counts.attention > 0) {
-                                    val spoken = stringResource(R.string.org_compliance_attention, c.counts.attention)
+                                    val spoken = pluralStringResource(R.plurals.org_compliance_attention, c.counts.attention, c.counts.attention)
                                     Text(
                                         c.counts.attention.toString(),
                                         style = MaterialTheme.typography.labelSmall,

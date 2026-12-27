@@ -589,7 +589,7 @@ private fun BalanceHeroCard(hero: BalanceHero, wording: BalanceWording, tag: Str
 /** iOS `AnnualLeaveBalanceHero`'s ring: 86 points, an 8-point track, the arc from the top, the days taken in the middle. */
 @Composable
 private fun BalanceRing(hero: BalanceHero, tag: String) {
-    val spoken = stringResource(R.string.leave_balance_ring, hero.taken)
+    val spoken = if (hero.taken == "1") stringResource(R.string.leave_balance_ring_one) else stringResource(R.string.leave_balance_ring, hero.taken)
     Box(Modifier.size(86.dp).testTag(tag).clearAndSetSemantics { contentDescription = spoken }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 8.dp.toPx()

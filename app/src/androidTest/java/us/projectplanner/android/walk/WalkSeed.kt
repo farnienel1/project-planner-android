@@ -296,18 +296,25 @@ internal class WalkSeed(private val engine: RulebookEngine, private val legalPac
         val write = JsonObject(mapOf("update" to JsonObject(mapOf("name" to JsonPrimitive(name), "fields" to fields(data)))))
         val url = "http://${WalkRunner.HOST}:8080/v1/projects/${WalkRunner.PROJECT}/databases/(default)/documents:commit"
         val body = JsonObject(mapOf("writes" to JsonArray(listOf(write))))
-        // The phone changes from Wi-Fi to its mobile network once it notices the walk's lock, and drops what is under way.
-        // The whole record again gives the same record.
-        try {
-            post(url, body, "seeding $parent/$id")
-        } catch (e: IOException) {
-            Thread.sleep(3_000)
-            post(url, body, "seeding $parent/$id again after $e")
-        }
+        onceMoreIfCutOff { post(url, body, "seeding $parent/$id") }
+    }
+
+    /**
+     * The phone changes from Wi-Fi to its mobile network once it notices the walk's lock, and drops what is under way. A
+     * whole record or file sent again gives the same one.
+     */
+    private fun <T> onceMoreIfCutOff(send: () -> T): T = try {
+        send()
+    } catch (e: IOException) {
+        println("$e: sent once more")
+        Thread.sleep(3_000)
+        send()
     }
 
     /** Puts a file into the Storage emulator and gives its download link, as the app stores one. */
-    private fun upload(path: String, type: String, bytes: ByteArray): String {
+    private fun upload(path: String, type: String, bytes: ByteArray): String = onceMoreIfCutOff { uploadOnce(path, type, bytes) }
+
+    private fun uploadOnce(path: String, type: String, bytes: ByteArray): String {
         val bucket = "https://${WalkRunner.STORAGE}/v0/b/${WalkRunner.PROJECT}.appspot.com/o"
         val name = URLEncoder.encode("$org/$path", "UTF-8")
         val connection = URL("$bucket?name=$name").openConnection() as HttpURLConnection
