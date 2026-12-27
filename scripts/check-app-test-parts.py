@@ -5,13 +5,26 @@ usage: check-app-test-parts.py PARTS_DIR TEST_SOURCE_DIR WORKFLOW_FILE
 
 PARTS_DIR holds one folder per part (`app-ui-test-reports-<shard>`) with that part's JUnit XML files.
 Fails when a part is missing or ran nothing, when the workflow's SHARDS is not its number of parts, when a test failed
-or ran in two parts, or when a test class in TEST_SOURCE_DIR is in no part's results. Reads only.
+or ran in two parts, when a test was skipped that is not in MAY_SKIP, or when a test class in TEST_SOURCE_DIR ran no
+test. A skipped test checked nothing, so it is counted apart and never as one that ran. Reads only.
 """
 import collections
 import pathlib
 import re
 import sys
 import xml.etree.ElementTree as ET
+
+# The only tests a run may skip, each with why. A name that ends in "." is a whole package.
+MAY_SKIP = {
+    "us.projectplanner.android.walk.":
+        "the whole-app walk runs only in whole-app-walk.yml, with its own runner and the Firebase emulators",
+    "us.projectplanner.android.ui.auth.SignInContentTest.withTheKeyboardOpenSignInScrollsAboveItAndCanBeTapped":
+        "some emulator runs bring up no keyboard, and nothing then covers the page (known issue #134)",
+}
+
+
+def may_skip(test):
+    return any(test.startswith(name) if name.endswith(".") else test == name for name in MAY_SKIP)
 
 
 def source_classes(root):
@@ -37,27 +50,38 @@ def check(parts_dir, source_dir, workflow_file):
         problems.append(f"SHARDS is {declared} but the parts are {shards}")
     where = collections.defaultdict(list)
     failed = []
+    skipped = {}
     lines = []
     for shard in shards:
         cases = []
         for path in sorted((pathlib.Path(parts_dir) / f"app-ui-test-reports-{shard}").rglob("*.xml")):
             cases += list(ET.parse(path).iter("testcase"))
-        lines.append(f"- part {shard}: {len(cases)} tests")
+        not_run = [case for case in cases if case.find("skipped") is not None]
+        lines.append(f"- part {shard}: {len(cases) - len(not_run)} tests run, {len(not_run)} skipped")
         if not cases:
             problems.append(f"part {shard} has no results")
+        elif len(not_run) == len(cases):
+            problems.append(f"part {shard} ran no test: all {len(cases)} were skipped")
         for case in cases:
             key = (case.get("classname"), case.get("name"))
             where[key].append(shard)
             if case.find("failure") is not None or case.find("error") is not None:
                 failed.append(key)
+        for case in not_run:
+            skip = case.find("skipped")
+            why = (skip.get("message") or skip.text or "").strip().splitlines()
+            skipped[(case.get("classname"), case.get("name"))] = why[0][:300] if why else "no reason given"
     problems += [f"failed: {cls}.{name}" for cls, name in failed]
     problems += [f"ran in parts {parts}: {cls}.{name}" for (cls, name), parts in sorted(where.items()) if len(parts) > 1]
-    ran = {cls for cls, _ in where}
+    problems += [f"skipped: {cls}.{name} ({why})" for (cls, name), why in sorted(skipped.items()) if not may_skip(f"{cls}.{name}")]
+    ran = {cls for cls, name in where if (cls, name) not in skipped}
+    allowed = {cls for cls, name in skipped if may_skip(f"{cls}.{name}")}
     sources = source_classes(source_dir)
     if not sources:
         problems.append(f"no test class found in {source_dir}")
-    problems += [f"no test ran from {path}" for path, classes in sources.items() if not classes & ran]
-    lines.append(f"\nTotal: {len(where)} tests in {len(ran)} classes, from {len(shards)} parts; {len(sources)} test files in the source")
+    problems += [f"no test ran from {path}" for path, classes in sources.items() if not classes & (ran | allowed)]
+    lines += [f"- skipped, as it may be: {cls}.{name}" for cls, name in sorted(skipped) if may_skip(f"{cls}.{name}")]
+    lines.append(f"\nTotal: {len(where) - len(skipped)} tests run in {len(ran)} classes, {len(skipped)} skipped, from {len(shards)} parts; {len(sources)} test files in the source")
     return lines, problems
 
 
