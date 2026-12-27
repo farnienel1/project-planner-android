@@ -363,7 +363,7 @@ class SubcontractorFirmEditorControllerTest {
         val late = CompletableDeferred<SubcontractorFirmSave>()
         val model = CoroutineScope(coroutineContext + Job())
         val c = controller(FakeEditing(SubcontractorFirmSave.WaitingForServer(ServerConfirmation { late.await() })), scope = model)
-        val page = LeftPage(this, c.failed, c.failed, model, c::dismissNotSaved)
+        val page = LeftPage(this, c.failed, c.failed, c::dismissNotSaved, model)
         c.openNew()
         runCurrent()
         c.change(SubcontractorFirmInput(name = "Acme Ltd", trade = "Roofing"))

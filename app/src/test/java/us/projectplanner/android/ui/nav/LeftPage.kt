@@ -14,7 +14,9 @@ import us.projectplanner.android.data.LateReason
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class LeftPage(private val scope: TestScope, model: SaysWhatFailed, modelScope: CoroutineScope = scope.backgroundScope) {
-    constructor(scope: TestScope, failed: Flow<LateReason?>, unread: Flow<LateReason?> = flowOf(null), modelScope: CoroutineScope = scope.backgroundScope, told: () -> Unit) : this(
+    constructor(scope: TestScope, failed: Flow<LateReason?>, unread: Flow<LateReason?> = flowOf(null), told: () -> Unit) : this(scope, failed, unread, told, scope.backgroundScope)
+
+    constructor(scope: TestScope, failed: Flow<LateReason?>, unread: Flow<LateReason?> = flowOf(null), told: () -> Unit, modelScope: CoroutineScope) : this(
         scope,
         object : SaysWhatFailed {
             override val failed = failed

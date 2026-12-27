@@ -557,7 +557,7 @@ class WholesalerEditorControllerTest {
         val late = CompletableDeferred<WholesalerSave>()
         val model = CoroutineScope(coroutineContext + Job())
         val c = WholesalerEditorController(FakeEditing().apply { answers += WholesalerSave.WaitingForServer(ServerConfirmation { late.await() }) }, model, session)
-        val page = LeftPage(this, c.failed, c.failed, model, c::dismissAlert)
+        val page = LeftPage(this, c.failed, c.failed, c::dismissAlert, model)
         c.openEdit(bolt)
         c.change(c.ui().input.copy(trade = "Electrical"))
         c.save()

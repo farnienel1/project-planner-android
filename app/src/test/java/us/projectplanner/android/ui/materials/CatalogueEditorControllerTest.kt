@@ -621,7 +621,7 @@ class CatalogueEditorControllerTest {
                 }
             }
             val c = CatalogueEditorController(rules, FakeEditing().apply { answers += CatalogueSave.WaitingForServer(ServerConfirmation { late.await() }) }, model, session)
-            val page = LeftPage(this, c.failed, c.unread, model, c::failedTold)
+            val page = LeftPage(this, c.failed, c.unread, c::failedTold, model)
             c.openNew()
             runCurrent()
             c.change(c.editor.value!!.input.copy(name = "Glue"))

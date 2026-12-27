@@ -735,7 +735,7 @@ class MaterialLineEditorControllerTest {
         val rules = engine()
         val editing = FakeEditing().apply { answers += MaterialLineSave.WaitingForServer(ServerConfirmation { late.await() }) }
         val c = MaterialLineEditorController(rules, editing, MaterialSuggestions(rules), model, session, "job1", onSaved = { savedDays += it })
-        val page = LeftPage(this, c.failed, c.unread, model, c::dismissAlert)
+        val page = LeftPage(this, c.failed, c.unread, c::dismissAlert, model)
         c.openNew("2026-12-21")
         runCurrent()
         c.change(c.editor.value!!.form.copy(name = "Glue"))
