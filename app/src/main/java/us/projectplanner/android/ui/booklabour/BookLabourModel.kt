@@ -66,6 +66,7 @@ import us.projectplanner.android.rulebook.bookingConflictsHeading
 import us.projectplanner.android.rulebook.bookingReplaceChosenText
 import us.projectplanner.android.rulebook.bookingReplaceHelp
 import us.projectplanner.android.rulebook.bookingReplaceLabel
+import us.projectplanner.android.rulebook.bookingSaveOutcome
 import us.projectplanner.android.rulebook.constantStrings
 import us.projectplanner.android.rulebook.multiPersonAlreadyBookedRemoveLabel
 import us.projectplanner.android.rulebook.namedSlotKind
