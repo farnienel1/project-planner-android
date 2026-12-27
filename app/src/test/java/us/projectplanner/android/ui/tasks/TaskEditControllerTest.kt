@@ -236,7 +236,7 @@ class TaskEditControllerTest {
     @Test fun anOlderTaskWithBothRowsOfSomebodyKeepsThemUntilTheyAreTakenOff() = runTest {
         val editing = FakeEditing().apply { answers += TaskSave.NothingToSave }
         val c = TaskEditController(withMaxOnBothLists(), editing, this, session, nowMs = { clock })
-        c.openEdit(maxBoard(), JsonObject(task + mapOf("assignedManagerIds" to JsonArray(listOf(JsonPrimitive("m1"))), "assignedOperativeIds" to JsonArray(listOf(JsonPrimitive("OP9"))))))
+        c.openEdit(maxBoard(), JsonObject(task + mapOf("assignedManagerIds" to JsonArray(listOf(JsonPrimitive("m1"))), "assignedOperativeId" to JsonPrimitive("OP9"), "assignedOperativeIds" to JsonArray(listOf(JsonPrimitive("OP9"))))))
         advanceUntilIdle()
         val opened = c.form.value!!
         assertEquals(listOf("m1") to listOf("op1"), opened.managers.map { it.id } to opened.operatives.map { it.id })
