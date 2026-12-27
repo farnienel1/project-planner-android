@@ -22,6 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.ui.assertEveryControlIsNamed
+import us.projectplanner.android.ui.assertIsSaidAsItAppears
 
 /** Sign-in & password (A21, wave 3 slice 1) for fixed states. */
 @RunWith(AndroidJUnit4::class)
@@ -72,6 +73,15 @@ class ChangePasswordContentTest {
             ChangePasswordContent("Sign-in & password", PasswordForm(problem = PasswordProblem.Mismatch), blocked = null, onBack = {})
         }
         rule.onNodeWithText("The new passwords do not match.").assertIsDisplayed()
+    }
+
+    /** Row 1881: what Save came to stood there in silence for somebody who hears the page. */
+    @Test fun talkBackSaysWhatSaveCameTo() {
+        var form by mutableStateOf(PasswordForm(current = "a", new = "b", problem = PasswordProblem.Mismatch))
+        rule.setContent { ChangePasswordContent("Sign-in & password", form, blocked = null, onBack = {}) }
+        rule.onNodeWithTag("changePassword.error").assertIsSaidAsItAppears()
+        rule.runOnIdle { form = PasswordForm(changed = true) }
+        rule.onNodeWithTag("changePassword.changed").assertIsSaidAsItAppears()
     }
 
     /** TalkBack says which of the three fields it is on, and never a password while it is hidden. */
