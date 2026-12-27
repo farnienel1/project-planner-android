@@ -91,6 +91,7 @@ import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.schedulewizard.HoursReview
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheet
 import us.projectplanner.android.ui.schedulewizard.WizardHoursSheetInput
+import us.projectplanner.android.ui.session.PageSends
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.site.SiteAuditReportController
 import us.projectplanner.android.ui.site.SiteAuditReportImages
@@ -123,6 +124,7 @@ class PayViewModel @Inject constructor(
     private val notSaved: TimesheetNotSaved,
     private val fetcher: StoredFileFetcher,
     private val lateRefusals: LateRefusals,
+    private val sends: PageSends,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     private var data: PayData? = null
@@ -332,6 +334,7 @@ class PayViewModel @Inject constructor(
             prepare = photos::prepare,
             photoName = { context.getString(R.string.pay_claims_photo_name, it) },
             fileNotChecked = context.getString(R.string.pay_claims_file_not_checked),
+            sendScope = sends,
             late = { lateRefusals.refusedFor(session, it) },
         )
     }

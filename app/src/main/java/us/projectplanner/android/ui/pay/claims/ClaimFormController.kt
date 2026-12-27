@@ -324,6 +324,11 @@ class ClaimFormController(
      * copied, so "Try again" means picking the file again.
      */
     private val fileNotChecked: String,
+    /**
+     * Where a save runs, uploads included: it goes on to its end when the page's model goes with the person's access or their
+     * company ([us.projectplanner.android.ui.session.PageSends]; known issue #1695).
+     */
+    private val sendScope: CoroutineScope = scope,
     /** Why a save was not kept, once its form has closed or its page's model has gone: the app says it then. */
     private val late: (LateReason) -> Unit = {},
 ) : ClaimFormActions {
@@ -434,15 +439,30 @@ class ClaimFormController(
      * document write is sent it may still land, as Firestore keeps it.
      */
     fun close() {
-        opened++
         saving?.cancel()
+        deletePicks(takePicks())
+    }
+
+    /** Ends the form; what it answers is every pick that was still its own. */
+    private fun takePicks(): List<PendingClaimEvidence> {
+        opened++
         saving = null
-        _ui.value?.pending?.let(::deletePicks)
-        deletePicks(held.map { it.piece })
+        val picks = _ui.value?.pending.orEmpty() + held.map { it.piece } + removedWhileSaving
         held.clear()
-        deletePicks(removedWhileSaving.toList())
         removedWhileSaving.clear()
         _ui.value = null
+        return picks
+    }
+
+    /** The page's model has gone: its form is not on any page any more. */
+    private val gone: Boolean get() = !scope.isActive
+
+    /**
+     * A save of the form [form] is over after the page's model had gone, however it ended: nothing keeps that form ([filled] says
+     * nothing while it is saved), so its picks go with it. At once, as signing out stops what is started here.
+     */
+    private fun overOnceGone(form: Int) {
+        if (gone && form == opened) takePicks().forEach { it.source.file.delete() }
     }
 
     /** The picked files are the form's own temporary copies (camera, picker, audit copy): gone once not needed. */
@@ -649,18 +669,27 @@ class ClaimFormController(
         val ui = _ui.value ?: return
         if (!ui.canSave || !work.maySave) return
         _ui.update { it?.copy(saving = 0 to ui.pending.size, notice = null) }
-        saving = scope.launch {
+        val form = opened
+        saving = sendScope.launch {
             val outcome = try {
                 work.save(ui, latest = { _ui.value ?: ui }) { done, total -> _ui.update { it?.copy(saving = done to total) } }
             } finally {
+                overOnceGone(form)
                 // A cancelled or failed save never leaves the form stuck on "Uploading…".
                 _ui.update { it?.copy(saving = null) }
                 // The upload is over: the picks removed meanwhile can go.
                 deletePicks(removedWhileSaving.toList())
                 removedWhileSaving.clear()
             }
-            show(outcome, ui)
+            if (gone && outcome !is ClaimOutcome.WaitingForServer) tellLate(outcome, ui) else show(outcome, ui)
         }
+    }
+
+    /** The form is closed, or its page has gone with the person's access (known issue #1341): only a refusal is told. */
+    private fun tellLate(outcome: ClaimOutcome, ui: ClaimFormUi) {
+        val why = outcome.lateReason(ui.fields.title) ?: return
+        Feedback.play(FeedbackOutcomes.claimLine(outcome, work.lost))
+        late(why)
     }
 
     private fun show(outcome: ClaimOutcome, ui: ClaimFormUi) {
@@ -669,15 +698,12 @@ class ClaimFormController(
             // the save job; the editor deals with the evidence after a late answer itself, app-wide, even once the form is closed.
             val form = opened
             _ui.update { it?.copy(saving = null, notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING)) }
-            scope.launch {
+            sendScope.launch {
                 val answer = followServerAnswer(outcome.confirmation) {
                     if (form == opened) _ui.update { if (it?.notice is ClaimNotice.WaitingForServer) it.copy(notice = ClaimNotice.WaitingForServer(ServerWaitState.NOT_CONFIRMED)) else it }
                 }
-                if (form == opened && currentCoroutineContext().isActive) return@launch show(answer, ui)
-                // The form is closed, or its page has gone with the person's access (known issue #1341): only a refusal is told.
-                val why = answer.lateReason(ui.fields.title) ?: return@launch
-                Feedback.play(FeedbackOutcomes.claimLine(answer, work.lost))
-                late(why)
+                overOnceGone(form)
+                if (form == opened && currentCoroutineContext().isActive) show(answer, ui) else tellLate(answer, ui)
             }
             return
         }
