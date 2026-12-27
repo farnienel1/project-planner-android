@@ -394,7 +394,7 @@ class MaterialRequestSenderTest {
             val answer = {
                 val code = refuses(paths)
                 if (code == null) taken += paths
-                onComplete(code?.let(::Refusal))
+                onComplete(code?.let { Refusal(it) })
             }
             if (answering) answer() else waiting += answer
         }
@@ -447,7 +447,7 @@ class MaterialRequestSenderTest {
 
     /** The email has gone all the same, and what was not refused is stored. Failed before: only a line in the phone's log. */
     @Test fun whatTheServerRefusesIsSaidBesideSent() = runTest {
-        for ((refused, stored) in listOf("/" to emptyList(), record to listOf(line("m1"), line("m2")), "/materials/" to listOf(record), line("m1") to listOf(record, line("m2")))) {
+        for ((refused, stored) in listOf("/" to emptyList<String>(), record to listOf(line("m1"), line("m2")), "/materials/" to listOf(record), line("m1") to listOf(record, line("m2")))) {
             ids = 0
             val server = Server { paths -> "permission-denied".takeIf { paths.any { refused in it } } }
             val result = sender(engine(more = readsRefusals), server, FakeTransport(sentAnswer)).send(session, input())
