@@ -62,6 +62,7 @@ import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.VisibilityPerson
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.components.EmptyCard
+import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.HeaderChip
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -294,7 +295,11 @@ private fun VisibilityPage(
                         if (index < shown.lastIndex) RowDivider(start = 16.dp)
                     }
                 }
-            } else item { EmptyCard(stringResource(R.string.job_view_no_match), "projectVisibilitySettings.noMatch") }
+            } else item {
+                // The one looked for may be among the people nobody has read yet.
+                (state as? PageState.Ready)?.missing?.let { NotReadCard(it, "projectVisibilitySettings") }
+                    ?: EmptyCard(stringResource(R.string.job_view_no_match), "projectVisibilitySettings.noMatch")
+            }
         }
     }
 }
