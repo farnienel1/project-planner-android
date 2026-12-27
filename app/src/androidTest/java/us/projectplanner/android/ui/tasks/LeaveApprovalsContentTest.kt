@@ -118,7 +118,7 @@ class LeaveApprovalsContentTest {
         rule.setContent { hub(approvals = shown.value)() }
         rule.onNodeWithTag("tasks.leave.title").assertTextEquals("Annual leave approvals")
         rule.onNodeWithTag("tasks.leave.syncFailed.title").assertTextEquals("Some annual leave data could not be synced.")
-        rule.onNodeWithTag("tasks.leave.syncFailed.note").assertTextEquals("What this phone already has may still be shown.")
+        rule.onNodeWithTag("tasks.leave.syncFailed.note").assertTextEquals("Annual leave could not be read. What is shown may be out of date.")
         rule.onNodeWithTag("tasks.leave.retry2").assertTextEquals("Retry").performClick()
         assertEquals(listOf("refresh"), calls)
         shown.value = LeaveApprovalsUi.Shown(rows, emptyMap(), leaveFailed = true)

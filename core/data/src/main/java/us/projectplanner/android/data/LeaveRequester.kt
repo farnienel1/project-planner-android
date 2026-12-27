@@ -22,6 +22,7 @@ import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.rulebook.CreateDocument
 import us.projectplanner.android.rulebook.CreateDocumentAnswer
 import us.projectplanner.android.rulebook.LeavePick
+import us.projectplanner.android.rulebook.MemberDetailsRead
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -104,6 +105,8 @@ data class LeaveRequestBasis(
      * (RULEBOOK §9 "Checking a leave request"; [us.projectplanner.android.data.offline.OutboxReplayer]).
      */
     val leaveUnread: NotRead? = null,
+    /** What a longer day on one of the person's own half days is checked with ([OwnLeaveChanger.changeSlot]). */
+    val slotCheck: SlotCheckBasis = if (balance == null) SlotCheckBasis.Loading else SlotCheckBasis.Known(balance),
 ) {
     /** What `leaveRequestCheck` is given as `balance`: the whole input when it has loaded, else the zone and days off. */
     val checkBalance: JsonObject
@@ -116,7 +119,8 @@ data class LeaveRequestBasis(
         /**
          * The basis from the rulebook's answers; null when the engine had no answer. [balanceBase] is
          * [LeaveBalanceInputs.base] (null while the pay record is unknown), [adjustments] the person's adjustment rows
-         * (null while loading). As iOS, the bank holidays that did load are enough: "Remaining after" and the allowance
+         * (null while loading, or when they could not be read; [knownAdjustments] are then the rows known all the same, null
+         * while loading). As iOS, the bank holidays that did load are enough: "Remaining after" and the allowance
          * warning still show when some could not be had.
          */
         suspend fun of(
@@ -131,19 +135,17 @@ data class LeaveRequestBasis(
             balanceBase: Map<String, JsonElement>?,
             adjustments: List<JsonObject>?,
             leaveUnread: NotRead? = null,
+            knownAdjustments: List<JsonObject>? = adjustments,
         ): LeaveRequestBasis? {
             val requesterName = engine.leaveRequesterName(person, operatives, roster) ?: return null
             val selfBooks = engine.canSelfBookAnnualLeave(person, roster) ?: return null
             val label = engine.leaveSubmitLabel(person, roster) ?: return null
             val lineManager = engine.lineManagerRequiredError(person, roster) ?: return null
-            val balance = if (leaveUnread == null && balanceBase != null && adjustments != null) {
-                JsonObject(balanceBase - "onDayKey" + mapOf(
-                    "nonWorkingDayKeys" to JsonArray(nonWorkingDayKeys.map(::JsonPrimitive)),
-                    "adjustments" to JsonArray(adjustments.map { JsonObject(mapOf("days" to (it["days"] ?: JsonNull), "yearKey" to (it["yearKey"] ?: JsonNull))) }),
-                ))
-            } else {
-                null
-            }
+            fun input(rows: List<JsonObject>?): JsonObject? = if (balanceBase == null || rows == null) null else JsonObject(balanceBase - "onDayKey" + mapOf(
+                "nonWorkingDayKeys" to JsonArray(nonWorkingDayKeys.map(::JsonPrimitive)),
+                "adjustments" to JsonArray(rows.map { JsonObject(mapOf("days" to (it["days"] ?: JsonNull), "yearKey" to (it["yearKey"] ?: JsonNull))) }),
+            ))
+            val balance = if (leaveUnread == null) input(adjustments) else null
             return LeaveRequestBasis(
                 organizationId = session.organizationId,
                 uid = session.uid,
@@ -159,9 +161,32 @@ data class LeaveRequestBasis(
                 noLineManagerNotice = !selfBooks && lineManager.value != null,
                 requesterName = requesterName,
                 leaveUnread = leaveUnread,
+                slotCheck = when {
+                    person.detailsHere == MemberDetailsRead.Failed -> SlotCheckBasis.SettingsNotRead
+                    leaveUnread == NotRead.WAITING -> SlotCheckBasis.Loading
+                    else -> input(knownAdjustments)?.let(SlotCheckBasis::Known) ?: SlotCheckBasis.Loading
+                },
             )
         }
     }
+}
+
+/**
+ * What `leaveSlotIncreaseCheck` is given for the person's own half day (web `PersonalLeave` "Save change", iOS `HolidayView`
+ * `leaveFiguresWaitMessage`): it waits while a figure is on its way, never for one that could not be read.
+ */
+sealed interface SlotCheckBasis {
+    /** The leave, the pay record, the leave settings or the adjustments are still on their way. */
+    data object Loading : SlotCheckBasis
+
+    /**
+     * What this company keeps of somebody whose own company is another one, their leave settings in it, could not be read: the
+     * website and the iPhone ask nothing of the rulebook then, since without them it would answer for the usual 25 days.
+     */
+    data object SettingsNotRead : SlotCheckBasis
+
+    /** [balance]: as [LeaveRequestBasis.balance], with the adjustments that are known where they could not all be read. */
+    data class Known(val balance: JsonObject) : SlotCheckBasis
 }
 
 /**

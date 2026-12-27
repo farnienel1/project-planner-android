@@ -487,7 +487,7 @@ class AnnualLeaveContentTest {
         rule.showUnderEachCondition(content = {
             AnnualLeaveContent(ready().copy(offline = true, leaveFailed = true), onPage = { pages += it }, onMonth = { months += it }, onRetry = { retries++ })
         }) { condition ->
-            for ((tag, words) in listOf("title" to "Some annual leave data could not be synced.", "note" to "What this phone already has may still be shown.")) {
+            for ((tag, words) in listOf("title" to "Some annual leave data could not be synced.", "note" to "Annual leave could not be read. What is shown may be out of date.")) {
                 rule.onNodeWithTag("leave.syncFailed.$tag").assertTextEquals(words).assertTextNotCut()
                 if (condition.dark) rule.textOf("leave.syncFailed.$tag").assertStandsOutInDark()
             }

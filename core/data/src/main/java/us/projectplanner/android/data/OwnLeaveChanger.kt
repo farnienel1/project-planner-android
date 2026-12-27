@@ -47,6 +47,9 @@ sealed interface LeaveChangeResult {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was written. */
     data object RulesUnavailable : LeaveChangeResult
 
+    /** The figures a longer day is checked with are still on their way ([SlotCheckBasis.Loading]). Nothing was written. */
+    data object FiguresLoading : LeaveChangeResult
+
     /** The server refused it or it could not be sent; [message] for the error alert (null: the app's fallback). */
     data class Failed(val message: String?) : LeaveChangeResult
 }
@@ -123,16 +126,22 @@ class OwnLeaveChanger(
 
     /**
      * Changes [record]'s slot to [newTimeSlot] (`FULL DAY`, `AM`, `PM`): iOS `HalfDayHolidayBookingEditorSheet`'s Save.
-     * The check needs the person's balance input ([LeaveRequestBasis.balance]); while it is still loading nothing is
-     * written ("Couldn't load the rules — try again"): without it the rulebook could not see the allowance and would
-     * let any change through.
+     * The check has the person's figures ([LeaveRequestBasis.slotCheck]). While they load nothing is written
+     * ([LeaveChangeResult.FiguresLoading]); one that could not be read is not waited for, as on the website and the iPhone:
+     * without the adjustments the rulebook is asked with what is known, and without the person's leave settings nothing says
+     * what fits, so it is not asked.
      */
     suspend fun changeSlot(basis: LeaveRequestBasis, record: JsonObject, newTimeSlot: String): LeaveChangeResult {
         blocked(OwnLeaveChangeAction.CHANGE_SLOT)?.let { return it }
         val path = path(basis, record) ?: return LeaveChangeResult.RulesUnavailable
-        val balance = basis.balance ?: return LeaveChangeResult.RulesUnavailable
-        val check = engine.leaveSlotIncreaseCheck(record, newTimeSlot, basis.records, balance) ?: return LeaveChangeResult.RulesUnavailable
-        check.value?.let { return LeaveChangeResult.Refused(it) }
+        when (val figures = basis.slotCheck) {
+            SlotCheckBasis.Loading -> return LeaveChangeResult.FiguresLoading
+            SlotCheckBasis.SettingsNotRead -> Unit
+            is SlotCheckBasis.Known -> {
+                val check = engine.leaveSlotIncreaseCheck(record, newTimeSlot, basis.records, figures.balance) ?: return LeaveChangeResult.RulesUnavailable
+                check.value?.let { return LeaveChangeResult.Refused(it) }
+            }
+        }
         val answer = engine.holidaySlotChangeWriteFields(newTimeSlot, record.text("timeSlot")) ?: return LeaveChangeResult.RulesUnavailable
         val fields = answer.value ?: return LeaveChangeResult.NothingToChange
         return outcome(write(basis, path, fields) { error -> if (error != null) lateRefused(lateLeave(basis, record)) })
@@ -186,7 +195,7 @@ class OwnLeaveChanger(
         val outcome = when (result) {
             is LeaveChangeResult.Saved -> if (result.pendingSync) OwnLeaveRemoveOutcome.PENDING_SYNC else OwnLeaveRemoveOutcome.REMOVED
             is LeaveChangeResult.Refused, is LeaveChangeResult.Failed -> OwnLeaveRemoveOutcome.FAILED
-            LeaveChangeResult.NothingToChange, is LeaveChangeResult.OnlineOnly, LeaveChangeResult.RulesUnavailable -> return null
+            LeaveChangeResult.NothingToChange, is LeaveChangeResult.OnlineOnly, LeaveChangeResult.RulesUnavailable, LeaveChangeResult.FiguresLoading -> return null
         }
         return engine.ownLeaveRemoveOutcomeText(outcome)
     }

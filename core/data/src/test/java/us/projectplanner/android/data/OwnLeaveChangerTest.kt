@@ -233,9 +233,39 @@ class OwnLeaveChangerTest {
         assertTrue(sink.written.isEmpty())
     }
 
+    /** As the iPhone's "Your annual leave figures are still loading": the rules are not to blame, and nothing is written. */
     @Test fun whileTheBalanceLoadsTheSlotIsNotChanged() = runTest {
-        assertEquals(LeaveChangeResult.RulesUnavailable, changer().changeSlot(basis(balance = null), record, "FULL DAY"))
+        assertEquals(LeaveChangeResult.FiguresLoading, changer().changeSlot(basis(balance = null), record, "FULL DAY"))
         assertTrue(checked.isEmpty())
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** Adjustments that could not be read: the rulebook is asked with what is known, and its answer holds, as on the website and the iPhone. */
+    @Test fun withoutTheAdjustmentsTheSlotIsCheckedAgainstWhatIsKnown() = runTest {
+        val known = JsonObject(mapOf("daysPerYear" to JsonPrimitive(1), "adjustments" to JsonArray(emptyList())))
+        val basis = basis(balance = null).copy(slotCheck = SlotCheckBasis.Known(known))
+        assertEquals(LeaveChangeResult.Saved(pendingSync = false), changer().changeSlot(basis, record, "FULL DAY"))
+        assertEquals(known, checked.single()["balance"])
+        assertEquals("FULL DAY", sink.written.single().second["timeSlot"])
+        refusal = "In Jan 2026 – Dec 2026 you have 0 days of annual leave left; changing to FULL DAY would need 0.5 more days than you have available."
+        assertEquals(LeaveChangeResult.Refused(refusal!!), changer().changeSlot(basis, record, "FULL DAY"))
+        assertEquals(1, sink.written.size)
+    }
+
+    /** Leave settings that could not be read say nothing of what fits: the rulebook is not asked, and the change is saved. */
+    @Test fun withoutTheLeaveSettingsTheSlotIsSavedWithoutACheck() = runTest {
+        refusal = "never asked"
+        assertEquals(LeaveChangeResult.Saved(pendingSync = false), changer().changeSlot(basis(balance = null).copy(slotCheck = SlotCheckBasis.SettingsNotRead), record, "FULL DAY"))
+        assertTrue(checked.isEmpty())
+        assertEquals("FULL DAY", sink.written.single().second["timeSlot"])
+    }
+
+    /** The figures are here, and the rulebook has no answer to the check: that is what "Couldn't load the rules" is for. */
+    @Test fun withoutAnAnswerToTheCheckTheSlotIsNotChanged() = runTest {
+        val silent = OwnLeaveChanger(
+            CannedEngine(rules - "leaveSlotIncreaseCheck"), FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, notices, backgroundScope,
+        )
+        assertEquals(LeaveChangeResult.RulesUnavailable, silent.changeSlot(basis(), record, "FULL DAY"))
         assertTrue(sink.written.isEmpty())
     }
 
