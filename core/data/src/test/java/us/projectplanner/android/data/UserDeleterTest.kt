@@ -1164,7 +1164,7 @@ class UserDeleterTest {
 
     /**
      * Delete follows the rulebook's answer for an admin of a second company: `userDeleteRefusal` is told their level here, and
-     * nothing on Android asks whose own company theirs is ([UserDeleter], and `editUserAccess` for the pages).
+     * nothing here asks whose own company theirs is (the pages, against the real rulebook: `PeopleDataTest`).
      */
     @Test
     fun anAdminOfASecondCompanyDeletesAsTheRulebookSays() = runTest {
@@ -1176,15 +1176,10 @@ class UserDeleterTest {
         val s = setup()
         val asked = mutableListOf<JsonArray>()
         var refusal: JsonElement = JsonNull
-        val access = json(
-            """{"canEdit":true,"targetIsSuperAdmin":false,"sections":{"lineManagers":true,"allowance":true,"sensitive":true,"permissions":true,"changeUserType":true,"activeAction":true,"adminMembershipWrite":true,"trade":true}}""",
-        )
         val engine = CannedEngine(s.engine.answers + mapOf<String, (JsonArray) -> JsonElement>(
             "userDeleteRefusal" to { args -> asked += args; refusal },
-            "editUserAccess" to { _ -> access },
         ))
         val deleter = UserDeleter(engine, FirestoreWriter(engine, s.sink, PendingWrites(), waitMillis = 1_000), s.reads, jobsRecorder(s.jobs), MutableStateFlow(true))
-        assertEquals("what the pages go by", true, engine.editUserAccessHere(here, operative, "c1", "org1")!!.canEdit)
         for ((code, said) in listOf("creator" to "The company owner cannot be deleted.", "super_admin" to "The super admin cannot be deleted.")) {
             refusal = JsonPrimitive(code)
             assertEquals(UserDeleteResult.Refused(said), deleter.delete(visiting, loaded()))

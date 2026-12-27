@@ -193,6 +193,10 @@ class ToolboxTalkPdfsTest {
             assertNull(function, ToolboxTalkPdfFiles.safeTitle(engine, "Hot/works"))
             answers[function] = kept
         }
+        answers["fileNameSafeText"] = { it[0] }
+        answers["fileNameWithin"] = { JsonPrimitive(it[0].jsonPrimitive.content.take(it[1].jsonPrimitive.content.toInt())) }
+        val title = ToolboxTalkPdfFiles.safeTitle(engine, "é".repeat(300))!!
+        assertEquals("a very long title still fits a file name", "ToolboxTalk-${"é".repeat(60)}-1.pdf", ToolboxTalkPdfFiles.fileName(false, title, 1_000))
     }
 
     @Test fun signingOutRemovesEveryTalkPdfAndNothingElse() = runBlocking {

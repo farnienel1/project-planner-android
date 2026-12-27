@@ -1378,6 +1378,8 @@ class VariationEditorControllerTest {
         c.openNew()
         c.setHeading("Extra lighting")
         c.setMaterial(MaterialComposer("Cable", "1", "m"))
+        val wall = photo("wall.jpg")
+        c.pickEvidence(wall)
         val hold = CompletableDeferred<Unit>()
         rules.hold = hold
         c.save()
@@ -1386,6 +1388,18 @@ class VariationEditorControllerTest {
         hold.complete(Unit)
         assertEquals(VariationAlert(VariationAlert.About.SAVE, open("material Cable+")), c.alert.value)
         assertTrue(saving.added.isEmpty())
+        assertFalse("its photo does not stay on the phone", wall.file.exists() || redraw.of(wall).exists())
+    }
+
+    /** A photo does not add the line: it is still named (web `saveStopped`). */
+    @Test fun aPhotoPickedAfterTheStopKeepsTheLineNamed() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.setMaterial(MaterialComposer("Cable", "1", "m"))
+        c.save()
+        c.pickEvidence(photo("wall.jpg"))
+        assertEquals(open("material Cable+") to 1, c.ui.error to c.ui.evidence.size)
     }
 
     /** Rulebook 1.201.0: somebody removed the variation while it was being edited here (`VariationEditorTest` has the save itself). */

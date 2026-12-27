@@ -1,13 +1,18 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -100,9 +105,14 @@ class TeamRequestLeaveYearTest {
         val engine = Canned()
         val session = Session("mia", "mia@test.example", "org-1", "TEST", "Europe/London", "manager", JsonObject(emptyMap()), JsonObject(emptyMap()))
         val org = OrganizationData(engine, NoRows, session, flowOf(null), flowOf(emptyList()), backgroundScope, nowMs = { NOW })
-        val days = NagerDateSource { year, _ -> if (year in noList) null else JsonArray(listOf(figuresObj("dayKey" to "$year-01-01", "name" to "New Year's Day"))) }
+        val refused = MutableStateFlow(emptySet<Int>())
+        val days = NagerDateSource { year, _ -> if (year in noList) null.also { refused.update { it + year } } else JsonArray(listOf(figuresObj("dayKey" to "$year-01-01", "name" to "New Year's Day"))) }
         val data = AnnualLeaveData(engine, org, NoRows, session, BankHolidays(engine, days), flowOf(PlatformConfigSnapshot(JsonObject(emptyMap()), fromCache = false, failed = false)), backgroundScope, { NOW })
-        return data.teamFigures(flowOf(basis)).first { it is TeamFigures.Ready && it.balances.isNotEmpty() && (noList.isNotEmpty() || it.remainingAfter.size == 2) } as TeamFigures.Ready
+        val shown = data.teamFigures(flowOf(basis)).stateIn(backgroundScope)
+        // Those years were asked for and refused, and what comes of it is shown (they are read on the phone's own threads).
+        refused.first { it.containsAll(noList) }
+        if (noList.isNotEmpty()) withContext(Dispatchers.Default) { delay(300) }
+        return shown.first { it is TeamFigures.Ready && it.balances.isNotEmpty() && (noList.isNotEmpty() || it.remainingAfter.size == 2) } as TeamFigures.Ready
     }
 
     @Test fun aRequestForNextYearIsOfNextYearsBalance() = runTest {

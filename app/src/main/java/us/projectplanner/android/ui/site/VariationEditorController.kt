@@ -1025,7 +1025,8 @@ class VariationEditorController(
                 else -> {
                     val file = QueuedEvidence(newId(), result.file)
                     queued = queued + file
-                    _editor.update { it?.copy(error = null, evidence = it.evidence + VariationEvidenceRow(file.id, result.file.name, queued = true)) }
+                    // A line that is not added is still named: a photo does not add it.
+                    _editor.update { it?.copy(error = it.error as? VariationEditorError.OpenLine, evidence = it.evidence + VariationEvidenceRow(file.id, result.file.name, queued = true)) }
                 }
             }
         }
@@ -1201,6 +1202,11 @@ class VariationEditorController(
         // "Add" pressed just before Save: the rulebook may still be making that line, and it belongs to this save.
         val adding = lineWork?.takeIf { it.isActive }
         var trades = typedTrades(ui.labour)
+        fun stop(error: VariationEditorError) {
+            // The form was closed meanwhile and left the files to this save, which sends none.
+            if (sheet != mine) sender.forget(scope, files)
+            stopSave(mine, error)
+        }
         scope.launch {
             val now = if (adding == null) ui else withContext(NonCancellable) {
                 adding.join()
@@ -1209,8 +1215,8 @@ class VariationEditorController(
             // It was refused: the form says so and stays open with what was typed.
             if (now !== ui && now.error != null) return@launch _editor.update { it?.copy(busy = false) }
             // Before anything is checked or saved: Save left out a line that was typed but not added.
-            val open = withContext(NonCancellable) { openLine(now) } ?: return@launch stopSave(mine, VariationEditorError.Rules)
-            open.value?.let { return@launch stopSave(mine, VariationEditorError.OpenLine(it)) }
+            val open = withContext(NonCancellable) { openLine(now) } ?: return@launch stop(VariationEditorError.Rules)
+            open.value?.let { return@launch stop(VariationEditorError.OpenLine(it)) }
             if (now !== ui) trades = typedTrades(now.labour)
             // The number of the press: the form's is empty when the rulebook had no answer for the figures of that line.
             val form = VariationFormInput(ui.number.orEmpty(), now.heading, now.description, now.labour, now.materials, now.customLines, now.subcontractorLines)

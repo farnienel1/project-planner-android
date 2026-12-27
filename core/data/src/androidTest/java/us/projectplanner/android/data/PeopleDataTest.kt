@@ -444,8 +444,8 @@ class PeopleDataTest {
     }
 
     /**
-     * Delete follows the rulebook's answer for an admin of a second company, on Edit user and on the row in Manage users: this
-     * company's own people as for any admin here, never its creator, the Super Admin, another admin or somebody from elsewhere.
+     * Delete follows the rulebook's answer for an admin of a second company, on Edit user and on the row in Manage users: as for any
+     * admin here.
      */
     @Test fun anAdminOfASecondCompanyIsOfferedDeleteAsTheRulebookSays() = runTest(timeout = 120.seconds) {
         val vic = doc(
