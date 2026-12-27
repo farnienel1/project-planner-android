@@ -72,6 +72,8 @@ data class SubcontractorSaveReport(
     val accountChanged: Boolean = false,
     /** The server has not said whether a day was saved: the rulebook's words for it. The same press again is the same booking. */
     val notKnown: String? = null,
+    /** The days known not to be saved, as [BookingSaveReport.notSaved]. */
+    val notSaved: List<AskedBooking> = emptyList(),
 )
 
 /** What Schedule subcontractor asks of [SubcontractorBookingSaver] (a fake in the screen's tests). */
@@ -169,7 +171,15 @@ class SubcontractorBookingSaver(
     private class PressDay(val key: String, val dayKey: String, val dateMs: Long, val booking: JsonObject, var open: OpenDay, val firmName: String?)
 
     override suspend fun save(session: Session, request: SubcontractorBookingRequest): SubcontractorSaveReport =
-        oneSave.withLock { saveNow(session, request).copy(accountChanged = accountChanged(session)) }
+        oneSave.withLock {
+            val report = saveNow(session, request)
+            report.copy(accountChanged = accountChanged(session), notSaved = report.notSaved.ifEmpty { onlyDayOf(request, report) })
+        }
+
+    /** It ended before any day was written, and one was asked for. */
+    private fun onlyDayOf(request: SubcontractorBookingRequest, report: SubcontractorSaveReport): List<AskedBooking> =
+        if (report.keptDays.isNotEmpty() || report.notKnown != null) emptyList()
+        else listOfNotNull(request.days.singleOrNull()).map { AskedBooking(request.firm?.text("name"), it.dayKey) }
 
     private fun accountChanged(session: Session): Boolean = signedInUid != null && signedInUid.invoke() != session.uid
 
@@ -309,6 +319,7 @@ class SubcontractorBookingSaver(
         outcome(results.map { it.second }),
         (results.filter { it.second !is BookingRequestResult.NotSaved }.map { it.first.dayKey } + left.map { it.dayKey }).sorted(),
         notKnown = unknown.takeIf { results.any { it.second is BookingRequestResult.Pending } },
+        notSaved = results.filter { it.second is BookingRequestResult.NotSaved }.map { AskedBooking(it.first.firmName, it.first.dayKey) },
     )
 
     /** Writes [day]. Null: no answer in time, and the day stays open. */

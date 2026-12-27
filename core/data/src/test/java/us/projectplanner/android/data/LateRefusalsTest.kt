@@ -6,11 +6,17 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import us.projectplanner.android.rulebook.BookingSavePlan
 
 /** [LateRefusals]: what waits to be said as "Change not saved", why, and to whom. */
 class LateRefusalsTest {
@@ -143,6 +149,63 @@ class LateRefusalsTest {
         assertEquals("only to who saved it, in its company", emptyList<LateReason>(), said())
     }
 
+    /** A change to annual leave: whose leave and its days (`leaveSpanText`), as a booking is named. */
+    @Test fun aLeaveChangeRefusedLateIsNamed() {
+        val engine = CannedEngine(mapOf("leaveSpanText" to { a -> a[0].jsonObject["span"] ?: JsonNull }))
+        val refusals = LateRefusals(signedInUid = { "u1" }, openOrganizationId = { "orgA" })
+        val leave = LateBookingRefusals(engine, refusals, CoroutineScope(Dispatchers.Unconfined))
+        fun said() = refusals.pending.value.also { refusals.shown() }
+        val days = JsonObject(mapOf("span" to JsonPrimitive("Mon 8 Dec – Fri 12 Dec")))
+        for ((late, expected) in listOf(
+            LateLeave("u1", "orgA", "Ann Lee", days) to LateReason.BookingOf("Ann Lee, Mon 8 Dec – Fri 12 Dec"),
+            LateLeave("u1", "orgA", "Ann Lee") to LateReason.BookingOf("Ann Lee"),
+            LateLeave("u1", "orgA", " ", days) to LateReason.BookingOf("Mon 8 Dec – Fri 12 Dec"),
+            LateLeave("u1", "orgA", null, JsonObject(emptyMap())) to LateReason.Booking,
+        )) {
+            leave.refused(late)
+            assertEquals("$late", listOf(expected), said())
+        }
+        leave.refused(LateLeave("u2", "orgA", "Ann Lee", days))
+        leave.refused(LateLeave("u1", "orgB", "Ann Lee", days))
+        assertEquals("only to who changed it, in its company", emptyList<LateReason>(), said())
+    }
+
+    /** A new booking whose page was left: the bookings that were not saved are named over the words, one to a line. */
+    @Test fun aBookingSaveNamesWhatWasNotSaved() = runTest {
+        val engine = CannedEngine(mapOf("timesheetChangeDayLabel" to { a -> JsonPrimitive(if (a[0].jsonPrimitive.content == "2026-12-09") "Wed 9 Dec" else "Thu 10 Dec") }))
+        fun ended(kind: String) = BookingSaveOutcome.Finished(BookingSaveOutcomeText(kind, "Some bookings not saved", "Ann is on leave", clearsSelection = false, closesScreen = false))
+        val sam = AskedBooking("Sam Lee", "2026-12-09")
+        val ann = AskedBooking("Ann Roe", "2026-12-10")
+        val notSaved = ended(BookingSaveOutcomeText.NOT_SAVED)
+        assertEquals(LateReason.Words("Ann is on leave", "Sam Lee, Wed 9 Dec"), BookingSaveReport(notSaved, notSaved = listOf(sam)).lateReason(engine))
+        assertEquals(LateReason.Words("Ann is on leave", "Sam Lee, Wed 9 Dec\nAnn Roe, Thu 10 Dec"), BookingSaveReport(notSaved, notSaved = listOf(sam, ann)).lateReason(engine))
+        assertEquals("none known", LateReason.Words("Ann is on leave"), BookingSaveReport(notSaved).lateReason(engine))
+        assertEquals("too many to read out", LateReason.Words("Ann is on leave"), BookingSaveReport(notSaved, notSaved = List(11) { AskedBooking("P$it", "2026-12-09") }).lateReason(engine))
+        assertEquals(
+            LateReason.Words("Ann is on leave", "Some bookings not saved\nAnn Roe, Thu 10 Dec"),
+            BookingSaveReport(ended(BookingSaveOutcomeText.SAVED_WITH_PROBLEM), notSaved = listOf(ann)).lateReason(engine),
+        )
+        val plan = BookingSaveOutcome.NotReady(
+            BookingSavePlan(false, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), "", null, false),
+        )
+        assertEquals(LateReason.BookingOf("Sam Lee, Wed 9 Dec"), BookingSaveReport(plan, notSaved = listOf(sam)).lateReason(engine))
+        assertEquals(LateReason.NoRules("Sam Lee, Wed 9 Dec"), BookingSaveReport(BookingSaveOutcome.RulesUnavailable, notSaved = listOf(sam)).lateReason(engine))
+        assertNull(BookingSaveReport(ended(BookingSaveOutcomeText.CONFIRMED)).lateReason(engine))
+        assertEquals("a firm's", LateReason.Words("Ann is on leave", "Sam Lee, Wed 9 Dec"), SubcontractorSaveReport(notSaved, notSaved = listOf(sam)).lateReason(engine))
+    }
+
+    /** The page's own work is stopped by the time the save has ended: the name is still asked for. */
+    @Test fun aBookingIsNamedEvenOnceItsPagesWorkIsStopped() = runTest {
+        val engine = CannedEngine(mapOf("timesheetChangeDayLabel" to { _ -> JsonPrimitive("Wed 9 Dec") }))
+        val over = BookingSaveOutcome.Finished(BookingSaveOutcomeText(BookingSaveOutcomeText.NOT_SAVED, "T", "No access", clearsSelection = false, closesScreen = false))
+        var said: LateReason? = null
+        launch(Dispatchers.Unconfined) {
+            currentCoroutineContext().cancel()
+            said = BookingSaveReport(over, notSaved = listOf(AskedBooking("Sam Lee", "2026-12-09"))).lateReason(engine)
+        }.join()
+        assertEquals(LateReason.Words("No access", "Sam Lee, Wed 9 Dec"), said)
+    }
+
     @Test fun aBookingSaveIsSaidInTheWordsItsPageWouldHaveShown() {
         fun ended(kind: String, rules: Boolean = false) =
             BookingSaveOutcome.Finished(BookingSaveOutcomeText(kind, "Title $kind", "Message $kind", clearsSelection = false, closesScreen = false), rules).lateReason()
@@ -151,6 +214,10 @@ class LateRefusalsTest {
         assertEquals(LateReason.NoRules(), ended(BookingSaveOutcomeText.NOT_SAVED, rules = true))
         assertEquals(LateReason.NoRules(), BookingSaveOutcome.RulesUnavailable.lateReason())
         assertEquals(LateReason.NoRules(), BookingSaveOutcome.Unworded.lateReason())
+        val plan = BookingSaveOutcome.NotReady(
+            BookingSavePlan(false, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), "", null, false),
+        )
+        assertEquals(LateReason.Booking, plan.lateReason())
         for (kind in listOf(BookingSaveOutcomeText.CONFIRMED, BookingSaveOutcomeText.PENDING_SYNC, BookingSaveOutcomeText.NOTHING_TO_SAVE)) assertNull(kind, ended(kind))
     }
 }
