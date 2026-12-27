@@ -370,7 +370,7 @@ class OvertimeWorkTest {
      * person does. Fails without the cure: they were told at once, and a refusal was told to nobody.
      */
     @Test fun theManagersHearOfASlowRequestOnlyOnceTheServerHasIt() = runTest {
-        val w = world("sam", OvertimeCanned.engine(given = listOf("newRecordSaveOutcome", "editOfMissingDocumentIsRefused").associateWith(cannedWriteRules::getValue)))
+        val w = world("sam", OvertimeCanned.engine(given = listOf("newRecordSaveOutcome", "editOfMissingDocumentIsRefused").associateWith { cannedWriteRules.getValue(it) }))
         val p = page(w, "sam", emptyList())
         val choices = JsonObject(mapOf("b1" to choice("tick"), "b2" to choice("cross")))
         val refusal = Refusal("permission-denied", "NOT ALLOWED")

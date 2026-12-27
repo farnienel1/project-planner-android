@@ -1155,7 +1155,7 @@ class UserAdderTest {
         val s = setup(first = lateRules())
         s.emails.problem = "500"
         val refused = Result.failure<Unit>(Refusal("permission-denied"))
-        s.pressWithoutAnAnswer(then = { if ("/payProfiles/" in it) refused else Result.success(Unit) }) { s.addWithVat() }(null)
+        s.pressWithoutAnAnswer(then = { if ("/payProfiles/" in it) refused else Result.success(Unit) }) { s.addWithVat() }.invoke(null)
         val told = AddUserResult.Created("500", UserAdder.PAY_NOT_SAVED_NOTE, UnsentInvite("org1", "nia@x.test", "id2", "a1"))
         assertEquals(listOf<Pair<String, Any>>("Nia New" to told), s.heard.all)
     }
@@ -1163,7 +1163,7 @@ class UserAdderTest {
     @Test
     fun anInvitationRefusedLateIsToldAndNothingFollows() = runTest {
         val s = setup(first = lateRules())
-        s.pressWithoutAnAnswer { s.addWithVat() }(Refusal("permission-denied", "NOT ALLOWED"))
+        s.pressWithoutAnAnswer { s.addWithVat() }.invoke(Refusal("permission-denied", "NOT ALLOWED"))
         assertEquals(listOf<Pair<String, Any>>("Nia New" to AddUserResult.Failed("NOT ALLOWED")), s.heard.all)
         assertTrue(s.sink.batches.size == 1 && s.sink.sets.isEmpty() && s.emails.sent.isEmpty() && s.notices.rows.isEmpty())
         // The answer is known: the next press is a new try.
@@ -1196,11 +1196,11 @@ class UserAdderTest {
                 assertEquals(engine.missed.toString(), AppAccessResult.Refused(UserAdder.NOT_CONFIRMED_MESSAGE), adder.giveAppAccess(session(), storedGhost, email))
             }
         }
-        val other = json("""{"function":"ghostUpgradeRefusal","args":[$admin,$storedGhost,"other@x.test"],"answer":null}""")
+        val anotherEmail = json("""{"function":"ghostUpgradeRefusal","args":[$admin,$storedGhost,"other@x.test"],"answer":null}""")
         val lookup = json("""{"function":"inviteEmailOrgLookupConstraints","args":["org1","other@x.test"],"answer":{"organizationId":"org1","email":"other@x.test"}}""")
         for (error in listOf(null, Refusal("permission-denied", "NOT ALLOWED"))) {
-            val s = setup(first = upgradeAnswers() + lateRules() + other + lookup)
-            s.pressWithoutAnAnswer { s.ask() }(error)
+            val s = setup(first = upgradeAnswers() + lateRules() + anotherEmail + lookup)
+            s.pressWithoutAnAnswer { s.ask() }.invoke(error)
             val told = if (error == null) AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1")) else AppAccessResult.Refused("NOT ALLOWED")
             assertEquals(listOf<Pair<String, Any>>("Gus Ghost" to told), s.heard.all)
             assertEquals(if (error == null) listOf(Triple("org1", "nia@x.test", "id1")) else emptyList(), s.emails.sent)
