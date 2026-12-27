@@ -294,13 +294,16 @@ class VariationEditorControllerTest {
         val c = controller()
         c.openNew()
         c.setHeading("Extra lighting")
-        rules.hold = CompletableDeferred()
+        val hold = CompletableDeferred<Unit>()
+        rules.hold = hold
         c.setNumber("EX-9")
         assertEquals("EX-9" to VariationNumberNote.OWN, c.ui.number to c.ui.numberNote)
         c.useNextNumber()
         assertFalse("no number until the rulebook has answered", c.ui.canSave)
         c.setNumber("EX-9")
         c.save()
+        assertTrue("Save asks the rulebook for a line not added first", saving.added.isEmpty())
+        hold.complete(Unit)
         assertEquals("EX-9", saving.added.single().form.voNumber)
     }
 
@@ -730,6 +733,10 @@ class VariationEditorControllerTest {
         assertEquals("not listed twice", listOf("Glazier", "Electrician", "Plumber", "Roofer"), c.ui.trades)
         assertNull(c.ui.error)
         assertTrue("nothing before the variation is saved", saving.savedNow.isEmpty())
+        c.save()
+        assertEquals("the last one is not added yet", open("labour glazier 8.0"), c.ui.error)
+        assertTrue("and no trade is saved for it", saving.savedNow.isEmpty())
+        c.cancelLabour()
         c.save()
         assertNull("the form closes", c.editor.value)
         assertEquals("the one on a line, not those only typed", listOf("Glazier"), saving.savedNow)
