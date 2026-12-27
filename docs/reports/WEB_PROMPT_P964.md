@@ -19,4 +19,4 @@ answer is covered by it: booked over without being asked about, and with Replace
 | Android | Passes the ids in Book labour, Schedule booking and Quick Add (known issue 1781), and keeps the answers after a refused save |
 | Shared rule | `bookingSavePlan`, a version bump, samples in the contract |
 
-**P965, in the same session if there is room.** `bookingSaveOutcome` names a lone refusal that has a `label` too ("Cal Dean: This booking could not be saved."): today it drops the label when one booking is refused and nothing was kept (known issue 1631).
+**P965, still open: 1.200.1 answered P964 above, not this.** `bookingSaveOutcome` names a lone refusal that has a `label` too ("Cal Dean: This booking could not be saved."): today it drops the label when one booking is refused and nothing was kept (known issue 1631).
