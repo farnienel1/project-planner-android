@@ -444,7 +444,7 @@ class ManagerBookingEditor(
         "permission-denied" -> refused("TIMESHEET_REVIEW_BOOKING_REFUSED_MESSAGE")
         "not-found" -> refused(MISSING)
         "unavailable" -> engine.offlineOnlineOnlyMessage()?.let(ManagerSaveOutcome::Offline)
-        else -> ManagerSaveOutcome.Failed(failure.message)
+        else -> ManagerSaveOutcome.Failed(engine.failureWords(NotSaved.TIMESHEET_BOOKING, failure))
     }
 
     private suspend fun refused(constant: String): ManagerSaveOutcome? = engine.textConstant(constant)?.let(ManagerSaveOutcome::Refused)

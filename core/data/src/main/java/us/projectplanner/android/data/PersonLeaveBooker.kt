@@ -209,9 +209,9 @@ class PersonLeaveBooker(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            WriteResult.Failed(engine.failureReasonOrRetry(e))
+            engine.writeThrew(e)
         }
-        return outcome(result).also { done -> if (done is PersonLeaveBookResult.Saved && !done.pendingSync) notify() }
+        return outcome(result, NotSaved.LEAVE_BOOK).also { done -> if (done is PersonLeaveBookResult.Saved && !done.pendingSync) notify() }
     }
 
     /**
@@ -251,9 +251,9 @@ class PersonLeaveBooker(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            WriteResult.Failed(engine.failureReasonOrRetry(e))
+            engine.writeThrew(e)
         }
-        return outcome(result).also { done -> if (done is PersonLeaveBookResult.Saved && !done.pendingSync) notify() }
+        return outcome(result, NotSaved.LEAVE_CHANGE).also { done -> if (done is PersonLeaveBookResult.Saved && !done.pendingSync) notify() }
     }
 
     /**
@@ -290,7 +290,7 @@ class PersonLeaveBooker(
                 }
             }
             TransactionResult.RulesUnavailable, TransactionResult.NotAllowed -> PersonLeaveBookResult.RulesUnavailable
-            is TransactionResult.Failed -> PersonLeaveBookResult.Failed(result.message)
+            is TransactionResult.Failed -> PersonLeaveBookResult.Failed(engine.failureWords(NotSaved.LEAVE_REMOVE, result))
         }
     }
 
@@ -364,13 +364,13 @@ class PersonLeaveBooker(
     /** The open organisation's id; null when missing or holding a slash. */
     private fun organization(basis: PersonLeaveBookBasis): String? = basis.organizationId.trim().takeIf { it.isNotEmpty() && '/' !in it }
 
-    private fun outcome(result: WriteResult): PersonLeaveBookResult = when (result) {
+    private suspend fun outcome(result: WriteResult, sentence: String): PersonLeaveBookResult = when (result) {
         WriteResult.Saved -> PersonLeaveBookResult.Saved(pendingSync = false)
         WriteResult.PendingSync -> PersonLeaveBookResult.Saved(pendingSync = true)
         WriteResult.NothingToWrite -> PersonLeaveBookResult.NothingToChange
         is WriteResult.Refused -> PersonLeaveBookResult.Refused(result.message)
         WriteResult.RulesUnavailable, WriteResult.NotAllowed -> PersonLeaveBookResult.RulesUnavailable
-        is WriteResult.Failed -> PersonLeaveBookResult.Failed(result.message)
+        is WriteResult.Failed -> PersonLeaveBookResult.Failed(engine.failureWords(sentence, result))
     }
 
     companion object {

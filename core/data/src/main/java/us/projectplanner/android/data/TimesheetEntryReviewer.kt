@@ -264,7 +264,7 @@ class TimesheetEntryReviewer(
             is TransactionResult.Failed -> if (result.code == "unavailable") {
                 engine.offlineOnlineOnlyMessage()?.let(EntryReviewOutcome::Offline) ?: EntryReviewOutcome.RulesUnavailable
             } else {
-                EntryReviewOutcome.Failed(result.message)
+                EntryReviewOutcome.Failed(engine.failureWords(NotSaved.TIMESHEET, result))
             }
         }
     }

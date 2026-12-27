@@ -267,7 +267,7 @@ class OwnTimesheetSaver(
             runs.sent > 1 || runs.sent == 1 && refused == null -> SignOutcome.Unconfirmed
             result !is TransactionResult.Failed -> SignOutcome.RulesUnavailable
             result.code == "unavailable" -> engine.offlineOnlineOnlyMessage()?.let(SignOutcome::Offline) ?: SignOutcome.RulesUnavailable
-            else -> SignOutcome.Failed(result.message)
+            else -> SignOutcome.Failed(engine.failureWords(NotSaved.OWN_TIMESHEET, result))
         }
     }
 

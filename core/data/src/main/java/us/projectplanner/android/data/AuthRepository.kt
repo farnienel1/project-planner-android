@@ -60,6 +60,8 @@ class AuthRepository(
      * (`PushTokenRegistrar.removeBeforeSignOut`, bounded by `WRITE_TIMINGS.signOutCleanupSeconds`; it never throws).
      */
     private val signOutCleanup: suspend (uid: String) -> Unit = {},
+    /** Told of each refusal: the error's class and code, never its words or an address. */
+    private val log: (String) -> Unit = {},
 ) : SignInEmailAccount {
     /** The uid signed in right now, or null. For checks made outside any page (known issue #128's late clean-up). */
     val currentUid: String? get() = auth.currentUser?.uid
@@ -111,6 +113,7 @@ class AuthRepository(
         } catch (_: FirebaseNetworkException) {
             PasswordChangeResult.Offline
         } catch (e: Exception) {
+            log(refusedLine("change password", e))
             if (isSessionExpired(e)) {
                 PasswordChangeResult.SessionExpired(SESSION_EXPIRED)
             } else {
@@ -133,6 +136,7 @@ class AuthRepository(
         } catch (_: FirebaseNetworkException) {
             AuthResult.Offline
         } catch (e: Exception) {
+            log(refusedLine("new sign-in email", e))
             AuthResult.Failed(newEmailMessage(engine, e))
         }
     }
@@ -164,6 +168,7 @@ class AuthRepository(
     } catch (_: FirebaseNetworkException) {
         AuthResult.Offline
     } catch (e: Exception) {
+        log(refusedLine(if (fallback == RESET_FAILED) "reset link" else "sign-in", e))
         AuthResult.Failed(presentedMessage(engine, e, fallback))
     }
 
@@ -186,18 +191,18 @@ class AuthRepository(
         /** iOS `changePassword` with no signed-in user ("No user signed in"). */
         const val NOT_SIGNED_IN = "No user signed in"
 
-        /** The reason, when there is one, comes after it ([presentedMessage]). */
-        const val CHANGE_PASSWORD_FAILED = "Couldn't change your password. Try again."
+        /** The reason, when there is one, comes after it ([presentedMessage]). No "Try again": too weak a password fails each time. */
+        const val CHANGE_PASSWORD_FAILED = "Couldn't change your password."
 
-        /** The reason, when there is one, comes after it ([presentedMessage]). */
-        const val NEW_EMAIL_FAILED = "Couldn't change your sign-in email. Try again."
+        /** As [CHANGE_PASSWORD_FAILED]: an address in use, or that is no address, fails each time. */
+        const val NEW_EMAIL_FAILED = "Couldn't change your sign-in email."
 
         /** The website's words (`CHANGE_EMAIL_RECENT_LOGIN_MESSAGE`): Firebase takes a new address only soon after a sign-in, and the person is still signed in. */
         const val NEW_EMAIL_SIGN_IN_AGAIN = "For your security, sign out and sign in again, then change your email."
 
         /**
          * Why Firebase did not send the link to a new address: the sign-in is too old ([SESSION_EXPIRED], as Change password
-         * says it), else as [presentedMessage]. The rulebook has no reason for an address that is another account's, or is none.
+         * says it), else as [presentedMessage]. The rulebook has no reason for an address that is another account's, or is none (proposal P966).
          */
         suspend fun newEmailMessage(engine: RulebookEngine, error: Exception): String = when {
             error is FirebaseAuthRecentLoginRequiredException || (error as? FirebaseAuthException)?.errorCode == "ERROR_REQUIRES_RECENT_LOGIN" -> NEW_EMAIL_SIGN_IN_AGAIN
@@ -214,8 +219,8 @@ class AuthRepository(
         /** [SIGN_IN_FAILED] where a reason follows, which says what to do itself ("Too many tries. Wait a few minutes, then try again."). */
         private const val SIGN_IN_FAILED_BECAUSE = "Sign in failed."
 
-        /** The reason, when there is one, comes after it ([presentedMessage]). */
-        const val RESET_FAILED = "Couldn't send the reset link. Try again."
+        /** As [NEW_EMAIL_FAILED]. */
+        const val RESET_FAILED = "Couldn't send the reset link."
 
         /**
          * iOS `SignInAuthError.presentedMessage`: a missing account, and the "invalid credential" answer Firebase gives

@@ -143,7 +143,7 @@ enum class ClaimCard { DETAILS, DATES, APPROVER, AMOUNT, EVIDENCE }
 
 /** What a claim page tells the person after an action. The screen words each one. */
 sealed interface ClaimNotice {
-    /** The rulebook's (or the platform's) words, shown as they are. */
+    /** The rulebook's words, or the page's own sentence with the reason after it, shown as they are. */
     data class Text(val message: String) : ClaimNotice
 
     /** "Couldn't load the rules — try again" with Try again. */

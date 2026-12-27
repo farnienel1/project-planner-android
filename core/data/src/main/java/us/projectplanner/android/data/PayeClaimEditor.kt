@@ -335,7 +335,7 @@ class PayeClaimEditor(
             is TransactionResult.Committed -> Unit
             TransactionResult.RulesUnavailable -> return ClaimOutcome.RulesUnavailable
             TransactionResult.NotAllowed -> return ClaimOutcome.Failed(null)
-            is TransactionResult.Failed -> return ClaimOutcome.Failed(result.message)
+            is TransactionResult.Failed -> return ClaimOutcome.Failed(engine.failureWords(NotSaved.CLAIM, result))
         }
         files.discard(session, (item["evidence"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty())
         return ClaimOutcome.Saved
@@ -489,7 +489,7 @@ class PayeClaimEditor(
      * A write that asked for the server's answer: [WriteResult.PendingSync] means the 15 s ran out (known issue #128),
      * so the outcome waits for the server's late answer, read as an answer in time is ([FirestoreWriter.outcomeOf]).
      */
-    private fun outcomeOf(result: WriteResult, late: LateServerAnswer, isCreate: Boolean): ClaimOutcome =
+    private suspend fun outcomeOf(result: WriteResult, late: LateServerAnswer, isCreate: Boolean): ClaimOutcome =
         if (result != WriteResult.PendingSync) outcomeOf(result)
         else ClaimOutcome.WaitingForServer(ServerConfirmation { late.await()?.let { outcomeOf(writer.outcomeOf(it, isCreate)) } ?: ClaimOutcome.Saved })
 
@@ -502,11 +502,11 @@ class PayeClaimEditor(
         ActionGate.RulesUnavailable -> ClaimOutcome.RulesUnavailable
     }
 
-    private fun outcomeOf(result: WriteResult): ClaimOutcome = when (result) {
+    private suspend fun outcomeOf(result: WriteResult): ClaimOutcome = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> ClaimOutcome.Saved
         is WriteResult.Refused -> ClaimOutcome.Refused(result.message)
         WriteResult.RulesUnavailable -> ClaimOutcome.RulesUnavailable
         WriteResult.NotAllowed -> ClaimOutcome.Failed(null)
-        is WriteResult.Failed -> ClaimOutcome.Failed(result.message)
+        is WriteResult.Failed -> ClaimOutcome.Failed(engine.failureWords(NotSaved.CLAIM, result))
     }
 }

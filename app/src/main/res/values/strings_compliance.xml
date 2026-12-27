@@ -28,6 +28,7 @@
     <string name="compliance_optional">%1$s (optional)</string>
     <string name="compliance_choose_file_first">Choose a file.</string>
     <string name="compliance_not_saved">This document could not be saved. Try again.</string>
+    <string name="compliance_zip_failed">The zip could not be made. Check this phone has free space, then try again.</string>
     <string name="compliance_zip_too_many">Choose up to %1$d documents.</string>
     <string name="compliance_zip_not_downloaded">%1$s could not be downloaded.</string>
     <string name="compliance_zip_cannot_open">%1$s could not be opened.</string>

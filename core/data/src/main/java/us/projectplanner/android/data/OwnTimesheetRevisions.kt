@@ -105,7 +105,7 @@ class OwnTimesheetRevisions(
             }
             is TransactionResult.Failed ->
                 if (result.code == "unavailable") engine.offlineOnlineOnlyMessage()?.let(OwnRevisionOutcome::Offline) ?: OwnRevisionOutcome.RulesUnavailable
-                else OwnRevisionOutcome.Failed(result.message)
+                else OwnRevisionOutcome.Failed(engine.failureWords(NotSaved.CORRECTION, result))
             else -> OwnRevisionOutcome.RulesUnavailable
         }
     }

@@ -1005,6 +1005,7 @@ class OrganisationSettingsEditor(
         write: RulebookWrite,
         serverTimeFields: List<String> = emptyList(),
         withMetadata: Boolean = true,
+        sentence: String,
         onSending: (() -> Unit)? = null,
     ): SettingsSave {
         val late = LateServerAnswer()
@@ -1012,12 +1013,13 @@ class OrganisationSettingsEditor(
             path(session), write, session.uid, SyncWriteTrigger.USER_ACTION, withMetadata = withMetadata,
             serverTimeFields = serverTimeFields, wait = null, onSettledAfterTimeout = late.onSettled, onSending = onSending,
         )
-        if (r != WriteResult.PendingSync) return answer(r)
+        if (r != WriteResult.PendingSync) return answer(r, sentence)
         // No answer within the limit (known issue #128): the page waits for the server's late answer.
-        return SettingsSave.WaitingForServer(ServerConfirmation { late.await()?.let { answer(writer.outcomeOf(it)) } ?: SettingsSave.Saved })
+        return SettingsSave.WaitingForServer(ServerConfirmation { late.await()?.let { answer(writer.outcomeOf(it), sentence) } ?: SettingsSave.Saved })
     }
 
-    private fun answer(r: WriteResult): SettingsSave = when (r) {
+    /** [sentence]: the page's own ([NotSaved]), before why the server refused. */
+    private suspend fun answer(r: WriteResult, sentence: String): SettingsSave = when (r) {
         WriteResult.Saved -> SettingsSave.Saved
         WriteResult.NothingToWrite -> SettingsSave.NothingToSave
         // Handled by [write] (WaitingForServer); kept so every writer answer has a page answer.
@@ -1025,14 +1027,15 @@ class OrganisationSettingsEditor(
         WriteResult.RulesUnavailable -> SettingsSave.RulesUnavailable
         WriteResult.NotAllowed -> SettingsSave.NotAllowed
         is WriteResult.Refused -> SettingsSave.Failed(r.message)
-        is WriteResult.Failed -> SettingsSave.Failed(r.message, r.code)
+        is WriteResult.Failed -> SettingsSave.Failed(engine.failureWords(sentence, r), r.code)
     }
 
-    private fun TransactionResult<SettingsSave>.outcome(): SettingsSave = when (this) {
+    /** [sentence]: as [answer]'s; null where the page puts its own before the reason (Schedule options). */
+    private suspend fun TransactionResult<SettingsSave>.outcome(sentence: String?): SettingsSave = when (this) {
         is TransactionResult.Committed -> value
         TransactionResult.RulesUnavailable -> SettingsSave.RulesUnavailable
         TransactionResult.NotAllowed -> SettingsSave.NotAllowed
-        is TransactionResult.Failed -> SettingsSave.Failed(message, code)
+        is TransactionResult.Failed -> SettingsSave.Failed(if (sentence == null) message else engine.failureWords(sentence, this), code)
     }
 
     /** What one page writes over the settings as they are stored now. */
@@ -1045,7 +1048,7 @@ class OrganisationSettingsEditor(
      * A page saves only what was changed on it (RULEBOOK §1, 1.190.0, point 44): the organisation is read in the transaction
      * that writes, and [build] lays the page's changes over it (`settingsWithMyChanges`), as web `saveOrganizationFields`.
      */
-    private suspend fun overStored(session: Session, build: suspend TransactionWriter.(live: JsonObject) -> PageSave): SettingsSave {
+    private suspend fun overStored(session: Session, sentence: String?, build: suspend TransactionWriter.(live: JsonObject) -> PageSave): SettingsSave {
         val path = path(session)
         return writer.transaction<SettingsSave>(session.uid, SyncWriteTrigger.USER_ACTION) {
             val live = read(path) ?: return@transaction (missingOrganisation() ?: noAnswer())
@@ -1056,7 +1059,7 @@ class OrganisationSettingsEditor(
                     SettingsSave.Saved
                 }
             }
-        }.outcome()
+        }.outcome(sentence)
     }
 
     /**
@@ -1117,7 +1120,7 @@ class OrganisationSettingsEditor(
         error.value?.let { return SettingsSave.Invalid(it) }
         val centre = mapCentre(input, saved) ?: return SettingsSave.RulesUnavailable
         beforeWrite()
-        return overStored(session) { live ->
+        return overStored(session, NotSaved.COMPANY) { live ->
             val details = engine.parseCompanyDetails(live) ?: noAnswer()
             val now = CompanyDraft.of(details)
             val merged = engine.settingsWithMyChanges(opened?.json(), now.json(), draft.json())?.let(CompanyDraft::of) ?: noAnswer()
@@ -1241,7 +1244,7 @@ class OrganisationSettingsEditor(
                     val fields = engine.companyLogoWriteFields(link) ?: return SettingsSave.RulesUnavailable
                     // The last point a Discard can stop it: past here the write is Firestore's.
                     currentCoroutineContext().ensureActive()
-                    return write(session, RulebookWrite(fields.set, fields.remove), fields.serverTimeFields, fields.withWriteMetadata) { sent = true }
+                    return write(session, RulebookWrite(fields.set, fields.remove), fields.serverTimeFields, fields.withWriteMetadata, NotSaved.COMPANY) { sent = true }
                 } catch (e: CancellationException) {
                     // Only while nothing points at it: once the write is sent, the new link is (or will be) stored.
                     if (!sent) withContext(NonCancellable) { up.deleteEach(listOf(path)) }
@@ -1254,7 +1257,7 @@ class OrganisationSettingsEditor(
 
     private suspend fun writeLogo(session: Session, url: String): SettingsSave {
         val fields = engine.companyLogoWriteFields(url) ?: return SettingsSave.RulesUnavailable
-        return write(session, RulebookWrite(fields.set, fields.remove), fields.serverTimeFields, fields.withWriteMetadata)
+        return write(session, RulebookWrite(fields.set, fields.remove), fields.serverTimeFields, fields.withWriteMetadata, NotSaved.COMPANY)
     }
 
     // MARK: Currency
@@ -1266,7 +1269,7 @@ class OrganisationSettingsEditor(
         // The picker offers only `CURRENCY_OPTIONS`; a code the rulebook does not list has no words of its own, so the
         // page says the rules could not be read rather than iOS's Swift sentence.
         val fields = answer.value ?: return SettingsSave.RulesUnavailable
-        return write(session, RulebookWrite(fields))
+        return write(session, RulebookWrite(fields), sentence = NotSaved.CURRENCY)
     }
 
     // MARK: Working hours & overtime
@@ -1294,7 +1297,7 @@ class OrganisationSettingsEditor(
         refusal(session, OrgSettingsSave.Hours)?.let { return it }
         val check = hoursError(policy, previous) ?: return SettingsSave.RulesUnavailable
         check.message?.let { return SettingsSave.Invalid(it) }
-        return hoursTransaction(session, base) { live, today ->
+        return hoursTransaction(session, base, NotSaved.HOURS) { live, today ->
             engine.payrollTimePolicyApplyNowWriteFields(live, policy, today, session.timeZone)?.let { Built.Fields(it) } ?: Built.NoAnswer
         }
     }
@@ -1310,7 +1313,7 @@ class OrganisationSettingsEditor(
         val day = today(session) ?: return SettingsSave.RulesUnavailable
         val dateError = engine.payrollTimePolicyScheduleDateError(effectiveFrom, day) ?: return SettingsSave.RulesUnavailable
         dateError.value?.let { return SettingsSave.Invalid(it) }
-        return hoursTransaction(session, base) { live, today ->
+        return hoursTransaction(session, base, NotSaved.HOURS_SCHEDULE) { live, today ->
             val dated = engine.payrollTimePolicyScheduleDateError(effectiveFrom, today) ?: return@hoursTransaction Built.NoAnswer
             dated.value?.let { return@hoursTransaction Built.Refused(it) }
             val answer = engine.payrollTimePolicyScheduleWriteFields(live, policy, effectiveFrom, today, session.timeZone)
@@ -1322,7 +1325,7 @@ class OrganisationSettingsEditor(
     /** Cancels the scheduled change (`payrollTimePolicyCancelScheduleWriteFields`), in the same transaction. */
     override suspend fun cancelScheduledHours(session: Session, base: JsonObject): SettingsSave {
         refusal(session, OrgSettingsSave.Hours)?.let { return it }
-        return hoursTransaction(session, base) { live, today ->
+        return hoursTransaction(session, base, NotSaved.HOURS_CANCEL) { live, today ->
             engine.payrollTimePolicyCancelScheduleWriteFields(live, today, session.timeZone)?.let { Built.Fields(it) } ?: Built.NoAnswer
         }
     }
@@ -1333,7 +1336,7 @@ class OrganisationSettingsEditor(
         data object NoAnswer : Built
     }
 
-    private suspend fun hoursTransaction(session: Session, base: JsonObject, build: suspend (JsonObject, String) -> Built): SettingsSave {
+    private suspend fun hoursTransaction(session: Session, base: JsonObject, sentence: String, build: suspend (JsonObject, String) -> Built): SettingsSave {
         val path = path(session)
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
             // The organisation is always there while the session is open; a missing one gets the rulebook's words.
@@ -1350,7 +1353,7 @@ class OrganisationSettingsEditor(
                 }
             }
         }
-        return result.outcome()
+        return result.outcome(sentence)
     }
 
     // MARK: Schedule options
@@ -1361,7 +1364,7 @@ class OrganisationSettingsEditor(
      */
     override suspend fun saveScheduleOptions(session: Session, draft: ScheduleOptionsDraft, opened: ScheduleOptionsDraft?): SettingsSave {
         refusal(session, OrgSettingsSave.Schedule)?.let { return it }
-        return overStored(session) { live ->
+        return overStored(session, sentence = null) { live ->
             val stored = engine.scheduleOptionsWriteFields((live[SETTINGS] as? JsonObject)?.get(MY_SCHEDULE_OPTIONS) as? JsonObject ?: JsonObject(emptyMap())) ?: noAnswer()
             val merged = engine.settingsWithMyChanges(opened?.json(), stored, draft.json(), sets = listOf(CUSTOM_ITEMS)) ?: noAnswer()
             val written = engine.scheduleOptionsWriteFields(merged) ?: noAnswer()
@@ -1379,7 +1382,7 @@ class OrganisationSettingsEditor(
      */
     override suspend fun saveCutOff(session: Session, stored: JsonObject, draft: CutOffDraft, opened: CutOffDraft?): SettingsSave {
         refusal(session, OrgSettingsSave.CutOff)?.let { return it }
-        return overStored(session) { live ->
+        return overStored(session, NotSaved.CUT_OFF) { live ->
             val now = engine.resolveMaterialCutOffClock(live[SETTINGS] as? JsonObject) ?: noAnswer()
             val merged = engine.settingsWithMyChanges(opened?.over(stored), now, draft.over(stored)) ?: noAnswer()
             val clock = engine.parseMaterialCutOff(merged) ?: noAnswer()
@@ -1429,7 +1432,7 @@ class OrganisationSettingsEditor(
         }
         val before = opened?.let { (leaveDefaults(it) ?: return SettingsSave.RulesUnavailable) as? ReadLeave.Defaults }
         val region = draft.regionId.takeIf { it != opened?.regionId }
-        return overStored(session) { live ->
+        return overStored(session, NotSaved.LEAVE_DEFAULTS) { live ->
             val stored = engine.parseAnnualLeaveDefaults(live[LEAVE_DEFAULTS] as? JsonObject) ?: noAnswer()
             val merged = engine.settingsWithMyChanges(before?.fields, stored, mine) ?: noAnswer()
             when (val fields = engine.annualLeaveDefaultsWriteFields(merged, region.orEmpty())) {
@@ -1595,7 +1598,7 @@ class OrganisationSettingsEditor(
             update(path, RulebookWrite(JsonObject(fields)), withMetadata = true)
             SettingsSave.Saved
         }
-        return result.outcome()
+        return result.outcome(NotSaved.PAY_RUNS)
     }
 
     // MARK: Warnings
@@ -1673,7 +1676,7 @@ class OrganisationSettingsEditor(
         refusal(session, OrgSettingsSave.Warnings)?.let { return it }
         val mine = detection(draft) ?: return SettingsSave.RulesUnavailable
         val before = opened?.let { detection(it) ?: return SettingsSave.RulesUnavailable }
-        return overStored(session) { live ->
+        return overStored(session, NotSaved.WARNINGS) { live ->
             val raw = (engine.storedWarningDetection(live) ?: noAnswer()).value
             val parsed = engine.parseWarningDetection(raw) ?: noAnswer()
             val now = WarningsDraft.of(parsed, coverageSaved = raw?.containsKey("weekendCoverage") == true)?.let { detection(it) } ?: noAnswer()

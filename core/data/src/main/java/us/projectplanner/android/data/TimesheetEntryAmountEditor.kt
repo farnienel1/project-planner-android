@@ -132,7 +132,7 @@ class TimesheetEntryAmountEditor(
             is TransactionResult.Failed -> if (result.code == "unavailable") {
                 engine.offlineOnlineOnlyMessage()?.let(AmountEditOutcome::Offline) ?: AmountEditOutcome.RulesUnavailable
             } else {
-                AmountEditOutcome.Failed(result.message)
+                AmountEditOutcome.Failed(engine.failureWords(NotSaved.TIMESHEET, result))
             }
         }
     }

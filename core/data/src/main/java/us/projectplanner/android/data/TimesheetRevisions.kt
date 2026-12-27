@@ -105,7 +105,7 @@ class TimesheetRevisions(
             }
             Step.Done(made.documentId)
         }
-        ended(result) { RevisionOutcome.Open(it.documentId, alreadyOpen = !created) }
+        ended(result, NotSaved.REVISION_CREATE) { RevisionOutcome.Open(it.documentId, alreadyOpen = !created) }
     }
 
     /** [ManagerSaveOutcome.NotNow] when it is no longer a draft: sent, or cancelled, on another device. */
@@ -125,7 +125,7 @@ class TimesheetRevisions(
             }
             Step.Done(request.documentId)
         }
-        ended(result) {
+        ended(result, NotSaved.REVISION_SEND) {
             notices.toSign(session, RevisionToSign(request.inputs.person, request.documentId, request.startDayKey))
             RevisionOutcome.Told(told)
         }
@@ -147,7 +147,7 @@ class TimesheetRevisions(
             deleted = true
             Step.Done(previousId)
         }
-        ended(result) { RevisionOutcome.Open(it.documentId, outcome.message) }
+        ended(result, NotSaved.REVISION_CANCEL) { RevisionOutcome.Open(it.documentId, outcome.message) }
     }
 
     /** The stored sheet with its number, which an older one keeps only in its id (web `parseTimesheetRevisionDocId`). */
@@ -174,7 +174,7 @@ class TimesheetRevisions(
         }.await()
     }
 
-    private suspend fun ended(result: TransactionResult<Step>, done: (Step.Done) -> RevisionOutcome): RevisionOutcome {
+    private suspend fun ended(result: TransactionResult<Step>, sentence: String, done: (Step.Done) -> RevisionOutcome): RevisionOutcome {
         val unavailable = ManagerSaveOutcome.RulesUnavailable
         return when (result) {
             is TransactionResult.Committed -> when (val step = result.value) {
@@ -184,7 +184,7 @@ class TimesheetRevisions(
             }
             is TransactionResult.Failed -> RevisionOutcome.Stopped(
                 if (result.code == "unavailable") engine.offlineOnlineOnlyMessage()?.let(ManagerSaveOutcome::Offline) ?: unavailable
-                else ManagerSaveOutcome.Failed(result.message),
+                else ManagerSaveOutcome.Failed(engine.failureWords(sentence, result)),
             )
             else -> RevisionOutcome.Stopped(unavailable)
         }
