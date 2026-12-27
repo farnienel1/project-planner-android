@@ -328,6 +328,36 @@ class HandedOverBookingTest {
         assertTrue("organizations/o1/bookings/new1" in sink.docs)
     }
 
+    /** Fails when only a Replace with nothing left to delete waits: the first was deleted, and the second came after it. */
+    @Test fun aReplaceOfTwoWaitsForTheOneStillOnItsWay() = runTest {
+        val there = "organizations/o1/bookings/b2"
+        val store = storeOf(MemoryOutboxFile())
+        sink.docs[there] = storedBooking("fp-b2")
+        val both = listOf(ReplacedBookingPayload("bookings", "b2", "fp-b2"), ReplacedBookingPayload("bookings", "n1", "fp-n1"))
+        store.enqueueBookingReplace(replaceEntry(newId = "new1", replaced = both, id = "r1"))
+        assertEquals(ReplayReport(0, 1, 0), replayer(store, stillHoldsIt).replay("u1"))
+        assertTrue("nothing yet, not even the one that is there", wrote().isEmpty() && there in sink.docs)
+        assertEquals(listOf("r1" to 0), store.entries.value.map { it.id to it.attemptCount })
+        assertEquals(ReplayReport(1, 0, 0), replayer(store, sendsItLater()).replay("u1"))
+        assertTrue(there !in sink.docs && path !in sink.docs)
+        assertTrue(tombstone in sink.docs && "organizations/o1/deletedBookings/b2" in sink.docs)
+        assertTrue("organizations/o1/bookings/new1" in sink.docs)
+    }
+
+    /** Fails without the cure: their own edit, still with Firestore, was taken for somebody else's and the Replace was refused. */
+    @Test fun aReplaceThatFindsAChangeTooEarlyLooksAgain() = runTest {
+        val store = storeOf(MemoryOutboxFile())
+        sink.docs[path] = storedBooking("fp-before")
+        store.enqueueBookingReplace(replaceEntry(newId = "new1", replaced = listOf(ReplacedBookingPayload("bookings", "n1", "fp-edited")), id = "r1"))
+        val r = replayer(store, stillHoldsIt)
+        assertEquals(ReplayReport(0, 1, 0), r.replay("u1"))
+        assertTrue(wrote().isEmpty() && r.refused.value.isEmpty() && results.records.value.isEmpty())
+        assertEquals(listOf("r1" to 0), store.entries.value.map { it.id to it.attemptCount })
+        assertEquals(ReplayReport(1, 0, 0), replayer(store, sendsItLater("fp-edited")).replay("u1"))
+        assertFalse(path in sink.docs)
+        assertTrue("organizations/o1/bookings/new1" in sink.docs)
+    }
+
     /** Its tombstone says it is gone: the new booking is made at once. */
     @Test fun aReplaceOfADeletedBookingWaitsForNothing() = runTest {
         val store = storeOf(MemoryOutboxFile())

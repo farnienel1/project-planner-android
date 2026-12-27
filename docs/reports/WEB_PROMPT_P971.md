@@ -12,26 +12,30 @@ signal, it leaves the app's list only, and Firestore sends its copy when the sig
 - **iPhone:** `OfflineOutboxStore.swift` `enqueueDeleteBooking` and `enqueueDeleteManagerSiteBooking` drop the create (no `changedFields`) and return
   `droppedLocal`; `enqueueReplaceBooking` marks such a booking `createdOffline`, so a Replace never deletes it. The replay of a delete
   (`FirebaseBackend+OfflineDelete.swift`) does not wait for Firestore's own writes, so a booking whose create is still on its way reads as gone.
-- **Android** (branch `left-13`): a create is marked in the queue's file right before Firestore gets it. A marked one is passed as
+- **Android** (built on `left-13`, not merged, waits for this): a create is marked in the queue's file right before Firestore gets it. A marked one is passed as
   `createdOffline: false`, and its delete is queued as a stored booking's is. A look that finds a booking missing without a tombstone, or changed,
   is final only once Firestore's own writes have landed (`waitForPendingWrites`); until then the item stays queued and no try is counted.
 
 Wanted:
 
 1. The owner's yes to: "still queued" means the create was never given to Firestore. One that was given is deleted, edited and replaced as a stored
-   booking is. If he says no, Android goes back to dropping it.
+   booking is. If he says no, Android goes on dropping it, as the merged app does.
 2. §2 says so under `dropLocal` and for a Replace's `createdOffline`, and the comments of `QueuedOfflineDelete.createdOffline` and of the replaced
    booking in `offlineReplace.ts` say the same. The functions' answers stay as they are.
-3. §2 says when a look on the server is final: `alreadyGone` without a tombstone, `refuseChanged`, and a Replace's `createOnly` with a booking
-   missing without a tombstone wait until the phone's own writes have landed. Better as a function than as words, so both phones ask the same:
-   `offlineLookIsFinal({ decision, missingWithoutTombstone, ownWritesLanded })` → `true` / `false`. Android then drops its own test for it
-   (`BookingReplay.kt`).
-4. Contract cases: gone with a tombstone (final), gone without one (not final until landed), changed (the same), `apply` and `refusePermission` (final).
+3. §2 says when a look on the server is final. Not until the phone's own writes have landed: `alreadyGone` without a tombstone; `refuseChanged`; and a
+   Replace's `apply` or `createOnly` when any booking it replaces is missing without a tombstone (of two, one can be on the server and the other
+   still on its way: `apply` would delete the first, and the second would come after it). Final at once: everything else. Better as a function than
+   as words, so both phones ask the same: `offlineLookIsFinal({ decision, missingWithoutTombstone, ownWritesLanded })` → `true` / `false`, with
+   `missingWithoutTombstone` true when any one of the bookings is. Android then drops its own test for it (`BookingReplay.kt`).
+4. Contract cases: gone with a tombstone (final); gone without one (not final until landed); changed, for a delete and for a Replace (the same); a
+   delete's `apply` (final); a Replace's `apply` with every replaced booking on the server or tombstoned (final); a Replace's `apply` with one on the
+   server and one missing without a tombstone (not final until landed); `createOnly` with one missing without a tombstone (the same);
+   `alreadyApplied` and `refusePermission` (final).
 5. An iPhone hand-off for the two bullets above, with an edit of such a booking: it waits behind the create as an edit, never inside it.
 
 | Factor | What changes |
 |---|---|
 | Web | The rulebook's words, one small function, contract cases. No screen |
 | iOS | Marks a create before Firestore gets it; its delete and Replace wait for Firestore's own writes |
-| Android | Built already on `left-13`; asks the new function instead of its own test |
+| Android | Built on `left-13`, not merged, waits for this; then asks the new function instead of its own test |
 | Shared rule | `offlineDeleteReplayDecision` and `offlineReplaceReplayDecision` answer as before; when an answer is final is new |
