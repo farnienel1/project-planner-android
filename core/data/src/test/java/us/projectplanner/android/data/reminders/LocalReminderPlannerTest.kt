@@ -195,17 +195,29 @@ class LocalReminderPlannerTest {
         assertEquals(JsonPrimitive(now), input["nowMs"])
     }
 
-    /** 1.200.0 (§13): an entry on the address this company gave somebody is reminded of too. No reminder waits for the claims. */
+    /** 1.200.0 (§13): an entry on the address this company gave somebody is reminded of too. */
     @Test fun theCompanysEmailClaimsGoWithTheQuestionOnceTheyAreRead() = runTest {
         fun sent() = asked.last { it.first == "qualificationExpiryReminders" }.second[0].jsonObject["emailClaims"]
         claims.value = CompanyClaims.Loading
-        assertEquals("asked without them meanwhile", 1, plan().getValue(ReminderKind.QUALIFICATION).size)
-        assertNull(sent())
+        val plans = plan()
+        assertNull("nothing is said while they are on their way: the ones already set stay", plans[ReminderKind.QUALIFICATION])
+        assertFalse(asked.any { it.first == "qualificationExpiryReminders" })
         claims.value = CompanyClaims.Read(mapOf("pat@here.test" to "u-pat"))
         settle()
+        assertEquals(1, plans.getValue(ReminderKind.QUALIFICATION).size)
         assertEquals(obj("""{"pat@here.test":"u-pat"}"""), sent())
         claims.value = CompanyClaims.RulesUnavailable
         assertNull("the ones already set stay", plan()[ReminderKind.QUALIFICATION])
+    }
+
+    /** Claims that do not come hold no reminder back for ever. */
+    @Test fun withoutTheEmailClaimsTheRemindersAreSetAfterAWhile() = runTest {
+        claims.value = CompanyClaims.Loading
+        val plans = plan()
+        advanceTimeBy(LocalReminderPlanner.CLAIMS_WAIT_MS)
+        runCurrent()
+        assertEquals(1, plans.getValue(ReminderKind.QUALIFICATION).size)
+        assertNull(asked.last { it.first == "qualificationExpiryReminders" }.second[0].jsonObject["emailClaims"])
     }
 
     @Test fun deadlinesAreThePersonsOwnOnTheJobsThatNameThem() = runTest {

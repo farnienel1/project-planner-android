@@ -121,12 +121,17 @@ class LocalReminderPlanner(
 
     // MARK: A qualification about to run out
 
-    /** Email claims not read (yet): the rulebook's answer without them, as before 1.200.0; asked again once they are. */
+    /**
+     * While the email claims are on their way nothing is said, so a reminder set for an entry found by them stays. When they
+     * do not come in [CLAIMS_WAIT_MS], the rulebook's answer without them, as before 1.200.0; asked again once they are read.
+     */
     private suspend fun qualifications(user: JsonObject, users: Live, operatives: Live, claims: CompanyClaims): List<LocalReminder>? {
         if (!(allowed(user, QUALIFICATION) ?: return null)) return emptyList()
         val people = users.known() ?: return null
         val rows = operatives.known() ?: return null
         if (claims == CompanyClaims.RulesUnavailable) return null
+        // Read meanwhile: this question is dropped, and the one with them asked.
+        if (claims == CompanyClaims.Loading) delay(CLAIMS_WAIT_MS)
         return engine.qualificationExpiryReminders(person(user), people, rows, nowMs(), zone, claims.byEmail)
             ?.map { LocalReminder("$QUALIFICATION/${it.key}", ReminderKind.QUALIFICATION, it.title, it.body, it.fireAtMs, endsAtMs = it.endsAtMs) }
     }
@@ -208,5 +213,8 @@ class LocalReminderPlanner(
         val TYPES = listOf(CUT_OFF, QUALIFICATION, DEADLINE_REMINDER, DEADLINE_DUE)
 
         private const val SETTLE_MS = 1_000L
+
+        /** How long a person's qualification reminders wait for the company's email claims. */
+        const val CLAIMS_WAIT_MS = 30_000L
     }
 }
