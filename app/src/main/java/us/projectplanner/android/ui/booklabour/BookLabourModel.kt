@@ -43,6 +43,7 @@ import us.projectplanner.android.data.BookingSaving
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.ManagedJob
 import us.projectplanner.android.data.NotRead
+import us.projectplanner.android.data.SavedHere
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.holding
@@ -332,6 +333,8 @@ class BookLabourModel(
         val own: BookYourselfSet? = null,
         /** The rulebook's refusal of the last Save there; gone with the next change. */
         val ownError: String? = null,
+        /** Who this page has saved before somebody was refused: the next press books only the rest (RULEBOOK §37, 1.199.0). */
+        val savedHere: SavedHere? = null,
     )
 
     /** A save waiting on its rows' decisions ("Check these days"). */
@@ -1028,7 +1031,8 @@ class BookLabourModel(
             val snap = storedHolding(saver.waitForEarlierSaves(session)) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
             val party = partyOf(snap, tapped)
             if (party.isEmpty()) return@launchSave stop(BookLabourAlert.RulesUnavailable)
-            if (party.size > 1) {
+            // With some of them saved here already, the plan below asks the same of the rest only.
+            if (party.size > 1 && tapped.savedHere == null) {
                 val blocks = source.blocks(snap, party) ?: return@launchSave stop(BookLabourAlert.BlocksUnavailable)
                 if (blocks.isNotEmpty()) return@launchSave stop(BookLabourAlert.Blocked(blocks.map { it.name }, blocks.first().message))
             }
@@ -1051,7 +1055,7 @@ class BookLabourModel(
                 false -> return@launchSave stop(BookLabourAlert.StillLoading)
                 true -> Unit
             }
-            val input = source.input(snap, session, party, place, hours, emptyMap(), saver) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
+            val input = inputOf(snap, party, place, hours, emptyMap()) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
             val plan = saver.plan(input, session.timeZone) ?: return@launchSave stop(BookLabourAlert.RulesUnavailable)
             if (plan.blocks.isNotEmpty()) return@launchSave stop(BookLabourAlert.Blocked(plan.blocks.map { it.name }, plan.blocks.first().message))
             val asked = Pending(party, place, hours, plan = plan, existing = input.existing, warned = warned)
@@ -1093,6 +1097,11 @@ class BookLabourModel(
             }
         }
     }
+
+    /** What [party] is planned and saved from, told who this page has saved already. Null: no answer. */
+    private suspend fun inputOf(
+        snap: BookLabourSnapshot, party: List<BookLabourCandidate>, place: BookLabourPlace, hours: ScheduleHoursChoice, decisions: Map<String, String>,
+    ): BookingSaveInput? = source.input(snap, session, party, place, hours, decisions, saver)?.copy(savedHere = draft.value.savedHere)
 
     /** The newest bookings, once they hold what the saves before have just kept ([kept]). */
     private suspend fun storedHolding(kept: Set<String>): BookLabourSnapshot? = stored.holding(kept) { listOf(it.labour, it.schedule) }
@@ -1157,7 +1166,7 @@ class BookLabourModel(
         val asked = pending.updateAndGet { p -> p?.copy(decisions = p.decisions + (requestId to decision)) } ?: return
         scope.launch {
             val party = partyOf(snap, asked)
-            val input = source.input(snap, session, party, asked.place, asked.hours, asked.decisions, saver)
+            val input = inputOf(snap, party, asked.place, asked.hours, asked.decisions)
             val plan = input?.let { saver.plan(it, session.timeZone) }
             // Cancelled or booked meanwhile, or another row answered: this plan is an old one, and never opens the list again.
             if (pending.value?.decisions != asked.decisions) return@launch
@@ -1201,7 +1210,7 @@ class BookLabourModel(
                 val input = when {
                     snap == null -> null
                     planned != null && planned.snapshot === snap -> planned.input
-                    else -> source.input(snap, session, partyOf(snap, p), p.place, p.hours, p.decisions, saver)
+                    else -> inputOf(snap, partyOf(snap, p), p.place, p.hours, p.decisions)
                 }
                 saved = input
                 input
@@ -1222,16 +1231,17 @@ class BookLabourModel(
         // Set before Save works again, so no tap falls between the two.
         val closesNow = outcome.closesScreen && outcome.kind == BookingSaveOutcomeText.CONFIRMED
         if (closesNow) finished = true
-        draft.update { it.copy(saving = false) }
+        draft.update { it.copy(saving = false, savedHere = report.savedHere ?: it.savedHere) }
         if (outcome is BookingSaveOutcome.NotReady) {
             // The plan changed under the booker: its rows show again (nothing written).
             pending.value = p.copy(decisions = input.decisions, plan = outcome.plan, existing = input.existing)
             return
         }
-        if (outcome.clearsSelection) booked = true
+        if (outcome.clearsSelection || report.savedHere != null) booked = true
         // The rulebook's outcome (`bookingSaveOutcome`, owner ruling 16 Dec: the rulebook before the iPhone): only a
         // confirmed save closes at once (no "Booking Confirmed" message, as iOS Book labour). Every other kind (Pending
-        // sync, a refusal, nothing to save) shows its words first; OK closes the screen when `closesScreen` says so.
+        // sync, a refusal, nothing to save) shows its words first; OK closes the screen when `closesScreen` says so. Anybody
+        // refused: the page stays as it is, and the next press books the rest (RULEBOOK §37, 1.199.0).
         if (closesNow) return onClose(true)
         post(BookLabourAlert.Outcome(report))
     }

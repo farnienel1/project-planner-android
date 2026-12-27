@@ -62,6 +62,7 @@ import us.projectplanner.android.rulebook.bookingWriteTimings
 import us.projectplanner.android.rulebook.bookingWriteWaitSeconds
 import us.projectplanner.android.rulebook.canWriteBooking
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
+import us.projectplanner.android.rulebook.isSameBookingRequest
 import us.projectplanner.android.rulebook.isStaffAccount
 import us.projectplanner.android.rulebook.managerSiteBookingCreateDocument
 import us.projectplanner.android.rulebook.offlineAvailability
@@ -75,6 +76,7 @@ import us.projectplanner.android.rulebook.parseManagerSiteBookings
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.writeTimedOutMessage
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * One person on one organisation day of a booking save (`BookingSaveRequest` of `bookingSavePlan`).
@@ -200,6 +202,7 @@ data class BookingSaveNoticeContext(
  *   bookings are kept.
  * @property notListed why a picked person is in no request (they left the people list): one refusal among the results, so
  *   the rulebook's outcome says it (iOS `ScheduleBookingSavePeople.noLongerListedMessage`). Null: everybody is in one.
+ * @property savedHere what the page has saved itself before somebody was refused: not planned, asked about or booked again.
  */
 data class BookingSaveInput(
     val requests: List<BookingSaveRequest>,
@@ -215,6 +218,7 @@ data class BookingSaveInput(
     val personContext: JsonObject? = null,
     val people: BookingSavePeople? = null,
     val notListed: String? = null,
+    val savedHere: SavedHere? = null,
 )
 
 /**
@@ -307,13 +311,17 @@ sealed interface BookingSaveOutcome {
      */
     data object Unworded : BookingSaveOutcome
 
-    /** Whether the screen's choices are cleared: the rulebook's for a finished save; kept when nothing ran. */
+    /**
+     * Whether the screen's choices are cleared: the rulebook's for a finished save; kept when nothing ran, and when anybody was
+     * refused (RULEBOOK §37, 1.199.0: the page stays open with what was chosen; `bookingSaveOutcome` still answers that a partly
+     * saved one closes, known issue 1630).
+     */
     val clearsSelection: Boolean
-        get() = (this as? Finished)?.text?.clearsSelection ?: false
+        get() = kind != BookingSaveOutcomeText.SAVED_WITH_PROBLEM && (this as? Finished)?.text?.clearsSelection ?: false
 
-    /** Whether closing the outcome closes the screen: the rulebook's for a finished save. */
+    /** Whether closing the outcome closes the screen: the rulebook's for a finished save, never when anybody was refused. */
     val closesScreen: Boolean
-        get() = (this as? Finished)?.text?.closesScreen ?: false
+        get() = kind != BookingSaveOutcomeText.SAVED_WITH_PROBLEM && (this as? Finished)?.text?.closesScreen ?: false
 
     /** The rulebook's kind of a finished save (`BookingSaveOutcomeText.CONFIRMED` …), else null. */
     val kind: String?
@@ -391,6 +399,8 @@ data class BookingSaveReport(
     val notices: Job? = null,
     /** The account that asked for the save is not the one signed in as it ends: nobody is there to tell. */
     val accountChanged: Boolean = false,
+    /** What the page has saved itself so far, for its next press when somebody was refused. Null: nothing. */
+    val savedHere: SavedHere? = null,
 )
 
 /**
@@ -426,6 +436,10 @@ data class BookingSaveReport(
  *   The next save waits for it and is told what it kept, and its page waits [KEPT_HEARD_WITHIN_MS] at most for its own list
  *   to hold that ([holding]), so its plan sees what the first has written (the iPhone puts all of a save's bookings in its
  *   store before the first wait, `BookingStore.swift` :611). A list slower than that can still miss the last ones.
+ *
+ * - **The rest** (RULEBOOK §37, 1.199.0): a page stays open after somebody was refused. What it has saved itself
+ *   ([BookingSaveInput.savedHere]) is left out of the next plan and save while it is the same booking (`isSameBookingRequest`),
+ *   with the booking made of it, which blocks nobody then ([rest]). A changed one is planned and asked about as any other.
  *
  * - **Words** (1.125.0): the outcome is `bookingSaveOutcome`; a refusal's words are the rulebook's
  *   (`BOOKING_REPLACE_*_MESSAGE`, `BOOKING_ORGANIZATION_CHANGED_MESSAGE`, `BOOKING_PERSON_UNRESOLVED_MESSAGE`), read
@@ -470,6 +484,9 @@ class BookingSaver(
     /** What the saves of the last [JUST_KEPT_MS] have kept: each booking's id, its organisation and when. Used only inside [oneSave]. */
     private val kept = LinkedHashMap<String, Pair<String, Long>>()
 
+    /** Bookings the server refused after their wait ran out: they are not saved after all, so the next press books them ([rest]). */
+    private val refusedLate = ConcurrentHashMap.newKeySet<String>()
+
     private fun justKept(session: Session): Set<String> {
         val at = now()
         kept.values.removeAll { (_, keptAt) -> at - keptAt !in 0..JUST_KEPT_MS }
@@ -480,7 +497,29 @@ class BookingSaver(
 
     /** `bookingSavePlan` for [input] (the rows, blocks and Book button of "Check these days"). Null: no answer. */
     override suspend fun plan(input: BookingSaveInput, timeZone: String, newGroupId: String?): BookingSavePlan? =
-        engine.bookingSavePlan(planInput(input, timeZone, newGroupId))
+        rest(input)?.let { engine.bookingSavePlan(planInput(it, timeZone, newGroupId)) }
+
+    /**
+     * [input] without what its page has saved itself: each request that is still the same booking, and the booking made of it. The
+     * same people pressed again stay in their group (§5). Null: no answer.
+     */
+    private suspend fun rest(input: BookingSaveInput): BookingSaveInput? {
+        val here = input.savedHere ?: return input
+        val saved = here.bookings.filter { it.documentId !in refusedLate }.groupBy { it.request.requestId }
+        val done = LinkedHashMap<String, SavedHere.Booking>()
+        for (request in input.requests) for (booking in saved[request.requestId].orEmpty()) {
+            if (engine.isSameBookingRequest(booking.request.planJson(), request.planJson()) ?: return null) done[request.requestId] = booking
+        }
+        if (done.isEmpty()) return input
+        val made = done.values.mapTo(HashSet()) { refKey(it.request.collection, it.documentId) }
+        val group = here.groupId?.takeIf { input.askedFor() == here.people }
+        return input.copy(
+            requests = input.requests.filter { it.requestId !in done },
+            existing = input.existing.filter { refKey(it.collection, it.id) !in made },
+            editingGroupId = group ?: input.editingGroupId,
+            keptGroupCount = if (group == null) input.keptGroupCount else done.size,
+        )
+    }
 
     /**
      * A stored booking as the plan reads it, through its document reader (`parseBookingDocument` /
@@ -525,8 +564,9 @@ class BookingSaver(
         report.copy(accountChanged = accountChanged(session))
     }
 
-    private suspend fun saveNow(session: Session, input: BookingSaveInput): BookingSaveReport {
+    private suspend fun saveNow(session: Session, asked: BookingSaveInput): BookingSaveReport {
         val zone = session.timeZone
+        val input = rest(asked) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
         val plan = engine.bookingSavePlan(planInput(input, zone, newId())) ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
         if (plan.unresolvedRequestIds.isNotEmpty() || plan.blocks.isNotEmpty()) return BookingSaveReport(BookingSaveOutcome.NotReady(plan))
         // Nothing to write (every request repeats a booking, or every clashing day was dropped): the rulebook words it.
@@ -607,7 +647,12 @@ class BookingSaver(
         }
         kept.keys.removeAll { id -> BOOKING_COLLECTIONS.any { refKey(it, id) in alreadyReplaced } }
 
-        return BookingSaveReport(outcome(results.values + notListed, plan), results, tellBooked(session, input, results, byId, documents))
+        val savedNow = results.filterValues { it !is BookingRequestResult.NotSaved }.keys
+            .mapNotNull { id -> documents.getValue(id).let { built -> built.document?.let { SavedHere.Booking(built.request, it.documentId) } } }
+        return BookingSaveReport(
+            outcome(results.values + notListed, plan), results, tellBooked(session, input, results, byId, documents),
+            savedHere = asked.savedHereWith(savedNow, plan.bookingGroupId),
+        )
     }
 
     private suspend fun outcome(results: Collection<BookingRequestResult>, plan: BookingSavePlan): BookingSaveOutcome =
@@ -729,7 +774,12 @@ class BookingSaver(
             trigger = SyncWriteTrigger.USER_ACTION,
             wait = (seconds * 1000).toLong(),
             // A refusal heard after the wait ran out: the app-wide "Change not saved" alert (iOS `lateRefusal`).
-            onSettledAfterTimeout = { error -> if (error != null) lateRefusal() },
+            onSettledAfterTimeout = { error ->
+                if (error != null) {
+                    refusedLate += document.documentId
+                    lateRefusal()
+                }
+            },
         )
         return when (result) {
             WriteResult.Saved, WriteResult.NothingToWrite -> BookingRequestResult.Saved

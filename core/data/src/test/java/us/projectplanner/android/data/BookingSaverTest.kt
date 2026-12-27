@@ -880,10 +880,103 @@ class BookingSaverTest {
         val (saver, _) = saver(engine())
         val report = saver.save(session, input("TWO_PEOPLE"))
         assertOutcome(SAVED_WITH_PROBLEM, report.outcome, "refused: permission-denied")
+        assertFalse("somebody was refused: what was chosen stays (RULEBOOK §37, 1.199.0)", report.outcome.clearsSelection)
+        assertFalse("and so does the page", report.outcome.closesScreen)
         assertEquals(BookingRequestResult.Saved, report.results["r1"])
         assertTrue(report.results["r2"] is BookingRequestResult.NotSaved)
         report.notices!!.join()
         assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"), listOf("ID-2"))), told.single().people)
+    }
+
+    /** Ann saved as [id], Bob refused by the server: what the page's next press starts from. */
+    private suspend fun annSavedBobRefused(saver: BookingSaver): BookingSaveReport {
+        sink.onUpdate = { path ->
+            sink.answerAtOnce = if (path.endsWith("ID-3")) Result.failure(Refusal("permission-denied")) else Result.success(Unit)
+        }
+        val report = saver.save(session, input("TWO_PEOPLE"))
+        assertOutcome(SAVED_WITH_PROBLEM, report.outcome)
+        report.notices!!.join()
+        sink.onUpdate = null
+        sink.answerAtOnce = Result.success(Unit)
+        sink.sets.clear()
+        told.clear()
+        return report
+    }
+
+    /** The booking made for Ann, as the page's list holds it at the next press. */
+    private fun annsBooking() = BookingSaveExisting(
+        id = "ID-2", collection = BookingCollection.LABOUR, personId = "U-1", dayKey = "2026-12-14", timeSlot = "CUSTOM_HOURS",
+        workStartTime = "07:00", workEndTime = "16:00", isBreakRemoved = false, status = "Confirmed", locationId = "job-1", mayDelete = true,
+    )
+
+    /** RULEBOOK §37, 1.199.0: who the page has saved is not checked, asked about, booked or told again; the rest joins their group (§5). */
+    @Test fun theNextPressAfterAPartlyRefusedSaveBooksOnlyTheRest() = runTest {
+        val (saver, _) = saver(engine(), newIds = listOf("G-NEW", "ID-2", "ID-3", "G-NEW", "ID-3", "G-NEW"))
+        val first = annSavedBobRefused(saver)
+        val again = input("TWO_PEOPLE").copy(existing = listOf(annsBooking()))
+        assertEquals("a page that has saved nobody itself is still stopped by them", listOf("U-1"), saver.plan(again, "Europe/London", "G-NEW")!!.blocks.map { it.personKey })
+
+        val next = again.copy(savedHere = first.savedHere)
+        val plan = saver.plan(next, "Europe/London", "G-NEW")!!
+        assertEquals(emptyList<String>() to listOf("r2"), plan.blocks.map { it.personKey } to plan.createRequestIds)
+        val second = saver.save(session, next)
+        assertOutcome(CONFIRMED, second.outcome)
+        assertTrue(second.outcome.closesScreen)
+        assertEquals(listOf("organizations/o1/bookings/ID-3"), sink.sets.map { it.first })
+        assertEquals("the same group", "G-NEW", sink.sets.single().second["bookingGroupId"])
+        second.notices!!.join()
+        assertEquals(listOf("U-2"), told.single().people.map { it.bookedPersonId })
+        // Pressed once more: everybody is saved, and nothing is written.
+        val third = saver.save(session, again.copy(existing = emptyList(), savedHere = second.savedHere))
+        assertOutcome(NOTHING_TO_SAVE, third.outcome)
+        assertEquals(1, sink.sets.size)
+    }
+
+    /** Other hours are another booking: Ann, saved a moment ago, is asked about as anybody already booked that day. */
+    @Test fun aChangedBookingAsksAboutWhoThePageHasSaved() = runTest {
+        val (saver, _) = saver(engine(), newIds = listOf("G-NEW", "ID-2", "ID-3", "G-NEW"))
+        val first = annSavedBobRefused(saver)
+        val same = input("TWO_PEOPLE")
+        val changed = same.copy(requests = same.requests.map { it.copy(workEndTime = "15:00") }, existing = listOf(annsBooking()), savedHere = first.savedHere)
+        val outcome = saver.save(session, changed).outcome as BookingSaveOutcome.NotReady
+        assertEquals(listOf("U-1"), outcome.plan.blocks.map { it.personKey })
+        assertTrue(sink.sets.isEmpty())
+    }
+
+    /** No answer on whether it is the same booking: nothing is saved on a guess. */
+    @Test fun noAnswerOnWhatThePageHasSavedSavesNothing() = runTest {
+        val (first, _) = saver(engine())
+        val savedHere = annSavedBobRefused(first).savedHere
+        val (saver, _) = saver(engine("isSameBookingRequest" to { _ -> JsonPrimitive("no") }))
+        val next = input("TWO_PEOPLE").copy(savedHere = savedHere)
+        assertNull(saver.plan(next, "Europe/London", "G-NEW"))
+        assertEquals(BookingSaveOutcome.RulesUnavailable, saver.save(session, next).outcome)
+        assertTrue(sink.sets.isEmpty())
+    }
+
+    /** Kept on the phone counts as saved; one the server refuses afterwards does not, so the next press books it with the rest. */
+    @Test fun aBookingRefusedLateIsBookedAgainAtTheNextPress() = runTest {
+        for (refusedLate in listOf(true, false)) {
+            sink.sets.clear()
+            var anns: ((Throwable?) -> Unit)? = null
+            sink.answerAtOnce = null
+            sink.onUpdate = { path ->
+                if (path.endsWith("ID-3")) {
+                    anns = sink.finish
+                    sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+                }
+            }
+            val (saver, _) = saver(engine(), newIds = listOf("G-NEW", "ID-2", "ID-3", "G-NEW", "ID-2", "ID-3"))
+            val first = saver.save(session, input("TWO_PEOPLE"))
+            assertTrue(first.results["r1"] is BookingRequestResult.Pending)
+            assertOutcome(SAVED_WITH_PROBLEM, first.outcome)
+            anns!!(if (refusedLate) Refusal("permission-denied") else null)
+            testScheduler.runCurrent()
+            sink.onUpdate = null
+            sink.answerAtOnce = Result.success(Unit)
+            val next = saver.plan(input("TWO_PEOPLE").copy(savedHere = first.savedHere), "Europe/London", "G-NEW")!!
+            assertEquals("refused late $refusedLate", if (refusedLate) listOf("r1", "r2") else listOf("r2"), next.createRequestIds)
+        }
     }
 
     @Test fun aWriteTheServerDoesNotConfirmInTimeIsPendingSyncAndLaterWaitsAreShort() = runTest {
