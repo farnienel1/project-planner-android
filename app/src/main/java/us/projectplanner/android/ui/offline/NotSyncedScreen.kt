@@ -26,14 +26,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.rulebook.OfflineSyncResultRow
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.RulesUnavailableRow
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.settings.SettingsText
@@ -52,10 +51,7 @@ fun NotSyncedHost(sync: OfflineSyncViewModel) {
     val nav = LocalNavigator.current
     // iOS `onAppear`: the banner has done its job.
     LaunchedEffect(Unit) { sync.notSyncedShown() }
-    Dialog(
-        onDismissRequest = sync::closeNotSynced,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
+    WholePageDialog(onDismissRequest = sync::closeNotSynced) {
         NotSyncedPage(
             ui = ui,
             onOpenDay = { dayKey ->

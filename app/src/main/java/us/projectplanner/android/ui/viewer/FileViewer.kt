@@ -82,8 +82,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -107,6 +105,7 @@ import us.projectplanner.android.ui.applock.ShareOnceUnlocked
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.filereport.FileReportMenu
 import us.projectplanner.android.ui.filereport.rememberFileReportMenu
 import us.projectplanner.android.ui.theme.PPSystem
@@ -134,7 +133,7 @@ fun FileViewerDialog(request: FileViewerRequest, onReport: (FileReportTarget) ->
     }
     val scope = rememberCoroutineScope()
     val controller = remember(request) { FileViewerController(request, scope, fetcher::fetch, AndroidFileInspector) }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    WholePageDialog(onDismissRequest = onClose) {
         FileViewerScreen(controller, onClose, onReport = onReport)
     }
 }

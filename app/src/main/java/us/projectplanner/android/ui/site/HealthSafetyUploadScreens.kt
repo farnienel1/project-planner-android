@@ -61,8 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HEALTH_SAFETY_UPLOAD_ACTION
@@ -71,6 +69,7 @@ import us.projectplanner.android.rulebook.StaffTradeType
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.components.WholeWordsAutoSize
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
@@ -169,7 +168,7 @@ internal fun HealthSafetyUploading(uploading: HealthSafetyUploadController, mayU
             override fun save() = uploading.save { Feedback.saved(FeedbackOutcomes.healthSafetyUpload(it)) }
             override fun close() = uploading.close()
         }
-        Dialog(onDismissRequest = actions::close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        WholePageDialog(onDismissRequest = actions::close) {
             HsUploadContent(open, page, saving, actions)
         }
     }

@@ -199,6 +199,25 @@ class StatusBarContentTest {
         assertEquals("closed again", true, rule.activity.window.darkIcons())
     }
 
+    /** A page in a window of its own colours Android's three buttons for itself: they start white, which was lost on a pale page. */
+    @Test fun aPageInItsOwnWindowColoursThePhonesButtons() {
+        var window: Window? = null
+        rule.setContent {
+            ProjectPlannerTheme {
+                WholePageDialog(onDismissRequest = {}) {
+                    window = LocalView.current.itsWindow()
+                    Text("A form")
+                }
+            }
+        }
+        rule.waitForIdle()
+        fun darkButtons() = rule.runOnIdle { window!!.let { WindowCompat.getInsetsController(it, it.decorView).isAppearanceLightNavigationBars } }
+        assertTrue(window !== rule.activity.window)
+        assertTrue("dark buttons on a pale page", darkButtons())
+        rule.runOnIdle { PPAppearance.choice = ThemeChoice.Dark }
+        assertEquals("white buttons in dark mode", false, darkButtons())
+    }
+
     /** A page in a window of its own (the file viewer, Not synced) asks for that window's icons, not the ones of the page under it. */
     @Test fun aPalePageInADialogAsksForItsOwnWindow() {
         var window: Window? = null

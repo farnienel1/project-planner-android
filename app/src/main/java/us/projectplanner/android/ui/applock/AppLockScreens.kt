@@ -63,8 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -79,6 +77,7 @@ import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPSwitch
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.gates.SigningOutSpinner
 import us.projectplanner.android.ui.settings.FamilyTile
@@ -160,15 +159,7 @@ internal fun AppLockWindow(state: AppLockState, onUnlock: () -> Unit, onSignOut:
     // A new window each time the overlay changes (the privacy cover becoming the lock included): Android stacks windows
     // in the order they are added, so the lock is added again above anything opened while the cover was up.
     key(overlay, addedAgain) {
-        Dialog(
-            onDismissRequest = {},
-            properties = DialogProperties(
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false,
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-        ) {
+        WholePageDialog(onDismissRequest = {}, dismissOnBackPress = false, dismissOnClickOutside = false) {
             when (overlay) {
                 AppLockOverlay.Locked -> {
                     LaunchedEffect(state.active, state.deviceCanLock, signingOut) {

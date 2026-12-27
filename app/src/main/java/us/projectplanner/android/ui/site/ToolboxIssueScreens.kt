@@ -84,6 +84,7 @@ import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.standingItem
@@ -116,7 +117,7 @@ internal interface ToolboxIssueActions {
 /** The open form as a full-screen page over Health & Safety. */
 @Composable
 internal fun ToolboxIssueDialog(form: ToolboxIssueForm, page: PageState<ToolboxIssuePage>, sending: Boolean, actions: ToolboxIssueActions) {
-    Dialog(onDismissRequest = actions::close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    WholePageDialog(onDismissRequest = actions::close) {
         ToolboxIssueContent(form, page, sending, actions)
     }
 }

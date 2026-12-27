@@ -20,14 +20,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import us.projectplanner.android.R
 import us.projectplanner.android.data.SuperAdminChange
 import us.projectplanner.android.data.SuperAdminSuccessor
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
+import us.projectplanner.android.ui.components.WholePageDialog
 
 /**
  * The list of who may take over while [picking], then the rulebook's question about [next] (`superAdminChangeQuestion`,
@@ -57,7 +56,7 @@ internal fun SuperAdminDialogs(change: SuperAdminChange?, picking: Boolean, next
 
 @Composable
 private fun SuperAdminPicker(change: SuperAdminChange, actions: SuperAdminChoosing, tag: String) {
-    Dialog(onDismissRequest = actions::closeSuperAdminPicker, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    WholePageDialog(onDismissRequest = actions::closeSuperAdminPicker) {
         Box(Modifier.fillMaxSize().background(PPInk.Page)) {
             PPPage(
                 plainBar = true, inlineTitle = true, title = stringResource(R.string.super_admin_change), tag = tag, onBack = null,
