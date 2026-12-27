@@ -498,6 +498,45 @@ class OvertimeWorkTest {
         assertTrue((notice["message"] as String).contains("Lee Jones"))
     }
 
+    /** Lee's Return of both lines of [r1]. Runs 1 and 2 look at each booking, run 3 is the Return itself; [before] is called before each. */
+    private suspend fun returned(before: (sink: FakeSink, run: Int) -> Unit): Pair<Writes, OvertimeWriteResult> {
+        val w = world("lee")
+        val p = page(w, "sam", listOf(r1))
+        val writes = actions(w)
+        stored(writes)
+        // A booking that is gone may no longer be read.
+        writes.sink.refusesMissingRead = { "/bookings/" in it }
+        writes.sink.beforeTransaction = { run -> before(writes.sink, run) }
+        val approve = JsonObject(mapOf("action" to JsonPrimitive("approve")))
+        return writes to writes.actions.returnRequest(p, "r1", JsonObject(mapOf("b1" to approve, "b2" to approve)))
+    }
+
+    /**
+     * The server has the Return and only its answer was lost, so Firestore runs the transaction again: the request is decided and b2
+     * is gone. Fails without the fix: the line manager was told that it was not saved, and Sam was never told that it is back.
+     */
+    @Test fun aReturnWhoseAnswerWasLostIsReturnedAndThePersonIsTold() = runTest {
+        val asUsual = returned { _, _ -> }.second
+        assertTrue(asUsual is OvertimeWriteResult.Saved)
+        val (writes, result) = returned { sink, run -> if (run == 3) sink.lostReplies += null }
+        assertEquals("the same words as when the answer comes", asUsual, result)
+        assertEquals(4, writes.sink.transactionRuns)
+        assertEquals("written once", 1, writes.sink.committedUpdates.count { it.first == "organizations/o1/overtimeRequests/r1" })
+        val notice = writes.sink.sets.single { it.first.contains("/notifications/") }.second
+        assertEquals("sam" to "overtime_request_reviewed", notice["userId"] to notice["type"])
+    }
+
+    /** Ann returned it while Lee's was on its way: Lee's was not saved, and Sam does not hear of it from Lee. */
+    @Test fun aReturnSomebodyElseMadeMeanwhileIsNotOurs() = runTest {
+        val (writes, result) = returned { sink, run ->
+            if (run == 3) sink.clashes = 1
+            if (run == 4) sink.docs["organizations/o1/overtimeRequests/r1"] = JsonObject(r1.data + mapOf("status" to JsonPrimitive("approved"), "decidedBy" to JsonPrimitive("ann")))
+        }
+        assertFalse(result is OvertimeWriteResult.Saved)
+        assertTrue(writes.sink.committedUpdates.isEmpty())
+        assertTrue(writes.sink.sets.none { it.first.contains("/notifications/") })
+    }
+
     /** A booking that could not be read stops the Return: what was not saved, then why. */
     @Test fun aReturnWhoseFirstReadFailsSaysItWasNotSavedAndWhy() = runTest {
         val given = listOf("serverErrorReason", "failureMessage").associateWith { cannedWriteRules.getValue(it) } + ("offlineDeleteRefusalDecision" to { _: JsonArray -> JsonPrimitive("retry") })
