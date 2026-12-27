@@ -458,18 +458,35 @@ fun OrgSettingsPageScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val edit by viewModel.edit.collectAsStateWithLifecycle()
     val people by viewModel.people.collectAsStateWithLifecycle()
+    OrgSettingsPage(section, session, viewModel.editor, settings, edit, people, pickLogo = viewModel::pickLogo, onBack, onOpenSection, closesWhenSaved)
+}
+
+/** [OrgSettingsPageScreen] for what its view model has read. What is changed and not saved stays when Android closes the app. */
+@Composable
+internal fun OrgSettingsPage(
+    section: OrgSection,
+    session: Session,
+    editor: OrgSettingsEditController,
+    settings: AccountLoad<OrganisationSettings>,
+    edit: OrgEditState,
+    people: AccountLoad<List<ExcludablePerson>>,
+    pickLogo: (Uri, Boolean) -> Unit,
+    onBack: () -> Unit,
+    onOpenSection: (OrgSection) -> Unit = {},
+    closesWhenSaved: Boolean = false,
+) {
     val ready = (settings as? AccountLoad.Ready)?.value
-    if (section == OrgSection.Company) KeepFilledForm(now = viewModel.editor::filledCompany, reopen = viewModel.editor::reopenCompany)
-    else KeepFilledForm(now = { viewModel.editor.filled(session, section.save) }, reopen = { viewModel.editor.reopen(session, section.save, it) })
+    if (section == OrgSection.Company) KeepFilledForm(now = editor::filledCompany, reopen = editor::reopenCompany)
+    else KeepFilledForm(now = { editor.filled(session, section.save) }, reopen = { editor.reopen(session, section.save, it) })
     // iOS `PhotosPicker(matching: .images)` and `fileImporter(allowedContentTypes: [.pdf])`.
     val photoPicker = rememberPhonePicker(ActivityResultContracts.PickVisualMedia()) { uri ->
-        uri?.let { viewModel.pickLogo(it, photo = true) }
+        uri?.let { pickLogo(it, true) }
     }
     val pdfPicker = rememberPhonePicker(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { viewModel.pickLogo(it, photo = false) }
+        uri?.let { pickLogo(it, false) }
     }
     if (ready != null && editable(section, ready, edit)) {
-        val e = viewModel.editor
+        val e = editor
         OrgSettingsEditContent(
             section, ready, edit,
             OrgEditActions(

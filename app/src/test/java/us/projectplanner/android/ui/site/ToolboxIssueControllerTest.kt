@@ -567,15 +567,24 @@ class ToolboxIssueControllerTest {
     }
 
     @Test fun aRamsToSignIsBackAndNothingGoesToAnybodyElse() = runTest(UnconfinedTestDispatcher()) {
-        val rams = HsRamsView("R1", "Roof works", "Roofing", "2", "current", null, null, "roof.pdf", null, active = true)
+        val rams = HsRamsView("R1", "Roof works", "Roofing", "2", "current", null, null, "roof.pdf", "https://files.example/roof", active = true)
         val copy = RamsSignatureCopy("Send for signatures", "Send RAMS for signatures", "Choose everyone.")
         val first = controller()
-        first.openSign(rams, listOf(sentTalk.copy(rams = true, reference = "R1")), copy)
+        val asked = sentTalk.copy(rams = true, reference = "R1")
+        first.openSign(rams, listOf(asked.copy(id = "OTHER", reference = "R9"), asked), copy)
         first.togglePerson("U-2")
         val kept = first.filled()!!
-        val c = controller()
+        // Its file, its link and the job's other requests are not the page's.
+        assertEquals(emptyList<String>(), listOf("roof.pdf", "https://files.example/roof", "OTHER", "R9").filter { it in kept })
+        val engine = Canned()
+        val c = controller(engine)
         c.reopen(kept)
-        assertEquals(first.form.value, c.form.value)
+        val (left, back) = listOf(first, c).map { it.form.value!! }
+        assertEquals(left, back.copy(signing = left.signing))
+        fun RamsToSign.used() = listOf(rams.id, rams.title, rams.trade, rams.version, this.copy)
+        assertEquals(left.signing!!.used(), back.signing!!.used())
+        assertEquals("the same people are left out", first.ready().people, c.ready().people)
+        assertEquals(asked.recipientUserIds, back.signing!!.requests.single().getValue("recipientUserIds").jsonArray.map { it.jsonPrimitive.content })
         c.edit { it.copy(peopleSearch = "bo") }
         c.reopen(kept)
         assertEquals("the phone was only turned: the open page stays", "bo", c.form.value!!.peopleSearch)

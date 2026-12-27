@@ -199,6 +199,9 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
 
     /** What the page gave back ([reopen]), until the form opens. */
     private var kept: String? = null
+
+    /** The client made over a form that is still on its way ([clientMade]): chosen on it once it is there. */
+    private var madeClient: String? = null
     private val saving = JobFormSaving()
     private val refusals = MutableStateFlow(JobFormRefusals())
     private val _clientEditor = MutableStateFlow<ClientEditorController?>(null)
@@ -287,7 +290,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
             clients, viewModelScope, session,
             user = { signedInSubject(shared.engine, shared.listener, session) },
             // iOS chooses the new client on a new job only (`CreateProjectView`, `CreateSmallWorksView`; not `EditProjectView`).
-            onCreated = { id -> if (jobId == null) edit { it.copy(clientId = id) } },
+            onCreated = { id -> if (jobId == null) clientMade(id) },
             record = jobId,
         )
         val org = shared.organization(session)
@@ -319,7 +322,9 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
                 opened = before?.openedOver(next.context) ?: next.context
                 baseline = before?.baseline ?: start
                 backup = before?.backup
-                input.value = before?.input ?: start
+                val form = before?.input ?: start
+                input.value = madeClient?.let { form.copy(clientId = it) } ?: form
+                madeClient = null
             }
             // A newer copy of the job (changed on another device) refreshes only the permissions and lookups: the
             // form and its save stay on the job as opened.
@@ -343,16 +348,30 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
 
     /** What the page keeps; null for a form nobody has changed, while it is being saved and once it is. */
     fun filled(): String? {
-        val form = input.value ?: return kept
+        val form = input.value ?: return keptWithClient()
         if (saving.busy.value || saving.closed.value || form == baseline) return null
         val of = FilledFor.of(session ?: return null)
         val first = opened ?: return null
         return Filled(of, form, baseline, backup, first.job, first.assigned, first.openedType, first.openedPostcode).asFilled()
     }
 
+    /** [kept] with [madeClient] on it, for an app closed a second time before the form is there. */
+    private fun keptWithClient(): String? {
+        val client = madeClient ?: return kept
+        return readFilled<Filled>(kept)?.let { it.copy(input = it.input.copy(clientId = client)).asFilled() } ?: kept
+    }
+
     /** [filled] back. A form that is open stays: the phone was only turned. */
     fun reopen(filled: String) {
         if (input.value == null) kept = filled
+    }
+
+    /**
+     * "Client Created" over a new job's form: the client is chosen on it. New client can be back before the form is, when Android
+     * closed the app over both; it is then chosen as soon as the form is there.
+     */
+    internal fun clientMade(id: String) {
+        if (input.value == null) madeClient = id else edit { it.copy(clientId = id) }
     }
 
     fun edit(change: (JobFormInput) -> JobFormInput) {

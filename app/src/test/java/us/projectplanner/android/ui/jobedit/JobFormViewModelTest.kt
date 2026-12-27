@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -68,8 +70,8 @@ class JobFormViewModelTest {
         startDayKey = "2027-01-01", endDayKey = "2027-01-15", clientId = "c1", managers = listOf(moOnForm),
     )
 
-    private fun context(job: JsonObject? = null) = JobFormContext(
-        collection = "projects", job = job, canChangeManagers = true, candidates = listOf(mo, al), assigned = emptyList(),
+    private fun context(job: JsonObject? = null, collection: String = "projects") = JobFormContext(
+        collection = collection, job = job, canChangeManagers = true, candidates = listOf(mo, al), assigned = emptyList(),
         clients = listOf(JsonObject(mapOf("id" to JsonPrimitive("c1"), "name" to JsonPrimitive("Acme")))),
         jobTypes = listOf("CAT A"), today = "2027-01-01", openedType = "",
     )
@@ -308,8 +310,11 @@ class JobFormViewModelTest {
         }
     }
 
-    /** Somebody at the form of [job] (null: a new project), who gets [kept] back. */
-    private fun TestScope.opened(engine: NoAnswers, job: JsonObject? = null, kept: String? = null, uid: String = "u1", company: String = "org1"): JobFormViewModel {
+    /** Somebody at the form of [job] (null: a new project), who gets [kept] back. [states]: what is read for it. */
+    private fun TestScope.opened(
+        engine: NoAnswers, job: JsonObject? = null, kept: String? = null, uid: String = "u1", company: String = "org1",
+        states: Flow<JobFormState> = MutableStateFlow(JobFormState.Ready(context(job))),
+    ): JobFormViewModel {
         val editor = JobEditor(
             engine, FirestoreWriter(engine, NoWrites, PendingWrites()), OfflineGate(engine), MutableStateFlow(true),
             JobCreatedNotices { error("nothing is saved here") }, backgroundScope,
@@ -320,7 +325,7 @@ class JobFormViewModelTest {
             kept?.let(model::reopen)
             assertEquals("it waits", kept, model.filled())
             model.session = Session(uid, "a@x.test", company, "Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
-            model.readWhile(MutableStateFlow(true), MutableStateFlow<JobFormState>(JobFormState.Ready(context(job))), engine)
+            model.readWhile(MutableStateFlow(true), states, engine)
             backgroundScope.launch { model.ui.collect {} }
         }
     }
@@ -356,6 +361,30 @@ class JobFormViewModelTest {
         // The phone was only turned: the open form stays.
         again.reopen(kept)
         assertEquals("1 High St", again.shown().addressLine1)
+    }
+
+    /** New client was back before the form under it: New small works then showed its first client, and the job was saved under that one. */
+    @Test fun aClientMadeBeforeTheFormIsThereIsChosenOnIt() = keeps { engine ->
+        for (collection in listOf("projects", "smallWorks")) {
+            val ready = JobFormState.Ready(context(collection = collection))
+            val states = MutableStateFlow<JobFormState>(JobFormState.Loading)
+            val untouched = opened(engine, states = states)
+            assertNull(untouched.filled())
+            untouched.clientMade("c9")
+            states.value = ready
+            assertEquals(collection, "c9", untouched.shown().clientId)
+            untouched.edit { it.copy(clientId = "c1") }
+            states.value = JobFormState.Ready(ready.context.copy(jobTypes = listOf("CAT B")))
+            assertEquals("chosen once: another pick stays", "c1", untouched.shown().clientId)
+
+            val kept = opened(engine, states = MutableStateFlow(ready)).also { it.edit { full } }.filled()!!
+            val filledIn = opened(engine, kept = kept, states = MutableStateFlow(JobFormState.Loading))
+            filledIn.clientMade("c9")
+            // Closed again before the form was there: the client is on what is kept.
+            val again = opened(engine, kept = filledIn.filled(), states = MutableStateFlow(ready))
+            assertEquals(collection, full.copy(clientId = "c9"), again.shown())
+            assertNotEquals("theirs alone", "c9", opened(engine, kept = filledIn.filled(), uid = "u2", states = MutableStateFlow(ready)).shown().clientId)
+        }
     }
 
     /** An edit goes on from the job it was opened on, as a form left open does: what somebody else changed since is not written back. */
