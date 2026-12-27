@@ -486,6 +486,14 @@ class AddUserContentTest {
         rule.onNodeWithTag("addUser.success.notSaved").assertUsable()
     }
 
+    /** The first press stored them after all, and the name was changed before the second: the page names who was added. */
+    @Test fun theSuccessPageNamesTheGhostThatWasStored() {
+        rule.setContent {
+            AddUserContent(PageState.Ready(ui(filled.copy(step = 4, ghost = true, created = AddUserResult.Created(null, "check them.", savedAs = "Gus Goose")), ghost = true)), NoAddUserActions, onClose = {})
+        }
+        rule.onNodeWithTag("addUser.success.notSaved").assertTextEquals("Gus Goose was added, but: check them.")
+    }
+
     /** Launch checklist 6.7: one Add user step at the largest text, in dark mode, on a small phone and all together. */
     private fun stepStaysUsable(step: Int, tags: List<String>) {
         rule.showUnderEachCondition(content = {

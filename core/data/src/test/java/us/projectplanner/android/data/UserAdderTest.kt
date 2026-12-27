@@ -895,7 +895,9 @@ class UserAdderTest {
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.addGhost())
         assertEquals(listOf("users/id1" to LookBy("organizationId", "org1")), s.sink.looked)
         s.sink.onServer["users/id1"] = JsonObject(stored + ("surname" to JsonPrimitive("Goose")))
-        assertEquals(AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE), s.addGhost())
+        // Whoever the server has is who was added, not the name on the form now.
+        val first = stored.getValue("firstName").jsonPrimitive.content
+        assertEquals(AddUserResult.Created(null, UserAdder.GHOST_EARLIER_SAVED_MESSAGE, savedAs = "$first Goose"), s.addGhost())
     }
 
     /** The rulebook's answers for the ghost, and for it with [draft] over its draft and [fields] over its document. */

@@ -832,7 +832,7 @@ private fun Footer(ui: AddUserUi, actions: AddUserActions) {
 private fun Success(ui: AddUserUi, created: AddUserResult.Created, actions: AddUserActions, onClose: () -> Unit) {
     val f = ui.form
     val emailProblem = created.emailProblem
-    val name = "${f.firstName} ${f.surname}".trim()
+    val name = created.savedAs ?: "${f.firstName} ${f.surname}".trim()
     Column(Modifier.fillMaxWidth().padding(24.dp).testTag("$TAG.success"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Spacer(Modifier.height(24.dp))
         Icon(Icons.Rounded.CheckCircle, null, tint = PPInk.Green, modifier = Modifier.size(80.dp))
