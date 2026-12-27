@@ -170,15 +170,16 @@ class ScheduleSources(
     /**
      * iOS `WarningResolutionStore`: both collections read whole, live. Until both have answered (or when one is
      * refused) nothing is approved, so a clash never reads grey on a guess. Read again after a while away, the ones last
-     * read stand until then ([answerStands]).
+     * read stand until then ([answerStands]). With no answer from the rulebook, Try again asks it again.
      */
     val decisions: Flow<DecisionsState> = combine(
         listener.listen(session.organizationId, listOf(PlannedQuery.All("warningResolutions"))),
         listener.listen(session.organizationId, listOf(PlannedQuery.All("acceptedBookingClashes"))),
-    ) { resolutions, accepted ->
-        if (resolutions.failedSources > 0 || accepted.failedSources > 0) return@combine DecisionsState.Failed
+        ::Pair,
+    ).mapLatestAgain<Pair<PlannedRows, PlannedRows>, DecisionsState>(listener.retryAsks, { it == DecisionsState.RulesUnavailable }) { (resolutions, accepted) ->
+        if (resolutions.failedSources > 0 || accepted.failedSources > 0) return@mapLatestAgain DecisionsState.Failed
         DecisionsState.Ready(
-            warningDecisions(engine, resolutions.documents, accepted.documents, zone) ?: return@combine DecisionsState.RulesUnavailable,
+            warningDecisions(engine, resolutions.documents, accepted.documents, zone) ?: return@mapLatestAgain DecisionsState.RulesUnavailable,
             resolutions.documents,
             fromCache = resolutions.fromCache || accepted.fromCache,
         )

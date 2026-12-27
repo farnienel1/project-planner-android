@@ -325,7 +325,7 @@ class PersonLeaveData(
 
     /** The region's bank holidays, loaded on their own (as Annual leave's): the page never waits for Nager.Date. */
     private val holidays: StateFlow<BankHolidayYears> = bankHolidays
-        .watch(organizationDocument, holidayYears)
+        .watch(organizationDocument, holidayYears, asked = org.asked)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
     override fun state(personId: String, monthOffset: Int): Flow<PersonLeaveState> {

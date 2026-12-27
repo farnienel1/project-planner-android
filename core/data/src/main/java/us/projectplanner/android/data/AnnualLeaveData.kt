@@ -469,7 +469,7 @@ class AnnualLeaveData(
 
     /** The region's bank holidays, loaded on their own: the screen never waits for Nager.Date. */
     private val holidays: StateFlow<BankHolidayYears> = bankHolidays
-        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears, holidayAsks)
+        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears, holidayAsks, asked = org.asked)
         .stateIn(scope, sharing, BankHolidayYears())
 
     /** The Team list's leave records per person, with the inputs they were worked out from. */

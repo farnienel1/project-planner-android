@@ -77,7 +77,7 @@ class HomeOverviewViewModel @Inject constructor(private val metricsStore: HomeMe
         uid = session.uid
         data.value = HomeOverviewData(
             shared.engine, shared.organization(session), shared.listener, session, viewModelScope,
-            watchHolidays = { organization, years -> shared.bankHolidays.watch(organization, years) },
+            watchHolidays = { organization, years -> shared.bankHolidays.watch(organization, years, asked = shared.listener.retryAsks) },
             chosenMetrics = stored,
             need = { days -> shared.need("home.warnings", days) },
             online = shared.isOnline,

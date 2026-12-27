@@ -683,7 +683,7 @@ class OrganizationData(
             listener.listen(org, listOf(PlannedQuery.All(collection)))
                 .map { it.documents }
                 .distinctUntilChanged()
-                .map { engine.parseFormerPeople(it) }
+                .mapLatestAgain(listener.retryAsks, { it == null }) { engine.parseFormerPeople(it) }
                 .onStart { emit(emptyList()) },
         )
     }.distinctUntilChanged().shareIn(scope, sharing, 1)

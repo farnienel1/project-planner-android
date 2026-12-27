@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,7 +48,7 @@ enum class HolidayStatus {
  * rulebook's (`bankHolidaysForRegion`).
  */
 data class BankHolidayYears(
-    /** The engine had no answer (the region, its country or the filter): "Couldn't load the rules — try again". */
+    /** The engine has no answer (the region, its country, or the filter for one of the years): "Couldn't load the rules — try again". */
     val rulesUnavailable: Boolean = false,
     /** The years that loaded, with the region's holidays. */
     val loaded: Map<Int, List<BankHoliday>> = emptyMap(),
@@ -222,27 +221,33 @@ class BankHolidays(private val engine: RulebookEngine, private val source: Nager
      * again for the years that are missing; loaded years are kept, so nothing shown goes away.
      *
      * @param now as [watchNow].
+     * @param asked somebody pressed Try again ([PlannedListener.retryAsks]): what the rulebook had no answer for, the region or
+     *   a year, is put to it again. For whoever keeps this flow shared; a page that starts it anew needs none.
      */
-    fun watch(organization: Flow<JsonObject?>, years: Flow<Set<Int>>, askAgain: Flow<Int> = flowOf(0), now: Boolean = false): Flow<BankHolidayYears> = channelFlow {
+    fun watch(
+        organization: Flow<JsonObject?>, years: Flow<Set<Int>>, askAgain: Flow<Int> = flowOf(0), now: Boolean = false, asked: Flow<Unit>? = null,
+    ): Flow<BankHolidayYears> = channelFlow {
         send(BankHolidayYears())
         organization.distinctUntilChanged()
-            .mapLatest { regionOf(it) }
+            .mapLatestAgain(asked, { it == null }) { regionOf(it) }
             .distinctUntilChanged()
-            .flatMapLatest { region -> if (region == null) flowOf(BankHolidayYears(rulesUnavailable = true)) else yearsOf(region, combine(years, askAgain) { wanted, _ -> wanted }, now) }
+            .flatMapLatest { region -> if (region == null) flowOf(BankHolidayYears(rulesUnavailable = true)) else yearsOf(region, combine(years, askAgain) { wanted, _ -> wanted }, now, asked) }
             .collect { send(it) }
     }.distinctUntilChanged()
 
     override fun watchNow(organization: JsonObject, years: Set<Int>): Flow<BankHolidayYears> = watch(flowOf(organization), flowOf(years), now = true)
 
-    private fun yearsOf(region: Region, years: Flow<Set<Int>>, now: Boolean): Flow<BankHolidayYears> = channelFlow {
+    private fun yearsOf(region: Region, years: Flow<Set<Int>>, now: Boolean, asked: Flow<Unit>?): Flow<BankHolidayYears> = channelFlow {
         val lock = Mutex()
         var state = BankHolidayYears()
         val asking = mutableSetOf<Int>()
+        // The years the rulebook had no answer for: each until it answers, so one good answer never hides another's silence.
+        val unanswered = mutableSetOf<Int>()
         send(state)
-        years.collect { wanted ->
+        suspend fun ask(wanted: Collection<Int>) {
             for (year in wanted) {
                 // A loaded year is kept; a missing one is asked again when the years asked for change or on [watch]'s
-                // askAgain.
+                // askAgain, one with no answer on Try again too.
                 if (!lock.withLock { year !in state.loaded && asking.add(year) }) continue
                 launch {
                     val rows = if (now) source.publicHolidaysNow(year, region.country) else source.publicHolidays(year, region.country)
@@ -253,15 +258,18 @@ class BankHolidays(private val engine: RulebookEngine, private val source: Nager
                     }
                     lock.withLock {
                         asking -= year
+                        if (rows != null && holidays == null) unanswered += year else unanswered -= year
                         state = when {
                             rows == null -> state.copy(missing = state.missing + year)
-                            holidays == null -> state.copy(rulesUnavailable = true)
+                            holidays == null -> state
                             else -> state.copy(loaded = state.loaded + (year to holidays), missing = state.missing - year)
-                        }
+                        }.copy(rulesUnavailable = unanswered.isNotEmpty())
                         send(state)
                     }
                 }
             }
         }
+        if (asked != null) launch { asked.collect { ask(lock.withLock { unanswered.toList() }) } }
+        years.collect { ask(it) }
     }
 }
