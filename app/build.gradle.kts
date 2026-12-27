@@ -250,3 +250,14 @@ dependencies {
     // The whole-app walk points the app's own Storage at the Firebase emulator (WalkRunner).
     androidTestImplementation(libs.firebase.storage)
 }
+
+// For scripts/whole-app-walk-keeps.sh: every library in the walk's app, one jar on a line.
+if (wholeAppWalk) tasks.register("walkAppClasspath") {
+    val jars = configurations.named("debugRuntimeClasspath").map {
+        it.incoming.artifactView { attributes { attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "android-classes-jar") } }.files
+    }
+    val list = layout.buildDirectory.file("walk-keeps/app-classpath.txt")
+    inputs.files(jars)
+    outputs.file(list)
+    doLast { list.get().asFile.writeText(jars.get().joinToString("\n", postfix = "\n")) }
+}
