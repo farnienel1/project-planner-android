@@ -1206,7 +1206,7 @@ class OrganisationSettingsEditor(
                         engine.companyLogoStoragePath(session.organizationId, session.uid, change.source.fileName, now)
                     }
                 } catch (e: CancellationException) {
-                    started?.let { withContext(NonCancellable) { up.deleteEach(listOf(it)) } }
+                    discardStalled(started) { up.deleteEach(listOf(it)) }
                     throw e
                 }
                 val path = when (uploaded) {

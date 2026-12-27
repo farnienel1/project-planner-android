@@ -81,6 +81,7 @@ class PageSendsTest {
             going.runs(turn.launch { upload.await(); going.runs(turn.launch { answer.await(); going.saved = how == "saved" }) })
             assertNull("its own form shows it", turn.left(before))
             assertNull("the page is still there", turn.left(now))
+            assertEquals("whoever sent it", listOf(going), turn.underWay.value)
             before.cancel()
             assertSame(going, turn.left(now))
             val ended = async { going.ended() }
@@ -89,6 +90,7 @@ class PageSendsTest {
             if (how == "signed out") uid.value = null else answer.complete(Unit)
             assertEquals(how, how == "saved", ended.await())
             assertNull(turn.left(now))
+            assertTrue(turn.underWay.value.isEmpty())
             now.cancel()
         }
     }

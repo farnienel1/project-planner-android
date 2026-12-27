@@ -24,6 +24,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.OwnEmailRequest
+import us.projectplanner.android.data.OwnEmailAsking
+import us.projectplanner.android.R
 import us.projectplanner.android.data.AllowanceToggle
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.InvitationFill
@@ -59,6 +62,7 @@ import us.projectplanner.android.ui.nav.SessionModels
 import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.profile.SensitiveDraft
 import us.projectplanner.android.ui.session.PageSends
+import us.projectplanner.android.ui.session.SendTurn
 
 /**
  * Edit user's screen state (parity A56, A60) with canned rulebook answers: what the screen holds, when Save is offered,
@@ -315,7 +319,7 @@ class EditUserControllerTest {
     // MARK: - Saves whose page or model has gone (known issue #1747)
 
     /** Edit user behind the app's own alert ([OpenPages], [LateRefusals]): its model, the account signed in and the company open. */
-    private inner class Behind(test: TestScope, editing: FakeEditing) {
+    private inner class Behind(test: TestScope, editing: FakeEditing, person: EditUserState.Ready = ready(), ownEmail: OwnEmailAsking? = null) {
         val model = CoroutineScope(test.coroutineContext + Job())
         val uid = MutableStateFlow<String?>("a1")
         var company = "org1"
@@ -323,8 +327,8 @@ class EditUserControllerTest {
         val told = LateRefusals({ uid.value }, { company })
         private var pageOpen = true
         val controller = EditUserController(
-            model, session, editing, FakeRules(), MutableStateFlow<EditUserState>(ready().copy(person = json("""{"id":"o1","displayName":"$olly"}"""))), pageOpen = { pageOpen },
-            sendScope = PageSends(uid, "a1", UnconfinedTestDispatcher(test.testScheduler)),
+            model, session, editing, FakeRules(), MutableStateFlow<EditUserState>(person.copy(person = json("""{"id":"o1","displayName":"$olly","email":"olly@x.test"}"""))), pageOpen = { pageOpen },
+            ownEmail = ownEmail, sends = SendTurn(PageSends(uid, "a1", UnconfinedTestDispatcher(test.testScheduler))),
         )
         private val page = Page(Routes.EDIT_USER, mapOf("id" to "o1"))
 
@@ -333,6 +337,7 @@ class EditUserControllerTest {
             val says = object : SaysWhatFailed {
                 override val failed get() = controller.failed
                 override fun failedTold() = controller.failedTold()
+                override val unread get() = controller.unread
             }
             pages.sayWhatFailed(says, model, page) { told.refusedFor(session, it) }
             test.runCurrent()
@@ -443,6 +448,104 @@ class EditUserControllerTest {
             behind.model.cancel()
             runCurrent()
             assertEquals("closed $closed: said already", emptyList<LateReason>(), behind.told.pending.value)
+        }
+    }
+
+    private fun EditUserController.shown(): EditUserUi = (ui.value as PageState.Ready).value
+
+    /** What each page of [EditUserController] offers, pressed whatever the page shows. */
+    private fun TestScope.pressAll(page: EditUserController) {
+        page.setToggle("siteAudit", true)
+        runCurrent()
+        page.save()
+        page.setActiveNow(false)
+        page.setActiveNow(true)
+        page.openTypeSheet()
+        runCurrent()
+        page.chooseKind("manager")
+        runCurrent()
+        page.applyType()
+        runCurrent()
+    }
+
+    /** Back and the same person again, or the page back by itself after an access change, while the first save is held: it waits, whatever is pressed. */
+    @Test
+    fun aPageOpenedAgainWaitsForWhatTheFirstOneIsStillSaving() = runTest {
+        for ((how, change) in changes(this)) for (gone in listOf(false, true)) for (answer in listOf(UserEditSave.Saved(), UserEditSave.Failed("SERVER SAID NO"))) {
+            val case = "$how, its model gone: $gone, $answer"
+            val turns = PageSends(MutableStateFlow("a1"), "a1", UnconfinedTestDispatcher(testScheduler))
+            val gate = CompletableDeferred<Unit>()
+            val editing = FakeEditing(answer).apply { running = gate; changing = gate }
+            fun page(of: CoroutineScope, id: String) = EditUserController(of, session, editing, FakeRules(), MutableStateFlow<EditUserState>(ready()), sends = turns.turn(session, "editUser/$id"))
+            val model = CoroutineScope(coroutineContext + Job())
+            val first = page(model, "o1")
+            runCurrent()
+            change(first)
+            runCurrent()
+            if (gone) model.cancel()
+            val again = page(backgroundScope, "o1")
+            val another = page(backgroundScope, "o2")
+            runCurrent()
+            assertTrue("$case: it says Saving…", again.shown().saving && !again.shown().takesChanges)
+            assertFalse("$case: somebody else's page does not wait", another.shown().saving)
+            pressAll(again)
+            assertEquals("$case: sent once", 1, editing.saves.size + editing.types.size)
+            assertNull(case, again.shown().typeSheet)
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(case, 1, editing.ended)
+            assertTrue("$case: its turn now", again.shown().run { !saving && takesChanges && canSave })
+            assertFalse("$case: it stays open", again.closed.value)
+            again.save()
+            runCurrent()
+            assertEquals(case, 2, editing.ended)
+            model.cancel()
+        }
+    }
+
+    /** Their own new sign-in email and a rate with it: one link, and one save of the pay, though the page is opened and pressed again. */
+    @Test
+    fun oneLinkAndOnePayRowThoughThePageIsOpenedAgain() = runTest {
+        val turns = PageSends(MutableStateFlow("a1"), "a1", UnconfinedTestDispatcher(testScheduler))
+        val gate = CompletableDeferred<Unit>()
+        val links = mutableListOf<String>()
+        val email = OwnEmailAsking { _, _, typed -> links += typed; gate.await(); OwnEmailRequest.Sent("LINK SENT") }
+        val editing = FakeEditing()
+        val own = ready().copy(isSelf = true, canChangeOwnEmail = true)
+        fun page(of: CoroutineScope) = EditUserController(of, session, editing, FakeRules(), MutableStateFlow<EditUserState>(own), ownEmail = email, sends = turns.turn(session, "editUser/o1"))
+        fun press(page: EditUserController) { page.setEmail("new@x.test"); page.setMobile("07700 900123"); runCurrent(); page.save(); runCurrent() }
+        val model = CoroutineScope(coroutineContext + Job())
+        press(page(model).also { runCurrent() })
+        model.cancel()
+        press(page(backgroundScope).also { runCurrent() })
+        assertEquals("one link", listOf("new@x.test"), links)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals("the rest is saved once", 1, editing.saves.size)
+    }
+
+    /** Where the link went was said on the page alone: over the app once it has gone, and then what failed with it. */
+    @Test
+    fun whereTheLinkWentIsSaidOnceThePageHasGone() = runTest {
+        val link = LateReason.Warning(R.string.check_your_email, "LINK SENT")
+        for (how in listOf("left", "its model gone", "over the open alert")) {
+            val gate = CompletableDeferred<Unit>()
+            val email = OwnEmailAsking { _, _, _ -> gate.await(); OwnEmailRequest.Sent("LINK SENT") }
+            val behind = Behind(this, FakeEditing(UserEditSave.Failed("SERVER SAID NO")), ready().copy(isSelf = true, canChangeOwnEmail = true), email)
+            behind.controller.setEmail("new@x.test")
+            behind.controller.setMobile("07700 900123")
+            runCurrent()
+            behind.controller.save()
+            runCurrent()
+            if (how == "over the open alert") gate.complete(Unit)
+            runCurrent()
+            assertEquals("$how: the page's own to say", emptyList<LateReason>(), behind.told.pending.value)
+            behind.leave()
+            if (how != "left") behind.model.cancel()
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(how, listOf(link, LateReason.Words("SERVER SAID NO", olly)), behind.told.pending.value)
+            behind.model.cancel()
         }
     }
 

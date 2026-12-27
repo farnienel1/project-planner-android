@@ -1,7 +1,6 @@
 package us.projectplanner.android.ui.session
 
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -13,7 +12,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthRepository
@@ -56,7 +59,10 @@ class PageSends internal constructor(signedInUid: Flow<String?>, startedAs: Stri
  * [left], or the same thing would be saved twice (known issue #1695).
  */
 class SendTurn(sends: CoroutineScope) : CoroutineScope by sends {
-    private val going = CopyOnWriteArrayList<Going>()
+    private val going = MutableStateFlow<List<Going>>(emptyList())
+
+    /** Everything on its way now, whichever page sent it: a page that changes what is already there waits for all of it. */
+    val underWay: StateFlow<List<Going>> = going.asStateFlow()
 
     /** One send, from its form's Save to the server's last word on it. */
     inner class Going internal constructor(internal val page: CoroutineScope, /** The thing changed; null: one that is added. */ val what: String?) {
@@ -71,7 +77,7 @@ class SendTurn(sends: CoroutineScope) : CoroutineScope by sends {
             jobs.incrementAndGet()
             job.invokeOnCompletion {
                 if (jobs.decrementAndGet() > 0) return@invokeOnCompletion
-                going -= this
+                going.update { it - this }
                 over.complete(Unit)
             }
         }
@@ -84,8 +90,8 @@ class SendTurn(sends: CoroutineScope) : CoroutineScope by sends {
     }
 
     /** A form of the model whose scope is [page] sends [what]; what it runs in is told with [Going.runs]. */
-    fun begin(page: CoroutineScope, what: String?): Going = Going(page, what).also { going += it }
+    fun begin(page: CoroutineScope, what: String?): Going = Going(page, what).also { new -> going.update { it + new } }
 
     /** What another model left on its way when it went, for the form of [page] to wait for; null: nothing. */
-    fun left(page: CoroutineScope): Going? = going.firstOrNull { it.page !== page && !it.page.isActive }
+    fun left(page: CoroutineScope): Going? = going.value.firstOrNull { it.page !== page && !it.page.isActive }
 }

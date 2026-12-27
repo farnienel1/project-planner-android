@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.people
 
+import us.projectplanner.android.ui.session.SendTurn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -986,6 +989,28 @@ class EditUserContentTest {
         rule.onNodeWithTag("editUser.emailSent.ok").performClick()
         rule.waitForIdle()
         assertTrue(controller.closed.value)
+    }
+
+    /** Known issue #1747: the first page's save is still on its way, so this one says "Saving…" and takes nothing; then Change user type is there again. */
+    @Test fun aPageOpenedAgainSaysSavingUntilTheFirstSaveIsOver() {
+        val over = CompletableDeferred<Unit>()
+        val turn = SendTurn(MainScope())
+        rule.runOnIdle { turn.begin(MainScope(), null).runs(turn.launch { over.await() }) }
+        val admin = Session("a1", null, "org1", "Test Org", "Europe/London", "admin", JsonObject(emptyMap()), JsonObject(emptyMap()))
+        val controller = EditUserController(MainScope(), admin, editing, rules, MutableStateFlow<EditUserState>(loaded()), sends = turn)
+        rule.setContent {
+            val ui by controller.ui.collectAsStateWithLifecycle()
+            EditUserContent(ui, controller, onCancel = {})
+        }
+        rule.waitUntil(5_000) { controller.ui.value is PageState.Ready }
+        rule.onNodeWithText("Saving…").assertExists()
+        rule.onNodeWithTag("editUser.save").assertIsNotEnabled()
+        rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.changeType"))
+        rule.onNodeWithTag("editUser.changeType").assertIsNotEnabled()
+        rule.runOnIdle { over.complete(Unit) }
+        rule.waitUntil(5_000) { rule.runOnIdle { !(controller.ui.value as PageState.Ready).value.saving } }
+        rule.onNodeWithText("Saving…").assertDoesNotExist()
+        rule.onNodeWithTag("editUser.changeType").assertIsEnabled()
     }
 
     /**

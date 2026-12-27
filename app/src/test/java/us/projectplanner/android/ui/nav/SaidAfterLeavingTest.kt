@@ -30,10 +30,10 @@ class SaidAfterLeavingTest {
         assertEquals(emptyList<String>(), saving.filter { "sayingWhatFailed(" !in code.getValue(it) })
     }
 
-    /** Known issue #1747: Edit user's saves go on without its model only where that hands them the app's own scope. */
+    /** Known issue #1747: Edit user's saves go on without its model only where that hands them the app's own scope, one turn a person. */
     @Test fun editUserHandsItsSavesToTheAppsScope() {
         val made = File("$ui/people/EditUserModel.kt").readText().lines().single { "= EditUserController(" in it }
-        assertTrue(made, "sendScope = sends" in made)
+        assertTrue(made, "sends = sends.turn(session, \"editUser/\$id\")" in made)
     }
 
     /** The View page's line and Home's Hide line, in their own words: the rulebook's, the server's and "Couldn't load the rules — try again". */

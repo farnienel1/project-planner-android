@@ -199,7 +199,7 @@ class ComplianceEditor(
                 engine.orgComplianceStoragePath(session.organizationId, session.uid, uploadedAt, extension)?.value
             }
         } catch (e: CancellationException) {
-            started?.let { withContext(NonCancellable) { uploader.deleteEach(listOf(it)) } }
+            discardStalled(started) { uploader.deleteEach(listOf(it)) }
             throw e
         }
         val (path, type) = when (uploaded) {

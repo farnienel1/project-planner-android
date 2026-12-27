@@ -21,6 +21,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import us.projectplanner.android.R
 import us.projectplanner.android.data.EditPay
 import us.projectplanner.android.data.EditPayChange
 import us.projectplanner.android.data.EditUserState
@@ -82,6 +83,7 @@ import us.projectplanner.android.ui.feedback.personDelete
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import us.projectplanner.android.ui.profile.SensitiveDraft
+import us.projectplanner.android.ui.session.SendTurn
 import java.time.Instant
 
 /*
@@ -540,7 +542,7 @@ class EditUserController(
     private val deleting: UserDeleting? = null,
     /** Where a delete's notice goes: told over whatever page is open once Edit user has closed ([UserDeleteNoticeHost]). */
     private val deleteNotices: UserDeleteNotices? = null,
-    /** For how long the page listens and asks: the app's until it closes (`whileOpen`). A save runs in [sendScope], whatever this says. */
+    /** For how long the page listens and asks: the app's until it closes (`whileOpen`). A save runs in [sends], whatever this says. */
     sharing: SharingStarted = SharingStarted.Eagerly,
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]): what had no answer is asked again. */
     asked: Flow<Unit>? = null,
@@ -552,9 +554,11 @@ class EditUserController(
     private val invitations: InvitationFilling? = null,
     /**
      * Where Save, Deactivate, Reactivate and Change user type run: each step after the one before it, to the end, when the page's model
-     * goes with the viewer's access or their company ([us.projectplanner.android.ui.session.PageSends]; known issue #1747).
+     * goes with the viewer's access or their company ([us.projectplanner.android.ui.session.PageSends]; known issue #1747). One at a
+     * time for the person edited: the page opened again meanwhile says "Saving…" and takes nothing until the first is over, or their
+     * pay would be written twice and a second link sent.
      */
-    private val sendScope: CoroutineScope = scope,
+    private val sends: SendTurn = SendTurn(scope),
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
@@ -579,10 +583,21 @@ class EditUserController(
     private suspend fun withInvitation(state: EditUserState, fill: InvitationFill?): EditUserState =
         if (state is EditUserState.Ready && fill != null) invitations?.filledIn(session, state, fill) ?: state else state
 
-    /** What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
-    val failed: Flow<LateReason?> = combine(refusal, rowFailed) { words, row ->
+    /** A change of the person is being sent, from this page or another of them. */
+    private val busy: Boolean get() = saving.value || sends.underWay.value.isNotEmpty()
+
+    private fun send(work: suspend CoroutineScope.() -> Unit) = sends.begin(scope, what = null).runs(sends.launch(block = work))
+
+    /** "Check your email" while it is open: unread, if the page goes over it. */
+    val unread: Flow<LateReason?> = asking.map { pay -> (pay.question as? PayQuestion.EmailSent)?.let { LateReason.Warning(R.string.check_your_email, it.message) } }
+
+    /**
+     * What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]).
+     * Before it, where the link for their own new sign-in email went ([unread]): nothing else says that.
+     */
+    val failed: Flow<LateReason?> = combine(unread, refusal, rowFailed) { link, words, row ->
         val person = personName()
-        when (words ?: row) {
+        if (link != null) link else when (words ?: row) {
             null -> null
             RULES_UNAVAILABLE -> LateReason.NoRules(person)
             // The line about the row names them itself.
@@ -593,9 +608,11 @@ class EditUserController(
     /** The person as the page names them; null until they are read. */
     fun personName(): String? = (latest.value as? EditUserState.Ready)?.let { nameOf(it.person) }
 
-    /** [failed] is said over the app instead: the refusal, then the row left behind. */
-    fun failedTold() {
-        if (refusal.value != null) refusal.value = null else rowFailed.value = null
+    /** [failed] is said over the app instead: where the link went, the refusal, then the row left behind. */
+    fun failedTold() = when {
+        asking.value.question is PayQuestion.EmailSent -> asking.update { it.copy(question = null) }
+        refusal.value != null -> refusal.value = null
+        else -> rowFailed.value = null
     }
 
     private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false, val question: DeleteUserQuestion? = null)
@@ -607,6 +624,7 @@ class EditUserController(
 
     private val chrome: Flow<Chrome> = combine(saving, refusal, note, sheet, confirmDeactivate) { s, r, n, t, c -> Chrome(s, r, n, t, c) }
         .combine(asking) { c, pay -> c.copy(pay = pay) }
+        .combine(sends.underWay) { c, going -> c.copy(saving = c.saving || going.isNotEmpty()) }
 
     val ui: StateFlow<PageState<EditUserUi>?> = combine(combine(states, invited, ::Pair).mapLatest { (state, fill) -> withInvitation(state, fill) }, draft, chrome, editing.connection, delete) { state, d, c, online, del -> Quad(state, d, c, online, del) }
         .mapLatest<_, PageState<EditUserUi>?> { (state, d, c, online, del) ->
@@ -940,7 +958,7 @@ class EditUserController(
 
     private fun save(selfBookOffTold: Boolean) {
         val loaded = latest.value as? EditUserState.Ready ?: return
-        if (saving.value) return
+        if (busy) return
         // Only what the page offers: Save is on (`canSave`: may edit, a change, online, nothing blocking).
         if ((ui.value as? PageState.Ready)?.value?.canSave != true) return
         val d = draft.value
@@ -1006,7 +1024,7 @@ class EditUserController(
     override fun startPayChange(dayKey: String) {
         val question = asking.value.question
         val loaded = latest.value as? EditUserState.Ready ?: return
-        if (saving.value || (question !is PayQuestion.EmploymentStart && question !is PayQuestion.RateStart)) return
+        if (busy || (question !is PayQuestion.EmploymentStart && question !is PayQuestion.RateStart)) return
         closeQuestion()
         // Their pay could not be read meanwhile: the page says so, and what was typed is kept for when it can.
         if (loaded.pay?.canChange != true) return
@@ -1052,19 +1070,21 @@ class EditUserController(
         confirmDeactivate.value = false
         val loaded = latest.value as? EditUserState.Ready ?: return
         // Deactivate / Reactivate only where `editUserAccess` offers it (`sections.activeAction`, P226).
-        if (saving.value || !loaded.sections.activeAction || !editing.connection.value) return
+        if (busy || !loaded.sections.activeAction || !editing.connection.value) return
         val left = draft.value
         val again = left.rowLeft != null
         run(UserEdit(loaded.copy(repairLevel = null), active = active, retryRow = again, retryActive = again && left.rowActive, retryEmail = left.rowEmail.takeIf { again }, retryMobile = left.rowMobile.takeIf { again }), closeOnSave = true)
     }
 
     private fun run(edit: UserEdit, closeOnSave: Boolean) {
+        // Another page of them has begun one while this one was asking: what was typed stays, and Save is there again after it.
+        if (busy) return
         val loaded = edit.loaded
         saving.value = true
         refusal.value = null
         rowFailed.value = null
         val sentLeave = draft.value.leave
-        sendScope.launch {
+        send {
             // Your own new sign-in email first (web's order): refused or unanswered, nothing else is saved and all that was typed stays.
             val request = edit.ownEmail?.let { typed -> ownEmail?.ask(session, storedEmail(loaded), typed) ?: OwnEmailRequest.RulesUnavailable }
             val stopped = when (request) {
@@ -1077,7 +1097,7 @@ class EditUserController(
                 saving.value = false
                 Feedback.saved(false)
                 refusal.value = stopped
-                return@launch
+                return@send
             }
             // Settled: the box shows the address they sign in with until then, and a second Save sends no second link.
             if (request != null) changed(loaded) { it.copy(email = null) }
@@ -1186,7 +1206,7 @@ class EditUserController(
     /** Change user type: opens on the person's stored type (iOS `storedAccountKind`). */
     override fun openTypeSheet() {
         val loaded = latest.value as? EditUserState.Ready ?: return
-        if (!loaded.sections.changeUserType) return
+        if (!loaded.sections.changeUserType || busy) return
         chooseKind(loaded, loaded.level, loaded.level)
     }
 
@@ -1243,10 +1263,10 @@ class EditUserController(
         if (!loaded.sections.changeUserType) return
         val current = sheet.value ?: return
         val rows = current.rows ?: return
-        if (!current.canApply) return
+        if (!current.canApply || busy) return
         if (current.promotes && !confirmed) { sheet.value = current.copy(confirmPromote = true); return }
         sheet.value = current.copy(busy = true, confirmPromote = false, message = null)
-        sendScope.launch {
+        send {
             // Only the toggles the admin tapped on the sheet: an untouched row is the rulebook's own value
             // (`accountTypeWritePermissions` starts from `accountTypePermissions`), so nothing in effect is written over it.
             val shown = rows.map { it.field }.toSet()
