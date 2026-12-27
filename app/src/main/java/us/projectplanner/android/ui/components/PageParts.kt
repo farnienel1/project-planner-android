@@ -924,6 +924,13 @@ internal fun notReadNow(why: NotRead): NotRead? {
     return if (waited) NotRead.FAILED else null
 }
 
+/**
+ * Of a list that a page says nothing about when it is empty, as most have none of it (the firms' bookings): whether to say that it
+ * could not be read. While it loads nothing is said, nor without a signal: it would stand on every page of a company without any.
+ */
+@Composable
+internal fun saysNotRead(why: NotRead?): Boolean = why != null && notReadNow(why) == NotRead.FAILED
+
 @Composable
 private fun notReadTitle(failed: Boolean): String = stringResource(if (failed) R.string.list_not_read_failed else R.string.list_not_read)
 

@@ -313,13 +313,21 @@ class VariationEditorControllerTest {
 
     /** Row 1783: whether the tracker is on, and its prefix, are not known. Before, that counted as off, and VO-002 could be given without the job's prefix. */
     @Test fun nothingIsNumberedUntilTheJobsTrackerWasRead() = test {
-        for (why in NotRead.entries) {
-            val unread = page.copy(trackerUnread = why)
-            assertFalse(VariationEditorController.canAdd(unread))
-            val c = controller(unread)
-            c.openNew()
-            assertNull(c.editor.value)
-        }
+        val failed = page.copy(trackerUnread = NotRead.FAILED)
+        assertFalse(VariationEditorController.canAdd(failed))
+        controller(failed).let { it.openNew(); assertNull(it.editor.value) }
+        // Not here yet (a phone without a signal, a job that never had a tracker): the form opens, and Save waits.
+        val waiting = page.copy(trackerUnread = NotRead.WAITING)
+        assertTrue(VariationEditorController.canAdd(waiting))
+        val offline = controller(waiting)
+        offline.openNew()
+        offline.setHeading("Extra lighting")
+        assertEquals(listOf(null, NotRead.WAITING, false, false), offline.ui.let { listOf(it.number, it.trackerUnread, it.rulesUnavailable, it.canSave) })
+        offline.save()
+        assertEquals(0, saving.added.size)
+        offline.setPage(page)
+        assertEquals(listOf("VO-002", null, true), offline.ui.let { listOf(it.number, it.trackerUnread, it.canSave) })
+        offline.cancel()
         // A form open since before Android closed the app: what was typed stays, with no number and no Save.
         val before = controller()
         before.openNew()

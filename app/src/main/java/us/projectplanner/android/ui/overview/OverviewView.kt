@@ -54,7 +54,7 @@ data class OverviewView(
      * ([DailyOverviewState.Ready.mayPublish]): said in place of "No bookings".
      */
     val bookingsUnread: NotRead? = null,
-    /** The firms' bookings were not read ([DailyOverviewState.Ready.subcontractorBookingsUnread]): said under what is shown, and an empty day is not "No bookings". */
+    /** The firms' bookings were not read ([DailyOverviewState.Ready.subcontractorBookingsUnread]): said under what is shown, and in place of "No bookings", once they could not be read (`saysNotRead`). */
     val subcontractorBookingsUnread: NotRead? = null,
     /**
      * The region's bank holidays could not be loaded: the day was worked out without them. The page says nothing of it, as

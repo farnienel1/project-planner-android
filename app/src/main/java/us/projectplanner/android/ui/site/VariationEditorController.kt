@@ -1245,9 +1245,10 @@ class VariationEditorController(
 
         /**
          * A new variation is saved with its job's name, whatever the rulebook answers ([VariationsPage.jobStoredName]).
-         * Without an answer to store (the job's own row is not loaded) Add stays off, and so it does until the job's tracker,
-         * which numbers it, was read.
+         * Without an answer to store (the job's own row is not loaded) Add stays off, and so it does when the job's tracker,
+         * which numbers it, could not be read. While that has not come, as on a phone without a signal that never had it, the
+         * form opens: it says so, gives no number and holds Save ([VariationEditorUi.trackerUnread]).
          */
-        fun canAdd(page: VariationsPage): Boolean = page.allowed && page.jobStoredName != null && page.trackerUnread == null
+        fun canAdd(page: VariationsPage): Boolean = page.allowed && page.jobStoredName != null && page.trackerUnread != NotRead.FAILED
     }
 }

@@ -1029,7 +1029,7 @@ internal fun VariationTradesContent(
 @Composable
 private fun numberingUnread(why: NotRead): String = stringResource(if (notReadNow(why) == null) R.string.loading else R.string.variations_tracker_not_loaded)
 
-/** iOS "Add variation" at the foot of the list, greyed out with the reason while the job's details or its tracker are not loaded ([VariationEditorController.canAdd]). */
+/** iOS "Add variation" at the foot of the list, greyed out with the reason while the job's details are not loaded or its tracker could not be read ([VariationEditorController.canAdd]). */
 @Composable
 internal fun AddVariationBar(enabled: Boolean, trackerUnread: NotRead? = null, onAdd: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(PPInk.Page).navigationBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1043,7 +1043,7 @@ internal fun AddVariationBar(enabled: Boolean, trackerUnread: NotRead? = null, o
         }
         if (!enabled) {
             Spacer(Modifier.height(6.dp))
-            Text(trackerUnread?.let { numberingUnread(it) } ?: stringResource(R.string.variations_add_no_name), fontSize = 13.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("variations.add.off"))
+            Text(stringResource(if (trackerUnread == NotRead.FAILED) R.string.variations_tracker_not_loaded else R.string.variations_add_no_name), fontSize = 13.sp, color = PPInk.Ink2, textAlign = TextAlign.Center, modifier = Modifier.testTag("variations.add.off"))
         }
     }
 }
