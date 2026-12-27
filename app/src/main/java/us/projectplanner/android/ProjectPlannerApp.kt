@@ -16,12 +16,14 @@ import us.projectplanner.android.crash.CrashReportScrub
 import us.projectplanner.android.data.AppForegrounds
 import us.projectplanner.android.data.AuthClaimsMarker
 import us.projectplanner.android.data.AuthRepository
+import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.LastSeenHeartbeat
 import us.projectplanner.android.data.OrganizationSwitcher
 import us.projectplanner.android.data.OwnEmailChange
 import us.projectplanner.android.data.OwnTimesheetNotes
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.UnfinishedExports
+import us.projectplanner.android.data.headStart
 import us.projectplanner.android.data.offline.OutboxSync
 import us.projectplanner.android.data.push.PushTokenRegistrar
 import us.projectplanner.android.data.reminders.LocalReminderSchedule
@@ -54,6 +56,7 @@ class ProjectPlannerApp : Application() {
     @Inject lateinit var reminders: LocalReminderSchedule
     @Inject lateinit var switcher: dagger.Lazy<OrganizationSwitcher>
     @Inject lateinit var ownNotes: dagger.Lazy<OwnTimesheetNotes>
+    @Inject lateinit var documents: dagger.Lazy<DocumentReader>
 
     /** Lives as long as the app. */
     val appScope = CoroutineScope(SupervisorJob())
@@ -69,6 +72,10 @@ class ProjectPlannerApp : Application() {
         Feedback.player = feedback
         // Warm the rule engine in the background at launch (about 0.6–0.7 s); screens wait for it to be ready.
         appScope.launch { engine.start() }
+        // Meanwhile the first wait for the server begins too, instead of after it: every page's reads come once the rules are up.
+        // Only when the person is opening the app; one started by a push shows nothing. App Check is in already (above).
+        val startedInForeground = processStartedInForeground()
+        if (startedInForeground) appScope.launch(Dispatchers.IO) { headStart(auth.currentUid) { documents.get() } }
         // Changes made offline are sent when the phone is online with their account signed in (wave 1 slice 3).
         outboxSync.start(appScope)
         // RULEBOOK 1.32.4 §16: follow the signed-in person's auth-claims marker and refresh the ID token when it names
@@ -87,7 +94,6 @@ class ProjectPlannerApp : Application() {
         // gets it on their record (iOS `syncSignedInEmailToProfileIfNeeded`); nothing for anybody else, and no page waits.
         ownEmail.start(appScope, auth.user)
         // Whether the app is on screen now: set by the activity callbacks below (a rotation changes nothing).
-        val startedInForeground = processStartedInForeground()
         val inForeground = MutableStateFlow(startedInForeground)
         // RULEBOOK §1's device-owned `lastSeenAt` (parity A79): on launch, sign-in and each return to the app, then every
         // 15 minutes while it stays open (iOS `recordCurrentUserLastSeenIfDue` and the `LastSeenHeartbeat` loop).
