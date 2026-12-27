@@ -6,8 +6,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.leaveSpanText
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 
 /** Why a change was not saved, as the app says it under "Change not saved" when no page is left to say it on. */
@@ -69,10 +71,13 @@ class LateRefusals(
      * A save made in [session] did not go through once its page had been left. Not told to another account that has signed in
      * since; with another company opened since, told when its own is opened again.
      */
-    fun refusedFor(session: Session, why: LateReason = LateReason.Booking) {
-        if (signedInUid != null && signedInUid.invoke() != session.uid) return
-        val asked = Asked(session.uid, session.organizationId.trim())
-        if (anotherOrganizationIsOpen(session)) return keepFor(asked, why)
+    fun refusedFor(session: Session, why: LateReason = LateReason.Booking) = refusedFor(session.uid, session.organizationId, why)
+
+    /** The same for a save made by [uid] in the company [organizationId]. */
+    fun refusedFor(uid: String, organizationId: String, why: LateReason) {
+        if (signedInUid != null && signedInUid.invoke() != uid) return
+        val asked = Asked(uid, organizationId.trim())
+        if (anotherOrganizationIsOpen(asked.organizationId)) return keepFor(asked, why)
         if (why != LateReason.Booking) askedIn[why] = asked
         add(why)
     }
@@ -99,9 +104,8 @@ class LateRefusals(
     private fun keepFor(asked: Asked, why: LateReason) = elsewhere.update { if (asked to why in it) it else it + (asked to why) }
 
     /** As [BookingSaver]'s own check: the save's organisation and the open one, trimmed, both known and different. */
-    private fun anotherOrganizationIsOpen(session: Session): Boolean {
+    private fun anotherOrganizationIsOpen(asked: String): Boolean {
         val open = openOrganizationId()?.trim().orEmpty()
-        val asked = session.organizationId.trim()
         return open.isNotEmpty() && asked.isNotEmpty() && open != asked
     }
 
@@ -135,7 +139,22 @@ class LateBookingRefusals(
     /** The same, already named; blank: the rulebook's words alone. */
     fun refused(session: Session, about: String) =
         refusals.refusedFor(session, if (about.isBlank()) LateReason.Booking else LateReason.BookingOf(about))
+
+    /** A change to somebody's annual leave, named the same way; its days are `leaveSpanText`'s ("Mon 8 Dec – Fri 12 Dec"). */
+    fun refused(leave: LateLeave) {
+        scope.launch {
+            val days = leave.record?.let { engine.leaveSpanText(it) }
+            val about = listOfNotNull(leave.who?.trim(), days).filter { it.isNotEmpty() }.joinToString(", ")
+            refusals.refusedFor(leave.uid, leave.organizationId, if (about.isEmpty()) LateReason.Booking else LateReason.BookingOf(about))
+        }
+    }
 }
+
+/**
+ * A change to annual leave the server refused after its wait had run out: [uid] made it, in the company [organizationId]; [who]
+ * is the name of the person whose leave it is, [record] that leave's days (null: an adjustment, which has none).
+ */
+data class LateLeave(val uid: String, val organizationId: String, val who: String?, val record: JsonObject? = null)
 
 /**
  * What the app says of a booking save whose page has been left, in the words the page would have shown (`bookingSaveOutcome`).

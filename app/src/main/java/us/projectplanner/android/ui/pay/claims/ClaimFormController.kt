@@ -458,11 +458,11 @@ class ClaimFormController(
     private val gone: Boolean get() = !scope.isActive
 
     /**
-     * A save of the form [form] is over after the page's model had gone, however it ended: nothing keeps that form ([filled] says
-     * nothing while it is saved), so its picks go with it. At once, as signing out stops what is started here.
+     * A save of the form [form] is over after the page's model had gone, however it ended, or signing out stopped it: nothing keeps
+     * that form ([filled] says nothing while it is saved), so its picks go with it. At once, as nothing started here now would run.
      */
-    private fun overOnceGone(form: Int) {
-        if (gone && form == opened) takePicks().forEach { it.source.file.delete() }
+    private suspend fun overOnceGone(form: Int) {
+        if ((gone || !currentCoroutineContext().isActive) && form == opened) takePicks().forEach { it.source.file.delete() }
     }
 
     /** The picked files are the form's own temporary copies (camera, picker, audit copy): gone once not needed. */

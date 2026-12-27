@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.pay.claims
 
+import us.projectplanner.android.ui.session.PageSends
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Job
@@ -1182,5 +1184,93 @@ class ClaimsControllerTest {
         form.save()
         advanceUntilIdle()
         assertEquals(1, sink.sets.size)
+    }
+
+    /** What a new price work line with one PDF on it asks of the rulebook. */
+    private fun addAnswers() = HashMap(allowedAs("application/pdf")).apply {
+        put("PRICE_WORK_ITEMS_COLLECTION") { _ -> s("priceWorkItems") }
+        put("uploadFileExtension") { _ -> s("pdf") }
+        put("payeClaimEvidencePath") { _ -> s("organizations/org1/payeClaims/u2/new.pdf") }
+        put("payeClaimEvidenceWriteFields") { a -> a[0] }
+        put("priceWorkWriteFields") { _ -> obj("userId" to s("u2"), "title" to s("Tiling")) }
+    }
+
+    /**
+     * Known issue #1695: the person's access changes while the claim's file goes up. The save goes on to its end, a refusal is said once
+     * over the app with the claim's name, and the picked file is there until the upload is done with it, then gone.
+     */
+    @Test
+    fun aClaimBeingSavedGoesOnWhenItsModelGoes() = runTest {
+        val no = LateReason.Words("Missing or insufficient permissions.", "Tiling")
+        // The answer within the first wait (1 second here), or after it.
+        for (waited in listOf(false, true)) for (refused in listOf(true, false)) {
+            val case = "waited $waited, refused $refused"
+            val sink = Sink().apply { answerAtOnce = false }
+            val store = Store().apply { gate = CompletableDeferred() }
+            val engine = Engine(addAnswers())
+            val model = CoroutineScope(coroutineContext + Job())
+            val said = mutableListOf<LateReason>()
+            val form = ClaimFormController(
+                PayeClaimFormWork(engine, editor(engine, sink, store, afterwards = backgroundScope), session, "priceWork", claims), model, asPicked, photoName, NOT_CHECKED,
+                sendScope = PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler)),
+            ) { said += it }
+            form.open(null)
+            advanceUntilIdle()
+            form.edit { it.copy(title = "Tiling") }
+            val picked = pick(".pdf")
+            form.addEvidence { pdfPick(picked) }
+            advanceUntilIdle()
+            form.save()
+            runCurrent()
+            model.cancel()
+            runCurrent()
+            assertTrue("$case: the upload still needs it", picked.exists())
+            store.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals("$case: written once", 1, sink.sets.size)
+            if (waited) advanceTimeBy(2_000)
+            sink.lastAnswer!!(if (refused) IllegalStateException("Missing or insufficient permissions.") else null)
+            runCurrent()
+            assertEquals(case, if (refused) listOf(no) else emptyList(), said)
+            assertFalse("$case: its copy goes with it", picked.exists())
+            assertEquals("$case: nothing is written twice", 1, sink.sets.size)
+        }
+    }
+
+    /** Signing out, or somebody else signed in, stops it as before: nothing is written or said, and its file goes. Cancel stops it too. */
+    @Test
+    fun aClaimBeingSavedStopsWhenItsPersonSignsOutOrCancels() = runTest {
+        for (how in listOf("signs out", "signs out, its model gone first", "cancels")) {
+            val sink = Sink()
+            val store = Store().apply { gate = CompletableDeferred() }
+            val engine = Engine(addAnswers())
+            val model = CoroutineScope(coroutineContext + Job())
+            val uid = MutableStateFlow<String?>("u1")
+            val said = mutableListOf<LateReason>()
+            val form = ClaimFormController(
+                PayeClaimFormWork(engine, editor(engine, sink, store, afterwards = backgroundScope), session, "priceWork", claims), model, asPicked, photoName, NOT_CHECKED,
+                sendScope = PageSends(uid, "u1", UnconfinedTestDispatcher(testScheduler)),
+            ) { said += it }
+            form.open(null)
+            advanceUntilIdle()
+            form.edit { it.copy(title = "Tiling") }
+            val picked = pick(".pdf")
+            form.addEvidence { pdfPick(picked) }
+            advanceUntilIdle()
+            form.save()
+            runCurrent()
+            if (how == "cancels") form.close() else {
+                if (how != "signs out") model.cancel()
+                uid.value = "u2"
+                model.cancel()
+            }
+            runCurrent()
+            store.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals(how, 0, sink.sets.size)
+            assertEquals(how, emptyList<LateReason>(), said)
+            awaitDeleted(picked)
+            model.cancel()
+        }
     }
 }

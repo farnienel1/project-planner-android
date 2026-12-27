@@ -1,5 +1,8 @@
 package us.projectplanner.android.ui.site
 
+import us.projectplanner.android.ui.session.PageSends
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import us.projectplanner.android.ui.components.ServerWaitState
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -92,7 +95,9 @@ class PersonalAuditFormControllerTest {
 
     private class Store : ObjectStore {
         val puts = mutableListOf<String>()
-        override suspend fun put(path: String, file: File, contentType: String) { puts += path }
+        /** Set: an upload waits for it. */
+        var gate: CompletableDeferred<Unit>? = null
+        override suspend fun put(path: String, file: File, contentType: String) { gate?.await(); puts += path }
         override suspend fun delete(path: String) = Unit
     }
 
@@ -142,7 +147,7 @@ class PersonalAuditFormControllerTest {
         "personalSiteAuditWriteFields" to { a -> obj("ownerUserId" to s("u1"), "items" to a[0].jsonObject["draft"]!!.jsonObject["items"]!!) },
     ) + extra
 
-    private class Rig(val form: PersonalAuditFormController, val engine: Engine, val sink: Sink, val store: Store)
+    private class Rig(val form: PersonalAuditFormController, val engine: Engine, val sink: Sink, val store: Store, val scheduler: TestCoroutineScheduler)
 
     /** The editors' `afterwards` scopes this test made, cancelled when it ends (see [cancelScopes]). */
     private val scopes = java.util.concurrent.ConcurrentLinkedQueue<CoroutineScope>()
@@ -168,6 +173,7 @@ class PersonalAuditFormControllerTest {
         keeps: Boolean = true,
         model: CoroutineScope = this,
         afterwards: CoroutineScope = afterwards(),
+        sends: CoroutineScope = model,
     ): Rig {
         val engine = Engine(answers(extra).let { if (uploadRules) it else it - "uploadAllowed" })
         val sink = Sink()
@@ -178,8 +184,8 @@ class PersonalAuditFormControllerTest {
             keep = { _, _, _ -> keeps },
         )
         var ids = 0
-        val form = PersonalAuditFormController(engine, editor, session, model, redraw = { _, spec, stamp -> redrawHold?.await(); redrawn += spec to stamp; drawable }, unreadable = UNREADABLE, nowMs = { 1_000L }, newId = { "p${++ids}" }) { said += it }
-        return Rig(form, engine, sink, store)
+        val form = PersonalAuditFormController(engine, editor, session, model, redraw = { _, spec, stamp -> redrawHold?.await(); redrawn += spec to stamp; drawable }, unreadable = UNREADABLE, nowMs = { 1_000L }, newId = { "p${++ids}" }, sendScope = sends) { said += it }
+        return Rig(form, engine, sink, store, testScheduler)
     }
 
     private fun photoFile(): UploadSource {
@@ -722,5 +728,69 @@ class PersonalAuditFormControllerTest {
             val expected = if (refused) listOf<LateReason>(LateReason.Words("Missing or insufficient permissions.", "Site audit · Mill Lane")) else emptyList()
             assertEquals("model gone $modelGone, refused $refused", expected, said)
         }
+    }
+
+    /**
+     * Known issue #1695: the person's access changes while the audit's photo goes up. The save goes on to its end, a refusal is said once
+     * over the app with the audit's name, and the photo's copy is there until the upload is done with it, then gone.
+     */
+    @Test
+    fun anAuditBeingSavedGoesOnWhenItsPageGoes() = runTest {
+        val title: Map<String, (JsonArray) -> JsonElement> = mapOf("personalSiteAuditTitle" to { a -> s("Site audit · " + a[0].jsonObject["jobName"]!!.jsonPrimitive.content) })
+        for (waited in listOf(false, true)) for (refused in listOf(true, false)) {
+            val case = "waited $waited, refused $refused"
+            said.clear()
+            val model = CoroutineScope(coroutineContext + Job())
+            val r = rig(title, model = model, afterwards = backgroundScope, sends = PageSends(MutableStateFlow("u1"), "u1", UnconfinedTestDispatcher(testScheduler)))
+            val picked = r.fillAndSave()
+            model.cancel()
+            r.form.pageGone()
+            runCurrent()
+            assertTrue("$case: the upload still needs it", picked.exists())
+            r.store.gate!!.complete(Unit)
+            runCurrent()
+            if (waited) advanceTimeBy(20_000)
+            r.sink.held!!.single()(if (refused) IllegalStateException("Missing or insufficient permissions.") else null)
+            runCurrent()
+            assertEquals(case, if (refused) listOf(LateReason.Words("Missing or insufficient permissions.", "Site audit · Mill Lane")) else emptyList(), said.toList())
+            assertFalse("$case: its copy goes with it", picked.exists())
+            assertEquals("$case: written once", 1, r.sink.sets.size)
+        }
+    }
+
+    /** Signing out stops it as before, whichever of the page and the sign-out is heard first: nothing is written or said, and its photo goes. */
+    @Test
+    fun anAuditBeingSavedStopsWhenItsPersonSignsOut() = runTest {
+        for (pageFirst in listOf(false, true)) {
+            val model = CoroutineScope(coroutineContext + Job())
+            val uid = MutableStateFlow<String?>("u1")
+            val r = rig(model = model, afterwards = backgroundScope, sends = PageSends(uid, "u1", UnconfinedTestDispatcher(testScheduler)))
+            val picked = r.fillAndSave()
+            fun pageGoes() { model.cancel(); r.form.pageGone() }
+            if (pageFirst) pageGoes()
+            uid.value = null
+            if (!pageFirst) pageGoes()
+            r.store.gate!!.complete(Unit)
+            runCurrent()
+            assertEquals("page first $pageFirst", 0, r.sink.sets.size)
+            assertEquals(emptyList<LateReason>(), said)
+            assertFalse(picked.exists())
+        }
+    }
+
+    /** The form as it is typed in, with one photo, its upload held and its write's answer held too. Answers the photo's copy. */
+    private fun Rig.fillAndSave(): File {
+        store.gate = CompletableDeferred()
+        sink.held = mutableListOf()
+        val photo = photoFile()
+        form.open()
+        scheduler.runCurrent()
+        form.edit { it.copy(jobName = "Mill Lane") }
+        form.addPhoto(photo)
+        scheduler.runCurrent()
+        form.save()
+        scheduler.runCurrent()
+        assertTrue("held mid-upload", form.ui.value!!.progress != null)
+        return photo.file
     }
 }

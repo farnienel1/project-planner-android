@@ -83,9 +83,10 @@ class OwnLeaveChanger(
     private val now: () -> Long = System::currentTimeMillis,
     /**
      * A change the server refused after its wait ran out (it already said Pending sync): the app-wide "Change not saved"
-     * alert ([LateRefusals.refused], as booking writes; iOS `SDKPendingWrites.lateRefusalNotification`).
+     * alert, with whose leave it was and its days ([LateBookingRefusals.refused], as booking writes; iOS
+     * `SDKPendingWrites.lateRefusalNotification`).
      */
-    private val lateRefused: () -> Unit = {},
+    private val lateRefused: (LateLeave) -> Unit = {},
     /** This phone's queue, so a request made without a signal can be taken back before it is sent (known issue #382). */
     private val queued: QueuedLeave = QueuedLeave.None,
 ) {
@@ -104,7 +105,7 @@ class OwnLeaveChanger(
         val handedOver = CompletableDeferred<Unit>()
         val result = try {
             val written = write(basis, path, fields) { error ->
-                if (error != null) lateRefused()
+                if (error != null) lateRefused(lateLeave(basis, record))
                 scope.launch {
                     handedOver.await()
                     notices.settled(id, org, confirmed = error == null)
@@ -134,7 +135,7 @@ class OwnLeaveChanger(
         check.value?.let { return LeaveChangeResult.Refused(it) }
         val answer = engine.holidaySlotChangeWriteFields(newTimeSlot, record.text("timeSlot")) ?: return LeaveChangeResult.RulesUnavailable
         val fields = answer.value ?: return LeaveChangeResult.NothingToChange
-        return outcome(write(basis, path, fields) { error -> if (error != null) lateRefused() })
+        return outcome(write(basis, path, fields) { error -> if (error != null) lateRefused(lateLeave(basis, record)) })
     }
 
     /**
@@ -163,7 +164,7 @@ class OwnLeaveChanger(
                 uid = basis.uid,
                 trigger = SyncWriteTrigger.USER_ACTION,
                 wait = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
-                onSettledAfterTimeout = { error -> if (error != null) lateRefused() },
+                onSettledAfterTimeout = { error -> if (error != null) lateRefused(lateLeave(basis, record)) },
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -196,6 +197,8 @@ class OwnLeaveChanger(
         if (availability == OfflineAvailability.ALLOWED_OFFLINE || online.value) return null
         return engine.offlineOnlineOnlyMessage()?.let { LeaveChangeResult.OnlineOnly(it) } ?: LeaveChangeResult.RulesUnavailable
     }
+
+    private fun lateLeave(basis: LeaveRequestBasis, record: JsonObject) = LateLeave(basis.uid, basis.organizationId, basis.requesterName, record)
 
     /** `organizations/{org}/holidayBookings/{record id}`; null when either part is missing or holds a slash. */
     private fun path(basis: LeaveRequestBasis, record: JsonObject): String? {
