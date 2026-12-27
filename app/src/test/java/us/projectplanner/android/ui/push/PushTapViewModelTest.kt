@@ -40,6 +40,23 @@ class PushTapViewModelTest {
         }
     }
 
+    /**
+     * Known issue 1190 (4) and (5): the person's companies could not all be read, or the rulebook has no answer, so nobody can tell
+     * whether the notice's company is theirs. Fails without the fix: only Home, or nothing at all, without a word.
+     */
+    @Test fun aCompanyNobodyCanTellAboutIsSaid() = runTest(UnconfinedTestDispatcher()) {
+        for ((why, opens) in listOf(SwitchCheck.Unreadable to listOf(PushRoute(null)), SwitchCheck.RulesUnavailable to emptyList())) {
+            val model = PushTapViewModel(inbox, { _, _ -> Outcome.CompanyNotKnown(why) }, { _, _ -> error("no company to ask") })
+            inbox.offer(tap)
+            val routes = mutableListOf<PushRoute>()
+            val following = launch { model.routes(session).toList(routes) }
+            assertEquals(why, model.notOpened.value)
+            assertEquals("$why", opens, routes)
+            assertNull("$why kept the tap", inbox.taps.value)
+            following.cancelAndJoin()
+        }
+    }
+
     /** Fails without the fix: the phone turned while the other company was asked, and the tap was gone. */
     @Test fun aTurnWhileTheOtherCompanyIsAskedKeepsTheTap() = runTest(UnconfinedTestDispatcher()) {
         val answer = CompletableDeferred<SwitchCheck>()

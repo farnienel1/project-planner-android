@@ -432,6 +432,18 @@ class FirestoreWriter(
     }
 
     /**
+     * [create] for a document the security rules let somebody change later (a person): one already at [path] is left as it is,
+     * whatever became of an earlier try, and is the answer; null: this one was written. One [transaction], so Firestore holds
+     * nothing back to send later. The rules refuse a read of a person who is not there, which reads as nobody there.
+     */
+    suspend fun createUnlessThere(path: String, fields: JsonObject, uid: String, trigger: String, withMetadata: Boolean, serverTimeFields: List<String>): TransactionResult<JsonObject?> =
+        transaction(uid, trigger) {
+            val there = readUnless(path) { code -> code == PERMISSION_DENIED }
+            if (there == null) create(path, fields, withMetadata, serverTimeFields)
+            there
+        }
+
+    /**
      * Writes the NEW document a rulebook create builder gave ([CreateDocument]: `bookingCreateDocument`,
      * `subcontractorBookingCreateDocument`, `holidayRequestCreateDocument`, RULEBOOK §1 "Create documents") at [path]
      * whole: a plain `set`, never a merge. [CreateDocumentFields] turns it into Firestore values: each

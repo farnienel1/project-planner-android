@@ -151,7 +151,8 @@ class OrgSettingsEditControllerTest {
         override suspend fun withRecurringPayDay(draft: PayRunsDraft, weekday: String) = draft.copy(recurringPayDay = weekday).withRows(weekday)
         /** The reminder rows the rulebook gives a payment day; none: they stay. */
         var rowsFor: Map<String, JsonArray> = emptyMap()
-        private fun PayRunsDraft.withRows(payday: String) = copy(timesheetSubmission = rowsFor[payday] ?: timesheetSubmission)
+        private fun PayRunsDraft.withRows(payday: String) =
+            if ((timesheetSubmission.firstOrNull() as? JsonObject)?.containsKey("customised") == true) this else copy(timesheetSubmission = rowsFor[payday] ?: timesheetSubmission)
         /** As `paymentRunSettingsAfterModeChange(...).draft`: the pair together; date ranges get the defaults when not two. */
         var modeAnswers = true
         val modeAsks = mutableListOf<Pair<PayRunsDraft, String>>()
@@ -1120,6 +1121,39 @@ class OrgSettingsEditControllerTest {
             assertEquals(now, c.currentPayRuns())
             assertFalse(c.unsaved(OrgSettingsSave.PayRuns))
         }
+    }
+
+    /**
+     * Known issue 1652: the payment day is put back while a colleague saved another day, with the reminder that goes with theirs.
+     * The day put back is saved with its own reminder; one the colleague chose by hand stays theirs, and one chosen here is
+     * saved. Fails without the fix: the reminder read as no change, so Save left the colleague's 14th beside the 15th.
+     */
+    @Test fun aPaymentDayPutBackOverAColleaguesTakesItsOwnReminder() = scope {
+        fun rows(day: Int, own: Boolean = false) = JsonArray(listOf(JsonObject(mapOf("deadlineDay" to JsonPrimitive(day)) + if (own) mapOf("customised" to JsonPrimitive(true)) else emptyMap())))
+        val opened = twoRuns.copy(paymentDates = listOf("15", "5"), recurringPayDay = "friday", timesheetSubmission = rows(10))
+        val date = Triple<(OrgSettingsEditController) -> Unit, (OrgSettingsEditController) -> Unit, PayRunsDraft>({ it.paymentDate(0, "16") }, { it.paymentDate(0, "15") }, opened.copy(paymentDates = listOf("20", "5")))
+        val weekday = Triple<(OrgSettingsEditController) -> Unit, (OrgSettingsEditController) -> Unit, PayRunsDraft>({ it.recurringPayDay("monday") }, { it.recurringPayDay("friday") }, opened.copy(recurringPayDay = "tuesday"))
+        for ((change, putBack, elsewhere) in listOf(date, weekday)) for (theirs in listOf(rows(14), rows(3, own = true))) {
+            val (c, saves) = controller(edit = base(payRuns = opened))
+            saves.rowsFor = mapOf("15" to rows(10), "16" to rows(11), "friday" to rows(10), "monday" to rows(11))
+            change(c)
+            c.baseChanged(base(payRuns = elsewhere.copy(timesheetSubmission = theirs)))
+            putBack(c)
+            val shown = c.currentPayRuns()!!
+            assertEquals("15" to "friday", shown.paymentDates[0] to shown.recurringPayDay)
+            assertEquals(if (theirs == rows(14)) rows(10) else theirs, shown.timesheetSubmission)
+            c.save(OrgSettingsSave.PayRuns)
+            assertEquals("told from what is saved now", theirs, (saves.opened[OrgSettingsSave.PayRuns] as PayRunsDraft).timesheetSubmission)
+            assertEquals(shown.timesheetSubmission, saves.payRunsCall!!.first.timesheetSubmission)
+        }
+        // A reminder of the admin's own, chosen here, stays what was chosen.
+        val (c, saves) = controller(edit = base(payRuns = opened))
+        saves.rowsFor = mapOf("15" to rows(10), "16" to rows(11))
+        c.paymentDate(0, "16")
+        c.deadline(0, SheetDeadlineEdit(deadlineDay = 8))
+        c.baseChanged(base(payRuns = opened.copy(paymentDates = listOf("20", "5"), timesheetSubmission = rows(14))))
+        c.paymentDate(0, "15")
+        assertEquals(rows(8, own = true), c.currentPayRuns()!!.timesheetSubmission)
     }
 
     /** What the rulebook makes of the words typed goes to their own box, which takes no other words while it is typed in. */

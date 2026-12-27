@@ -199,10 +199,13 @@ class OutboxStore(
     /** True when [id] left the queue because it was sent ([remove]), as far as this run of the app knows. */
     suspend fun wasSent(id: String): Boolean = lock.withLock { id in sent }
 
-    /** True when [id] is no longer in the queue and was not sent: refused, also after Firestore had held it, or discarded. */
+    /**
+     * True when [id] is no longer in the queue and was not sent: refused, also after Firestore had held it, or discarded. One that a
+     * queued Replace has taken in is still in the queue, inside that Replace, which gives it back when it is not carried out.
+     */
     suspend fun leftUnsent(id: String): Boolean = lock.withLock {
         loadLocked()
-        id !in sent && state.value.none { it.id == id }
+        id !in sent && state.value.none { it.id == id || replacePayload(it)?.replaced?.any { row -> row.allTaken().any { taken -> taken.id == id } } == true }
     }
 
     /**

@@ -3,6 +3,7 @@ package us.projectplanner.android.ui.pay
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.text.format.Formatter
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +48,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -945,6 +947,9 @@ internal fun rememberClaimReportItems(vm: PayViewModel, person: String, kind: St
     val ui by controller.ui.collectAsStateWithLifecycle()
     val (words, retry) = rememberClaimWords(vm, kind)
     ShareWhenReady(ui.share?.file, ui.share?.mimeType, controller::shared)
+    val activity = LocalActivity.current
+    // Something else was opened, not the phone turned: as the overtime reports ([rememberOvertimeReportItems]).
+    DisposableEffect(controller) { onDispose { if (activity?.isChangingConfigurations != true) controller.stopSharing() } }
     val ready = (words as? PageState.Ready)?.value
     return { copy -> claimReportItems(state, copy, words == PageState.RulesUnavailable, ui, retry) { row -> ready?.let { controller.share(row, it) } } }
 }

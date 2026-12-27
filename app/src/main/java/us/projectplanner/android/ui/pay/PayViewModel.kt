@@ -258,6 +258,7 @@ class PayViewModel @Inject constructor(
         versionState.value = null
         closeEntryForm()
         entriesState.value = OwnEntriesUi()
+        overtimeSharing.value = OvertimeReportSharing()
         shown.clear()
         this.openPages = openPages
         this.engine = engine
@@ -296,6 +297,9 @@ class PayViewModel @Inject constructor(
         )
         ClaimsController(engine, editor, session, viewModelScope, pdf)
     }
+
+    /** The saved overtime report being shared from Past PAYE payruns, kept here so a turned phone goes on with it, until the page closes ([savedReports]). */
+    internal val overtimeSharing = MutableStateFlow(OvertimeReportSharing())
 
     /** The PDF of a saved overtime report on Past PAYE payruns; null when it could not be made ([OvertimeReportMaker.make]). */
     suspend fun overtimeReportPdf(report: OvertimeReportShare): File? {
@@ -706,9 +710,12 @@ class PayViewModel @Inject constructor(
     /** [OwnEntryForms.close]. */
     fun closeEntryForm() = entryForms.close()
 
-    /** The saved claim reports on Past PAYE payruns start again once that page has closed ([startAgain] is the timesheets' and claims'). */
+    /** The saved reports on Past PAYE payruns start again once that page has closed ([startAgain] is the timesheets' and claims'). */
     val savedReports = object : StartsAgain {
-        override fun startAgain() = claimControllers.startAgain(claimControllers.keys.filterTo(HashSet()) { it.startsWith(SAVED_CLAIM_REPORTS) })
+        override fun startAgain() {
+            overtimeSharing.value = OvertimeReportSharing()
+            claimControllers.startAgain(claimControllers.keys.filterTo(HashSet()) { it.startsWith(SAVED_CLAIM_REPORTS) })
+        }
     }
 
     /** Deletes one entry of the person's own sheet, once they confirmed ([OwnTimesheetEntriesSaver.delete]). */

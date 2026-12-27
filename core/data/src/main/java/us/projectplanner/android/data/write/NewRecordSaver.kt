@@ -25,6 +25,7 @@ import us.projectplanner.android.rulebook.text
  * @property fields the rulebook's fields: written, and compared with what the server has.
  * @property lookBy how it is looked for on the server; null: by its id.
  * @property id the document's id, where the form made it itself; null: it is made here.
+ * @property changedLater the security rules let others change the document once it is there: a second send may never write over it.
  */
 data class NewRecord(
     val form: String,
@@ -35,6 +36,7 @@ data class NewRecord(
     val serverTimeFields: List<String>,
     val lookBy: LookBy? = null,
     val id: String? = null,
+    val changedLater: Boolean = false,
 )
 
 /** What one press came to. */
@@ -91,6 +93,8 @@ class NewRecordSaver(
     private val newId: () -> String = { UUID.randomUUID().toString().uppercase() },
     /** The longest a press waits, its look at the server included (the website's 15 seconds). */
     private val waitMillis: Long = FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS,
+    /** Waits until there is a signal; false: this account is not the one signed in any more. Null: not known here. */
+    private val signalBack: (suspend (uid: String) -> Boolean)? = null,
 ) {
     /** A form's document: [known] what is saved, once that is known; [told] whether `onSaved` has run for it. */
     private class OpenForm(val id: String) {
@@ -167,6 +171,7 @@ class NewRecordSaver(
     /** Sends the write, waits for its answer however long, and looks at the server after anything but a yes. */
     private suspend fun attempt(record: NewRecord, id: String): Settled {
         val path = "${record.folder}/$id"
+        if (record.changedLater) return attemptUnlessThere(record, path)
         val late = LateServerAnswer()
         var sent = false
         try {
@@ -186,6 +191,23 @@ class NewRecordSaver(
             // Not taken by Firestore: it never left this phone. Sent, and the look went wrong: nobody can say yet.
             return Settled(if (sent) NewRecordOutcome.UNKNOWN else NewRecordOutcome.NOT_SAVED)
         }
+    }
+
+    /** [attempt] for a record that is [NewRecord.changedLater]: what an earlier press stored, changed since or not, is the answer. */
+    private suspend fun attemptUnlessThere(record: NewRecord, path: String): Settled {
+        val copy = when (val result = writer.createUnlessThere(path, record.fields, record.uid, SyncWriteTrigger.USER_ACTION, record.withMetadata, record.serverTimeFields)) {
+            TransactionResult.RulesUnavailable -> return Settled(null, refused = NewRecordSave.RulesUnavailable)
+            TransactionResult.NotAllowed -> return Settled(null, refused = NewRecordSave.NotAllowed)
+            is TransactionResult.Committed -> ServerCopy(ServerCopyState.FOUND, result.value ?: return Settled(NewRecordOutcome.SAVED, record.fields))
+            is TransactionResult.Failed -> lookFor(record, path)
+        }
+        return Settled(engine.newRecordSaveOutcome(record.fields, copy), copy.fields)
+    }
+
+    /** What the server has at [path]; not reached, once more when the signal is back, as Firestore has nothing of it left to answer. */
+    private suspend fun lookFor(record: NewRecord, path: String): ServerCopy {
+        val copy = writer.serverCopy(path, record.lookBy)
+        return if (copy.state == ServerCopyState.UNREACHED && signalBack?.invoke(record.uid) == true) writer.serverCopy(path, record.lookBy) else copy
     }
 
     /** The answer came at the very moment the wait ran out: it is the answer. */

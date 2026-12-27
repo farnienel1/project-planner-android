@@ -152,7 +152,8 @@ class PushTapViewModel internal constructor(
     /**
      * Each tap, once, for [session]. A tap from another of the person's companies switches to it first and is routed
      * by the session that opens next (iOS `pendingAfterOrganizationSwitch`), only if that session is the company's;
-     * a refused switch routes nothing and says why ([notOpened]); no rulebook answer routes nothing.
+     * a refused switch routes nothing and says why ([notOpened]), and so does a notice of another company when nobody can tell
+     * whether it is one of theirs: Home then, when their companies could not be read. No rulebook answer routes nothing.
      */
     fun routes(session: Session): Flow<PushRoute> = flow {
         // A tap kept across a switch is tried once here. If this session is still not its company, it is dropped, so a
@@ -179,6 +180,10 @@ class PushTapViewModel internal constructor(
                         refused.value = check
                     }
                     null
+                }
+                is PushTapResolver.Outcome.CompanyNotKnown -> {
+                    refused.value = outcome.why
+                    PushRoute(null).takeIf { outcome.why == SwitchCheck.Unreadable }
                 }
                 else -> null
             }

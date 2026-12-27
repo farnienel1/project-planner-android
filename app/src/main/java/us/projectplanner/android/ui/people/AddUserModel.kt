@@ -1,8 +1,10 @@
 package us.projectplanner.android.ui.people
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +32,8 @@ import javax.inject.Inject
 class AddUserViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
     private val adder: UserAdder,
+    private val lateInvitations: LateInvitations,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val controller = MutableStateFlow<AddUserController?>(null)
 
@@ -50,6 +54,7 @@ class AddUserViewModel @Inject constructor(
         controller.value = AddUserController(
             viewModelScope, session, shared.engine, adder, data.context(), operativeOnly, startAsGhost, sharing = whileOpen(pageOpen),
             pageOpen = { stillOpen.value }, late = { why -> shared.lateRefusals.refusedFor(session, why) },
+            lateEmail = { person, why, unsent -> lateInvitations.failed(session, person, ResourceAccountActionWords(context.resources).emailNotSent(why), unsent) },
         )
     }
 }

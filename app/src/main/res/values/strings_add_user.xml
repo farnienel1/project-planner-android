@@ -130,6 +130,9 @@
     <string name="add_user_success_sending">Sending…</string>
     <string name="add_user_success_not_saved">%1$s was added, but: %2$s</string>
     <string name="add_user_success_linking">Linking…</string>
+    <!-- Said over the app, under the person's name, once Add user has been closed. -->
+    <string name="add_user_late_not_saved">Added, but: %1$s</string>
+    <string name="add_user_late_question">They were not added: Add user was closed before a question about them was answered.</string>
     <string name="add_user_done">Done</string>
     <string name="add_user_add">Add</string>
     <string name="add_user_add_operative">Add operative</string>

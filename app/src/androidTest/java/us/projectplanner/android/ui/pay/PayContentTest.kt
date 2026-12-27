@@ -7,6 +7,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import android.app.Activity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.OvertimeReportItem
@@ -25,6 +31,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -752,6 +759,54 @@ class PayContentTest {
         saved = SavedReports(emptyList(), failed = true)
         rule.onNodeWithText("Saved reports could not be loaded.").assertIsDisplayed()
         rule.onNodeWithText("SAVED OVERTIME REPORTS").assertDoesNotExist()
+    }
+
+    /**
+     * Known issue 980 (1): the phone is turned while a report is being made. It is made again and shared, once. Fails without the
+     * fix: what was asked for went with the page as it was drawn, so Share had to be pressed again.
+     */
+    @Test fun aReportStillBeingMadeIsNotLostWhenThePhoneIsTurned() {
+        val report = OvertimeReportItem("r1", "26 Oct – 25 Nov", JsonObject(emptyMap()), "8 Dec 2026, 10:00", start = "2026-10-26", end = "2026-11-25", check = OvertimeReportCheck.UpToDate)
+        val sharing = MutableStateFlow(OvertimeReportSharing())
+        val made = mutableListOf<CompletableDeferred<File?>>()
+        val tester = StateRestorationTester(rule)
+        var here by mutableStateOf(true)
+        var turning = true
+        val phone = rule.runOnUiThread { object : Activity() { override fun isChangingConfigurations() = turning } }
+        tester.setContent {
+            CompositionLocalProvider(LocalActivity provides phone) {
+                if (here) PastPayrunsContent(PageState.Ready(payeRanges.copy(past = emptyList())), "overtime", onBack = {}, onRange = { _, _ -> },
+                    reports = rememberOvertimeReportItems(PageState.Ready(SavedReports(listOf(report))), sharing) { asked ->
+                        assertEquals("2026-10-26" to "2026-11-25", asked.start to asked.end)
+                        CompletableDeferred<File?>().also { made += it }.await()
+                    })
+            }
+        }
+        rule.onNodeWithTag("pay.past.reports.r1").performClick()
+        rule.waitForIdle()
+        assertEquals(1, made.size)
+        tester.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        assertEquals("begun again", 2, made.size)
+        rule.runOnIdle { made.last().complete(null) }
+        rule.onNodeWithTag("pay.past.reports.shareFailed").assertIsDisplayed()
+        tester.emulateSavedInstanceStateRestore()
+        rule.waitForIdle()
+        assertEquals("answered: not again", 2, made.size)
+        // The next press is a new try, and what was said goes.
+        rule.onNodeWithTag("pay.past.reports.r1").performClick()
+        rule.onNodeWithTag("pay.past.reports.shareFailed").assertDoesNotExist()
+        assertEquals(3, made.size)
+        // A range opened before it is made, and Back: no share sheet by itself, and Share is there to press.
+        turning = false
+        here = false
+        rule.waitForIdle()
+        here = true
+        rule.waitForIdle()
+        assertEquals("another page was opened: not wanted any more", 3, made.size)
+        rule.onNodeWithTag("pay.past.reports.r1").performClick()
+        rule.waitForIdle()
+        assertEquals(4, made.size)
     }
 
     /**

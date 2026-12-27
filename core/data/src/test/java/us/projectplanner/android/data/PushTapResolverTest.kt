@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.data.write.CannedEngine
 
 /**
@@ -108,11 +109,12 @@ class PushTapResolverTest {
         assertEquals(1, listReads)
     }
 
-    @Test fun aPushFromAnUnlistedCompanyOpensHomeOnlyWhileTheListIsIncomplete() = runTest {
+    /** Fails without the fix: only Home opened, with nothing said (known issue 1190, point 4). */
+    @Test fun aPushFromAnUnlistedCompanyIsNotOpenedAndSaysSoWhileTheListIsIncomplete() = runTest {
         // org9 may be one of the person's companies that a failed read left out: never route its page in org1.
         complete = false
         assertEquals(
-            PushTapResolver.Outcome.Route(null),
+            PushTapResolver.Outcome.CompanyNotKnown(SwitchCheck.Unreadable),
             resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org9"), session),
         )
         // A listed company still switches, and the open company's own notice still routes to its page.
@@ -129,7 +131,7 @@ class PushTapResolverTest {
     @Test fun withoutACompanyListNothingIsRouted() = runTest {
         companies = null
         assertEquals(
-            PushTapResolver.Outcome.RulesUnavailable,
+            PushTapResolver.Outcome.CompanyNotKnown(SwitchCheck.RulesUnavailable),
             resolver().resolve(mapOf("type" to "holiday_request_approved", "organizationId" to "org2"), session),
         )
     }
@@ -142,8 +144,10 @@ class PushTapResolverTest {
         assertEquals(PushTapResolver.Outcome.RulesUnavailable, resolver(CannedEngine(emptyMap())).resolve(mapOf("type" to "t"), session))
         val noSwitch = CannedEngine(rules - "notificationOrganizationSwitch")
         assertEquals(
-            PushTapResolver.Outcome.RulesUnavailable,
+            PushTapResolver.Outcome.CompanyNotKnown(SwitchCheck.RulesUnavailable),
             resolver(noSwitch).resolve(mapOf("type" to "t", "organizationId" to "org2"), session),
         )
+        // The open company's own notice: there is no other company to speak of.
+        assertEquals(PushTapResolver.Outcome.RulesUnavailable, resolver(noSwitch).resolve(mapOf("type" to "t", "organizationId" to "org1"), session))
     }
 }

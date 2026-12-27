@@ -579,8 +579,10 @@ object DataModule {
      * for the whole app, so a form opened again still has its document's id and the answer nobody saw.
      */
     @Provides @Singleton
-    fun provideNewRecordSaver(engine: RulebookEngine, writer: FirestoreWriter): NewRecordSaver =
-        NewRecordSaver(engine, writer, afterwardsScope { logAfterwards("A new record's answer was not dealt with", it) })
+    fun provideNewRecordSaver(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity): NewRecordSaver = NewRecordSaver(
+        engine, writer, afterwardsScope { logAfterwards("A new record's answer was not dealt with", it) },
+        signalBack = { uid -> connectivity.isOnline.first { it }; Firebase.auth.currentUser?.uid == uid },
+    )
 
     /**
      * The manager's annual leave adjustment (parity A63; iOS `addAnnualLeaveAdjustment` + `notifyAnnualLeaveAdjusted`):
