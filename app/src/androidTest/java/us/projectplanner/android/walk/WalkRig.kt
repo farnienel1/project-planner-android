@@ -3,7 +3,9 @@ package us.projectplanner.android.walk
 import android.accessibilityservice.AccessibilityService
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
+import android.view.PixelCopy
 import android.view.View
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.geometry.Offset
@@ -55,6 +57,7 @@ import us.projectplanner.android.ui.settings.AppearancePreference
 import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
 import us.projectplanner.android.ui.settings.ThemeChoice
 import java.io.File
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -351,8 +354,9 @@ abstract class WalkRig {
 
     internal fun shot(name: String) {
         pass(400)
-        val picture = picture() ?: return
-        canBeRead(picture)
+        canBeRead()
+        drawnAgain()
+        val picture = screen() ?: return
         val small = Bitmap.createScaledBitmap(picture, picture.width / 2, picture.height / 2, true)
         File(book.folder, "%03d-%s.jpg".format(book.pictures + 1, fileName(name))).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }
     }
@@ -361,26 +365,30 @@ abstract class WalkRig {
      * Every word on the screen, against what is behind it in the picture ([hardToRead]), and every button's name ([badlyNamed]).
      * A word is written down only when a second picture, taken once the page has come to rest, says the same.
      */
-    private fun canBeRead(picture: Bitmap? = picture()) {
-        val first = if (fresh) faint(picture) { measured++ } else emptyList()
-        if (!fresh) remark("the phone did not draw the page again within 3 s, so its words were not measured")
+    private fun canBeRead() {
+        val first = faint { measured++ }
+        if (first == null) remark("the phone did not draw the page again within 3 s, so its words were not measured")
         val bar = phonesBar()
-        wordsUnderThePhonesBar(onTop(nodes()), bar) { it.positionOnScreen - it.positionInRoot }.forEach { remark("under the phone's own bar: \"$it\"") }
-        if (first.isNotEmpty()) {
+        wordsUnderThePhonesBar(onTop(nodes()), bar) { it.positionInWindow - it.positionInRoot }.forEach { remark("under the phone's own bar: \"$it\"") }
+        if (!first.isNullOrEmpty()) {
             pass(600)
-            val second = faint(picture()) {}.takeIf { fresh }.orEmpty()
+            val second = faint {}.orEmpty()
             first.filter { one -> second.any(one::isAlso) }.forEach { remark("hard to read: $it") }
         }
         badlyNamed(onTop(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false))).forEach { remark(it.take(240)) }
     }
 
-    private fun faint(picture: Bitmap?, onLooked: () -> Unit): List<Faint> {
-        val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return emptyList()
-        return hardToRead(plain, onTop(nodes()), { it.positionOnScreen - it.positionInRoot }, phonesBar(), onLooked)
+    /**
+     * Null: there is no picture of the page as it is now. The picture is of the window on top as the app drew it; before Android 14,
+     * which can't give that of every window, of the screen.
+     */
+    private fun faint(onLooked: () -> Unit): List<Faint>? {
+        if (!drawnAgain()) return null
+        val own = windowOnTop()
+        val picture = own ?: screen() ?: return null
+        val plain = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
+        return hardToRead(plain, onTop(nodes()), { (if (own != null) it.positionInWindow else it.positionOnScreen) - it.positionInRoot }, phonesBar(), onLooked)
     }
-
-    /** Whether the last [picture] is of the page as it was drawn again for it. */
-    private var fresh = true
 
     /** The view of the window on top. */
     private fun viewOnTop(): View? = (nodes().lastOrNull { it.isRoot }?.root as? ViewRootForTest)?.view
@@ -389,22 +397,36 @@ abstract class WalkRig {
     private fun phonesBar(): Float = viewOnTop()?.let { ViewCompat.getRootWindowInsets(it) }?.getInsets(WindowInsetsCompat.Type.statusBars())?.top?.toFloat() ?: 0f
 
     /**
-     * The screen as the page is now. The test holds the page's clock, so the phone need not have drawn what that clock last did: on
-     * 27 December words were looked for where they stood after a scroll, in pictures of the page before it, and a hundred were
-     * called hard to read. So the window on top is drawn once more first, as Compose's own `captureToImage` does.
+     * The window on top drawn once more; false when it was not within 3 s. The test holds the page's clock, so the phone need not
+     * have drawn what that clock last did: on 27 December words were looked for where they stood after a scroll, in pictures of the
+     * page before it, and a hundred were called hard to read.
      */
-    private fun picture(): Bitmap? {
-        fresh = true
+    private fun drawnAgain(): Boolean {
         rule.waitForIdle()
-        viewOnTop()?.let { view ->
-            val drawn = CountDownLatch(1)
-            rule.runOnUiThread {
-                view.viewTreeObserver.registerFrameCommitCallback { drawn.countDown() }
-                view.rootView.invalidate()
-                view.invalidate()
-            }
-            fresh = drawn.await(3, TimeUnit.SECONDS)
+        val view = viewOnTop() ?: return true
+        val drawn = CountDownLatch(1)
+        rule.runOnUiThread {
+            view.viewTreeObserver.registerFrameCommitCallback { drawn.countDown() }
+            view.rootView.invalidate()
+            view.invalidate()
         }
+        return drawn.await(3, TimeUnit.SECONDS)
+    }
+
+    /**
+     * What the app last drew in the window on top, as Compose's own `captureToImage` reads it. A picture of the screen won't do for
+     * measuring: a slow emulator puts a window on the screen a second after the app has drawn it.
+     */
+    private fun windowOnTop(): Bitmap? {
+        val view = viewOnTop() ?: return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        val copied = ArrayBlockingQueue<PixelCopy.Result>(1)
+        PixelCopy.request(PixelCopy.Request.Builder.ofWindow(view).build(), { it.run() }) { copied.offer(it) }
+        return copied.poll(5, TimeUnit.SECONDS)?.takeIf { it.status == PixelCopy.SUCCESS }?.bitmap
+    }
+
+    /** The whole screen, the phone's own bars too. */
+    private fun screen(): Bitmap? {
         // From the window onto the screen.
         Thread.sleep(150)
         return instrumentation.uiAutomation.takeScreenshot()
