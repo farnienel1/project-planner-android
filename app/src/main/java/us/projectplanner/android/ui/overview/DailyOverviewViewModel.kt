@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -146,8 +147,10 @@ class DailyOverviewViewModel @Inject constructor(
      * The day shown on the Daily Overview screen (and on Date Overview) as last built, for Edit booking (iOS
      * `RowDocuments`): each screen edits from its own day.
      */
-    @Volatile internal var shown: Pair<Session, DailyOverviewState.Ready>? = null
-    @Volatile private var shownHistoric: Pair<Session, DailyOverviewState.Ready>? = null
+    private val shownNow = MutableStateFlow<Pair<Session, DailyOverviewState.Ready>?>(null)
+    private val shownHistoricNow = MutableStateFlow<Pair<Session, DailyOverviewState.Ready>?>(null)
+    internal var shown by shownNow::value
+    private var shownHistoric by shownHistoricNow::value
 
     /** Date Overview's days (iOS `HistoricDailyOverviewView`): its calendar's ends and the day it shows. */
     private val dateDays = DateOverviewDays(engine)
@@ -550,7 +553,12 @@ class DailyOverviewViewModel @Inject constructor(
         } else {
             null
         }
-        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace, asked = retryAsks) { request -> finishEdit(controller, session, target, request, historic) }
+        // The day hears a colleague's save while the editor is open.
+        val now = (if (historic) shownHistoricNow else shownNow).mapNotNull { day ->
+            val documents = day?.second?.let { if (target.booking.collection == BookingCollection.LABOUR) it.labourDocuments else it.managerDocuments }
+            documents?.get(target.booking.id)?.let { bookingEditor.withUnsentEdits(session, target.booking.copy(stored = it)) }
+        }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, deleteInPlace, asked = retryAsks, stored = now) { request -> finishEdit(controller, session, target, request, historic) }
         editorScopes[controller] = scope
         // Never two editors: if one is already open, this one is dropped with its scope.
         if (!_editor.compareAndSet(null, controller)) {
@@ -615,6 +623,7 @@ class DailyOverviewViewModel @Inject constructor(
         // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
         // the launch is cancelled before it starts.
         if (request is BookingEditRequest.Save) leaveGate.hold()
+        val day = (if (historic) shownHistoric else shown)?.second
         sends.launch {
             when (request) {
                 // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
@@ -630,8 +639,11 @@ class DailyOverviewViewModel @Inject constructor(
                     notAsked = { say(session, BookingEditRouting.notAsked(target), target.about) },
                 ) {
                     sends.launch {
+                        val booking = request.booking ?: target.booking
+                        val access = bookingEditor.accessNow(target.access, target.booking, booking, session.timeZone, day?.jobs.orEmpty(), day?.twinSmallWorks.orEmpty())
                         say(session, BookingEditRouting.editOutcome(
-                            bookingEditor.saveEdit(session, target.access.copy(movedToJob = request.movedTo), target.booking, request.next, request.rate, request.summary)
+                            if (access == null) BookingEditResult.RulesUnavailable
+                            else bookingEditor.saveEdit(session, access.copy(movedToJob = request.movedTo), booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             target,
                         ), target.about)

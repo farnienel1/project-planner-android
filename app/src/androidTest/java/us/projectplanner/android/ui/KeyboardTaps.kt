@@ -17,6 +17,16 @@ import androidx.compose.ui.test.performClick
  * wait for it, so a tap aimed before that lands where the button was and is lost. Where no keyboard comes, the tap goes after 5 s.
  */
 fun ComposeContentTestRule.tapOnceStillAfter(tag: String, typing: () -> Unit) {
+    stillAfter(tag, typing)
+    onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().performClick()
+    waitForIdle()
+}
+
+/**
+ * Does [typing] and waits until the keyboard it brings has moved [tag] and that stands still. For a button that has to be scrolled
+ * to afterwards, with the page itself as [tag]: the keyboard makes it shorter, and scrolls to the field that is typed in.
+ */
+fun ComposeContentTestRule.stillAfter(tag: String, typing: () -> Unit) {
     fun place(): Rect = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
     val before = place()
     typing()
@@ -30,8 +40,6 @@ fun ComposeContentTestRule.tapOnceStillAfter(tag: String, typing: () -> Unit) {
         if (steady < 3) Thread.sleep(100)
         steady >= 3
     }
-    onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().performClick()
-    waitForIdle()
 }
 
 private fun ComposeContentTestRule.waitIfItComes(timeoutMs: Long, condition: () -> Boolean) {

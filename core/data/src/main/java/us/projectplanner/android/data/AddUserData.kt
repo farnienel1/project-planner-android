@@ -301,9 +301,10 @@ sealed interface AddUserResult {
      * [notSaved]: the person was added, but their pay details or tax ids were not saved (the save's own words).
      * [unsent]: the invitation whose set-up email was not sent, for [UserAdding.resendSetupEmail].
      * [notLinked]: their old records were to be linked and were not, for [UserAdding.linkOldRecords].
+     * [savedAs]: the ghost was stored by an earlier press, under this name and not the one on the form now.
      */
     data class Created(
-        val emailProblem: String?, val notSaved: String? = null, val unsent: UnsentInvite? = null, val notLinked: UnlinkedRecords? = null,
+        val emailProblem: String?, val notSaved: String? = null, val unsent: UnsentInvite? = null, val notLinked: UnlinkedRecords? = null, val savedAs: String? = null,
     ) : AddUserResult
     data object Offline : AddUserResult
     data object RulesUnavailable : AddUserResult
@@ -817,7 +818,9 @@ class UserAdder(
         val otherLists = asked.any { (field, value) -> value !is JsonPrimitive && answer.stored?.get(field) != value }
         val leftOut = (rest.asked - asked.keys).any { field -> answer.stored?.get(field).let { it != null && it !is JsonNull } }
         val earlier = GHOST_EARLIER_SAVED_MESSAGE.takeIf { answer.outcome == NewRecordOutcome.OTHER_SAVED || otherLists || leftOut }
-        return AddUserResult.Created(null, listOfNotNull(earlier, notSaved).joinToString(" ").ifEmpty { null })
+        fun nameOn(document: JsonObject?) = listOfNotNull(document?.text("firstName"), document?.text("surname")).joinToString(" ").trim()
+        val savedAs = nameOn(answer.stored).takeIf { it.isNotEmpty() && it != nameOn(asked) }
+        return AddUserResult.Created(null, listOfNotNull(earlier, notSaved).joinToString(" ").ifEmpty { null }, savedAs = savedAs)
     }
 
     /** What follows the document of each ghost asked for, by its id. */

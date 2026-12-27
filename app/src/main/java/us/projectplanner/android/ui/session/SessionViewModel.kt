@@ -123,9 +123,7 @@ class SessionViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, SessionUi.Checking)
 
     fun retry() {
-        // Accepting the terms can open the app from the server's copy before the terms page asks for it: already open.
-        if ((state.value as? SessionUi.SignedIn)?.gate is SessionGate.Open) return
-        attempt.value++
+        if (state.value.opensAgain()) attempt.value++
     }
 
     /**
@@ -138,6 +136,12 @@ class SessionViewModel @Inject constructor(
     /** While somebody is signed out, whoever asked for it, until it is done: the page is covered (`SigningOutCover`). */
     val signingOut: StateFlow<Boolean> = oneSignOut.running
 }
+
+/**
+ * Whether "Try again" opens the session again: only from a gate's page. While it is already being opened a second press would
+ * read everything twice, and accepting the terms can open the app from the server's copy before the terms page asks for it.
+ */
+internal fun SessionUi.opensAgain(): Boolean = this is SessionUi.SignedIn && gate !is SessionGate.Open
 
 /**
  * Whether [gate] signs the person out ([signOutBlocked], started here): their company is closed to them and they have no other

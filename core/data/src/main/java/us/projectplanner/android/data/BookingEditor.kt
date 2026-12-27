@@ -262,6 +262,14 @@ class BookingEditor(
         booking.copy(stored = outbox.bookingWithUnsentEdits(session.uid, session.organizationId, booking.collection, booking.id, booking.stored))
 
     /**
+     * [access] for [booking] as it is stored now: on the job it names itself, as somebody may have moved it since it was
+     * [opened]. Null: no answer.
+     */
+    suspend fun accessNow(
+        access: BookingAccess, opened: EditableBooking, booking: EditableBooking, timeZone: String, jobs: List<JsonObject>, twinSmallWorks: List<JsonObject>,
+    ): BookingAccess? = if (booking == opened) access else jobOf(booking, timeZone, jobs, twinSmallWorks)?.let { access.copy(job = it.job) }
+
+    /**
      * The job [booking] itself names (`bookingJobId`, `jobCollection`; [jobOfBooking]). For a booking read [withUnsentEdits]
      * this is the job of a move that still waits to be sent, where the row it was opened from may still be on the old one.
      * Null: no answer, or the booking does not read.

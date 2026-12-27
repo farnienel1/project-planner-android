@@ -39,15 +39,25 @@ internal class PlannedSourceStates(private val size: Int) {
      * A snapshot of [index]: its rows and metadata. [fromCache] is the snapshot's own `isFromCache` (iOS passes
      * `snapshot.metadata.isFromCache`, OrgLiveListeners.swift:391). [liveMerge] false replaces the rows whatever the
      * source (a single document that is not a job: the organisation, a settings document; iOS does not merge those).
+     * [outlivesEmptyCopy], the organisation: what is held stays when the phone's own copy has nothing, as after a refusal and
+     * a new try without a signal (web `organizationDocumentStore`), and a failure stays one. Nobody deletes a company on a phone;
+     * any other document may have been deleted on this one, and goes at once.
      */
-    fun snapshot(index: Int, documents: List<StoredDocument>, fromCache: Boolean, pendingWrites: Boolean, liveMerge: Boolean = true) {
+    fun snapshot(
+        index: Int, documents: List<StoredDocument>, fromCache: Boolean, pendingWrites: Boolean, liveMerge: Boolean = true, outlivesEmptyCopy: Boolean = false,
+    ) {
         val held = latest[index].orEmpty()
-        val noAnswer = failed[index] && fromCache && documents.isEmpty() && held.isEmpty()
+        val nothing = fromCache && documents.isEmpty()
+        val noAnswer = failed[index] && nothing && (held.isEmpty() || outlivesEmptyCopy)
         failed[index] = noAnswer
         stopped[index] = null
         denied[index] = denied[index] && noAnswer
         skipped[index] = null
-        latest[index] = if (liveMerge) LiveSnapshotMerge.apply(held, documents, fromCache, StoredDocument::id) ?: held else documents
+        latest[index] = when {
+            outlivesEmptyCopy && nothing -> held
+            liveMerge -> LiveSnapshotMerge.apply(held, documents, fromCache, StoredDocument::id) ?: held
+            else -> documents
+        }
         cached[index] = fromCache || pendingWrites
         pending[index] = pendingWrites
         saved[index] = fromCache

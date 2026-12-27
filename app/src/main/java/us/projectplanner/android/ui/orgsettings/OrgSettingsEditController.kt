@@ -122,6 +122,10 @@ data class OrgEditState(
     val companyChoices: CompanyChoices? = null,
     /** How many times more was typed in the abbreviation than it keeps: each shows iOS's message for a moment. */
     val abbreviationLimits: Int = 0,
+    /** The abbreviation as last typed, and as the rulebook writes it: its box shows that at once, the only words it takes while typed in. */
+    val abbreviationShown: Pair<String, String>? = null,
+    /** The same for the office postcode. */
+    val postcodeShown: Pair<String, String>? = null,
     /** The logo as changed and not yet saved (iOS `selectedLogoImage` / `selectedLogoPDFData` / `logoRemoved`). */
     val logo: CompanyLogoChange? = null,
     /** True while a picked logo is copied, redrawn and checked: Save waits for it. */
@@ -292,10 +296,16 @@ class OrgSettingsEditController(
 
     private fun clearNote(page: OrgSettingsSave) = mutable.update { it.copy(notes = it.notes - page) }
 
+    /** [page]'s draft [changed] by hand, or put back to what the page was opened with ([DraftFollower.edited]). */
+    private fun edited(page: OrgSettingsSave, reminder: Boolean = false, changed: OrgEditState.() -> OrgEditState) {
+        val before = mutable.value
+        mutable.value = followers.first { it.page == page }.edited(before, before.changed().copy(notes = before.notes - page), base, reminder)
+    }
+
     // MARK: Company details
 
     fun company(draft: CompanyDraft) {
-        mutable.update { it.copy(company = draft, notes = it.notes - OrgSettingsSave.Company) }
+        edited(OrgSettingsSave.Company) { copy(company = draft) }
         refreshCompanyChoices()
     }
 
@@ -309,7 +319,9 @@ class OrgSettingsEditController(
         scope.launch {
             val shown = saves.postcodeInput(text) ?: return@launch
             val now = currentCompany() ?: return@launch
-            if (now.postcode == text && shown != text) company(now.copy(postcode = shown))
+            if (now.postcode != text || shown == text) return@launch
+            mutable.update { it.copy(postcodeShown = text to shown) }
+            company(now.copy(postcode = shown))
         }
     }
 
@@ -324,6 +336,7 @@ class OrgSettingsEditController(
             val input = saves.abbreviationInput(text) ?: return@launch
             val now = currentCompany() ?: return@launch
             if (now.abbreviation != text || input.shown == text) return@launch
+            mutable.update { it.copy(abbreviationShown = text to input.shown) }
             company(now.copy(abbreviation = input.shown))
             if (input.cutShort) mutable.update { it.copy(abbreviationLimits = it.abbreviationLimits + 1) }
         }
@@ -484,7 +497,7 @@ class OrgSettingsEditController(
 
     // MARK: Currency
 
-    fun currency(code: String) = mutable.update { it.copy(currency = code, notes = it.notes - OrgSettingsSave.Currency) }
+    fun currency(code: String) = edited(OrgSettingsSave.Currency) { copy(currency = code) }
 
     fun currentCurrency(): String? = mutable.value.currency ?: base?.currencyCode
 
@@ -575,7 +588,7 @@ class OrgSettingsEditController(
 
     fun currentSchedule(): ScheduleOptionsDraft? = mutable.value.schedule ?: base?.scheduleOptions
 
-    fun schedule(draft: ScheduleOptionsDraft) = mutable.update { it.copy(schedule = draft, notes = it.notes - OrgSettingsSave.Schedule) }
+    fun schedule(draft: ScheduleOptionsDraft) = edited(OrgSettingsSave.Schedule) { copy(schedule = draft) }
 
     fun newItem(text: String) = mutable.update { it.copy(newItem = text) }
 
@@ -630,13 +643,13 @@ class OrgSettingsEditController(
 
     fun currentCutOff(): CutOffDraft? = mutable.value.cutOff ?: base?.cutOff
 
-    fun cutOff(draft: CutOffDraft) = mutable.update { it.copy(cutOff = draft, notes = it.notes - OrgSettingsSave.CutOff) }
+    fun cutOff(draft: CutOffDraft) = edited(OrgSettingsSave.CutOff) { copy(cutOff = draft) }
 
     // MARK: Annual leave
 
     fun currentLeave(): LeaveDefaultsDraft? = mutable.value.leave ?: base?.leave?.draft
 
-    fun leave(draft: LeaveDefaultsDraft) = mutable.update { it.copy(leave = draft, notes = it.notes - OrgSettingsSave.Leave) }
+    fun leave(draft: LeaveDefaultsDraft) = edited(OrgSettingsSave.Leave) { copy(leave = draft) }
 
     /** "Starts" chose a month: the end follows, so the leave year stays 12 months (`leaveYearEndMonth`). */
     fun leaveStart(month: Int) = moveLeaveYear { saves.withLeaveStart(it, month) }
@@ -670,7 +683,7 @@ class OrgSettingsEditController(
     fun payRuns(draft: PayRunsDraft) {
         val current = currentPayRuns() ?: return
         val kept = draft.copy(runMode = current.runMode, payDateMode = current.payDateMode)
-        mutable.update { it.copy(payRuns = kept, notes = it.notes - OrgSettingsSave.PayRuns) }
+        edited(OrgSettingsSave.PayRuns) { copy(payRuns = kept) }
         refreshReminder()
     }
 
@@ -705,7 +718,7 @@ class OrgSettingsEditController(
                 return@launch
             }
             leftRunModes[now.runMode] = now
-            mutable.update { it.copy(payRuns = followPayRuns(switched, now, current), notes = it.notes - OrgSettingsSave.PayRuns) }
+            edited(OrgSettingsSave.PayRuns) { copy(payRuns = followPayRuns(switched, now, current)) }
             refreshReminder()
         }
     }
@@ -715,7 +728,7 @@ class OrgSettingsEditController(
         if (mutable.value.saving != null) return
         val now = currentPayRuns() ?: return
         if (mode == now.payDateMode) return
-        mutable.update { it.copy(payRuns = now.copy(payDateMode = mode), notes = it.notes - OrgSettingsSave.PayRuns) }
+        edited(OrgSettingsSave.PayRuns) { copy(payRuns = now.copy(payDateMode = mode)) }
         refreshReminder()
     }
 
@@ -757,7 +770,9 @@ class OrgSettingsEditController(
                 return@launch
             }
             // What was typed meanwhile stays: only the rows are the answer's.
-            currentPayRuns()?.let { payRuns(it.copy(timesheetSubmission = moved.timesheetSubmission)) }
+            val current = currentPayRuns() ?: return@launch
+            edited(OrgSettingsSave.PayRuns, reminder = true) { copy(payRuns = current.copy(timesheetSubmission = moved.timesheetSubmission)) }
+            refreshReminder()
         }
     }
 
@@ -810,7 +825,7 @@ class OrgSettingsEditController(
     /** The warnings draft changed; the scan window and weekend hours are asked again. */
     fun warnings(draft: WarningsDraft) {
         base?.warnings ?: return
-        mutable.update { it.copy(warnings = draft, notes = it.notes - OrgSettingsSave.Warnings) }
+        edited(OrgSettingsSave.Warnings) { copy(warnings = draft) }
         refreshWarningsPreview()
     }
 
@@ -851,7 +866,9 @@ class OrgSettingsEditController(
     /** Ticks or unticks [ids] (a person's every id when unticking, as iOS `togglePerson`; the own id when ticking). */
     fun excluded(ids: List<String>) {
         val now = currentWarnings() ?: return
-        warnings(now.copy(excluded = ids))
+        // The same people as when the page was opened: the order they are ticked in again is no change.
+        val opened = opened<WarningsDraft>(OrgSettingsSave.Warnings)?.excluded?.takeIf { it.toSet() == ids.toSet() }
+        warnings(now.copy(excluded = opened ?: ids))
     }
 
     /** The coverage as shown: the draft's, else `parseWeekendCoverage`'s defaults for the draft (iOS `coverageDay`). */

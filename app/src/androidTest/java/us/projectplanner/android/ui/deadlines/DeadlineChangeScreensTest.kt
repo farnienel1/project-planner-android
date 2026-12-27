@@ -52,6 +52,7 @@ import us.projectplanner.android.ui.dates.assertCalendarFits
 import us.projectplanner.android.ui.dates.waitForDayGrid
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
+import us.projectplanner.android.ui.stillAfter
 import us.projectplanner.android.ui.tapOnceStillAfter
 import us.projectplanner.android.ui.textOf
 import kotlin.math.roundToInt
@@ -575,7 +576,8 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.person.u-ann").assertTextEquals("Ann Lee", "On this job").performScrollTo().performClick()
         body.performScrollToNode(hasTestTag("deadlineForm.people"))
         rule.onNodeWithTag("deadlineForm.people.title").assertTextEquals("Add extra people")
-        rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("no such name")
+        // The keyboard comes up a moment later and moves the page: "Clear live" below was tapped where it had been.
+        rule.stillAfter("deadlineForm.page") { rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("no such name") }
         rule.onNodeWithTag("deadlineForm.people").assertDoesNotExist()
         body.performScrollToNode(hasTestTag("deadlineForm.livePeople"))
         rule.onNodeWithTag("deadlineForm.person.u-zed").assertExists()

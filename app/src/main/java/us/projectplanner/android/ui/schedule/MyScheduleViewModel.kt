@@ -20,11 +20,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.BookingAccess
+import us.projectplanner.android.data.BookingEditResult
 import us.projectplanner.android.data.BookingEditor
 import us.projectplanner.android.data.DailyOverviewInput
 import us.projectplanner.android.data.EditableBooking
@@ -467,7 +469,8 @@ class MyScheduleViewModel @Inject constructor(
     /** The week as last built for the manager view, for Edit booking (iOS reads its stores). */
     private data class Shown(val data: MyScheduleWeeks, val state: MyScheduleState.Ready)
 
-    @Volatile private var shown: Shown? = null
+    private val shownNow = MutableStateFlow<Shown?>(null)
+    private var shown by shownNow::value
 
     private data class Allowed(val edit: Boolean, val delete: Boolean)
 
@@ -620,7 +623,12 @@ class MyScheduleViewModel @Inject constructor(
         )
         val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
         lateinit var controller: BookingEditorController
-        controller = BookingEditorController(engine, target, session.timeZone, scope, asked = retryAsks) { request -> finishEdit(controller, session, target, request) }
+        // The week hears a colleague's save while the editor is open.
+        val now = shownNow.mapNotNull { week ->
+            val documents = week?.state?.let { if (labour) it.labourDocuments else it.managerDocuments }
+            documents?.get(bookingId)?.let { bookingEditor.withUnsentEdits(session, target.booking.copy(stored = it)) }
+        }
+        controller = BookingEditorController(engine, target, session.timeZone, scope, asked = retryAsks, stored = now) { request -> finishEdit(controller, session, target, request) }
         editorScopes[controller] = scope
         // Never two editors: if one is already open, this one is dropped with its scope.
         if (!_editor.compareAndSet(null, controller)) {
@@ -643,6 +651,7 @@ class MyScheduleViewModel @Inject constructor(
         // Busy before the launch, so no second editor opens while the leave check runs; cleared when it ends, even if
         // the launch is cancelled before it starts.
         if (request is BookingEditRequest.Save) leaveGate.hold()
+        val week = shown?.state
         sends.launch {
             when (request) {
                 // RULEBOOK 1.16.0 §5, §9: when the slot or times change, leave on that day is ticked or dropped first
@@ -658,8 +667,11 @@ class MyScheduleViewModel @Inject constructor(
                     notAsked = { say(session, BookingEditRouting.notAsked(target), target.about) },
                 ) {
                     sends.launch {
+                        val booking = request.booking ?: target.booking
+                        val access = bookingEditor.accessNow(target.access, target.booking, booking, session.timeZone, week?.jobs.orEmpty(), week?.twinSmallWorks.orEmpty())
                         say(session, BookingEditRouting.editOutcome(
-                            bookingEditor.saveEdit(session, target.access, target.booking, request.next, request.rate, request.summary)
+                            if (access == null) BookingEditResult.RulesUnavailable
+                            else bookingEditor.saveEdit(session, access, booking, request.next, request.rate, request.summary)
                                 .withFeedback(FeedbackEvent.BOOKING_EDITED),
                             target,
                         ), target.about)

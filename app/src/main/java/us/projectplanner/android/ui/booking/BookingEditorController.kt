@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
@@ -127,6 +128,8 @@ sealed interface BookingEditRequest {
         val asksLeave: Boolean = false,
         /** The job it moves to ([BookingAccess.movedToJob]); null: it stays where it is. */
         val movedTo: JsonObject? = null,
+        /** The booking as it was stored when Save was pressed, which [rate] was decided on; null: as the editor opened on it. */
+        val booking: EditableBooking? = null,
     ) : BookingEditRequest
     data object Delete : BookingEditRequest
 }
@@ -178,6 +181,8 @@ class BookingEditorController(
     private val deleteInPlace: (suspend () -> BookingEditResult)? = null,
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]). */
     private val asked: Flow<Unit>? = null,
+    /** The booking each time the page behind has read it again while the editor is open, made as [BookingEditTarget.booking] ([follow]). */
+    private val stored: Flow<EditableBooking>? = null,
     private val onDone: (BookingEditRequest?) -> Unit,
 ) {
     private val firm = target.booking.collection == BookingCollection.SUBCONTRACTOR
@@ -205,7 +210,7 @@ class BookingEditorController(
     private data class Fixed(
         /** The slot group as stored. */
         val stored: EditSlotFields,
-        /** The stored overtime rate (`otMultiplierOverride`). */
+        /** The overtime rate stored when the editor opened (`otMultiplierOverride`); now it is [Inputs.storedRate]. */
         val rate: Double?,
         /** `editSlotChoices`' chips. */
         val chips: List<EditSlotChip>,
@@ -244,10 +249,17 @@ class BookingEditorController(
         val typed: Pair<Int, Int>? = null,
         val breakOn: Boolean = true,
         val rate: Double? = null,
+        /** A rate was picked here: it stays, whatever is stored meanwhile. */
+        val ratePicked: Boolean = false,
+        /** The booking as it is stored now ([follow]), and its overtime rate. */
+        val booking: EditableBooking? = null,
+        val storedRate: Double? = null,
         val openField: TimeField? = null,
         val error: EditorMessage? = null,
         val rateSheetOpen: Boolean = false,
+        /** The rate tapped in "More rates", once one was ([rateSheetPicked]); until then the sheet shows [rate]. */
         val rateSheetPick: Double? = null,
+        val rateSheetPicked: Boolean = false,
         val warning: BreakWarning? = null,
         val confirmDelete: Boolean = false,
         val busy: Boolean = false,
@@ -307,9 +319,12 @@ class BookingEditorController(
                 // iOS `initialBreakIncluded`: the booking's own stored break.
                 breakOn = !opened.breakRemoved,
                 rate = fixed.rate,
+                booking = target.booking,
+                storedRate = fixed.rate,
                 people = fixed.people?.opened.orEmpty(),
             )
             load.value = Load.Ready(fixed)
+            stored?.collectLatest(::follow)
         }
         // iOS shows the PAYE line whenever the break controls are hidden (a firm's booking, `BookingHoursEditSheet.swift:1191`;
         // owner decision 14 Dec, Q21); a person's booking shows it when they are PAYE that day ([followPayeNote]).
@@ -351,15 +366,35 @@ class BookingEditorController(
         }
     }
 
-    private suspend fun loadFixed(): Fixed? {
-        val booking = target.booking
+    /** [booking] through its reader; null: no answer, or it does not read. */
+    private suspend fun read(booking: EditableBooking): JsonObject? {
         val docs = listOf(StoredDocument(booking.id, booking.stored))
-        val row = when (booking.collection) {
+        return when (booking.collection) {
             BookingCollection.LABOUR -> engine.parseBookings(docs, timeZone)
             BookingCollection.MANAGER_SCHEDULE -> engine.parseManagerSiteBookings(docs, timeZone)
             BookingCollection.SUBCONTRACTOR -> engine.parseSubcontractorBookings(docs, timeZone)
             else -> null
-        }?.firstOrNull() ?: return null
+        }?.firstOrNull()
+    }
+
+    /**
+     * Somebody saved the booking while the editor is open: the overtime rate on screen, and the hours with it, is the one
+     * stored now until one is picked here (web `rateOnScreen`), as every save says what the rate is. The iPhone's sheet keeps
+     * the rate it opened with. The times, the break and the people stay as the editor opened on them. No answer: read again
+     * on Try again.
+     */
+    private suspend fun follow(booking: EditableBooking) {
+        while (booking != inputs.value.booking) {
+            read(booking)?.let { row ->
+                val rate = row.dbl("otMultiplierOverride")
+                return inputs.update { it.copy(booking = booking, storedRate = rate, rate = if (it.ratePicked) it.rate else rate) }
+            }
+            (asked ?: return).first()
+        }
+    }
+
+    private suspend fun loadFixed(): Fixed? {
+        val row = read(target.booking) ?: return null
         val people = target.firm?.let { loaded ->
             (FirmPeoplePicks.open(engine, loaded, row) ?: return null).takeIf { it.contacts.isNotEmpty() }
         }
@@ -488,7 +523,8 @@ class BookingEditorController(
         val choices: List<Double>? = control?.takeIf { it.bool("show") == true || i.rate != null }?.let { c ->
             val steps = (c["steps"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
             val list = steps.toMutableList()
-            f.rate?.let { stored -> if (list.none { kotlin.math.abs(it - stored) < 0.0001 }) list.add(stored) }
+            // The rate stored now, and those chosen while another one was: each keeps its hours.
+            for (rate in listOfNotNull(i.storedRate, i.rate, i.rateSheetPick.takeIf { i.rateSheetPicked })) if (list.none { kotlin.math.abs(it - rate) < 0.0001 }) list.add(rate)
             list
         }
         // The booking as on the wheels, then (for the chips) once per rate: `payrollHoursResult` and
@@ -593,7 +629,7 @@ class BookingEditorController(
                     val b = seg.text("clockEnd") ?: return@mapNotNull null
                     a to b
                 }
-                val pick = i.rateSheetPick
+                val pick = if (i.rateSheetPicked) i.rateSheetPick else i.rate
                 val pickedKey = choices.firstOrNull { same(it, pick) }.takeIf { pick != null }
                 val pickedTotal = figures[pickedKey]?.total
                 rateSheet = RateSheet(
@@ -727,18 +763,22 @@ class BookingEditorController(
 
     /** A rate chip: kept as picked (iOS `pickedRate` changes a pick only on a create sheet). */
     fun pickRate(rate: Double?) {
-        if (options.showsRate) inputs.update { it.copy(rate = rate) }
+        if (options.showsRate) inputs.update { it.copy(rate = rate, ratePicked = true) }
     }
 
     fun openRateSheet() {
-        if (options.showsRate) inputs.update { it.copy(rateSheetOpen = true, rateSheetPick = it.rate) }
+        if (options.showsRate) inputs.update { it.copy(rateSheetOpen = true, rateSheetPicked = false) }
     }
 
-    fun pickInRateSheet(rate: Double?) = inputs.update { it.copy(rateSheetPick = rate) }
+    fun pickInRateSheet(rate: Double?) = inputs.update { it.copy(rateSheetPick = rate, rateSheetPicked = true) }
 
-    fun useRateSheetPick() = inputs.update { it.copy(rate = it.rateSheetPick, rateSheetOpen = false) }
+    /** Nothing tapped in the sheet: nothing was picked, and the rate goes on as it was. */
+    fun useRateSheetPick() {
+        if (inputs.value.rateSheetPicked) pickRate(inputs.value.rateSheetPick)
+        closeRateSheet()
+    }
 
-    fun closeRateSheet() = inputs.update { it.copy(rateSheetOpen = false) }
+    fun closeRateSheet() = inputs.update { it.copy(rateSheetOpen = false, rateSheetPicked = false) }
 
     /** One of the firm's people ticked or unticked ("Operatives on site"). */
     fun togglePerson(contactId: String) {
@@ -831,7 +871,7 @@ class BookingEditorController(
         // A named slot saves as that slot, without the custom-hours check or break warning. The rule is told the times typed,
         // whichever chip is picked now, else those it opened with (§4.3): never the times a chip shows.
         if (i.slot != CUSTOM) {
-            val rate = rateToSave(f, i) ?: return null
+            val rate = rateToSave(i) ?: return null
             val saved = slotFields(f, i, i.typed?.let { clock(it.first) } ?: f.opened.start, i.typed?.let { clock(it.second) } ?: f.opened.end)
                 ?: return fail(EditorMessage.RulesUnavailable)
             return request(f, i, saved, BookingEditRouting.next(stored, saved), rate)
@@ -852,7 +892,7 @@ class BookingEditorController(
         // A firm's people: no fields when they are as stored.
         val people = f.people?.let { it.write(engine, i.people) ?: return fail(EditorMessage.RulesUnavailable) }.orEmpty()
         // Nothing changed: no lunch question for an untouched booking (the save is then NothingToSave).
-        val untouched = job.value.picked == null && next.isEmpty() && people.isEmpty() && i.rate == f.rate
+        val untouched = job.value.picked == null && next.isEmpty() && people.isEmpty() && i.rate == i.storedRate
         // RULEBOOK §8 `customHoursBreakWarning`: confirm before saving custom hours that cover the unpaid break.
         if (f.breakApplies && !breakWarningConfirmed && !untouched) {
             // An Evening nobody changed never warns (`editSlotBreakWarningHours`).
@@ -866,7 +906,7 @@ class BookingEditorController(
                 return null
             }
         }
-        val rate = rateToSave(f, i) ?: return null
+        val rate = rateToSave(i) ?: return null
         return request(f, i, saved, JsonObject(next + people), rate)
     }
 
@@ -907,6 +947,7 @@ class BookingEditorController(
             timesChanged = BookingEditRouting.timesChanged(stored, saved),
             asksLeave = asksLeave(f, i, next, rate),
             movedTo = move?.job,
+            booking = i.booking,
         )
     }
 
@@ -916,7 +957,7 @@ class BookingEditorController(
      * than the stored ones: custom hours stored off the quarter hour, or, with no chips, any named slot.
      */
     private fun asksLeave(f: Fixed, i: Inputs, next: JsonObject, rate: RateResult): Boolean {
-        val rateChanged = rate.choice != null && rate.choice.multiplier != f.rate
+        val rateChanged = rate.choice != null && rate.choice.multiplier != i.storedRate
         if (next.isEmpty() && !rateChanged) return false
         if (f.opened.slot != CUSTOM) return !target.options.showsSlotChips
         return i.slot == CUSTOM && (clock(i.start) != f.stored.workStartTime || clock(i.end) != f.stored.workEndTime)
@@ -926,19 +967,19 @@ class BookingEditorController(
 
     /**
      * The rate Save passes (iOS `validatedOtMultiplier` then `savedOtMultiplierOverride`): a changed rate the rulebook
-     * calls invalid stops the save with its message; otherwise `overtimeMultiplierMoveFields` against the day's
-     * organisation rate says keep, set or remove. Null when the save stops.
+     * calls invalid stops the save with its message; otherwise `overtimeMultiplierMoveFields`, with the rate stored now,
+     * against the day's organisation rate says keep, set or remove. Null when the save stops.
      */
-    private suspend fun rateToSave(f: Fixed, i: Inputs): RateResult? {
+    private suspend fun rateToSave(i: Inputs): RateResult? {
         // No rate on this screen (manager grid, subcontractor): none is passed, the stored one stays.
         if (!options.showsRate) return RateResult(null)
-        if (i.rate != f.rate) {
+        if (i.rate != i.storedRate) {
             val invalid = engine.overtimeMultiplierValidationError(i.rate) ?: return rateFails(EditorMessage.RulesUnavailable)
             invalid.value?.let { return rateFails(EditorMessage.Text(it)) }
         }
         val create = engine.overtimeRateCreateControl(target.organization, target.dayKey, timeZone)
         val orgMultiplier = create?.dbl("organizationMultiplier") ?: return rateFails(EditorMessage.RulesUnavailable)
-        val move = engine.overtimeMultiplierMoveFields(f.rate, i.rate, rateShown = true, organizationMultiplier = orgMultiplier, newDocument = false)
+        val move = engine.overtimeMultiplierMoveFields(i.storedRate, i.rate, rateShown = true, organizationMultiplier = orgMultiplier, newDocument = false)
             ?: return rateFails(EditorMessage.RulesUnavailable)
         return RateResult(BookingEditRouting.rateToSave(move))
     }

@@ -14,6 +14,7 @@ import us.projectplanner.android.data.SheetDeadlineRow
 import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.ServerWaitState
+import us.projectplanner.android.ui.components.rememberFollowingText
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
@@ -58,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import us.projectplanner.android.ui.components.spokenByItsRow
 import us.projectplanner.android.ui.theme.PPColor
 import androidx.compose.ui.graphics.Color
@@ -446,7 +448,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
     item { GroupTitle(stringResource(R.string.company_details_abbreviation_title)) }
     item {
         // iOS `handleAbbreviationTyping`: the rulebook's `normalizeDocumentAbbreviation` while typing.
-        SettingsCard { EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled, capitals = true) { actions.companyAbbreviation(it) } }
+        SettingsCard { EditField(stringResource(R.string.org_company_abbreviation), d.abbreviation, "$tag.abbreviation", enabled, capitals = true, shownAs = edit.abbreviationShown) { actions.companyAbbreviation(it) } }
     }
     item { SettingsFooter(stringResource(R.string.company_details_abbreviation_footer)) }
     item { GroupTitle(stringResource(R.string.company_details_office_title)) }
@@ -474,7 +476,7 @@ private fun LazyListScope.companyPage(edit: OrgEditState, base: OrgSettingsEditB
                 EditField(stringResource(R.string.org_edit_city), d.city, "$tag.city", enabled) { actions.company(d.copy(city = it)) }
                 EditField(stringResource(R.string.org_edit_county), d.county, "$tag.county", enabled) { actions.company(d.copy(county = it)) }
                 // iOS `UKPostcodeText.inputValue` while typing: the rulebook's `postcodeInputValue`.
-                EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled, capitals = true) { actions.companyPostcode(it) }
+                EditField(stringResource(R.string.org_edit_postcode), d.postcode, "$tag.postcode", enabled, capitals = true, shownAs = edit.postcodeShown) { actions.companyPostcode(it) }
             } else choices?.mapDefault?.let {
                 CardDivider()
                 Text(
@@ -846,11 +848,16 @@ private fun EditField(
     example: String? = null,
     /** The word after the number ("days"). */
     unit: String? = null,
+    /** What was typed, and how the rulebook writes it: shown at once. */
+    shownAs: Pair<String, String>? = null,
     onChange: (String) -> Unit,
 ) {
+    // As typed while it is typed in: what somebody else saved meanwhile never comes in between two keys.
+    val typed = rememberFollowingText(value, enabled)
+    LaunchedEffect(shownAs, typed.text) { if (shownAs != null && typed.text == shownAs.first) typed.type(shownAs.second) }
     OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
+        value = typed.text,
+        onValueChange = { typed.type(it); onChange(it) },
         label = { Text(label) },
         placeholder = example?.let { { Text(it) } },
         suffix = unit?.let { { Text(it) } },
@@ -864,7 +871,8 @@ private fun EditField(
         ),
         shape = RoundedCornerShape(10.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-        modifier = (if (padded) Modifier.padding(horizontal = SettingsCardInset, vertical = 6.dp) else Modifier).fillMaxWidth().testTag(tag),
+        modifier = (if (padded) Modifier.padding(horizontal = SettingsCardInset, vertical = 6.dp) else Modifier).fillMaxWidth()
+            .onFocusChanged { typed.focused(it.isFocused) }.testTag(tag),
     )
 }
 

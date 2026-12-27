@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -27,6 +28,7 @@ import org.junit.Test
 import us.projectplanner.android.data.BookingAccess
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.MyScheduleData
+import us.projectplanner.android.data.OvertimeRateChoice
 import us.projectplanner.android.rulebook.BookingCollection
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
@@ -37,6 +39,7 @@ import us.projectplanner.android.ui.booking.BookingEditOptions
 import us.projectplanner.android.ui.booking.BookingEditTarget
 import us.projectplanner.android.ui.booking.BookingEditorController
 import us.projectplanner.android.ui.booking.EditSlotAnswers
+import us.projectplanner.android.ui.booking.EditorMessage
 import us.projectplanner.android.ui.booking.RateOption
 import us.projectplanner.android.ui.booking.hours
 
@@ -83,7 +86,7 @@ class MyScheduleEditorTest {
         private fun answer(function: String, args: JsonArray): RuleAnswer {
             asked += function
             val value: JsonElement = when (function) {
-                "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-"))
+                "parseBookingDocument" -> byKey("parse", text(args[0])!!.removePrefix("b-")).withRateOf(args[1].jsonObject)
                 "isWeekendDayKey" -> byKey("weekendDay", day(args, 0))
                 "unpaidBreakAppliesOnDay" -> byKey("breakApplies", day(args, 1))
                 "bookingBreakText" -> byKey("breakText", day(args, 1))
@@ -111,7 +114,12 @@ class MyScheduleEditorTest {
                     byKey("customFields", "${text(b["startTime"])}-${text(b["endTime"])}-${text(b["isBreakRemoved"])}")
                 }
                 "overtimeRateCreateControl" -> section("createControl")
-                "overtimeMultiplierMoveFields" -> section("moveKeep")
+                // payeOvertime.ts, for rates other than the organisation's.
+                "overtimeMultiplierMoveFields" -> args[0].jsonObject.let {
+                    moves += it["stored"] to it["chosen"]
+                    if (it["stored"] == it["chosen"]) section("moveKeep") else JsonObject(mapOf("otMultiplierOverride" to it.getValue("chosen")))
+                }
+                "overtimeMultiplierValidationError" -> refusal?.let(::JsonPrimitive) ?: JsonNull
                 "overtimeRateControl" -> mine["rateControl"]!!
                 // Every eighth of an hour from 0 to 24, as the packed script answers it (the canned `overviewHours`).
                 "formatOverviewHours" -> section("overviewHours").jsonObject.entries
@@ -120,6 +128,18 @@ class MyScheduleEditorTest {
             }
             return RuleAnswer.Value(value)
         }
+    }
+
+    /** The stored rate and the one on screen, each time `overtimeMultiplierMoveFields` was asked. */
+    private val moves = mutableListOf<Pair<JsonElement?, JsonElement?>>()
+
+    /** What the rulebook says is wrong with a rate, or null. */
+    private var refusal: String? = null
+
+    /** The booking its reader gives, with the rate the document stores. */
+    private fun JsonElement.withRateOf(stored: JsonObject): JsonElement {
+        val rate = stored["otMultiplierOverride"] ?: return this
+        return JsonObject(jsonObject + ("booking" to JsonObject(jsonObject["booking"]!!.jsonObject + ("otMultiplierOverride" to rate))))
     }
 
     private val requests = mutableListOf<BookingEditRequest?>()
@@ -145,10 +165,10 @@ class MyScheduleEditorTest {
             canDelete = true,
         )
 
-    private fun TestScope.editor(target: BookingEditTarget): BookingEditorController {
+    private fun TestScope.editor(target: BookingEditTarget, stored: Flow<EditableBooking>? = null): BookingEditorController {
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
         scopes += scope
-        return BookingEditorController(Canned(), target, ZONE, scope) { requests += it }
+        return BookingEditorController(Canned(), target, ZONE, scope, stored = stored) { requests += it }
     }
 
     // MARK: - The options iOS MyScheduleView passes (no rulebook call)
@@ -226,6 +246,78 @@ class MyScheduleEditorTest {
         advanceUntilIdle()
         assertNotNull(c.ui.value.rateCard)
         assertTrue("overtimeRateControl" in asked)
+    }
+
+    private fun withRate(rate: Double) = booking("custom").let { it.copy(stored = JsonObject(it.stored + ("otMultiplierOverride" to JsonPrimitive(rate)))) }
+
+    private fun BookingEditorController.rateShown() = ui.value.rateCard!!.chips.single { it.selected }.let { it.value to (it.paid != null) }
+
+    /** Web's `rateOnScreen`. Fails without the fix: the rate it opened with stayed, and Save put it back over the colleague's. */
+    @Test fun aColleaguesNewRateShowsWithItsHoursUntilOneIsPickedHere() = runTest {
+        val stored = MutableStateFlow(withRate(2.0))
+        val c = editor(target("custom").copy(booking = withRate(2.0)), stored)
+        advanceUntilIdle()
+        assertEquals(2.0 to true, c.rateShown())
+        // One off the quarter steps too.
+        for (rate in listOf(1.75, 1.625)) {
+            stored.value = withRate(rate)
+            advanceUntilIdle()
+            assertEquals(rate to true, c.rateShown())
+        }
+        c.save()
+        advanceUntilIdle()
+        assertEquals(JsonPrimitive(1.625) to JsonPrimitive(1.625), moves.single())
+        val save = requests.single() as BookingEditRequest.Save
+        assertNull("nothing was picked, so no rate is written", save.rate)
+        assertEquals(withRate(1.625), save.booking)
+    }
+
+    /** Use in "More rates" with nothing tapped there picks nothing. Fails without the fix: the ×2 it opened on was saved over theirs. */
+    @Test fun useWithNothingTappedKeepsTheColleaguesRate() = runTest {
+        val stored = MutableStateFlow(withRate(2.0))
+        val c = editor(target("custom").copy(booking = withRate(2.0)), stored)
+        advanceUntilIdle()
+        c.openRateSheet()
+        advanceUntilIdle()
+        stored.value = withRate(1.75)
+        advanceUntilIdle()
+        assertEquals(1.75, c.ui.value.rateSheet!!.picked)
+        c.useRateSheetPick()
+        advanceUntilIdle()
+        assertNull(c.ui.value.rateSheet)
+        assertEquals(1.75 to true, c.rateShown())
+        // Still followed; one that is tapped is kept.
+        stored.value = withRate(1.25)
+        advanceUntilIdle()
+        assertEquals(1.25 to true, c.rateShown())
+        c.openRateSheet()
+        c.pickInRateSheet(3.0)
+        stored.value = withRate(2.5)
+        advanceUntilIdle()
+        c.useRateSheetPick()
+        advanceUntilIdle()
+        assertEquals(3.0 to true, c.rateShown())
+    }
+
+    /** A picked rate stays, also once its save was refused; each save says what is stored at that moment. */
+    @Test fun aPickedRateStaysWhateverAColleagueSaves() = runTest {
+        val stored = MutableStateFlow(withRate(2.0))
+        val c = editor(target("custom").copy(booking = withRate(2.0)), stored)
+        advanceUntilIdle()
+        c.pickRate(3.0)
+        refusal = "Not now."
+        c.save(breakWarningConfirmed = true)
+        advanceUntilIdle()
+        assertEquals(EditorMessage.Text("Not now."), c.ui.value.error)
+        refusal = null
+        stored.value = withRate(1.75)
+        advanceUntilIdle()
+        assertEquals(3.0 to true, c.rateShown())
+        c.save(breakWarningConfirmed = true)
+        advanceUntilIdle()
+        assertEquals(JsonPrimitive(1.75) to JsonPrimitive(3.0), moves.single())
+        val save = requests.single() as BookingEditRequest.Save
+        assertEquals(OvertimeRateChoice(3.0) to withRate(1.75), save.rate to save.booking)
     }
 
     @Test fun withoutTheRateOptionThereIsNoRateCardAndTheRuleIsNotAsked() = runTest {

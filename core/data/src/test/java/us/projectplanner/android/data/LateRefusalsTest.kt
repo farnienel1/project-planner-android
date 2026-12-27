@@ -50,6 +50,55 @@ class LateRefusalsTest {
         assertEquals("the rulebook's own words name nobody", listOf(LateReason.Booking), refusals.pending.value)
     }
 
+    /** Refused with another company open: said once its own is opened again, and only once. */
+    @Test fun whatWasRefusedInAnotherCompanyIsSaidWhenThatOneIsOpenedAgain() {
+        var open = "orgB"
+        val refusals = LateRefusals(signedInUid = { "u1" }, openOrganizationId = { open })
+        fun openNow(id: String) { open = id; refusals.opened(id) }
+        refusals.refusedFor(session, noAccess)
+        refusals.refusedFor(session)
+        openNow("orgC")
+        assertEquals(emptyList<LateReason>(), refusals.pending.value)
+        openNow("orgA")
+        assertEquals(listOf(noAccess, LateReason.Booking), refusals.pending.value)
+        // Not read yet, and the person goes on to the other company: it waits again.
+        refusals.told(LateReason.Booking)
+        openNow("orgB")
+        assertEquals(emptyList<LateReason>(), refusals.pending.value)
+        openNow("orgA")
+        assertEquals(listOf(noAccess), refusals.pending.value)
+        refusals.told(noAccess)
+        openNow("orgB")
+        openNow("orgA")
+        assertEquals("said already", emptyList<LateReason>(), refusals.pending.value)
+    }
+
+    /** Somebody else signs in: what waited for one of the first person's companies is not theirs to read. */
+    @Test fun whatWaitsForACompanyGoesWithThePerson() {
+        val refusals = LateRefusals(signedInUid = { "u1" }, openOrganizationId = { "orgB" })
+        refusals.refusedFor(session, noAccess)
+        refusals.shown()
+        refusals.opened("orgA")
+        assertEquals(emptyList<LateReason>(), refusals.pending.value)
+    }
+
+    /** A sign-out nobody heard ([LateRefusals.shown] not called): the next person of the same company is told nothing of the first one's. */
+    @Test fun whatWaitsIsSaidOnlyToThePersonWhoAskedForIt() {
+        var signedIn = "u1"
+        var open: String? = "orgB"
+        val refusals = LateRefusals(signedInUid = { signedIn }, openOrganizationId = { open })
+        fun openNow(uid: String, id: String) { signedIn = uid; open = id; refusals.opened(id) }
+        val waiting = LateReason.Words("No signal", about = "Site A")
+        refusals.refusedFor(session, noAccess)
+        open = null
+        refusals.refusedFor(session, waiting)
+        assertEquals(listOf(waiting), refusals.pending.value)
+        openNow("u2", "orgA")
+        assertEquals(emptyList<LateReason>(), refusals.pending.value)
+        openNow("u1", "orgA")
+        assertEquals(listOf(noAccess, waiting), refusals.pending.value)
+    }
+
     @Test fun eachReasonIsSaidOnceAndOneAtATime() {
         val refusals = LateRefusals()
         refusals.refused()

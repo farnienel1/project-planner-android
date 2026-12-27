@@ -222,7 +222,8 @@ private fun LazyListScope.body(page: OvertimePage, unread: NotRead?, ui: Overtim
         view.generate?.let { generate ->
             item {
                 Primary(labels.generate, generate.ready && ui.enabled(OvertimeOfflineAction.REPORT), "overtime.generateReport", c::generate)
-                if (!generate.ready && page.lines.isNotEmpty()) generate.message?.let { Note(it, "overtime.generateReport.note", PPInk.Ink2) }
+                // Without the rule's reason a list is still being read ([OvertimePage.stillReading]).
+                if (!generate.ready && page.lines.isNotEmpty()) Note(generate.message ?: stringResource(R.string.loading), "overtime.generateReport.note", PPInk.Ink2)
                 if (generate.retry) LocalAskAgain.current?.let { askAgain ->
                     val asking by LocalAskingAgain.current.collectAsStateWithLifecycle()
                     TextButton(onClick = askAgain, enabled = !asking, modifier = Modifier.padding(horizontal = 8.dp).testTag("overtime.generateReport.retry")) {

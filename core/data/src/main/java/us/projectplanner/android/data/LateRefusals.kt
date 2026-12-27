@@ -43,8 +43,14 @@ class LateRefusals(
 ) {
     private val unseen = MutableStateFlow<List<LateReason>>(emptyList())
 
-    /** The organisation each of [unseen] was asked in, for [opened]. */
-    private val askedIn = java.util.concurrent.ConcurrentHashMap<LateReason, String>()
+    /** Who asked for a save, and in which organisation. */
+    private data class Asked(val uid: String, val organizationId: String)
+
+    /** Who asked for each of [unseen] and where, for [opened]. */
+    private val askedIn = java.util.concurrent.ConcurrentHashMap<LateReason, Asked>()
+
+    /** Asked in a company that is not the open one: said once that person opens it again ([opened]), as it names its people and jobs. */
+    private val elsewhere = MutableStateFlow<List<Pair<Asked, LateReason>>>(emptyList())
 
     /** What has not been said yet, oldest first. */
     val pending: StateFlow<List<LateReason>> = unseen.asStateFlow()
@@ -54,20 +60,36 @@ class LateRefusals(
 
     /**
      * A save made in [session] did not go through once its page had been left. Not told to another account that has signed in
-     * since, nor in another company opened since: it names that company's people and jobs.
+     * since; with another company opened since, told when its own is opened again.
      */
     fun refusedFor(session: Session, why: LateReason = LateReason.Booking) {
         if (signedInUid != null && signedInUid.invoke() != session.uid) return
-        if (anotherOrganizationIsOpen(session)) return
-        if (why != LateReason.Booking) askedIn[why] = session.organizationId.trim()
+        val asked = Asked(session.uid, session.organizationId.trim())
+        if (anotherOrganizationIsOpen(session)) return keepFor(asked, why)
+        if (why != LateReason.Booking) askedIn[why] = asked
         add(why)
     }
 
     /**
-     * [organizationId] is open now: what another company's save left to be said goes, as [refusedFor] would not take it any
-     * more. It came while none was open. The rulebook's own sentence names nobody, and stays.
+     * [organizationId] is open now: what its own saves left to be said is said, and what another company's did waits until that
+     * one is open, as in [refusedFor]; both only to the person who asked. The rulebook's own sentence names nobody, and stays.
      */
-    fun opened(organizationId: String) = unseen.update { waiting -> waiting.filter { why -> askedIn[why]?.let { it == organizationId.trim() } ?: true } }
+    fun opened(organizationId: String) {
+        val open = organizationId.trim()
+        fun Asked.isHere() = this.organizationId == open && (signedInUid == null || signedInUid.invoke() == uid)
+        for (why in unseen.value) askedIn[why]?.takeUnless { it.isHere() }?.let { asked ->
+            told(why)
+            keepFor(asked, why)
+        }
+        val kept = elsewhere.value.filter { it.first.isHere() }
+        elsewhere.update { it - kept.toSet() }
+        for ((asked, why) in kept) {
+            if (why != LateReason.Booking) askedIn[why] = asked
+            add(why)
+        }
+    }
+
+    private fun keepFor(asked: Asked, why: LateReason) = elsewhere.update { if (asked to why in it) it else it + (asked to why) }
 
     /** As [BookingSaver]'s own check: the save's organisation and the open one, trimmed, both known and different. */
     private fun anotherOrganizationIsOpen(session: Session): Boolean {
@@ -83,6 +105,7 @@ class LateRefusals(
 
     /** Nothing waits any more (somebody else signs in). */
     fun shown() {
+        elsewhere.value = emptyList()
         unseen.value = emptyList()
     }
 }

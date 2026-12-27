@@ -1,6 +1,9 @@
 package us.projectplanner.android.ui.orgsettings
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.CompanyDraft
+import us.projectplanner.android.data.CoverDraft
 import us.projectplanner.android.data.CutOffDraft
 import us.projectplanner.android.data.LeaveDefaultsDraft
 import us.projectplanner.android.data.OrgSettingsEditBase
@@ -8,6 +11,7 @@ import us.projectplanner.android.data.OrgSettingsSave
 import us.projectplanner.android.data.PayRunsDraft
 import us.projectplanner.android.data.ScheduleOptionsDraft
 import us.projectplanner.android.data.WarningsDraft
+import us.projectplanner.android.data.WeekendCoverDraft
 
 /**
  * One settings page's draft beside the saved value it started from, so a value somebody else saves meanwhile reaches
@@ -22,6 +26,8 @@ internal class DraftFollower<T : Any>(
     private val draftOf: (OrgEditState) -> T?,
     private val withDraft: OrgEditState.(T?) -> OrgEditState,
     private val savedIn: (OrgSettingsEditBase) -> T?,
+    /** What the page was opened with, each choice put back by the last tap ([Tapped]) moved on to what is saved now. */
+    private val tapped: (Tapped<T>) -> T,
     /** The first value with every part that is still the second's taken from the third. */
     private val follow: (draft: T, from: T, onto: T) -> T,
 ) {
@@ -53,6 +59,21 @@ internal class DraftFollower<T : Any>(
         return state.withDraft(next)
     }
 
+    /**
+     * The draft was [before], and one of its parts was changed by hand while somebody else had saved something else. A box typed
+     * back to what it had, or a list ticked back, is no change: the page follows the server again. A choice put back is what the
+     * person wants, so it is a change of what is saved now ([tapped]). Not while this page is saved, as in [baseChanged].
+     * [reminder]: see [Tapped.reminder].
+     */
+    fun edited(before: OrgEditState, state: OrgEditState, base: OrgSettingsEditBase?, reminder: Boolean = false): OrgEditState {
+        val now = base?.let(savedIn) ?: return state
+        val draft = draftOf(state) ?: return state
+        val opened = from ?: return state
+        if (now == opened || state.saving == page) return state
+        from = tapped(Tapped(opened, draftOf(before) ?: now, draft, now, reminder))
+        return baseChanged(state, base)
+    }
+
     /** The draft is one that was started from [saved], before Android closed the app: what was saved since is still followed. */
     fun startedFrom(saved: T?) {
         if (saved != null) from = saved
@@ -64,17 +85,55 @@ internal class DraftFollower<T : Any>(
     }
 }
 
+/**
+ * A page's draft [before] and [after] one change, beside what it was opened with ([from]) and what is saved [now].
+ * [reminder]: the change was made in a timesheet reminder itself, not by the rulebook as a payment day or run mode was chosen.
+ */
+internal class Tapped<T>(val from: T, private val before: T, private val after: T, private val now: T, val reminder: Boolean = false) {
+    /** A choice as saved now when this change put it back to what the page was opened with, else as opened. */
+    operator fun <V> invoke(choice: (T) -> V): V = if (choice(after) != choice(before) && choice(after) == choice(from)) choice(now) else choice(from)
+}
+
 /** Company details': its page has the logo's pickers, so its draft is kept when Android closes the app behind them. */
-internal fun companyDetailsFollower() = DraftFollower(OrgSettingsSave.Company, { it.company }, { copy(company = it) }, { it.company }, ::followCompany)
+internal fun companyDetailsFollower() = DraftFollower(OrgSettingsSave.Company, { it.company }, { copy(company = it) }, { it.company }, { t ->
+    t.from.copy(hasOfficeAddress = t { it.hasOfficeAddress }, countryCode = t { it.countryCode }, regionId = t { it.regionId })
+}, ::followCompany)
 
 /** Every other page with a whole draft. Working hours keep their own base: a save over a newer policy is refused (`payrollTimePolicySaveConflict`). */
 internal fun draftFollowers(): List<DraftFollower<*>> = listOf(
-    DraftFollower(OrgSettingsSave.Currency, { it.currency }, { copy(currency = it) }, { it.currencyCode }) { draft, from, onto -> if (draft == from) onto else draft },
-    DraftFollower(OrgSettingsSave.Schedule, { it.schedule }, { copy(schedule = it) }, { it.scheduleOptions }, ::followSchedule),
-    DraftFollower(OrgSettingsSave.CutOff, { it.cutOff }, { copy(cutOff = it) }, { it.cutOff }, ::followCutOff),
-    DraftFollower(OrgSettingsSave.PayRuns, { it.payRuns }, { copy(payRuns = it) }, { it.payRuns }, ::followPayRuns),
-    DraftFollower(OrgSettingsSave.Warnings, { it.warnings }, { copy(warnings = it) }, { it.warnings }, ::followWarnings),
-    DraftFollower(OrgSettingsSave.Leave, { it.leave }, { copy(leave = it) }, { it.leave?.draft }, ::followLeave),
+    DraftFollower(OrgSettingsSave.Currency, { it.currency }, { copy(currency = it) }, { it.currencyCode }, { t -> t { it } }) { draft, from, onto -> if (draft == from) onto else draft },
+    DraftFollower(OrgSettingsSave.Schedule, { it.schedule }, { copy(schedule = it) }, { it.scheduleOptions }, { t ->
+        t.from.copy(
+            showOffice = t { it.showOffice }, showWorkingFromHome = t { it.showWorkingFromHome }, showSiteSurvey = t { it.showSiteSurvey },
+            customItemEnabled = t.from.customItemEnabled.mapValues { (item, on) -> t { it.customItemEnabled[item] } ?: on },
+        )
+    }, ::followSchedule),
+    DraftFollower(OrgSettingsSave.CutOff, { it.cutOff }, { copy(cutOff = it) }, { it.cutOff }, { t ->
+        CutOffDraft(on = t { it.on }, saturday = t { it.saturday }, sunday = t { it.sunday }, minutes = t { it.minutes })
+    }, ::followCutOff),
+    DraftFollower(OrgSettingsSave.PayRuns, { it.payRuns }, { copy(payRuns = it) }, { it.payRuns }, { t ->
+        t.from.copy(
+            runMode = t { it.runMode }, payDateMode = t { it.payDateMode },
+            ranges = t.from.ranges.mapIndexed { i, run -> t { it.ranges.getOrElse(i) { run }.first } to t { it.ranges.getOrElse(i) { run }.second } },
+            paymentDates = t.from.paymentDates.mapIndexed { i, day -> t { it.paymentDates.getOrElse(i) { day } } },
+            recurringStart = t { it.recurringStart }, recurringEnd = t { it.recurringEnd }, recurringPayDay = t { it.recurringPayDay },
+            reminderDays = t { it.reminderDays }, payePayday = t { it.payePayday },
+            // Each day and time chosen in a timesheet reminder is a choice of its own; one that the rulebook moved is none.
+            timesheetSubmission = if (!t.reminder) t.from.timesheetSubmission else JsonArray(t.from.timesheetSubmission.mapIndexed { i, row ->
+                if (row !is JsonObject) row else JsonObject(row.mapValues { (part, opened) -> t { (it.timesheetSubmission.getOrNull(i) as? JsonObject)?.get(part) } ?: opened })
+            }),
+        )
+    }, ::followPayRuns),
+    DraftFollower(OrgSettingsSave.Warnings, { it.warnings }, { copy(warnings = it) }, { it.warnings }, { t ->
+        fun day(opened: CoverDraft, of: (WeekendCoverDraft) -> CoverDraft) = opened.copy(enabled = t { it.coverage?.let(of)?.enabled } ?: opened.enabled)
+        t.from.copy(
+            mode = t { it.mode }, days = t { it.days }, detectClashes = t { it.detectClashes }, includeWeekends = t { it.includeWeekends },
+            coverage = t.from.coverage?.let { WeekendCoverDraft(day(it.saturday) { c -> c.saturday }, day(it.sunday) { c -> c.sunday }) },
+        )
+    }, ::followWarnings),
+    DraftFollower(OrgSettingsSave.Leave, { it.leave }, { copy(leave = it) }, { it.leave?.draft }, { t ->
+        t.from.copy(startMonth = t { it.startMonth }, endMonth = t { it.endMonth }, carriesOver = t { it.carriesOver }, regionId = t { it.regionId })
+    }, ::followLeave),
 )
 
 // Fields that only make sense together follow, or stay, together.
