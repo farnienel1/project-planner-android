@@ -165,7 +165,8 @@ class WalkAdminPayTest : WalkHands() {
     private fun figures(s: Seen) = s.texts.flatMap { MONEY.findAll(it).map { m -> m.value } }.distinct().sorted()
 
     private companion object {
-        val MONEY = Regex("£[\\d,]+\\.\\d\\d")
+        // An amount, not a rate ("£25.00/h"): the rate stands on the person's own page only, as on the iPhone.
+        val MONEY = Regex("£[\\d,]+\\.\\d\\d(?!/)")
         val LINE = Regex("overtime\\.line\\.[^.]+")
         val REVIEW = Regex("overtime\\.review\\.[^.]+")
     }

@@ -404,10 +404,12 @@ fun PPPage(
         // scrolling the bar away does not turn them white over the pale page).
         DarkStatusBarIconsWhile(true)
         val page = systemBarPage ?: PPInk.Page
-        LazyColumn(Modifier.fillMaxSize().background(page).clearOfTheSides().testTag("$tag.page"), state = listState) {
-            item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, titleEnd, titleCard, page) }
-            body()
-            item { PageFoot() }
+        BelowStatusBarPage(page, Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize().background(page).clearOfTheSides().testTag("$tag.page"), state = listState) {
+                item { PPSystemBar(title, tag, onBack, subtitle, actions, header, systemBarTitle, titleEnd, titleCard, page) }
+                body()
+                item { PageFoot() }
+            }
         }
         return
     }

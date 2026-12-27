@@ -379,8 +379,11 @@ class WalkManagerTest : WalkRig() {
         await(20) { "hsTrackIssue.remove" in it.tags }
         shot("the talk to remove")
         tap("hsTrackIssue.remove")
-        val asked = seen()
-        if (asked.layers > 1) fault("Remove asks first: ${asked.texts.takeLast(6)}")
+        // Taking a talk back asks first, in the rulebook's words.
+        await(10) { "hsTakeBack.confirm" in it.tags }
+        shot("the question before it is removed")
+        if (wordsOf("hsTakeBack.title").isBlank() || wordsOf("hsTakeBack.text").isBlank()) fault("Remove asks without saying what: ${seen().texts.takeLast(6)}")
+        tap("hsTakeBack.confirm")
         await(30) { "hsTrackIssue.remove" !in it.tags && first !in it.tags }
         shot("talk removed")
         if ("healthSafety.removeOutcome.ok" in seen().tags) {
