@@ -3,8 +3,8 @@
 **DRAFT for the owner to approve.** Nothing here has been sent to Google Play. Written 24 Dec 2026 from the app as it is
 on branch `finish-batch-10` (rulebook 1.167.0). It names only what the app does today; the table at the end says where
 each claim comes from. Prices and the free trial are left out, because the app sells nothing and has no billing link
-(your decision of 8 Dec). The word counts and pictures were checked on 25 Dec 2026 against Google's help pages, and the claims
-on 27 Dec against [NOT_FINISHED_27DEC.md](../reports/NOT_FINISHED_27DEC.md): none is contradicted by it.
+(your decision of 8 Dec). The word counts were checked on 25 Dec 2026 against Google's help pages, the pictures and the claims
+on 27 Dec, the claims against [NOT_FINISHED_27DEC.md](../reports/NOT_FINISHED_27DEC.md): none is contradicted by it.
 
 The icon and the banner are in `docs/release/play/`. Phone screenshots: `docs/release/play/screenshots/` (six). They are
 the app's own pages, drawn by our test tool with a made-up company and people, not taken on a phone. You may replace them
@@ -166,7 +166,7 @@ here, stop and send me its words. Choose the kind of app that is a tool for work
 | Can people buy anything in the app? | **No** | Nothing is sold |
 | Is it a web browser, a search engine or a news app? | **No** | |
 
-## The files against Google's limits (measured 25 Dec 2026)
+## The files against Google's limits (measured 25 Dec 2026, the six pictures 27 Dec)
 
 | File | What Google allows | Ours | |
 |---|---|---|---|
