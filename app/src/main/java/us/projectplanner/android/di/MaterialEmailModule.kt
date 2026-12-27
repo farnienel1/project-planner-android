@@ -9,8 +9,11 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
+import us.projectplanner.android.R
 import us.projectplanner.android.data.phoneAppCheck
 import us.projectplanner.android.data.FirebaseMaterialEmailTransport
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.MaterialEmailSending
 import us.projectplanner.android.data.MaterialRequestSender
 import us.projectplanner.android.data.offline.Connectivity
@@ -25,7 +28,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 @InstallIn(SingletonComponent::class)
 object MaterialEmailModule {
     @Provides @Singleton
-    fun provideMaterialEmailSending(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity): MaterialEmailSending =
+    fun provideMaterialEmailSending(engine: RulebookEngine, writer: FirestoreWriter, connectivity: Connectivity, lateRefusals: LateRefusals): MaterialEmailSending =
         MaterialRequestSender(
             engine = engine,
             writer = writer,
@@ -37,5 +40,9 @@ object MaterialEmailModule {
             ),
             online = connectivity.isOnline,
             log = { Log.w("MaterialEmail", it) },
+            // The page has said "Order placed" by then: "Change not saved" over the app, under the job's name.
+            lateRefused = { session, input ->
+                lateRefusals.refusedFor(session, LateReason.Own(R.string.materials_email_not_recorded, input.siteName.trim().ifEmpty { input.jobNumber }))
+            },
         )
 }

@@ -705,13 +705,12 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
         )
         // Web's words (owner decision 3 Nov): "Not sent to …: …". The email function gives no reason, so web's own is shown.
         if (sent.refused.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Text(
+            SentButText(
                 stringResource(R.string.materials_email_refused, sent.refused.joinToString(", "), stringResource(R.string.materials_email_refused_reason)),
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("materialsSendConfirmation.refused"),
+                "materialsSendConfirmation.refused",
             )
         }
+        if (!sent.recorded) SentButText(stringResource(R.string.materials_email_not_recorded), "materialsSendConfirmation.notRecorded")
         Spacer(Modifier.height(28.dp))
         Button(
             onClick = onDone,
@@ -720,6 +719,16 @@ internal fun MaterialsSendConfirmationContent(sent: SendConfirmation, onDone: ()
             modifier = Modifier.testTag("materialsSendConfirmation.done"),
         ) { Text(stringResource(R.string.materials_email_done)) }
     }
+}
+
+/** What did not go with a send that went, under "Sent to …". */
+@Composable
+private fun SentButText(text: String, tag: String) {
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, textAlign = TextAlign.Center,
+        modifier = Modifier.testTag(tag),
+    )
 }
 
 @Composable
