@@ -268,7 +268,7 @@ class ClaimReportPdf(
             file.outputStream().use(document::writeTo)
             return ClaimPdf(file, listed + pages.failed)
         } finally {
-            // A failure to close never hides the error that stopped the drawing, and the photos are let go of all the same.
+            // A failure to close never hides the error that stopped the drawing.
             runCatching { document.close() }
         }
     }
