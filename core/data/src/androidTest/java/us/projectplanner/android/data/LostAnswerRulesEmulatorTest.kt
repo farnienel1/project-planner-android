@@ -27,6 +27,7 @@ import us.projectplanner.android.data.write.LookBy
 import us.projectplanner.android.data.write.NewRecordSave
 import us.projectplanner.android.data.write.NewRecordSaver
 import us.projectplanner.android.data.write.PendingWrites
+import us.projectplanner.android.data.write.TransactionScope
 import us.projectplanner.android.data.write.WriteResult
 import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.rulebook.NewRecordOutcome
@@ -40,8 +41,11 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 
-/** The answer to a save is lost: Firestore sends it again, and the app hears only the answer to the second send. */
-internal class SentTwice(private val inner: WriteSink) : WriteSink by inner {
+/** The answer to a save is lost: Firestore sends it again ([between] the two), and the app hears only the answer to the second send. */
+internal class SentTwice(private val inner: WriteSink, private val between: () -> Unit = {}) : WriteSink by inner {
+    override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) =
+        inner.runTransaction(body) { first -> if (first != null) onComplete(first) else { between(); inner.runTransaction(body, onComplete) } }
+
     override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) =
         inner.set(path, fields, merge) { first -> if (first != null) onComplete(first) else inner.set(path, fields, merge, onComplete) }
 }

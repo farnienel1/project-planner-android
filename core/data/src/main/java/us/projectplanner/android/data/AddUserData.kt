@@ -793,7 +793,7 @@ class UserAdder(
             form = ghost.id, folder = plan.user.path.substringBeforeLast('/'), fields = plan.user.fields, uid = session.uid, withMetadata = false,
             serverTimeFields = plan.user.serverTimeFields,
             // The security rules refuse a look by id at a person who is not there, and answer the company's own list.
-            lookBy = LookBy("organizationId", session.organizationId), id = ghost.id,
+            lookBy = LookBy("organizationId", session.organizationId), id = ghost.id, changedLater = true,
         )
         // Once the ghost is saved the rest of it always follows, also when the page has gone or the answer comes late.
         val answer = when (val save = records.save(record) { rest.finish(it) }) {

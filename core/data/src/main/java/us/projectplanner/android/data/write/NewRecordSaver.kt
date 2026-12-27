@@ -25,6 +25,7 @@ import us.projectplanner.android.rulebook.text
  * @property fields the rulebook's fields: written, and compared with what the server has.
  * @property lookBy how it is looked for on the server; null: by its id.
  * @property id the document's id, where the form made it itself; null: it is made here.
+ * @property changedLater the security rules let others change the document once it is there: a second send may never write over it.
  */
 data class NewRecord(
     val form: String,
@@ -35,6 +36,7 @@ data class NewRecord(
     val serverTimeFields: List<String>,
     val lookBy: LookBy? = null,
     val id: String? = null,
+    val changedLater: Boolean = false,
 )
 
 /** What one press came to. */
@@ -167,6 +169,7 @@ class NewRecordSaver(
     /** Sends the write, waits for its answer however long, and looks at the server after anything but a yes. */
     private suspend fun attempt(record: NewRecord, id: String): Settled {
         val path = "${record.folder}/$id"
+        if (record.changedLater) return attemptUnlessThere(record, path)
         val late = LateServerAnswer()
         var sent = false
         try {
@@ -186,6 +189,17 @@ class NewRecordSaver(
             // Not taken by Firestore: it never left this phone. Sent, and the look went wrong: nobody can say yet.
             return Settled(if (sent) NewRecordOutcome.UNKNOWN else NewRecordOutcome.NOT_SAVED)
         }
+    }
+
+    /** [attempt] for a record that is [NewRecord.changedLater]: what an earlier press stored, changed since or not, is the answer. */
+    private suspend fun attemptUnlessThere(record: NewRecord, path: String): Settled {
+        val copy = when (val result = writer.createUnlessThere(path, record.fields, record.uid, SyncWriteTrigger.USER_ACTION, record.withMetadata, record.serverTimeFields)) {
+            TransactionResult.RulesUnavailable -> return Settled(null, refused = NewRecordSave.RulesUnavailable)
+            TransactionResult.NotAllowed -> return Settled(null, refused = NewRecordSave.NotAllowed)
+            is TransactionResult.Committed -> ServerCopy(ServerCopyState.FOUND, result.value ?: return Settled(NewRecordOutcome.SAVED, record.fields))
+            is TransactionResult.Failed -> writer.serverCopy(path, record.lookBy)
+        }
+        return Settled(engine.newRecordSaveOutcome(record.fields, copy), copy.fields)
     }
 
     /** The answer came at the very moment the wait ran out: it is the answer. */

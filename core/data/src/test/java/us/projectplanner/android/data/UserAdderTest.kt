@@ -44,6 +44,8 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.ServerCopy
+import us.projectplanner.android.rulebook.ServerCopyState
 import us.projectplanner.android.rulebook.StoredDocument
 
 /**
@@ -247,6 +249,8 @@ class UserAdderTest {
     ): Setup {
         val engine = Canned(first + canned.map { it.jsonObject })
         val sink = FakeSink()
+        // As the security rules: nobody reads a person who is not there.
+        sink.refusesMissingRead = { it.startsWith("users/") }
         val emails = Emails()
         val online = MutableStateFlow(true)
         val ids = ArrayDeque(listOf("id1", "id2", "id3"))
@@ -783,9 +787,10 @@ class UserAdderTest {
         val s = setup()
         val result = s.adder.createGhost(session(), context(), ghost, nameConfirmed = false)
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
-        val (path, fields, merge) = s.sink.sets.single()
+        val (path, written) = s.sink.committed.single().single()
+        val fields = written!!
         assertEquals("users/id1", path)
-        assertFalse(merge)
+        assertTrue(s.sink.sets.isEmpty())
         assertEquals(true, fields["ghost"])
         assertEquals("", fields["email"])
         assertEquals("operative", fields["role"])
@@ -797,10 +802,11 @@ class UserAdderTest {
     @Test
     fun withPrivatePayAGhostsPayGoesToItsPayProfileAfterTheUser() = runTest {
         val s = setup()
+        s.sink.onUpdate = { assertEquals("the person first", listOf("users/id1"), s.paths()) }
         val result = s.adder.createGhost(session(), context(privatePay = true), ghost, nameConfirmed = false)
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
-        assertEquals(listOf("users/id1", "organizations/org1/payProfiles/id1"), s.sink.sets.map { it.first })
-        assertNull(s.sink.sets[0].second["dayRate"])
+        assertEquals(listOf("users/id1", "organizations/org1/payProfiles/id1"), s.paths())
+        assertNull(s.sink.committed.single().single().second!!["dayRate"])
     }
 
     @Test
@@ -808,7 +814,7 @@ class UserAdderTest {
         val s = setup()
         val result = s.adder.createGhost(session(), context(), ghost.copy(lineManagerIds = emptyList()), nameConfirmed = false)
         assertTrue(s.engine.missed.toString(), result is AddUserResult.Refused)
-        assertTrue(s.sink.written.isEmpty())
+        assertTrue(s.sink.written.isEmpty() && s.sink.transactionRuns == 0)
     }
 
     @Test
@@ -837,7 +843,8 @@ class UserAdderTest {
     private suspend fun Setup.addGhost(ghost: NewGhost = this@UserAdderTest.ghost, people: List<JsonObject> = roster + other, privatePay: Boolean = false) =
         adder.createGhost(session(), context(people = people, privatePay = privatePay), ghost, nameConfirmed = false)
 
-    private fun Setup.paths() = sink.sets.map { it.first }
+    /** What was written: the ghost, in its transaction, and what followed. */
+    private fun Setup.paths() = sink.committed.flatten().map { it.first } + sink.sets.map { it.first }
 
     private val pay = "organizations/org1/payProfiles/id1"
 
@@ -857,13 +864,50 @@ class UserAdderTest {
     @Test
     fun aGhostWhoseAnswerWasLostIsNeverMadeTwice() = runTest {
         val s = setup()
-        s.sink.answerAtOnce = null
+        s.sink.holdTransactions = true
         assertEquals(UserAdder.GHOST_UNCONFIRMED_MESSAGE, (s.addGhost() as AddUserResult.Unconfirmed).message)
-        s.sink.answerAtOnce = Result.success(Unit)
+        s.sink.holdTransactions = false
         // The list shows the first try already, from this phone: nobody else has this name.
         val shown = json("""{"id":"id1","email":"","firstName":"Gus","surname":"Ghost","organizationId":"org1","role":"operative","ghost":true,"isActive":true}""")
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.addGhost(people = roster + other + shown))
-        assertEquals(listOf("users/id1", "users/id1"), s.paths())
+        // The first try gets through only now, after a colleague changed them: it leaves them as they are.
+        s.sink.docs["users/id1"] = JsonObject(ghostFields + ("mobileNumber" to JsonPrimitive("07700900123")))
+        s.sink.heldTransaction!!()
+        assertEquals(listOf("users/id1"), s.paths())
+        assertEquals(JsonPrimitive("07700900123"), s.sink.docs.getValue("users/id1")["mobileNumber"])
+        assertEquals(1, s.notices.rows.size)
+    }
+
+    /**
+     * Known issue 1642: the first press was stored, its answer lost, and a colleague changed the ghost before the second press.
+     * Nothing is written over them, and the page says that what is stored is not all as asked. Fails without the fix: the second
+     * press wrote the whole person again.
+     */
+    @Test
+    fun aGhostAColleagueChangedIsNotWrittenOverByTheSecondPress() = runTest {
+        val s = privateSetup()
+        val first = ghostPlan(privatePay = true)["answer"]!!.jsonObject.getValue("user").jsonObject.getValue("fields").jsonObject
+        s.sink.holdTransactions = true
+        assertTrue(s.addGhost(privatePay = true) is AddUserResult.Unconfirmed)
+        s.sink.holdTransactions = false
+        val changed = JsonObject(first + ("surname" to JsonPrimitive("Goose")))
+        s.sink.docs["users/id1"] = changed
+        val result = s.addGhost(privatePay = true) as AddUserResult.Created
+        assertEquals(UserAdder.GHOST_EARLIER_SAVED_MESSAGE to "${first.getValue("firstName").jsonPrimitive.content} Goose", result.notSaved to result.savedAs)
+        assertEquals(changed, s.sink.docs["users/id1"])
+        assertEquals("the pay still follows", listOf(pay), s.paths())
+    }
+
+    /** No signal while it is sent: the phone says that it is not confirmed, and the next press adds the same ghost, once. */
+    @Test
+    fun aGhostSentWithoutASignalIsAddedByTheNextPress() = runTest {
+        val s = privateSetup()
+        s.sink.transactionErrors += Refusal("unavailable")
+        s.sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
+        assertEquals(UserAdder.GHOST_UNCONFIRMED_MESSAGE, (s.addGhost(privatePay = true) as AddUserResult.Unconfirmed).message)
+        assertEquals(emptyList<String>(), s.paths())
+        assertEquals(AddUserResult.Created(null), s.addGhost(privatePay = true))
+        assertEquals(listOf("users/id1", pay), s.paths())
         assertEquals(1, s.notices.rows.size)
     }
 
@@ -871,11 +915,10 @@ class UserAdderTest {
     @Test
     fun aGhostsLateAnswerBringsItsPayAndTheNotice() = runTest {
         val s = privateSetup()
-        s.sink.answerAtOnce = null
+        s.sink.holdTransactions = true
         val waiting = s.addGhost(privatePay = true) as AddUserResult.Unconfirmed
-        assertEquals(listOf("users/id1"), s.paths())
-        s.sink.answerAtOnce = Result.success(Unit)
-        s.sink.finish!!(null)
+        assertEquals(emptyList<String>(), s.paths())
+        s.sink.heldTransaction!!()
         assertEquals("with nobody waiting", listOf("users/id1", pay), s.paths())
         assertEquals(1, s.notices.rows.size)
         assertEquals(AddUserResult.Created(null), waiting.later())
@@ -890,7 +933,7 @@ class UserAdderTest {
     fun aRefusedGhostIsLookedForInTheCompanysPeople() = runTest {
         val s = setup()
         val stored = ghostPlan(privatePay = false)["answer"]!!.jsonObject.getValue("user").jsonObject.getValue("fields").jsonObject
-        s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        s.sink.transactionErrors += listOf(Refusal("permission-denied"), Refusal("permission-denied"))
         s.sink.onServer["users/id1"] = stored
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), s.addGhost())
         assertEquals(listOf("users/id1" to LookBy("organizationId", "org1")), s.sink.looked)
@@ -921,12 +964,13 @@ class UserAdderTest {
 
     /** Presses with [first], whose answer is lost, then with [second]. The first is stored: its yes comes late, or ([refused]: a manager's second write of one ghost) the server has it as [refused]. */
     private suspend fun Setup.changedAfterALostAnswer(first: NewGhost, second: NewGhost, refused: JsonObject?): AddUserResult {
-        sink.answerAtOnce = null
+        sink.holdTransactions = true
         assertTrue(engine.missed.toString(), addAlone(first) is AddUserResult.Unconfirmed)
-        if (refused == null) sink.finish!!(null)
+        sink.holdTransactions = false
+        if (refused == null) sink.heldTransaction!!()
         else {
             sink.onServer["users/id1"] = refused
-            sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+            sink.transactionErrors += Refusal("permission-denied")
         }
         return addAlone(second).also { assertEquals(emptyList<String>(), engine.missed) }
     }
@@ -956,12 +1000,11 @@ class UserAdderTest {
     @Test
     fun aGhostTheServerDoesNotHaveIsNotAddedAndTheNextTryIsTheSameOne() = runTest {
         val s = privateSetup()
-        s.sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        s.sink.transactionErrors += Refusal("permission-denied")
         assertEquals(AddUserResult.Failed(UserAdder.GHOST_NOT_ADDED_MESSAGE, partly = false), s.addGhost(privatePay = true))
         assertTrue(s.notices.rows.isEmpty())
-        s.sink.answerAtOnce = Result.success(Unit)
         assertEquals(AddUserResult.Created(null), s.addGhost(privatePay = true))
-        assertEquals(listOf("users/id1", "users/id1", pay), s.paths())
+        assertEquals(listOf("users/id1", pay), s.paths())
         assertEquals(1, s.notices.rows.size)
     }
 
@@ -1088,7 +1131,7 @@ class UserAdderTest {
         assertTrue(s.engine.missed.toString(), off is AddUserResult.Refused)
         val noOperatives = s.adder.createGhost(session("manager"), context(admin = false, operatives = false), ghost, nameConfirmed = false)
         assertTrue(s.engine.missed.toString(), noOperatives is AddUserResult.Refused)
-        assertTrue(s.sink.written.isEmpty())
+        assertTrue(s.sink.written.isEmpty() && s.sink.transactionRuns == 0)
     }
 
     @Test
@@ -1096,7 +1139,7 @@ class UserAdderTest {
         val s = setup()
         val result = s.adder.createGhost(session(), context(), ghost.copy(leave = leave.copy(daysPerYear = null)), nameConfirmed = false)
         assertEquals(s.engine.missed.toString(), AddUserResult.Created(null), result)
-        assertFalse(s.sink.sets.single().second.containsKey("annualLeaveDaysPerYear"))
+        assertFalse(s.sink.committed.single().single().second!!.containsKey("annualLeaveDaysPerYear"))
     }
 
     @Test

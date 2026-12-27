@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -342,17 +343,21 @@ class PeopleOvertimeRulesEmulatorTest {
     }
 
     /**
-     * A manager's ghost on a slow signal: the answer is lost and Firestore sends it again, which the rules refuse a manager. It is
-     * looked for in the company's people and is there, once, with its pay profile and the word to the admins.
+     * A ghost on a slow signal: the answer is lost and Firestore sends it again. The person who is there by then stays as a
+     * colleague left them (known issue 1642), once, with the pay profile and the word to the admins.
      */
     @Test fun aManagersGhostWhoseAnswerWasLostIsAddedOnce() = runBlocking<Unit> {
         rig()
-        signedIn(mia) {
+        for (adding in listOf(mia, admin)) signedIn(adding) {
             val ghost = id("lostgus")
-            val lost = FirestoreWriter(engine, SentTwice(FirestoreWriteSink(who.db)), PendingWrites(), createGuard = CreateGuard.App)
+            // Not awaited: this runs on the thread Firestore answers on.
+            val sink = SentTwice(FirestoreWriteSink(who.db)) { admin.db.document("users/$ghost").update("firstName", "Guy") }
+            val lost = FirestoreWriter(engine, sink, PendingWrites(), createGuard = CreateGuard.App)
             val draft = NewGhost(ghost, "Gus", ghost, "day", 150.0, listOf(max.uid), leave)
             val result = adder(saver = NewRecordSaver(engine, lost, scope)).createGhost(session, addContext(), draft, nameConfirmed = true)
-            assertEquals(AddUserResult.Created(null, null, null), result)
+            assertTrue("$result", result is AddUserResult.Created)
+            admin.db.waitForPendingWrites().await()
+            assertEquals("Guy", rig().stored(admin.db, "users/$ghost")!!.text("firstName"))
             assertTrue("$told", told.single().let { it.written > 0 && it.notWritten == 0 })
             assertNotNull(stored(engine.payProfilePath(session.organizationId, ghost)!!))
             assertEquals(1, roster().count { it.text("surname") == ghost })
