@@ -255,6 +255,11 @@ class OrganisationSettingsWriteWrappersTest {
             Answered("Choose a start day and end day for your recurring payment run."),
             engine.validateInvoicingSettings(JsonObject(weekly + ("recurringRunStartDay" to JsonPrimitive("")))),
         )
+        // 1.201.0: a run shorter than a week leaves days on no timesheet.
+        assertEquals(
+            Answered("The payment run must cover all seven days, for example Monday to Sunday."),
+            engine.validateInvoicingSettings(JsonObject(weekly + ("recurringRunEndDay" to JsonPrimitive("friday")))),
+        )
     }
 
     @Test fun invoicingIsWrittenAsTheRulebookStoresIt() = runTest {

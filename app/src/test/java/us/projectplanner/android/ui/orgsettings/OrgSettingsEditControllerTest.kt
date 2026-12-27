@@ -131,6 +131,7 @@ class OrgSettingsEditControllerTest {
         override suspend fun payRunCheck(draft: PayRunsDraft): Answered<String>? {
             checkAsks += draft
             checkHold?.await()
+            if (checkAnswers && draft.runMode == "recurring_timeframe") return Answered(WHOLE_WEEK.takeIf { draft.recurringStart to draft.recurringEnd != "monday" to "sunday" })
             return if (!checkAnswers) null else Answered(REFUSED.takeIf { draft.ranges.lastOrNull()?.second !in listOf(null, "31") })
         }
         override suspend fun reminderSummary(days: Int) = "$days days before"
@@ -877,6 +878,16 @@ class OrgSettingsEditControllerTest {
         assertEquals("no answer is never taken as nothing wrong", PayRunCheck.RulesUnavailable, c.state.value.payRunCheck)
         c.payRuns(twoRuns)
         assertNull("back to what is saved", c.state.value.payRunCheck)
+    }
+
+    /** 1.201.0: a weekly payment run shorter than a week, in the rulebook's words, gone once it covers the week. */
+    @Test fun aWeeklyRunShorterThanAWeekIsSaidOnThePage() = scope {
+        val (c, _) = controller(edit = base(payRuns = twoRuns))
+        val whole = c.currentPayRuns()!!.copy(runMode = "recurring_timeframe", payDateMode = "recurring_date", recurringStart = "monday", recurringEnd = "sunday")
+        c.payRuns(whole.copy(recurringEnd = "friday"))
+        assertEquals(PayRunCheck.Refused(WHOLE_WEEK), c.state.value.payRunCheck)
+        c.payRuns(whole)
+        assertNull(c.state.value.payRunCheck)
     }
 
     @Test fun aCheckOfAnEarlierDraftIsDropped() = scope {
@@ -2143,6 +2154,9 @@ class OrgSettingsEditControllerTest {
 
 /** `validateInvoicingSettings`' sentence for a second run that stops before the 31st. */
 private const val REFUSED = "Payment run 2 must end on day 31 so all days of the month are covered."
+
+/** `RECURRING_RUN_WHOLE_WEEK_MESSAGE` (1.201.0). */
+private const val WHOLE_WEEK = "The payment run must cover all seven days, for example Monday to Sunday."
 
 /** The fake rulebook's month strip for [draft]: its words name the runs, so a strip of other days is seen. */
 private fun stripOf(draft: PayRunsDraft) =
