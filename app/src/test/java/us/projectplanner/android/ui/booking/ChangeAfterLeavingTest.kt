@@ -308,6 +308,28 @@ class ChangeAfterLeavingTest {
         }
     }
 
+    /** Two bookings answered one after the other: the second waits for the first one's OK, and a page that closes leaves neither unsaid. */
+    @Test fun aSecondAnswerOnTheGridWaitsForTheOkOfTheFirst() = runTest {
+        for (read in listOf(false, true)) {
+            val rig = Rig(this)
+            val open = MutableStateFlow(true)
+            rig.grid.startVisit(session, "1", open)
+            rig.engine.slow.complete(Unit)
+            rig.grid.change(session, target(), save)
+            rig.grid.change(session, target().copy(personName = "Pat Lee"), save)
+            assertEquals("Sam Lee, Wed 9 Dec", rig.grid.notice.value?.about)
+            if (read) {
+                rig.grid.noticeShown(rig.grid.notice.value!!.id)
+                assertEquals("Pat Lee, Wed 9 Dec", rig.grid.notice.value?.about)
+                rig.grid.noticeShown(rig.grid.notice.value!!.id)
+                assertNull(rig.grid.notice.value)
+            }
+            open.value = false
+            assertEquals("read $read", if (read) emptyList() else listOf<LateReason>(LateReason.Words(NOT_MANAGED, "Sam Lee, Wed 9 Dec"), LateReason.Words(NOT_MANAGED, "Pat Lee, Wed 9 Dec")), rig.said)
+            assertNull("read $read", rig.grid.notice.value)
+        }
+    }
+
     /** The answer is no and only its words are missing: refused, in Android's own words, never "Couldn't load the rules". */
     @Test fun aRefusalWithoutTheRulebooksWordsIsStillARefusal() = runTest {
         for (silent in listOf("isStaffAccount", "BOOKING_JOB_NOT_MANAGED_MESSAGE")) {
