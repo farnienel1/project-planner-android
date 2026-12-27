@@ -145,10 +145,10 @@ class PersonLeaveBookerTest {
     private val engine = CannedEngine(rules)
     private val sink = FakeSink()
     private val online = MutableStateFlow(true)
-    private var lateRefusals = 0
+    private val lateRefusals = mutableListOf<LateLeave>()
 
     private fun booker() = PersonLeaveBooker(
-        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, newId = { "B1" }, lateRefused = { lateRefusals++ },
+        engine, FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000), online, newId = { "B1" }, lateRefused = { lateRefusals += it },
         notices = CompanyActivityNotices { rows, actor -> told += rows to actor; NoticeReport() },
         // A notice of a write that lands late is sent at once, in the callback, so the test sees it.
         scope = CoroutineScope(Dispatchers.Unconfined), now = { clock++ },
@@ -180,6 +180,7 @@ class PersonLeaveBookerTest {
         mayBook = true,
         actor = JsonObject(mapOf("id" to JsonPrimitive("boss"), "firstName" to JsonPrimitive("Lee"))),
         removable = setOf("H1"),
+        personName = "Ann Lee",
     )
 
     @Test fun aBookingIsOneApprovedDocumentByTheBooker() = runTest {
@@ -261,7 +262,7 @@ class PersonLeaveBookerTest {
     @Test fun aServerRefusalIsAFailedSave() = runTest {
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
         assertEquals(PersonLeaveBookResult.Failed("refused: permission-denied"), booker().changeSlot(basis(), held, "PM"))
-        assertEquals(0, lateRefusals)
+        assertTrue(lateRefusals.isEmpty())
     }
 
     // MARK: - The person's notice (1.137.0, P410; iOS notifyAnnualLeaveBookingConfirmation)
@@ -406,7 +407,7 @@ class PersonLeaveBookerTest {
         assertTrue(told.isEmpty())
         sink.finish!!(null)
         assertEquals("holiday_booked_for_you", text(told.single().first.single()["type"]))
-        assertEquals(0, lateRefusals)
+        assertTrue(lateRefusals.isEmpty())
     }
 
     @Test fun aBookingRefusedAfterItsWaitTellsNobody() = runTest {
@@ -414,7 +415,17 @@ class PersonLeaveBookerTest {
         assertEquals(PersonLeaveBookResult.Saved(pendingSync = true), booker().book(basis(), "2026-12-21", "PM"))
         sink.finish!!(Refusal("permission-denied"))
         assertTrue(told.isEmpty())
-        assertEquals(1, lateRefusals)
+        val late = lateRefusals.single()
+        assertEquals("whose leave, told to who booked it", Triple("boss", "o1", "Ann Lee"), Triple(late.uid, late.organizationId, late.who))
+        assertEquals("2026-12-21" to "2026-12-21", text(late.record!!["startDayKey"]) to text(late.record!!["endDayKey"]))
+    }
+
+    @Test fun aSlotChangeRefusedAfterItsWaitSaysWhoseLeaveAndWhichDay() = runTest {
+        sink.answerAtOnce = null
+        assertEquals(PersonLeaveBookResult.Saved(pendingSync = true), booker().changeSlot(basis(), held, "PM"))
+        sink.finish!!(Refusal("permission-denied"))
+        val late = lateRefusals.single()
+        assertEquals("Ann Lee" to "2026-12-22", late.who to text(late.record!!["startDayKey"]))
     }
 
     @Test fun aSlotChangeHeldPastItsWaitTellsThePersonOnlyWhenItLands() = runTest {

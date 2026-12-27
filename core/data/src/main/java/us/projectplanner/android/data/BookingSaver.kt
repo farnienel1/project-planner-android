@@ -401,7 +401,12 @@ data class BookingSaveReport(
     val accountChanged: Boolean = false,
     /** What the page has saved itself so far, for its next press when somebody was refused. Null: nothing. */
     val savedHere: SavedHere? = null,
+    /** The bookings known not to be saved, for the app to name them once the page has been left ([lateReason]). */
+    val notSaved: List<AskedBooking> = emptyList(),
 )
+
+/** One booking a save was asked for: [who] (a person or a firm) and its day. */
+data class AskedBooking(val who: String?, val dayKey: String)
 
 /**
  * Saves a booking request (S4; RULEBOOK §5 "The booking save plan", 1.123.0, and §2 "Offline Replace"). The data layer
@@ -586,9 +591,19 @@ class BookingSaver(
 
     /** Saves what [read] answers for [session] (see the class comment), once the saves before it have ended. */
     override suspend fun save(session: Session, read: suspend (kept: Set<String>) -> BookingSaveInput?): BookingSaveReport = oneSave.withLock {
-        val report = read(justKept(session))?.let { saveNow(session, it) } ?: BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
-        report.copy(accountChanged = accountChanged(session))
+        val input = read(justKept(session))
+        val report = input?.let { saveNow(session, it) } ?: BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
+        report.copy(accountChanged = accountChanged(session), notSaved = input?.notSavedIn(report).orEmpty())
     }
+
+    /**
+     * The refused ones; when it ended before any was written, the one it was asked for (of several, some may be booked already,
+     * and with somebody [BookingSaveInput.notListed] the words are about them).
+     */
+    private fun BookingSaveInput.notSavedIn(report: BookingSaveReport): List<AskedBooking> = when {
+        report.results.isEmpty() -> listOfNotNull(requests.singleOrNull().takeIf { notListed == null })
+        else -> requests.filter { report.results[it.requestId] is BookingRequestResult.NotSaved }
+    }.map { AskedBooking(it.personName, it.dayKey) }
 
     private suspend fun saveNow(session: Session, asked: BookingSaveInput): BookingSaveReport {
         val zone = session.timeZone

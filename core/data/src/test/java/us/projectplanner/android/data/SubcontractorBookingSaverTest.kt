@@ -235,6 +235,9 @@ class SubcontractorBookingSaverTest {
         assertOutcome(BookingSaveOutcomeText.NOT_SAVED, message, report.outcome)
         assertFalse(report.outcome.clearsSelection)
         assertTrue(sink.written.isEmpty())
+        // The firm and day of its one booking; of several days, none.
+        assertEquals(listOf(AskedBooking("Acme Roofing", "2026-12-16")), saver(engine()).save(session, request(fullDay, firm = acme)).notSaved)
+        assertEquals(emptyList<AskedBooking>(), saver(engine()).save(session, request(fullDay, custom, firm = acme)).notSaved)
     }
 
     @Test fun theOfflineRuleIsAskedForANewFirmBooking() = runTest {
@@ -287,6 +290,7 @@ class SubcontractorBookingSaverTest {
         val report = saver(engine()).save(session, request(fullDay, custom))
         assertEquals(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, report.outcome.kind)
         assertEquals(listOf("2026-12-16"), report.keptDays)
+        assertEquals("the refused day is named", listOf("2026-12-17"), report.notSaved.map { it.dayKey })
     }
 
     /** The outcome's kind from the results, with the first refusal's or wait's words. */

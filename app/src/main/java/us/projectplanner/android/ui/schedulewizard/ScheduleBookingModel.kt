@@ -1011,7 +1011,7 @@ class ScheduleBookingModel(
             // This visit is over, or its page has closed: a page opened since is left alone, and what was not saved is said
             // over the app, with the reason.
             if (!left && isActive && pageOpen()) return@launch finished(report, d)
-            (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
+            (if (left) LateReason.Booking else report.lateReason(engine))?.let(refusedAfterLeaving)
         }
     }
 

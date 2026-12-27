@@ -178,6 +178,14 @@ class PersonalSiteAuditCreateContentTest {
         rule.onNodeWithTag("personalAuditCreate.takePhoto").assertIsNotEnabled()
     }
 
+    /** The audit this page was left with is still being saved: that is all there is, with the way back. */
+    @Test fun whileAnEarlierAuditIsBeingSavedThereIsNothingToFillIn() {
+        show(ready.copy(waitsForEarlier = true))
+        rule.onNodeWithTag("personalAuditCreate.waits").assertIsDisplayed()
+        rule.onNodeWithTag("personalAuditCreate.jobName").assertDoesNotExist()
+        rule.onNodeWithTag("personalAuditCreate.save").assertDoesNotExist()
+    }
+
     /** 1.190.0, point 64: kept on the phone until there is a signal. The form says so, and only Done is left. */
     @Test fun anAuditKeptOnThePhoneSaysSo() {
         var closed = 0

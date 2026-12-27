@@ -180,6 +180,7 @@ class BookingSaverTest {
         val report = saver.save(session, input("TWO_PEOPLE"))
         assertOutcome(CONFIRMED, report.outcome)
         assertEquals(mapOf("r1" to BookingRequestResult.Saved, "r2" to BookingRequestResult.Saved), report.results)
+        assertTrue(report.notSaved.isEmpty())
         assertEquals(listOf("organizations/o1/bookings/ID-2", "organizations/o1/bookings/ID-3"), sink.sets.map { it.first })
         val (_, fields, merge) = sink.sets[0]
         assertFalse(merge)
@@ -271,6 +272,7 @@ class BookingSaverTest {
         val report = saver.save(session, input("OVERNIGHT_REPLACE"))
         assertOutcome(CONFIRMED, report.outcome)
         assertEquals(mapOf("r1" to BookingRequestResult.Saved, "r2" to BookingRequestResult.Saved), report.results)
+        assertTrue(report.notSaved.isEmpty())
         // The first day's Replace removes it; the second day is then a plain create (iOS `alreadyReplaced`).
         val writes = sink.committed.single()
         assertEquals(
@@ -707,6 +709,17 @@ class BookingSaverTest {
         assertFalse(outcome.clearsSelection)
     }
 
+    /** Ended before anything was written: the one booking it holds is named, and of several none (some may be booked already). */
+    @Test fun aSaveThatEndedBeforeAnythingWasWrittenNamesItsOneBooking() = runTest {
+        val (saver, _) = saver(engine("bookingSavePlan" to { _ -> JsonPrimitive("not a plan") }))
+        val two = input("TWO_PEOPLE")
+        val one = two.copy(requests = two.requests.take(1))
+        assertEquals(listOf(AskedBooking(one.requests[0].personName, "2026-12-14")), saver.save(session, one).notSaved)
+        assertEquals("the words are about whoever is not listed", emptyList<AskedBooking>(), saver.save(session, one.copy(notListed = "Someone left.")).notSaved)
+        assertEquals(emptyList<AskedBooking>(), saver.save(session, two).notSaved)
+        assertEquals("nothing to save from", emptyList<AskedBooking>(), saver.save(session) { null }.notSaved)
+    }
+
     @Test fun anExactRepeatIsNothingToSave() = runTest {
         val (saver, _) = saver(engine())
         assertOutcome(NOTHING_TO_SAVE, saver.save(session, input("SAME")).outcome, constant("BOOKING_NOTHING_TO_SAVE_MESSAGE"))
@@ -915,6 +928,7 @@ class BookingSaverTest {
         assertFalse(outcome.closesScreen)
         assertNull(report.notices)
         assertTrue(told.isEmpty())
+        assertEquals("each of them is named", input("TWO_PEOPLE").requests.map { AskedBooking(it.personName, it.dayKey) }, report.notSaved)
     }
 
     @Test fun oneSavedOneRefusedIsSavedWithAProblemAndOnlyTheKeptPersonIsTold() = runTest {
@@ -928,6 +942,7 @@ class BookingSaverTest {
         assertFalse("and so does the page", report.outcome.closesScreen)
         assertEquals(BookingRequestResult.Saved, report.results["r1"])
         assertTrue(report.results["r2"] is BookingRequestResult.NotSaved)
+        assertEquals("only the refused one is named", listOf(AskedBooking(input("TWO_PEOPLE").requests[1].personName, "2026-12-14")), report.notSaved)
         report.notices!!.join()
         assertEquals(listOf(BookedPerson("U-1", listOf("2026-12-14"), listOf("ID-2"))), told.single().people)
     }

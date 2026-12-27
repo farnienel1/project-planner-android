@@ -598,14 +598,14 @@ object DataModule {
         records: NewRecordSaver,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
-        lateRefusals: LateRefusals,
+        lateBookings: LateBookingRefusals,
     ): AnnualLeaveAdjuster = AnnualLeaveAdjuster(
         engine = engine,
         records = records,
         online = connectivity.isOnline,
         notices = notices,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        lateRefusal = lateRefusals::refused,
+        lateRefusal = lateBookings::refused,
     )
 
     /**
@@ -618,11 +618,11 @@ object DataModule {
         writer: FirestoreWriter,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
-        lateRefusals: LateRefusals,
+        lateBookings: LateBookingRefusals,
         replayer: OutboxReplayer,
     ): OwnLeaveChanger = OwnLeaveChanger(
         engine, writer, connectivity.isOnline, notices, CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        lateRefused = lateRefusals::refused,
+        lateRefused = lateBookings::refused,
         // A request made without a signal is taken out of this phone's queue, never sent (known issue #382).
         queued = replayer,
     )
@@ -636,7 +636,7 @@ object DataModule {
     fun provideLateRefusals(replayContext: ReplaySessionContext): LateRefusals =
         LateRefusals(signedInUid = { Firebase.auth.currentUser?.uid }, openOrganizationId = replayContext::openOrganizationId)
 
-    /** The same for a booking, which it names. */
+    /** The same for a booking or a change to annual leave, which it names. */
     @Provides @Singleton
     fun provideLateBookingRefusals(engine: RulebookEngine, lateRefusals: LateRefusals): LateBookingRefusals =
         LateBookingRefusals(engine, lateRefusals, CoroutineScope(SupervisorJob() + Dispatchers.Default))
@@ -968,9 +968,9 @@ object DataModule {
         engine: RulebookEngine,
         writer: FirestoreWriter,
         connectivity: Connectivity,
-        lateRefusals: LateRefusals,
+        lateBookings: LateBookingRefusals,
         notices: BookingLeaveNotices,
-    ): PersonLeaveBooker = PersonLeaveBooker(engine, writer, connectivity.isOnline, lateRefused = lateRefusals::refused, notices = notices)
+    ): PersonLeaveBooker = PersonLeaveBooker(engine, writer, connectivity.isOnline, lateRefused = lateBookings::refused, notices = notices)
 
     /**
      * Edit user's and Change user type's writes (parity A56, A60): the rulebook's builders (`userProfileWriteFields`,

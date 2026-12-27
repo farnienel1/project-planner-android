@@ -41,7 +41,7 @@ The worst come first: things that can't be undone.
 | Delete user | [Rare] A staff entry without an email, once linked to the person you delete, can go too although it is somebody else's, with its bookings from today on. It is the same on every app (1020) | Give every staff entry its own email first | Website, P812 (the rest) |
 | Edit task | Somebody saving the same task on an iPhone can take off what you just added (154, 669) | Look at the task again after they save | The iPhone app |
 | Health & Safety | A talk or RAMS signed without a signal is not counted among the changes waiting to be sent, and Sign Out doesn't warn of it; the same on the iPhone (1222) | Open the app with a signal before you sign out | Nobody yet: both phones together |
-| PAYE claims, personal site audits, organisation settings | [Rare] When an admin changes your access in the first 15 seconds of a save, the save is cut off and nothing tells you (1695) | Look whether it was saved | Nobody yet |
+| PAYE claims, personal site audits, the company logo | [Rare] If you close the app itself while a photo or file is still going up, that save is lost and nothing tells you (1708) | Wait until it says it is saved | Nobody yet |
 
 ## Home, menus and Notifications
 

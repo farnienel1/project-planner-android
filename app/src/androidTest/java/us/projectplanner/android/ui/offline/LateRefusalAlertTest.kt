@@ -55,10 +55,19 @@ class LateRefusalAlertTest {
 
     /** A Replace, or a delete, that worked: "Booking deleted" and the warning, not "Change not saved". */
     @Test fun aWarningAboutAChangeThatWasMadeStandsUnderItsOwnTitle() {
-        rule.setContent { LateRefusalAlert(LateRefusalUi(title, null, LateReason.Warning(R.string.booking_deleted, "This day is on a signed timesheet."))) {} }
+        val ui = mutableStateOf(LateRefusalUi(title, null, LateReason.Warning(R.string.booking_deleted, "This day is on a signed timesheet.")))
+        rule.setContent { LateRefusalAlert(ui.value) {} }
         rule.onNodeWithText(rule.activity.getString(R.string.booking_deleted)).assertExists()
         rule.onNodeWithText(title).assertDoesNotExist()
         rule.onNodeWithTag("lateRefusal.message").assertTextEquals("This day is on a signed timesheet.")
+        // An audit saved, or kept on the phone, once its page had gone; without a name its title is enough.
+        ui.value = LateRefusalUi(title, null, LateReason.Warning(R.string.site_audit_saved, "Site audit · Mill Lane", R.string.site_audit_kept_note))
+        rule.waitForIdle()
+        rule.onNodeWithText("Saved").assertExists()
+        rule.onNodeWithTag("lateRefusal.message").assertTextEquals("Site audit · Mill Lane\n" + rule.activity.getString(R.string.site_audit_kept_note))
+        ui.value = LateRefusalUi(title, null, LateReason.Warning(R.string.site_audit_saved, ""))
+        rule.waitForIdle()
+        rule.onNodeWithTag("lateRefusal.message").assertDoesNotExist()
     }
 
     @Test fun itReadsUnderEachPhoneCondition() = rule.showUnderEachCondition(

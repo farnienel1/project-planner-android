@@ -1,13 +1,17 @@
 package us.projectplanner.android.data
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.leaveSpanText
 import us.projectplanner.android.rulebook.timesheetChangeDayLabel
 
 /** Why a change was not saved, as the app says it under "Change not saved" when no page is left to say it on. */
@@ -29,10 +33,11 @@ sealed interface LateReason {
 
     /**
      * The change did go through, with a warning to read (a signed timesheet's day), or part of it can have (a catalogue
-     * upload): its page's own title, the string [title], in place of "Change not saved" (iOS `OfflineStatusBanner`'s
-     * app-wide "Booking deleted").
+     * upload), or its page went before it had, and another form of it may be open by now: its page's own title, the string
+     * [title], in place of "Change not saved" (iOS `OfflineStatusBanner`'s app-wide "Booking deleted"). [note]: a string to say
+     * under [text].
      */
-    data class Warning(val title: Int, val text: String) : LateReason
+    data class Warning(val title: Int, val text: String, val note: Int? = null) : LateReason
 }
 
 /**
@@ -62,17 +67,17 @@ class LateRefusals(
     /** What has not been said yet, oldest first. */
     val pending: StateFlow<List<LateReason>> = unseen.asStateFlow()
 
-    /** A late refusal of a booking was heard. */
-    fun refused() = add(LateReason.Booking)
-
     /**
      * A save made in [session] did not go through once its page had been left. Not told to another account that has signed in
      * since; with another company opened since, told when its own is opened again.
      */
-    fun refusedFor(session: Session, why: LateReason = LateReason.Booking) {
-        if (signedInUid != null && signedInUid.invoke() != session.uid) return
-        val asked = Asked(session.uid, session.organizationId.trim())
-        if (anotherOrganizationIsOpen(session)) return keepFor(asked, why)
+    fun refusedFor(session: Session, why: LateReason = LateReason.Booking) = refusedFor(session.uid, session.organizationId, why)
+
+    /** The same for a save made by [uid] in the company [organizationId]. */
+    fun refusedFor(uid: String, organizationId: String, why: LateReason) {
+        if (signedInUid != null && signedInUid.invoke() != uid) return
+        val asked = Asked(uid, organizationId.trim())
+        if (anotherOrganizationIsOpen(asked.organizationId)) return keepFor(asked, why)
         if (why != LateReason.Booking) askedIn[why] = asked
         add(why)
     }
@@ -99,9 +104,8 @@ class LateRefusals(
     private fun keepFor(asked: Asked, why: LateReason) = elsewhere.update { if (asked to why in it) it else it + (asked to why) }
 
     /** As [BookingSaver]'s own check: the save's organisation and the open one, trimmed, both known and different. */
-    private fun anotherOrganizationIsOpen(session: Session): Boolean {
+    private fun anotherOrganizationIsOpen(asked: String): Boolean {
         val open = openOrganizationId()?.trim().orEmpty()
-        val asked = session.organizationId.trim()
         return open.isNotEmpty() && asked.isNotEmpty() && open != asked
     }
 
@@ -129,26 +133,63 @@ class LateBookingRefusals(
 ) {
     /** [who]: the person's or firm's name; [dayKey]'s words are `timesheetChangeDayLabel`'s. What is not known is left out. */
     fun refused(session: Session, who: String?, dayKey: String) {
-        scope.launch { refused(session, listOfNotNull(who?.trim(), engine.timesheetChangeDayLabel(dayKey)).filter { it.isNotEmpty() }.joinToString(", ")) }
+        scope.launch { refused(session, engine.named(AskedBooking(who, dayKey))) }
     }
 
     /** The same, already named; blank: the rulebook's words alone. */
     fun refused(session: Session, about: String) =
         refusals.refusedFor(session, if (about.isBlank()) LateReason.Booking else LateReason.BookingOf(about))
+
+    /** A change to somebody's annual leave, named the same way; its days are `leaveSpanText`'s ("Mon 8 Dec – Fri 12 Dec"). */
+    fun refused(leave: LateLeave) {
+        scope.launch {
+            val days = leave.record?.let { engine.leaveSpanText(it) }
+            val about = listOfNotNull(leave.who?.trim(), days).filter { it.isNotEmpty() }.joinToString(", ")
+            refusals.refusedFor(leave.uid, leave.organizationId, if (about.isEmpty()) LateReason.Booking else LateReason.BookingOf(about))
+        }
+    }
 }
 
 /**
- * What the app says of a booking save whose page has been left, in the words the page would have shown (`bookingSaveOutcome`).
- * Null: everything asked for was saved. A plan that could not book yet has no page left to decide on: the rulebook's
- * "Please check the booking and try again."
+ * A change to annual leave the server refused after its wait had run out: [uid] made it, in the company [organizationId]; [who]
+ * is the name of the person whose leave it is, [record] that leave's days (null: an adjustment, which has none).
  */
-fun BookingSaveOutcome.lateReason(): LateReason? = if (!leavesSomethingUnsaved) null else when (this) {
+data class LateLeave(val uid: String, val organizationId: String, val who: String?, val record: JsonObject? = null)
+
+/** Whose booking and which day: "Sam Lee, Wed 9 Dec" (`timesheetChangeDayLabel`). What is not known is left out. */
+private suspend fun RulebookEngine.named(booking: AskedBooking): String =
+    listOfNotNull(booking.who?.trim(), timesheetChangeDayLabel(booking.dayKey)).filter { it.isNotEmpty() }.joinToString(", ")
+
+/** Each of [bookings] on its own line, as several refused late are said. Null: none is known, or they are too many to read out. */
+private suspend fun RulebookEngine.namedEach(bookings: List<AskedBooking>): String? =
+    if (bookings.size > MOST_NAMED) null else bookings.map { named(it) }.filter { it.isNotEmpty() }.distinct().joinToString("\n").ifEmpty { null }
+
+private const val MOST_NAMED = 10
+
+/**
+ * What the app says of a booking save whose page has been left, in the words the page would have shown (`bookingSaveOutcome`),
+ * under the bookings that were not saved. Null: everything asked for was saved. Asked once the page's own work may have been
+ * stopped, so it is not stopped with it.
+ */
+suspend fun BookingSaveReport.lateReason(engine: RulebookEngine): LateReason? = lateReason(engine, outcome, notSaved)
+
+/** The same for a firm's booking. */
+suspend fun SubcontractorSaveReport.lateReason(engine: RulebookEngine): LateReason? = lateReason(engine, outcome, notSaved)
+
+private suspend fun lateReason(engine: RulebookEngine, outcome: BookingSaveOutcome, notSaved: List<AskedBooking>): LateReason? =
+    if (!outcome.leavesSomethingUnsaved) null else outcome.lateReason(withContext(NonCancellable) { engine.namedEach(notSaved) })
+
+/**
+ * [BookingSaveReport.lateReason], with the bookings [about] already named. A plan that could not book yet has no page left to
+ * decide on: the rulebook's "Please check the booking and try again."
+ */
+fun BookingSaveOutcome.lateReason(about: String? = null): LateReason? = if (!leavesSomethingUnsaved) null else when (this) {
     is BookingSaveOutcome.Finished -> when {
-        rulesUnavailable -> LateReason.NoRules()
+        rulesUnavailable -> LateReason.NoRules(about)
         // Part of it was saved: the title says so ("Some bookings not saved"), which "Change not saved" does not.
-        text.kind == BookingSaveOutcomeText.SAVED_WITH_PROBLEM -> LateReason.Words(text.message, about = text.title)
-        else -> LateReason.Words(text.message)
+        text.kind == BookingSaveOutcomeText.SAVED_WITH_PROBLEM -> LateReason.Words(text.message, about = listOfNotNull(text.title, about).joinToString("\n"))
+        else -> LateReason.Words(text.message, about)
     }
-    is BookingSaveOutcome.NotReady -> LateReason.Booking
-    BookingSaveOutcome.RulesUnavailable, BookingSaveOutcome.Unworded -> LateReason.NoRules()
+    is BookingSaveOutcome.NotReady -> about?.let(LateReason::BookingOf) ?: LateReason.Booking
+    BookingSaveOutcome.RulesUnavailable, BookingSaveOutcome.Unworded -> LateReason.NoRules(about)
 }

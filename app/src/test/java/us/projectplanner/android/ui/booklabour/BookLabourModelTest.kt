@@ -29,6 +29,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.AskedBooking
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.ui.booking.BreakWarning
 import us.projectplanner.android.ui.booking.Segment
@@ -1038,14 +1039,14 @@ class BookLabourModelTest {
         for (closes in listOf(true, false)) {
             val refusals = mutableListOf<LateReason>()
             var open = true
-            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Max is on leave")) })
+            val saver = Saver(plan = { plan() }, report = { BookingSaveReport(outcome(BookingSaveOutcomeText.NOT_SAVED, "Booking not saved", "Max is on leave"), notSaved = listOf(AskedBooking("Max", "2026-12-16"))) })
                 .apply { hold = CompletableDeferred() }
             val h = backgroundScope.harness(Source(snapshot()), saver, pageOpen = { open }) { refusals += it }
             bookMaxToTheOffice(h)
             open = !closes
             saver.hold!!.complete(Unit)
             advanceUntilIdle()
-            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Words("Max is on leave")) else emptyList(), refusals)
+            assertEquals("closed $closes", if (closes) listOf<LateReason>(LateReason.Words("Max is on leave", "Max, Wed 16 Dec")) else emptyList(), refusals)
             assertEquals("closed $closes", !closes, h.model.alert.value != null)
         }
     }

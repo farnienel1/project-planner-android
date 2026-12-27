@@ -78,7 +78,7 @@ internal fun LateRefusalAlert(ui: LateRefusalUi, onOk: () -> Unit) {
         is LateReason.Words -> named(why.about, why.text)
         is LateReason.Own -> named(why.about, why.detail?.let { stringResource(why.id, it) } ?: stringResource(why.id))
         is LateReason.NoRules -> named(why.about, stringResource(R.string.engine_failed))
-        is LateReason.Warning -> why.text
+        is LateReason.Warning -> listOfNotNull(why.text.ifBlank { null }, why.note?.let { stringResource(it) }).joinToString("\n").ifEmpty { null }
     }
     val title = (ui.why as? LateReason.Warning)?.let { stringResource(it.title) } ?: ui.title ?: stringResource(R.string.engine_failed)
     AlertDialog(

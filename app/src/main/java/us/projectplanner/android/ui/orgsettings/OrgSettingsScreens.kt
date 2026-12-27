@@ -108,6 +108,7 @@ import us.projectplanner.android.ui.components.nameInitials
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.files.rememberPhonePicker
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.session.PageSends
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.CardDivider
 import us.projectplanner.android.ui.settings.SettingsCardInset
@@ -164,6 +165,7 @@ class OrgSettingsViewModel @Inject constructor(
     private val config: PlatformConfigRepository,
     private val saves: OrgSettingsSaves,
     private val lateRefusals: LateRefusals,
+    sends: PageSends,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val data = MutableStateFlow<OrganisationSettingsData?>(null)
@@ -183,7 +185,7 @@ class OrgSettingsViewModel @Inject constructor(
         .map { (it as? SiteState.Ready)?.value?.takeIf { page -> page.allowed } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val editor = OrgSettingsEditController(saves, viewModelScope, PhoneLogoRedraw(::logoFolder)) { session, page, note ->
+    val editor = OrgSettingsEditController(saves, viewModelScope, PhoneLogoRedraw(::logoFolder), sends) { session, page, note ->
         val name = OrgSection.entries.firstOrNull { it.save == page }?.let { context.getString(it.titleRes()) }
         note.lateReason(page, name)?.let { lateRefusals.refusedFor(session, it) }
     }
@@ -243,7 +245,7 @@ class OrgSettingsViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        // viewModelScope is already cancelled here: the kept copy is deleted now.
+        // viewModelScope is already cancelled here: the kept copy is deleted now, or once the save that needs it is over.
         editor.release()
         super.onCleared()
     }

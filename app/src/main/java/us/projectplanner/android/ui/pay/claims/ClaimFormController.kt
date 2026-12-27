@@ -1,5 +1,6 @@
 package us.projectplanner.android.ui.pay.claims
 
+import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
@@ -40,6 +41,7 @@ import us.projectplanner.android.ui.files.FilledFile
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
 import java.io.File
+import us.projectplanner.android.ui.session.SendTurn
 
 /** One approver the form offers (`priceWorkApproverCandidates`): id, name and level (`admin` / `manager`). */
 data class Approver(val id: String, val name: String, val level: String)
@@ -124,6 +126,8 @@ data class ClaimFormUi(
     val jobNumberMax: Int? = null,
     /** The item being edited has been approved or rejected, so saving changes sends it back (`payeClaimReviewState`). */
     val reviewed: Boolean = false,
+    /** The same kind of thing is still being saved from the page this one stands for ([us.projectplanner.android.ui.session.SendTurn]): nothing to fill in until then. */
+    val waitsForEarlier: Boolean = false,
 ) {
     /** iOS shows the rulebook's message once the person has started (a name or an amount typed). */
     val shownError: String? get() = if (started) draftError else null
@@ -134,7 +138,7 @@ data class ClaimFormUi(
      * Saved closes the form with the draft that was sent.
      */
     val waitingForServer: Boolean get() = notice is ClaimNotice.WaitingForServer
-    val canSave: Boolean get() = !done && answered && draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer && addingEvidence == 0
+    val canSave: Boolean get() = !done && !waitsForEarlier && answered && draftError == null && !draftUnavailable && saving == null && offlineMessage == null && !waitingForServer && addingEvidence == 0
     val evidenceCount: Int get() = kept.size + pending.size
     /** The rulebook gave the form its approvers and its limit; without them there is only Try again ([ClaimFormActions.startAgain]). */
     val answered: Boolean get() = approvers != null && evidenceMax != null
@@ -202,6 +206,15 @@ interface ClaimFormWork {
     /** Whether the save that has just been answered could not keep what was typed, because somebody else changed the same thing: the page behind says so. */
     val lost: Boolean get() = false
 
+    /** What to read about the save that has just gone through, once no page is there to show it (a signature that went with it). */
+    val savedNote: String? get() = null
+
+    /** One at a time of these for a person and company, over pages opened again ([us.projectplanner.android.ui.session.PageSends.turn]). */
+    val sendKind: String
+
+    /** What a save of the form opened for [editing] changes; null: it adds something. */
+    fun sends(editing: JsonObject?): String?
+
     /**
      * Uploads [ui]'s picks, then writes the form [latest] gives once they are uploaded (iOS builds its draft after the upload,
      * `PayeClaimsViews.swift:1137–1150`).
@@ -221,6 +234,10 @@ class PayeClaimFormWork(
     /** The page's latest claims (subject, approvers, currency, range); the screen passes each update. */
     var claims: PayeClaims,
 ) : ClaimFormWork {
+    override val sendKind: String get() = "claim/$kind"
+
+    override fun sends(editing: JsonObject?): String? = editing?.text("id")
+
     private val priceWork get() = kind == PayeClaimKinds.PRICE_WORK
 
     /** Empty for Add (from today when the range holds it), or [editing]'s values (`payeClaimEditDraft`). */
@@ -324,7 +341,12 @@ class ClaimFormController(
      * copied, so "Try again" means picking the file again.
      */
     private val fileNotChecked: String,
-    /** Why a save was not kept, once its form has closed or its page's model has gone: the app says it then. */
+    /**
+     * Where a save runs, uploads included: it goes on to its end when the page's model goes with the person's access or their
+     * company ([us.projectplanner.android.ui.session.PageSends]; known issue #1695), and the form opened after it waits for it.
+     */
+    private val sends: SendTurn,
+    /** Why a save was not kept, once its form has closed or its page's model has gone: the app says it then. Also that one was, for a model that has gone. */
     private val late: (LateReason) -> Unit = {},
 ) : ClaimFormActions {
     private val _ui = MutableStateFlow<ClaimFormUi?>(null)
@@ -400,8 +422,25 @@ class ClaimFormController(
                 val here = before.pending.mapNotNull { pick -> pick.file.source()?.let { PendingClaimEvidence(it, pick.label, pick.kind, pick.audit) } }
                 start.copy(fields = before.fields, kept = before.kept, pending = here, picksGone = before.gone + before.pending.size - here.size)
             }
+            waitForEarlier()
             recheck()
             refreshGate()
+        }
+    }
+
+    /**
+     * The page was opened again while its earlier form was still being saved: this one shows that and takes nothing until it is over.
+     * Saved: the form closes, as it would have there, with the new line on the page; not saved: it is this one's turn, and the app says why.
+     */
+    private fun waitForEarlier() {
+        val earlier = sends.left(scope) ?: return
+        val form = opened
+        _ui.update { it?.copy(waitsForEarlier = true) }
+        scope.launch {
+            val saved = earlier.ended()
+            if (form != opened) return@launch
+            _ui.update { it?.copy(waitsForEarlier = false, done = saved && earlier.what == work.sends(it.editing)) }
+            if (_ui.value?.done == false) waitForEarlier()
         }
     }
 
@@ -416,8 +455,9 @@ class ClaimFormController(
                 when {
                     now == null || now.answered -> now
                     // Nothing was read before, so there is nothing of the person's to keep.
-                    !begun -> start
+                    !begun -> start.copy(waitsForEarlier = now.waitsForEarlier, done = now.done)
                     else -> start.copy(
+                        waitsForEarlier = now.waitsForEarlier, done = now.done,
                         fields = now.fields, kept = now.kept, pending = now.pending, picksGone = now.picksGone,
                         addingEvidence = now.addingEvidence, evidenceError = now.evidenceError, evidenceRetry = now.evidenceRetry,
                     )
@@ -434,15 +474,30 @@ class ClaimFormController(
      * document write is sent it may still land, as Firestore keeps it.
      */
     fun close() {
-        opened++
         saving?.cancel()
+        deletePicks(takePicks())
+    }
+
+    /** Ends the form; what it answers is every pick that was still its own. */
+    private fun takePicks(): List<PendingClaimEvidence> {
+        opened++
         saving = null
-        _ui.value?.pending?.let(::deletePicks)
-        deletePicks(held.map { it.piece })
+        val picks = _ui.value?.pending.orEmpty() + held.map { it.piece } + removedWhileSaving
         held.clear()
-        deletePicks(removedWhileSaving.toList())
         removedWhileSaving.clear()
         _ui.value = null
+        return picks
+    }
+
+    /** The page's model has gone: its form is not on any page any more. */
+    private val gone: Boolean get() = !scope.isActive
+
+    /**
+     * A save of the form [form] is over after the page's model had gone, however it ended, or signing out stopped it: nothing keeps
+     * that form ([filled] says nothing while it is saved), so its picks go with it. At once, as nothing started here now would run.
+     */
+    private suspend fun overOnceGone(form: Int) {
+        if ((gone || !currentCoroutineContext().isActive) && form == opened) takePicks().forEach { it.source.file.delete() }
     }
 
     /** The picked files are the form's own temporary copies (camera, picker, audit copy): gone once not needed. */
@@ -649,36 +704,57 @@ class ClaimFormController(
         val ui = _ui.value ?: return
         if (!ui.canSave || !work.maySave) return
         _ui.update { it?.copy(saving = 0 to ui.pending.size, notice = null) }
-        saving = scope.launch {
+        val form = opened
+        val going = sends.begin(scope, work.sends(ui.editing))
+        val sent = sends.launch {
             val outcome = try {
                 work.save(ui, latest = { _ui.value ?: ui }) { done, total -> _ui.update { it?.copy(saving = done to total) } }
             } finally {
+                overOnceGone(form)
                 // A cancelled or failed save never leaves the form stuck on "Uploading…".
                 _ui.update { it?.copy(saving = null) }
                 // The upload is over: the picks removed meanwhile can go.
                 deletePicks(removedWhileSaving.toList())
                 removedWhileSaving.clear()
             }
-            show(outcome, ui)
+            if (outcome.kept) going.saved = true
+            if (gone && outcome !is ClaimOutcome.WaitingForServer) tellLate(outcome, ui) else show(outcome, ui, going)
         }
+        going.runs(sent)
+        saving = sent
     }
 
-    private fun show(outcome: ClaimOutcome, ui: ClaimFormUi) {
+    private val ClaimOutcome.kept: Boolean get() = this == ClaimOutcome.Saved || this is ClaimOutcome.SavedWithMessage
+
+    /**
+     * The form is closed, or its page has gone with the person's access (known issue #1341): a refusal is told; that it was saved only
+     * when the page has gone, as the page opened in its place was not there to see it (known issue #1695).
+     */
+    private fun tellLate(outcome: ClaimOutcome, ui: ClaimFormUi) {
+        val why = outcome.lateReason(ui.fields.title) ?: (if (gone && outcome.kept) savedReason(ui.fields.title, outcome) else null) ?: return
+        Feedback.play(FeedbackOutcomes.claimLine(outcome, work.lost))
+        late(why)
+    }
+
+    /** "Saved" over the line's name, with what there is to read about it. */
+    private fun savedReason(title: String, outcome: ClaimOutcome): LateReason =
+        LateReason.Warning(R.string.variation_saved_title, listOfNotNull(title.trim(), (outcome as? ClaimOutcome.SavedWithMessage)?.message ?: work.savedNote).filter { it.isNotEmpty() }.joinToString("\n"))
+
+    private fun show(outcome: ClaimOutcome, ui: ClaimFormUi, going: SendTurn.Going) {
         if (outcome is ClaimOutcome.WaitingForServer) {
             // Owner decision 17 Nov: stay on the form with the amber note, red after about 90 s. Followed apart from
             // the save job; the editor deals with the evidence after a late answer itself, app-wide, even once the form is closed.
             val form = opened
             _ui.update { it?.copy(saving = null, notice = ClaimNotice.WaitingForServer(ServerWaitState.WAITING)) }
-            scope.launch {
+            val following = sends.launch {
                 val answer = followServerAnswer(outcome.confirmation) {
                     if (form == opened) _ui.update { if (it?.notice is ClaimNotice.WaitingForServer) it.copy(notice = ClaimNotice.WaitingForServer(ServerWaitState.NOT_CONFIRMED)) else it }
                 }
-                if (form == opened && currentCoroutineContext().isActive) return@launch show(answer, ui)
-                // The form is closed, or its page has gone with the person's access (known issue #1341): only a refusal is told.
-                val why = answer.lateReason(ui.fields.title) ?: return@launch
-                Feedback.play(FeedbackOutcomes.claimLine(answer, work.lost))
-                late(why)
+                if (answer.kept) going.saved = true
+                overOnceGone(form)
+                if (form == opened && currentCoroutineContext().isActive) show(answer, ui, going) else tellLate(answer, ui)
             }
+            going.runs(following)
             return
         }
         // Guide §4 `timesheetSaved`: a price work or expense line is saved (iOS `PayeClaimsViews` save).

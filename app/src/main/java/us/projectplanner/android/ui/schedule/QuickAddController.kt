@@ -438,7 +438,7 @@ class QuickAddController(
             Feedback.play(FeedbackDecision.bookingSave(report))
             if (!left && !closed && isActive && pageOpen()) return@launch finished(report)
             // The sheet was cancelled or its page left: what was not saved is said over the app, with the reason.
-            (if (left) LateReason.Booking else report.outcome.lateReason())?.let(refusedAfterLeaving)
+            (if (left) LateReason.Booking else report.lateReason(engine))?.let(refusedAfterLeaving)
             close(null)
         }
     }

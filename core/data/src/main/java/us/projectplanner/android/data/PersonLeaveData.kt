@@ -497,6 +497,7 @@ class PersonLeaveData(
             mayBook = may,
             actor = users.firstOrNull { it.text("id") == session.uid } ?: session.user,
             removable = removable,
+            personName = leavePersonName(person),
         )
     }
 
