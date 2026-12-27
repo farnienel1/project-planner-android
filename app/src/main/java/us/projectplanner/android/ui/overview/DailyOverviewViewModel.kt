@@ -92,6 +92,7 @@ import us.projectplanner.android.ui.nav.SaysWhatFailed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.ui.booking.lateReason
 
 /** What the Daily Overview screen and Home's today card show. */
@@ -121,7 +122,7 @@ internal suspend fun mayOpenDailyOverview(engine: RulebookEngine, session: Sessi
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DailyOverviewViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val bookingEditor: BookingEditor,
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,

@@ -60,3 +60,7 @@ suspend fun RulebookEngine.leaveCoverBookingWindow(row: JsonObject, day: JsonEle
  */
 suspend fun RulebookEngine.projectLocalityText(job: JsonObject): String? =
     (call("projectLocalityText", args(job)).valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** [projectLocalityText] of each of [jobs], in order and in trips ([batchInTrips]): null for a job that had no answer, the others keep theirs. */
+suspend fun RulebookEngine.projectLocalityTexts(jobs: List<JsonObject>): List<String?> =
+    batchInTrips(jobs.map { RuleCall("projectLocalityText", args(it)) }).map { answer -> (answer.valueOrNull() as? JsonPrimitive)?.takeIf { it.isString }?.content }

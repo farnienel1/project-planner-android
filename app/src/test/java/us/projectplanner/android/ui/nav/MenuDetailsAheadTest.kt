@@ -28,6 +28,7 @@ import org.junit.Test
 import us.projectplanner.android.data.MenuDetails
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlannedRows
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PlannedQuery
@@ -66,7 +67,7 @@ class MenuDetailsAheadTest {
         }
     }
 
-    private object Creator : PlannedListener {
+    private open class Creator : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> =
@@ -87,6 +88,30 @@ class MenuDetailsAheadTest {
         permissionLevel = "admin", user = JsonObject(emptyMap()), userDocument = JsonObject(mapOf("role" to JsonPrimitive("admin"))),
     )
 
+    /** Known issue #1761: the rules went as the menu was made. "Try again" somewhere else is enough for it too, and a menu that is there is left alone. */
+    @Test fun aMenuWithNoAnswerIsAskedAgainOnTryAgainAnywhere() = menuTest {
+        val well = Engine(emptyList(), emptyList())
+        var asked = 0
+        var lost = true
+        val engine = object : RulebookEngine by well {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = batch(listOf(RuleCall(function, args))).single()
+            override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+                asked++
+                return if (lost) calls.map { RuleAnswer.NoAnswer("lost") } else well.batch(calls)
+            }
+        }
+        val retries = ReadRetries()
+        val model = MenuViewModel(engine, object : Creator() { override val retryAsks = retries.asked }).also(models::add)
+        model.open(session)
+        assertEquals(MenuState.RulesUnavailable, model.state.value)
+        lost = false
+        retries.ask()
+        assertTrue("got ${model.state.value}", model.state.value is MenuState.Ready)
+        val before = asked
+        retries.ask()
+        assertEquals("asked for nothing", before, asked)
+    }
+
     private val models = mutableListOf<MenuViewModel>()
 
     private fun menuTest(body: suspend TestScope.() -> Unit) = runTest(UnconfinedTestDispatcher()) {
@@ -94,7 +119,7 @@ class MenuDetailsAheadTest {
     }
 
     private fun menu(engine: Engine, lists: Lists): MenuViewModel {
-        val model = MenuViewModel(engine, Creator).also(models::add)
+        val model = MenuViewModel(engine, Creator()).also(models::add)
         model.openDetails(session) { lists.flow }
         model.open(session)
         assertTrue("got ${model.state.value}", model.state.value is MenuState.Ready)

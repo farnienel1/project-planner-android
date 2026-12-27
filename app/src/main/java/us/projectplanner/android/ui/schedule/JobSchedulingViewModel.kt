@@ -92,6 +92,7 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import kotlinx.coroutines.flow.getAndUpdate
 import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.di.ForPages
 
 /** One tile, as `scheduleDayCell` / `subcontractorScheduleCell` / `jobScheduleLeaveMarks` word it. */
 data class GridTileUi(
@@ -225,7 +226,7 @@ sealed interface JobSchedulingUi {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class JobSchedulingViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val bookingEditor: BookingEditor,
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,

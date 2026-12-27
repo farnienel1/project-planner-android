@@ -38,7 +38,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 object TimesheetSignOffModule {
     /** What saves of a timesheet could not keep: one for every saver, so each page shows it and a later save settles it. */
     @Provides @Singleton
-    fun provideTimesheetNotSaved(engine: RulebookEngine): TimesheetNotSaved = TimesheetNotSaved(engine)
+    fun provideTimesheetNotSaved(@ForPages engine: RulebookEngine): TimesheetNotSaved = TimesheetNotSaved(engine)
 
     @Provides @Singleton
     fun provideManagerTimesheetSaver(
@@ -60,7 +60,7 @@ object TimesheetSignOffModule {
     /** ✕ on a labour line under review: the booking and the sheet's record of it in one transaction, then "Booking cancelled". */
     @Provides @Singleton
     fun provideManagerBookingEditor(
-        engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, replayContext: ReplaySessionContext, cancelled: BookingCancelledNotifier,
+        @ForPages engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity, replayContext: ReplaySessionContext, cancelled: BookingCancelledNotifier,
     ): ManagerBookingEditor = ManagerBookingEditor(
         engine, writer, gate, connectivity.isOnline, replayContext, CoroutineScope(SupervisorJob() + Dispatchers.Default), cancelled,
     )

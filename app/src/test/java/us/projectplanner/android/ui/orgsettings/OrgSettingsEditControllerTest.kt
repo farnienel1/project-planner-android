@@ -2047,17 +2047,22 @@ class OrgSettingsEditControllerTest {
     }
 
     /** The settings pages of [uid] whose saves outlive them, with what the app was given to say and the way they go. */
-    private inner class Leaving(test: TestScope) {
+    private inner class Leaving(private val test: TestScope) {
         val saves = FakeSaves()
         val uid = MutableStateFlow<String?>("u1")
         private val model = CoroutineScope(test.coroutineContext + Job())
         val told = mutableListOf<Pair<OrgSettingsSave, OrgNote>>()
-        val c = OrgSettingsEditController(saves, model, redraw, PageSends(uid, "u1", UnconfinedTestDispatcher(test.testScheduler))) { _, page, note -> told += page to note }
+        private val sends = PageSends(uid, "u1", UnconfinedTestDispatcher(test.testScheduler))
+        val c = pages(model, session)
 
-        init {
-            c.open(session)
-            c.baseChanged(base())
-        }
+        private fun pages(model: CoroutineScope, of: Session) =
+            OrgSettingsEditController(saves, model, redraw, sends, { asker, page -> sends.turn(asker, "$page") }) { _, page, note -> told += page to note }.also {
+                it.open(of)
+                it.baseChanged(base())
+            }
+
+        /** The same pages opened again, in [company]. */
+        fun again(company: String = session.organizationId) = pages(test.backgroundScope, session.copy(organizationId = company))
 
         fun pagesGo() {
             model.cancel()
@@ -2150,6 +2155,229 @@ class OrgSettingsEditControllerTest {
             assertTrue(case, l.told.isEmpty())
             assertFalse(case, logo.file.exists())
         }
+    }
+
+    /**
+     * Known issue #1709: the person's access changes while a logo goes up, the page opens again and another logo is saved. Failed
+     * before: both went up at once, so the first one could be written last.
+     */
+    @Test fun aSecondSaveOfAPageWaitsForTheFirst() = scope {
+        val l = Leaving(this)
+        l.saves.logoHold = CompletableDeferred()
+        l.c.pick(pdf())
+        val first = l.c.state.value.logo!!
+        l.c.save(OrgSettingsSave.Company)
+        l.pagesGo()
+        val c = l.again()
+        c.currency("EUR")
+        c.save(OrgSettingsSave.Currency)
+        val elsewhere = l.again("o2")
+        elsewhere.removeLogo()
+        elsewhere.save(OrgSettingsSave.Company)
+        assertEquals("another page and another company wait for nothing", listOf("logo", "currency:EUR", "logo"), l.saves.calls)
+
+        val picked = pdf()
+        c.pick(picked)
+        val second = c.state.value.logo!!
+        c.save(OrgSettingsSave.Company)
+        assertEquals("not sent yet", 3, l.saves.calls.size)
+        assertEquals("Saving…, as always", OrgSettingsSave.Company, c.state.value.saving)
+        assertNull(c.state.value.notes[OrgSettingsSave.Company])
+        l.saves.logoHold!!.complete(Unit)
+        assertEquals(listOf(first, second), l.saves.logoWritten - CompanyLogoChange.Remove)
+        assertNull(c.state.value.saving)
+        assertEquals(OrgNote.Saved, c.state.value.notes[OrgSettingsSave.Company])
+        assertFalse(picked.file.exists())
+    }
+
+    /**
+     * A colleague saves something else on the page while its save waits for its turn: that stays, as the save is told what the page had
+     * shown at the press. Failed on Company details: the old name counted as changed here, and went back over the colleague's.
+     */
+    @Test fun whatAColleagueSavesWhileASaveWaitsStays() = scope {
+        val start = base()
+        fun changes(c: OrgSettingsEditController) = mapOf(
+            OrgSettingsSave.Company to { c.company(start.company.copy(abbreviation = "ACM")) },
+            OrgSettingsSave.Schedule to { c.schedule(start.scheduleOptions.copy(showOffice = false)) },
+            OrgSettingsSave.CutOff to { c.cutOff(start.cutOff.copy(saturday = true)) },
+            OrgSettingsSave.PayRuns to { c.payRuns(start.payRuns!!.copy(paymentDates = listOf("22", "5"))) },
+            OrgSettingsSave.Warnings to { c.warnings(start.warnings!!.copy(days = 8)) },
+            OrgSettingsSave.Leave to { c.leave(start.leave!!.draft.copy(days = "28")) },
+        )
+        val shown = mapOf(
+            OrgSettingsSave.Company to start.company, OrgSettingsSave.Schedule to start.scheduleOptions, OrgSettingsSave.CutOff to start.cutOff,
+            OrgSettingsSave.PayRuns to start.payRuns, OrgSettingsSave.Warnings to start.warnings, OrgSettingsSave.Leave to start.leave!!.draft,
+        )
+        val theirs = start.copy(
+            company = start.company.copy(name = "Acme Group"), scheduleOptions = start.scheduleOptions.copy(showSiteSurvey = false), cutOff = start.cutOff.copy(sunday = true),
+            payRuns = start.payRuns!!.copy(reminderDays = 3), warnings = start.warnings!!.copy(detectClashes = false), leave = start.leave!!.copy(draft = start.leave!!.draft.copy(carriesOver = true)),
+        )
+        for (page in shown.keys) {
+            val l = Leaving(this)
+            l.saves.hold = CompletableDeferred()
+            changes(l.c).getValue(page)()
+            l.c.save(page)
+            l.pagesGo()
+            val c = l.again()
+            changes(c).getValue(page)()
+            c.save(page)
+            assertEquals("$page waits", 1, l.saves.calls.size)
+            l.saves.opened.clear()
+            c.baseChanged(theirs)
+            l.saves.hold!!.complete(Unit)
+            assertEquals("$page", 2, l.saves.calls.size)
+            assertEquals("$page", shown[page], l.saves.opened[page])
+        }
+    }
+
+    /** Firestore sends what it holds in the order it was given, so "Saving…" does not wait for a server that does not answer. Details whose logo is still to come are waited for. */
+    @Test fun aSaveThatFirestoreHoldsIsNotWaitedFor() = scope {
+        for (logoToCome in listOf(false, true)) {
+            val l = Leaving(this)
+            val answer = CompletableDeferred<SettingsSave>()
+            l.saves.answer = SettingsSave.WaitingForServer(ServerConfirmation { answer.await() })
+            l.c.company(base().company.copy(name = "Acme Ltd"))
+            if (logoToCome) l.c.pick(pdf())
+            l.c.save(OrgSettingsSave.Company)
+            l.pagesGo()
+            val c = l.again()
+            c.pick(pdf())
+            val second = c.state.value.logo!!
+            c.save(OrgSettingsSave.Company)
+            assertEquals("logo to come: $logoToCome", if (logoToCome) emptyList<CompanyLogoChange>() else listOf(second), l.saves.logoWritten)
+            answer.complete(SettingsSave.Saved)
+            assertEquals("logo to come: $logoToCome", second, l.saves.logoWritten.last())
+            assertEquals(if (logoToCome) 2 else 1, l.saves.logoWritten.size)
+        }
+    }
+
+    /** The same on one page: saved, discarded and changed again. The new save shows until it is over, and one discarded before its turn writes nothing. */
+    @Test fun aSaveDiscardedBeforeItsTurnWritesNothing() = scope {
+        val l = Leaving(this)
+        val first = CompletableDeferred<Unit>()
+        l.saves.hold = first
+        for (minutes in listOf(600, 660)) {
+            l.c.cutOff(CutOffDraft(minutes = minutes))
+            l.c.save(OrgSettingsSave.CutOff)
+            l.c.discard()
+        }
+        val last = CutOffDraft(minutes = 720)
+        l.c.cutOff(last)
+        l.c.save(OrgSettingsSave.CutOff)
+        assertEquals("only the first is sent", CutOffDraft(minutes = 600), l.saves.written[OrgSettingsSave.CutOff])
+        val held = CompletableDeferred<Unit>()
+        l.saves.hold = held
+        first.complete(Unit)
+        assertEquals("the discarded one is not", listOf("cutOff", "cutOff"), l.saves.calls)
+        assertEquals(last, l.saves.written[OrgSettingsSave.CutOff])
+        assertEquals(OrgSettingsSave.CutOff, l.c.state.value.saving)
+        held.complete(Unit)
+        assertNull(l.c.state.value.saving)
+        assertEquals(OrgNote.Saved, l.c.state.value.notes[OrgSettingsSave.CutOff])
+    }
+
+    // MARK: Android closed the app behind another one (known issue #1742)
+
+    /** [page] opened again: it is given what [before] kept as it is drawn, before its own settings are read. */
+    private fun TestScope.again(before: OrgSettingsEditController, page: OrgSettingsSave, edit: OrgSettingsEditBase, of: Session = session): Pair<OrgSettingsEditController, FakeSaves> {
+        val saves = FakeSaves()
+        val c = OrgSettingsEditController(saves, backgroundScope, redraw, backgroundScope)
+        c.reopen(of, page, before.filled(session, page)!!)
+        assertEquals("closed once more before anything is read", before.filled(session, page).takeIf { of == session }, c.filled(of, page))
+        c.open(of)
+        c.baseChanged(edit)
+        return c to saves
+    }
+
+    /** Each page's change is back over what somebody else saved meanwhile, and its save is told what the page had shown. */
+    @Test fun afterAndroidClosedTheAppEachPagesChangesAreBack() = scope {
+        val runs = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), reminderDays = 2, timesheetSubmission = JsonArray(listOf(JsonObject(mapOf("notifyDay" to JsonPrimitive(3))))))
+        val first = base(payRuns = runs)
+        val weekend = WeekendCoverDraft(CoverDraft(true, "08:00", "12:00"), CoverDraft(false))
+        class Case(val page: OrgSettingsSave, val change: OrgSettingsEditController.() -> Unit, val elsewhere: OrgSettingsEditBase, val shown: (OrgEditState) -> Any?, val opened: Any?)
+        val warnings = first.warnings!!
+        val leave = first.leave!!
+        val cases = listOf(
+            Case(OrgSettingsSave.Currency, { currency("EUR") }, first.copy(currencyCode = "USD"), { it.currency }, null),
+            Case(OrgSettingsSave.Schedule, { schedule(currentSchedule()!!.copy(customItems = listOf("Van"), customItemEnabled = mapOf("Van" to true))) },
+                first.copy(scheduleOptions = first.scheduleOptions.copy(showOffice = false)), { it.schedule }, first.scheduleOptions.copy(showOffice = false)),
+            Case(OrgSettingsSave.CutOff, { cutOff(currentCutOff()!!.copy(minutes = 570)) }, first.copy(cutOff = CutOffDraft(saturday = true)), { it.cutOff }, CutOffDraft(saturday = true)),
+            Case(OrgSettingsSave.PayRuns, { payRuns(currentPayRuns()!!.copy(note = "By BACS")) }, first.copy(payRuns = runs.copy(reminderDays = 3)), { it.payRuns }, runs.copy(reminderDays = 3)),
+            Case(OrgSettingsSave.Warnings, { warnings(currentWarnings()!!.copy(coverage = weekend, excluded = listOf("u2"))) }, first.copy(warnings = warnings.copy(detectClashes = false)), { it.warnings }, warnings.copy(detectClashes = false)),
+            Case(OrgSettingsSave.Leave, { leave(currentLeave()!!.copy(days = "28")) }, first.copy(leave = leave.copy(draft = leave.draft.copy(regionId = "GB-SCT"))), { it.leave }, leave.draft.copy(regionId = "GB-SCT")),
+        )
+        assertEquals("every page but Company details and Working hours, which have tests of their own", OrgSettingsSave.entries - OrgSettingsSave.Company - OrgSettingsSave.Hours, cases.map { it.page })
+        for (case in cases) {
+            val page = case.page.name
+            val (open, _) = controller(edit = first)
+            assertNull("$page: nothing changed", open.filled(session, case.page))
+            open.(case.change)()
+            assertEquals(page, case.shown(open.state.value), case.shown(again(open, case.page, first).first.state.value))
+            val (back, saves) = again(open, case.page, case.elsewhere)
+            // As on the page that stayed open while somebody else saved.
+            open.baseChanged(case.elsewhere)
+            assertEquals(page, case.shown(open.state.value), case.shown(back.state.value))
+            assertTrue("$page: nothing is saved by itself", saves.calls.isEmpty())
+            back.save(case.page)
+            assertEquals(page, 1, saves.calls.size)
+            assertEquals(page, case.opened, saves.opened[case.page])
+            assertNull("$page: saved", back.filled(session, case.page))
+            for (other in listOf(session.copy(uid = "u2"), session.copy(organizationId = "o2"))) assertNull(page, case.shown(again(open, case.page, first, other).first.state.value))
+            open.discard()
+            assertNull("$page: Discard", open.filled(session, case.page))
+        }
+    }
+
+    /** A save over a newer policy is refused by `payrollTimePolicySaveConflict`: it is given the organisation as the page had shown it. */
+    @Test fun workingHoursAreBackOnThePolicyTheyWereChangedFrom() = scope {
+        val shown = base(revision = 3).run { copy(organization = JsonObject(organization + mapOf("payrollTimePolicy" to policy, "name" to JsonPrimitive("Acme")))) }
+        val (c, before) = controller(edit = shown)
+        c.hoursField(listOf("standardDayStart"), JsonPrimitive("08:00"))
+        c.openSchedule()
+        c.hoursFrom("2027-01-04")
+        val (back, saves) = again(c, OrgSettingsSave.Hours, base(revision = 4))
+        assertEquals(c.state.value.hours, back.state.value.hours)
+        assertEquals("the day picked, and where its calendar starts", "2027-01-04" to "2026-12-25", back.state.value.run { hoursFrom to firstScheduleDay })
+        back.save(OrgSettingsSave.Hours)
+        val (organization, previous, policy) = saves.hoursCalls.single()
+        assertEquals("its working hours' fields, and nothing else of the company's", shown.organization - "name", organization)
+        assertEquals(shown.policy to c.state.value.hours, previous to policy)
+        assertNull("saved", back.filled(session, OrgSettingsSave.Hours))
+        val stranger = OrgSettingsEditController(FakeSaves(), backgroundScope, redraw, backgroundScope)
+        stranger.reopen(session.copy(organizationId = "o2"), OrgSettingsSave.Hours, c.filled(session, OrgSettingsSave.Hours)!!)
+        assertNull(stranger.state.value.hours)
+        before.hold = CompletableDeferred()
+        c.save(OrgSettingsSave.Hours)
+        assertNull("they could be saved twice", c.filled(session, OrgSettingsSave.Hours))
+    }
+
+    /** The other run mode's reminder rows wait beside the draft, so a mode chosen again after the app was closed has its own back. */
+    @Test fun aRunModeChosenAgainAfterTheAppWasClosedHasItsRemindersBack() = scope {
+        val dates = PayRunsDraft(ranges = listOf("1" to "15", "16" to "31"), paymentDates = listOf("20", "5"), timesheetSubmission = JsonArray(listOf(JsonObject(mapOf("notifyDay" to JsonPrimitive(3))))))
+        val (c, _) = controller(edit = base(payRuns = dates))
+        c.deadline(0, SheetDeadlineEdit(deadlineDay = 9))
+        val own = c.currentPayRuns()!!.timesheetSubmission
+        c.payRunMode("recurring_timeframe")
+        val back = again(c, OrgSettingsSave.PayRuns, base(payRuns = dates)).first
+        assertEquals("recurring_timeframe", back.currentPayRuns()!!.runMode)
+        back.payRuns(back.currentPayRuns()!!.copy(timesheetSubmission = JsonArray(emptyList())))
+        back.payRunMode("date_ranges")
+        assertEquals(own, back.currentPayRuns()!!.timesheetSubmission)
+    }
+
+    /** Schedule options' item typed in its box and not added yet. A change already on the page stays: the phone was only turned. */
+    @Test fun anItemNotAddedYetIsBackAndChangesAlreadyOnThePageStay() = scope {
+        val (c, _) = controller()
+        c.newItem("Van check")
+        val kept = c.filled(session, OrgSettingsSave.Schedule)!!
+        val back = again(c, OrgSettingsSave.Schedule, base()).first
+        assertEquals("Van check" to null, back.state.value.run { newItem to schedule })
+        back.newItem("Another")
+        back.reopen(session, OrgSettingsSave.Schedule, kept)
+        assertEquals("Another", back.state.value.newItem)
+        val other = controller().first
+        other.reopen(session, OrgSettingsSave.CutOff, kept)
+        assertEquals("another page's", "", other.state.value.newItem)
     }
 }
 

@@ -24,6 +24,7 @@ import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.MembershipQueries
 import us.projectplanner.android.data.OrganizationMemberships
 import us.projectplanner.android.data.QueryRead
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
@@ -84,6 +85,7 @@ class SwitchOrganisationViewModelTest {
     }
 
     private val unread = UnreadSwitchRefusal()
+    private val retries = ReadRetries()
 
     private fun page(
         vararg silent: String,
@@ -94,7 +96,7 @@ class SwitchOrganisationViewModelTest {
         val engine = Engine(mutableSetOf(*silent))
         val model = SwitchOrganisationViewModel(
             OrganizationMemberships(engine, NoDocuments, Failing(), { null }) { 0L }, request, OfflineGate(engine),
-            object : Connectivity { override val isOnline = MutableStateFlow(true) }, unread,
+            object : Connectivity { override val isOnline = MutableStateFlow(true) }, unread, retries.asked,
         )
         try {
             model.open("first", "u1", "orgA", "Acme")
@@ -117,6 +119,14 @@ class SwitchOrganisationViewModelTest {
             assertEquals(question, false to listOf("Acme"), model.shown())
             assertEquals(question, false, model.ui.value.refreshing)
         }
+    }
+
+    /** Known issue #1761: the rules went as the page was opened; "Try again" on their own page over the app is enough for this one. */
+    @Test fun tryAgainAnywhereIsEnough() = page(listRule) { model, engine ->
+        engine.silent.clear()
+        retries.ask()
+        runCurrent()
+        assertEquals(false to listOf("Acme"), model.shown())
     }
 
     /** "No organisations found" only when the server said so: a read that failed says that it did. */

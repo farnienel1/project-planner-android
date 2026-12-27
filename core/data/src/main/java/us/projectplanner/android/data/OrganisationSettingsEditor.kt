@@ -253,6 +253,7 @@ data class CompanyDraft(
 }
 
 /** Schedule options as edited (iOS `MyScheduleOptions`): the three standard rows and the custom items with their switches. */
+@Serializable
 data class ScheduleOptionsDraft(
     val showOffice: Boolean = true,
     val showWorkingFromHome: Boolean = true,
@@ -289,9 +290,11 @@ data class ScheduleOptionsDraft(
 }
 
 /** The material cut-off as edited. [minutes]: the time, as minutes of the day; null keeps the stored one. */
+@Serializable
 data class CutOffDraft(val on: Boolean = true, val saturday: Boolean = false, val sunday: Boolean = false, val minutes: Int? = null)
 
 /** The company's annual leave defaults as edited (iOS `OrganisationAnnualLeaveDefaultsView`). Numbers are kept as typed. */
+@Serializable
 data class LeaveDefaultsDraft(
     val days: String,
     val startMonth: Int,
@@ -321,6 +324,7 @@ internal fun typedDays(days: Double): String = days.toBigDecimal().stripTrailing
  * are kept as typed; the rulebook checks them (`validateInvoicingSettings`). [timesheetSubmission] is the rulebook's rows
  * (`parseInvoicing`), moved by `timesheetSubmissionAfterPaymentDayChange` / `…WeekdayChange` when a payment day changes.
  */
+@Serializable
 data class PayRunsDraft(
     /** `date_ranges` or `recurring_timeframe`: changed only by [OrgSettingsSaves.withRunMode] (1.146.0, P116). */
     val runMode: String = "date_ranges",
@@ -383,6 +387,7 @@ data class SheetDeadlineEdit(
 }
 
 /** One weekend day's "Hours to cover" as edited (a day of `parseWeekendCoverage`). Times as typed (`HH:MM`). */
+@Serializable
 data class CoverDraft(val enabled: Boolean, val start: String? = null, val end: String? = null) {
     /** iOS `OrgWeekendCoverageDay.asFirestoreDictionary`: no time is a null, never a missing key. */
     fun json(): JsonObject = JsonObject(mapOf(
@@ -403,6 +408,7 @@ data class CoverDraft(val enabled: Boolean, val start: String? = null, val end: 
 }
 
 /** `warningDetection.weekendCoverage` as edited (iOS `OrgWeekendCoverage`). */
+@Serializable
 data class WeekendCoverDraft(val saturday: CoverDraft, val sunday: CoverDraft) {
     fun day(weekday: String): CoverDraft = if (weekday == SUNDAY) sunday else saturday
 
@@ -427,6 +433,7 @@ data class WeekendCoverDraft(val saturday: CoverDraft, val sunday: CoverDraft) {
  * from `parseWarningDetection`. [coverage] is null until the organisation saved a `weekendCoverage` map or the page
  * changed one (iOS `draft.weekendCoverage` is nil until `setCoverage`), so a save of another setting never writes one.
  */
+@Serializable
 data class WarningsDraft(
     /** `numberOfDays`, `endOfInvoicingPeriod` or `endOfWorkingWeek`. */
     val mode: String = "numberOfDays",

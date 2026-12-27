@@ -3,11 +3,14 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -36,6 +39,7 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.RulesWaitedFor
 import java.time.Instant
 
 /**
@@ -59,6 +63,7 @@ class MaterialRequestSenderTest {
 
     private class Canned(private val calls: List<JsonObject>, var silent: Set<String> = emptySet()) : RulebookEngine {
         val missed = mutableListOf<String>()
+        val all get() = calls.map { it["function"]!!.jsonPrimitive.content }.toSet()
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer = answer(function, args)
@@ -381,9 +386,9 @@ class MaterialRequestSenderTest {
 
     /**
      * A server that answers each write by itself: [refuses] gives the code it refuses a write of these documents with, null when
-     * it takes it. Not [answering], it keeps every answer until [answerNow].
+     * it takes it. Not [answering], it keeps every answer until [answerNow]; the ones to a write of [slow] in any case.
      */
-    private class Server(private var answering: Boolean = true, private val refuses: (List<String>) -> String? = { null }) : WriteSink by FakeSink() {
+    private class Server(private var answering: Boolean = true, private val slow: String? = null, private val refuses: (List<String>) -> String? = { null }) : WriteSink by FakeSink() {
         /** The documents of each write handed over, in order, and of those the server took. */
         val handed = mutableListOf<List<String>>()
         val taken = mutableListOf<String>()
@@ -396,7 +401,7 @@ class MaterialRequestSenderTest {
                 if (code == null) taken += paths
                 onComplete(code?.let { Refusal(it) })
             }
-            if (answering) answer() else waiting += answer
+            if (answering && slow !in paths) answer() else waiting += answer
         }
 
         override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) = write(listOf(path), onComplete)
@@ -439,7 +444,7 @@ class MaterialRequestSenderTest {
             val sending = async { sender(engine, server, FakeTransport(sentAnswer)).send(session, input().copy(lines = many)) }
             testScheduler.runCurrent()
             assertEquals(engine.missed.toString(), listOf(record) + many.map { line(it["id"]!!.jsonPrimitive.content) }, server.handed.flatten())
-            assertEquals("as few writes as Firestore's batches allow", if (count == 40) listOf(1, 40) else listOf(1, 500, 1), server.handed.map { it.size })
+            assertEquals("each on its own, so that none is refused with another", List(1 + count) { 1 }, server.handed.map { it.size })
             assertEquals("held by Firestore is not refused", MaterialSendResult.Sent(2, count), sending.await())
             assertEquals("one wait", 1_000, currentTime - started)
         }
@@ -456,7 +461,27 @@ class MaterialRequestSenderTest {
         }
     }
 
-    /** Somebody deleted a line of the list while the email went: a batch is refused whole for it, and the record and the other lines are stored all the same. */
+    /**
+     * Known issue #1746: the app is closed while an order waits for a signal, and somebody deletes one of its lines before that goes
+     * out. Nobody is there to send anything again. Failed before: the lines were one batch, and all of them stayed "Draft".
+     */
+    @Test fun aLineDeletedWhileTheAppIsClosedTakesNothingWithIt() = runTest {
+        var gone = false
+        val server = Server(answering = false) { paths -> "not-found".takeIf { gone && line("m1") in paths } }
+        val engine = engine(more = readsRefusals)
+        val closed = CoroutineScope(coroutineContext + Job()).also { it.cancel() }
+        val s = MaterialRequestSender(
+            engine, FirestoreWriter(engine, server, PendingWrites(), waitMillis = 1_000), FakeTransport(sentAnswer), MutableStateFlow(true),
+            newId = { "r1" }, nowMs = { now }, later = closed,
+        )
+        assertEquals("held on this phone", MaterialSendResult.Sent(2, 2), s.send(session, input()))
+        gone = true
+        server.answerNow()
+        assertEquals("each handed over once", listOf(listOf(record), listOf(line("m1")), listOf(line("m2"))), server.handed)
+        assertEquals(listOf(record, line("m2")), server.taken)
+    }
+
+    /** Somebody deleted a line of the list while the email went: the record and the other lines are stored all the same. */
     @Test fun aLineDeletedMeanwhileTakesNothingWithIt() = runTest {
         val server = Server { paths -> "not-found".takeIf { line("m1") in paths } }
         val result = sender(engine(more = readsRefusals), server, FakeTransport(sentAnswer)).send(session, input())
@@ -464,13 +489,13 @@ class MaterialRequestSenderTest {
         assertEquals(listOf(record, line("m2")), server.taken)
     }
 
-    /** The same answers once the page has stopped waiting: a line that is gone takes nothing with it, and a real refusal is told. */
+    /** The same answers once the page has stopped waiting: a line that is gone takes nothing with it, and a real refusal is told, once for all the lines. */
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun aRefusalAfterTheWaitIsToldToo() = runTest {
-        for ((code, told) in listOf("not-found" to 0, "permission-denied" to 1)) {
+        for ((refused, code, told) in listOf(Triple(line("m1"), "not-found", 0), Triple(line("m1"), "permission-denied", 1), Triple("/materials/", "permission-denied", 1))) {
             ids = 0
             val late = mutableListOf<MaterialSendInput>()
-            val server = Server(answering = false) { paths -> code.takeIf { line("m1") in paths } }
+            val server = Server(answering = false) { paths -> code.takeIf { paths.any { refused in it } } }
             val engine = engine(more = readsRefusals)
             val s = MaterialRequestSender(
                 engine, FirestoreWriter(engine, server, PendingWrites(), waitMillis = 1_000), FakeTransport(sentAnswer), MutableStateFlow(true),
@@ -480,8 +505,29 @@ class MaterialRequestSenderTest {
             assertTrue(code, late.isEmpty())
             server.answerNow()
             testScheduler.runCurrent()
-            assertEquals(code, listOf(record, line("m2")), server.taken)
-            assertEquals(code, List(told) { input() }, late)
+            assertEquals("$refused $code", listOf(record, line("m1"), line("m2")).filterNot { refused in it }, server.taken)
+            assertEquals("$refused $code", List(told) { input() }, late)
+        }
+    }
+
+    /**
+     * One part of a send refused in time and another only after the wait: the page has said it beside "sent" by then. Failed before:
+     * the same was said over the app as well.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun whatThePageHasSaidIsNotSaidOverTheAppToo() = runTest {
+        for (slow in listOf(line("m2"), record)) {
+            var late = 0
+            val server = Server(slow = slow) { "permission-denied" }
+            val engine = engine(more = readsRefusals)
+            val s = MaterialRequestSender(
+                engine, FirestoreWriter(engine, server, PendingWrites(), waitMillis = 1_000), FakeTransport(sentAnswer), MutableStateFlow(true),
+                newId = { "r1" }, nowMs = { now }, lateRefused = { _, _ -> late++ }, later = CoroutineScope(coroutineContext),
+            )
+            assertEquals(slow, MaterialSendResult.Sent(2, 2, recorded = false), s.send(session, input()))
+            server.answerNow()
+            testScheduler.runCurrent()
+            assertEquals(slow, 0, late)
         }
     }
 
@@ -599,6 +645,36 @@ class MaterialRequestSenderTest {
         ids = 0
         val whole = FakeSink().also { sender(engine(), it, FakeTransport(sentAnswer)).send(session, input()) }
         assertEquals("the same record", recordOf(whole).single().second, record)
+    }
+
+    /**
+     * The same with the engine gone for good and "Couldn't load the rules" over the app: only what the page asks waits for "Try again"
+     * ([RulesWaitedFor]). Failed before: the send waited too, so with the app closed there the order was in no history.
+     */
+    @Test fun anOrderTheRulesAreLostAfterIsRecordedWithoutWaitingForThem() = runTest {
+        val engine = engine()
+        val sink = FakeSink()
+        val transport = object : MaterialEmailTransport {
+            override suspend fun send(request: MaterialEmailRequest): MaterialEmailAnswer {
+                engine.silent = engine.all
+                return sentAnswer
+            }
+        }
+        val s = MaterialRequestSender(
+            engine, FirestoreWriter(engine(), sink, PendingWrites(), waitMillis = 1_000), transport, MutableStateFlow(true),
+            newId = { "r1" }, nowMs = { now }, pages = RulesWaitedFor(engine, { "u1" }, MutableStateFlow("u1")),
+        )
+        // On its own: what follows the email cannot be stopped, so a send that waits would keep this test waiting with it.
+        val sent = CoroutineScope(UnconfinedTestDispatcher(testScheduler)).async { s.send(session, input()) }
+        testScheduler.advanceUntilIdle()
+        assertTrue("the send waits for the rules", sent.isCompleted)
+        assertEquals(MaterialSendResult.Sent(2, 2), sent.await())
+        assertEquals(listOf<Any?>("ordered", "ordered"), statusesOf(sink))
+        assertEquals("organizations/org1/materialSendRecords/r1", recordOf(sink).single().first)
+        val asked = async { s.maySend(session) }
+        testScheduler.advanceUntilIdle()
+        assertFalse("the page's own question waits", asked.isCompleted)
+        asked.cancel()
     }
 
     /** Nothing went for want of the rules: pressed again it goes, and the order after that is a new email. */

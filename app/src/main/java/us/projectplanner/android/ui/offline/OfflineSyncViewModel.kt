@@ -49,6 +49,7 @@ import us.projectplanner.android.rulebook.offlineSyncResultTexts
 import us.projectplanner.android.ui.session.OneSignOut
 import javax.inject.Inject
 import us.projectplanner.android.data.offline.SyncSummaryBooking
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.offlineSyncBookingText
 import java.time.Instant
 
@@ -173,7 +174,7 @@ class OfflineSyncViewModel @Inject constructor(
     private val connectivity: Connectivity,
     private val control: OfflineSyncControl,
     private val auth: AuthRepository,
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val opener: NotSyncedOpener,
     lateRefusals: LateRefusals,
     replaceQuestions: ReplaceQuestions,

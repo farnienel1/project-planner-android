@@ -34,7 +34,7 @@ import us.projectplanner.android.rulebook.addCalendarDayKeys
 import us.projectplanner.android.rulebook.bookingOccupiesDay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.flag
-import us.projectplanner.android.rulebook.isWarningActive
+import us.projectplanner.android.rulebook.isWarningActiveEach
 import us.projectplanner.android.rulebook.materialCutOffWarningRows
 import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.normalizeDocumentIds
@@ -168,6 +168,12 @@ data class NoticeRow(
         /** Annual leave (`leaveCoverageRowsForDays`, [LeaveWarningRows]): the rulebook's `title` and `message`. */
         const val LEAVE = "leave"
     }
+}
+
+/** The [rows] `isWarningActive` keeps under their own keys, asked about all at once (known issue #1761). Null when any had no answer. */
+internal suspend fun RulebookEngine.notResolved(rows: List<NoticeRow>, decisions: JsonObject): List<NoticeRow>? {
+    val active = isWarningActiveEach(rows.map { JsonObject(mapOf("resolutionKey" to JsonPrimitive(it.key))) }, decisions) ?: return null
+    return rows.filterIndexed { at, _ -> active[at] }
 }
 
 /** The material lines and send records of tomorrow's booked jobs (iOS `WarningsMaterialCutOffLoad`). */
@@ -533,12 +539,11 @@ class WarningsData(
     /** `materialCutOffWarningRows` at [now], as rows, without the resolved ones. Null without an answer. */
     private suspend fun materialRows(input: JsonObject, decisions: JsonObject, now: Long): List<NoticeRow>? {
         val rows = engine.materialCutOffWarningRows(WarningNoticeInputs.withNow(input, now)) ?: return null
-        return rows.mapNotNull { row ->
+        return engine.notResolved(rows.mapNotNull { row ->
             val key = (row.text("resolutionKey") ?: row.text("id"))?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val dayKey = row.text("dayKey") ?: return@mapNotNull null
-            if (!(engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null)) return@mapNotNull null
             NoticeRow(key, NoticeRow.MATERIALS, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty(), row.text("projectLabel"), row.text("severity"), rule = row)
-        }
+        }, decisions)
     }
 
     /**
@@ -820,12 +825,11 @@ class WarningsData(
         now: Long,
     ): List<NoticeRow>? {
         val rows = engine.unverifiedOperativeRows(WarningNoticeInputs.unverified(operatives, users, now, zone, scope)) ?: return null
-        return rows.mapNotNull { row ->
+        return engine.notResolved(rows.mapNotNull { row ->
             val key = row.text("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val message = row.text("message") ?: return@mapNotNull null
-            if (!(engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null)) return@mapNotNull null
             NoticeRow(key, NoticeRow.UNVERIFIED, "", row.text("title").orEmpty(), message, severity = row.text("severity"), rule = row)
-        }
+        }, decisions)
     }
 
     /**
@@ -873,13 +877,11 @@ class WarningsData(
             "scope" to scope,
         ))) ?: return null
         val visible = engine.withoutDismissedQualificationRows(rows, dismissedKeys) ?: return null
-        return visible.mapNotNull { row ->
+        return engine.notResolved(visible.mapNotNull { row ->
             val key = row.text("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val dayKey = row.text("dayKey") ?: return@mapNotNull null
-            val active = engine.isWarningActive(JsonObject(mapOf("resolutionKey" to JsonPrimitive(key))), decisions) ?: return null
-            if (!active) return@mapNotNull null
             NoticeRow(key, NoticeRow.QUALIFICATION, dayKey, row.text("title").orEmpty(), row.text("message").orEmpty(), severity = row.text("severity"), rule = row)
-        }
+        }, decisions)
     }
 
     /** `sortWarningsByDate` over the rows (keyed by `dayKey`), mapped back to their cards. */

@@ -112,6 +112,7 @@ import us.projectplanner.android.ui.components.spokenAsChosen
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.stateItems
 import us.projectplanner.android.ui.components.rememberTypedText
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.offline.ConnectionRefreshViewModel
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
@@ -161,6 +162,23 @@ fun JobMaterialsScreen(
     val refreshing by refresher.refreshing.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
+    MaterialLineEditorHost(c) {
+        JobMaterialsContent(
+            ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory, onSend = onSend,
+            onSendDraft = { day, lineIds ->
+                viewModel.show(day)
+                onSendDraft(day, lineIds)
+            },
+            refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::refresh) },
+            onAdd = c::openNew, onEdit = c::openEdit, onDelete = c::delete,
+        )
+    }
+}
+
+/** [page], and Add material or Edit material over it while one is open, with their alerts. What is typed stays when Android closes the app. */
+@Composable
+internal fun MaterialLineEditorHost(c: MaterialLineEditorController, page: @Composable () -> Unit) {
+    KeepFilledForm(now = c::filled, reopen = c::reopen)
     val editor by c.editor.collectAsState()
     val alert by c.alert.collectAsState()
     val open = editor
@@ -173,17 +191,7 @@ fun JobMaterialsScreen(
             onMeasure = c::selectMeasure, onDay = c::pickDay, onRetryUnits = c::retryUnits,
         )
     }
-    PageUnderSheet(covered = open != null) {
-        JobMaterialsContent(
-            ui, onBack = onBack, onWeek = viewModel::moveWeek, onDay = viewModel::select, onHistory = onHistory, onSend = onSend,
-            onSendDraft = { day, lineIds ->
-                viewModel.show(day)
-                onSendDraft(day, lineIds)
-            },
-            refresh = PageRefresh(refreshing) { refresher.refresh(viewModel::refresh) },
-            onAdd = c::openNew, onEdit = c::openEdit, onDelete = c::delete,
-        )
-    }
+    PageUnderSheet(covered = open != null, page)
     alert?.let { MaterialLineAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert, onAddAnyway = c::addAnyway) }
 }
 
@@ -680,6 +688,18 @@ fun MaterialCatalogueScreen(
     val manage by viewModel.manage.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
+    CatalogueEditorHost(c, onAddAnyway = c::addAnyway) {
+        MaterialCatalogueContent(
+            ui, query, onBack = onBack, onSearch = viewModel::search, onItem = onItem,
+            manage = manage, loaded = loaded, onUploadDownload = onUploadDownload, onAdd = c::openNew, onRetryManage = viewModel::retryManage,
+        )
+    }
+}
+
+/** [page], and Add item or Edit item over it while one is open, with their alerts. What is typed stays when Android closes the app. */
+@Composable
+internal fun CatalogueEditorHost(c: CatalogueEditorController, onAddAnyway: () -> Unit = {}, page: @Composable () -> Unit) {
+    KeepFilledForm(now = c::filled, reopen = c::reopen)
     val editor by c.editor.collectAsState()
     val alert by c.alert.collectAsState()
     val open = editor
@@ -687,13 +707,8 @@ fun MaterialCatalogueScreen(
         BackHandler(onBack = c::cancel)
         CatalogueEditorContent(open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onUnit = c::selectUnit, onMeasure = c::selectMeasure, onRetryUnits = c::retryUnits)
     }
-    PageUnderSheet(covered = open != null) {
-        MaterialCatalogueContent(
-            ui, query, onBack = onBack, onSearch = viewModel::search, onItem = onItem,
-            manage = manage, loaded = loaded, onUploadDownload = onUploadDownload, onAdd = c::openNew, onRetryManage = viewModel::retryManage,
-        )
-    }
-    alert?.let { CatalogueAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert, onAddAnyway = c::addAnyway) }
+    PageUnderSheet(covered = open != null, page)
+    alert?.let { CatalogueAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert, onAddAnyway = onAddAnyway) }
 }
 
 /**
@@ -888,19 +903,12 @@ fun CatalogueItemScreen(session: Session, shared: SessionDataViewModel, viewMode
     val manage by viewModel.manage.collectAsStateWithLifecycle()
     val controller by viewModel.controller.collectAsState()
     val c = controller ?: return
-    val editor by c.editor.collectAsState()
-    val alert by c.alert.collectAsState()
     val confirmRemove by c.confirmRemove.collectAsState()
     val removing by c.removing.collectAsState()
     val removed by c.removed.collectAsState()
     // Removed: the detail page closes (iOS `selectedItem = nil`).
     LaunchedEffect(removed) { if (removed) onBack() }
-    val open = editor
-    if (open != null) {
-        BackHandler(onBack = c::cancel)
-        CatalogueEditorContent(open, onCancel = c::cancel, onSave = c::save, onChange = c::change, onUnit = c::selectUnit, onMeasure = c::selectMeasure, onRetryUnits = c::retryUnits)
-    }
-    PageUnderSheet(covered = open != null) {
+    CatalogueEditorHost(c) {
         CatalogueItemContent(
             ui, onBack,
             manage = manage,
@@ -909,9 +917,8 @@ fun CatalogueItemScreen(session: Session, shared: SessionDataViewModel, viewMode
             onRemove = c::askRemove,
             onRetryManage = viewModel::retryManage,
         )
+        if (confirmRemove) CatalogueRemoveConfirm(onRemove = { c.remove(id) }, onCancel = c::cancelRemove)
     }
-    if (confirmRemove && open == null) CatalogueRemoveConfirm(onRemove = { c.remove(id) }, onCancel = c::cancelRemove)
-    alert?.let { CatalogueAlertDialog(it, onDismiss = c::dismissAlert, onRetry = c::retryAlert) }
 }
 
 /**

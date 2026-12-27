@@ -32,7 +32,7 @@ import us.projectplanner.android.rulebook.enabledScheduleLocations
 import us.projectplanner.android.rulebook.englishDayKeyText
 import us.projectplanner.android.rulebook.isJobManagerEach
 import us.projectplanner.android.rulebook.multiPersonBookingBlocks
-import us.projectplanner.android.rulebook.projectLocalityText
+import us.projectplanner.android.rulebook.projectLocalityTexts
 import us.projectplanner.android.rulebook.rosterPeople
 import us.projectplanner.android.rulebook.schedulablePeople
 import us.projectplanner.android.rulebook.selfBookingPlaceSearch
@@ -221,8 +221,8 @@ interface BookLabourSource {
      */
     suspend fun operativeDraft(snapshot: BookLabourSnapshot, person: BookLabourCandidate, set: BookLabourDraftSet?): BookLabourDraft?
 
-    /** `projectLocalityText(job)`. */
-    suspend fun locality(job: JsonObject): String?
+    /** `projectLocalityText(job)` of each of [jobs], in order and all at once: null for one that had no answer, the others keep theirs. */
+    suspend fun localities(jobs: List<JsonObject>): List<String?>
 
     /** The save plan's input: [people] booked at [place] for [hours] on the day, with [decisions]. Null: no answer. */
     suspend fun input(
@@ -607,7 +607,7 @@ class BookLabourData(
         )))
     }
 
-    override suspend fun locality(job: JsonObject): String? = engine.projectLocalityText(job)
+    override suspend fun localities(jobs: List<JsonObject>): List<String?> = engine.projectLocalityTexts(jobs)
 
     override suspend fun input(
         snapshot: BookLabourSnapshot,

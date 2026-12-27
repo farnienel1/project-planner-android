@@ -44,13 +44,13 @@ suspend fun RulebookEngine.unbookedLabourInputFromRecords(input: JsonObject): Js
     call("unbookedLabourInputFromRecords", args(input)).valueOrNull() as? JsonObject
 
 /**
- * `isWarningActive(row, decisions)` for each of [rows], in trips ([batchInTrips]), so a large organisation's hundreds of
- * unbooked rows are asked in a few engine trips rather than one each. In order; null when any answer is missing. iOS:
+ * `isWarningActive(row, decisions)` for each of [rows], in trips of [tripSizeCarrying] (every call carries [decisions]), so a
+ * large organisation's hundreds of unbooked rows are asked in a few engine trips rather than one each. In order; null when any answer is missing. iOS:
  * `WarningResolutionStore` / `isWarningActive` per row (`WarningsService.activeWarnings`).
  */
 suspend fun RulebookEngine.isWarningActiveEach(rows: List<JsonObject>, decisions: JsonObject): List<Boolean>? {
     if (rows.isEmpty()) return emptyList()
-    val answers = batchInTrips(rows.map { RuleCall("isWarningActive", args(it, decisions)) })
+    val answers = batchInTrips(rows.map { RuleCall("isWarningActive", args(it, decisions)) }, TripSize.carrying(decisions))
     return answers.map { answer -> ((answer.valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull) ?: return null }
 }
 
@@ -102,12 +102,12 @@ suspend fun RulebookEngine.labourHolidayInputs(records: List<JsonObject>): List<
 }
 
 /**
- * `isWarningRowInScope(scope, row)` for each of [rows] (`{ jobIds, personIds, email? }`), in trips ([batchInTrips]), in
- * order. Null when any answer is missing. iOS: `CanonicalBusinessEngine.isWarningRowInScope` per row
+ * `isWarningRowInScope(scope, row)` for each of [rows] (`{ jobIds, personIds, email? }`), in trips of [tripSizeCarrying] (every
+ * call carries [scope]), in order. Null when any answer is missing. iOS: `CanonicalBusinessEngine.isWarningRowInScope` per row
  * (`WarningsComputation.leaveRows`).
  */
 suspend fun RulebookEngine.isWarningRowInScopeEach(scope: JsonObject, rows: List<JsonObject>): List<Boolean>? {
     if (rows.isEmpty()) return emptyList()
-    val answers = batchInTrips(rows.map { RuleCall("isWarningRowInScope", args(scope, it)) })
+    val answers = batchInTrips(rows.map { RuleCall("isWarningRowInScope", args(scope, it)) }, TripSize.carrying(scope))
     return answers.map { answer -> ((answer.valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull) ?: return null }
 }

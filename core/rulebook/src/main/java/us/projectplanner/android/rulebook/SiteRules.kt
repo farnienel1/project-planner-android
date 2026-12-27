@@ -114,7 +114,7 @@ suspend fun RulebookEngine.parseHealthSafetyDocument(data: JsonObject, projectId
 suspend fun RulebookEngine.healthSafetyIssueStatuses(issues: List<JsonObject>, signatures: List<JsonObject>): List<String>? {
     if (issues.isEmpty()) return emptyList()
     val all = JsonArray(signatures)
-    return batchInTrips(issues.map { RuleCall("healthSafetyIssueStatus", args(it, all)) }, tripSizeCarrying(all)).map { it.valueOrNull().textOrNull() ?: return null }
+    return batchInTrips(issues.map { RuleCall("healthSafetyIssueStatus", args(it, all)) }, TripSize.carrying(all)).map { it.valueOrNull().textOrNull() ?: return null }
 }
 
 /**

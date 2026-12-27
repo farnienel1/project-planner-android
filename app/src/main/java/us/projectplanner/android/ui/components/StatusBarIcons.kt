@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -108,13 +110,22 @@ fun UnderAnotherPage(covered: Boolean, page: @Composable () -> Unit) =
 /** The dialog's window for what is drawn in one, else the activity's. */
 internal fun View.itsWindow(): Window? = (parent as? DialogWindowProvider)?.window ?: (context as? Activity)?.window
 
+/**
+ * Whether what is drawn in [window] wants dark status bar icons now ([DarkStatusBarIconsWhile]), for a window that lies over it
+ * and lets its icons be ([ModalBottomSheet]). Read while composing: it is followed.
+ */
+internal fun wantsDarkStatusBarIcons(window: Window): Boolean = !PPAppearance.isDark && StatusBarRequests.asked(window)
+
 /** How many [DarkStatusBarIconsWhile] callers want dark icons now, by window. Main thread only (composition and its effects). */
 private object StatusBarRequests {
-    private val counts = WeakHashMap<Window, Int>()
+    private val counts = WeakHashMap<Window, MutableIntState>()
+
+    private fun of(window: Window) = counts.getOrPut(window) { mutableIntStateOf(0) }
 
     fun add(window: Window, by: Int) {
-        counts[window] = ((counts[window] ?: 0) + by).coerceAtLeast(0)
+        val count = of(window)
+        count.intValue = (count.intValue + by).coerceAtLeast(0)
     }
 
-    fun asked(window: Window): Boolean = (counts[window] ?: 0) > 0
+    fun asked(window: Window): Boolean = of(window).intValue > 0
 }

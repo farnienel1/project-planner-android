@@ -76,6 +76,7 @@ import us.projectplanner.android.data.UserEditor
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.offlineOnlineOnlyMessage
 import us.projectplanner.android.ui.components.LoadingRow
@@ -122,7 +123,7 @@ class DeleteMyAccountViewModel @Inject constructor(
     private val runner: AccountDeletionRunner,
     private val gate: OfflineGate,
     private val connectivity: Connectivity,
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val handingOver: AccountHandingOver,
     private val config: PlatformConfigRepository,
     private val editor: UserEditor,

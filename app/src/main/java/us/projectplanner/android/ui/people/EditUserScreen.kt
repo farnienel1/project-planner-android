@@ -116,6 +116,7 @@ import us.projectplanner.android.data.SensitiveFields
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.text
+import us.projectplanner.android.ui.components.CardLook
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.WholePageDialog
@@ -1146,6 +1147,9 @@ internal fun Card(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).fillMaxWidth().clip(shape).background(PPInk.Card).border(0.5.dp, PPInk.Line, shape), content = content)
 }
+
+/** [Card]'s look, for a long list on it that is drawn row by row ([us.projectplanner.android.ui.components.cardRows]). */
+internal val PeopleCardLook = CardLook(side = 18.dp, above = 4.dp, below = 4.dp, radius = 18.dp, edged = true)
 
 /** iOS `ManageUserIconChip`: 34 pt, radius 9 (shared by the people pages). */
 @Composable

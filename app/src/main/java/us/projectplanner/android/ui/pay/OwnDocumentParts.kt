@@ -65,6 +65,7 @@ import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SheetDetail
 import us.projectplanner.android.data.startedAgain
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.textConstant
@@ -132,7 +133,7 @@ internal data class OwnDocumentActions(
 @HiltViewModel
 class OwnDocumentViewModel @Inject constructor(
     private val documents: OwnTimesheetDocuments,
-    engine: RulebookEngine,
+    @ForPages engine: RulebookEngine,
     retries: ReadRetries,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {

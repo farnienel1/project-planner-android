@@ -124,6 +124,7 @@ import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.keptWhileReadAgain
 import us.projectplanner.android.data.organizationLogoUrl
 import us.projectplanner.android.data.siteAuditJob
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenSiteAudit
@@ -151,6 +152,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.SectionTitle
+import us.projectplanner.android.ui.components.cardRows
 import us.projectplanner.android.ui.components.figure
 import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.spokenWhenItAppears
@@ -316,7 +318,7 @@ class SiteAuditJobsViewModel @Inject constructor() : ViewModel() {
 /** The hub's own part: whether this person may start an audit (`canOpenSiteAudit`), and the ones kept on this phone. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class SiteAuditHubViewModel @Inject constructor(private val engine: RulebookEngine, private val sender: SiteAuditSender) : ViewModel() {
+class SiteAuditHubViewModel @Inject constructor(@param:ForPages private val engine: RulebookEngine, private val sender: SiteAuditSender) : ViewModel() {
     private val session = MutableStateFlow<Session?>(null)
 
     /** False too while the rulebook has not answered: it is asked again when it is ready. */
@@ -483,23 +485,18 @@ internal fun SiteAuditJobsContent(state: PageState<SiteAuditBrowse>, kind: Strin
                     "siteAuditJobs.empty",
                 )
             }
-            else item {
-                PPCard {
-                    jobs.forEachIndexed { index, job ->
-                        if (index > 0) RowDivider()
-                        MenuRow(
-                            title = jobLine(job.jobNumber, job.siteName),
-                            icon = if (kind == "smallWorks") Icons.Rounded.Construction else Icons.Rounded.Folder,
-                            tag = "siteAuditJobs.row.${job.id}",
-                            onClick = { onOpen(job.id) },
-                            subtitle = job.address,
-                            family = if (kind == "smallWorks") PPFamily.Trade else PPFamily.Sites,
-                            // iOS `ProjectDetailRowView` (ProjectsView.swift:704): the job number is 16 medium.
-                            titleWeight = FontWeight.Medium,
-                            titleSize = 16.sp,
-                        )
-                    }
-                }
+            else cardRows(jobs, "job", { it.id }) { _, job ->
+                MenuRow(
+                    title = jobLine(job.jobNumber, job.siteName),
+                    icon = if (kind == "smallWorks") Icons.Rounded.Construction else Icons.Rounded.Folder,
+                    tag = "siteAuditJobs.row.${job.id}",
+                    onClick = { onOpen(job.id) },
+                    subtitle = job.address,
+                    family = if (kind == "smallWorks") PPFamily.Trade else PPFamily.Sites,
+                    // iOS `ProjectDetailRowView` (ProjectsView.swift:704): the job number is 16 medium.
+                    titleWeight = FontWeight.Medium,
+                    titleSize = 16.sp,
+                )
             }
         }
     }

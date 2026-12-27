@@ -57,6 +57,7 @@ import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.materials.OfflineNote
 import us.projectplanner.android.ui.materials.PageUnderSheet
 import us.projectplanner.android.ui.materials.RulesRetry
@@ -82,6 +83,7 @@ internal fun underFirmEditor(c: SubcontractorFirmEditorController?, page: @Compo
 /** The open sheet over the list or a firm's page (true), else nothing (false); "Not saved" either way. */
 @Composable
 private fun firmEditorHost(c: SubcontractorFirmEditorController): Boolean {
+    KeepFilledForm(now = c::filled, reopen = c::reopen)
     val firm by c.firm.collectAsStateWithLifecycle()
     val operative by c.operative.collectAsStateWithLifecycle()
     val save by c.save.collectAsStateWithLifecycle()

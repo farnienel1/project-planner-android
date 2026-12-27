@@ -567,4 +567,60 @@ class WholesalerEditorControllerTest {
         assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Bolt Trade")), page.said)
         assertNull("once", c.alert.value)
     }
+
+    // MARK: Android closed the app behind another one (known issue #1742)
+
+    /** The page opened again, which gives [kept] back as it is drawn. */
+    private fun TestScope.again(kept: String, editing: FakeEditing = FakeEditing(), of: Session = session, record: String? = null) =
+        WholesalerEditorController(editing, backgroundScope, of, record).also { it.reopen(kept) }
+
+    @Test fun afterAndroidClosedTheAppAWholesalerIsBackAsItWas() = runTest(UnconfinedTestDispatcher()) {
+        val first = controller(FakeEditing())
+        assertNull("no sheet", first.filled())
+        first.openNew()
+        first.change(first.ui().input.copy(name = "Acme"))
+        first.changeContact(first.ui().input.contacts.single().copy(name = "Al", email = "al@acme.test"))
+        val editing = FakeEditing().apply { answers += WholesalerSave.Saved }
+        val c = again(first.filled()!!, editing)
+        assertEquals(first.ui(), c.ui())
+        assertTrue("nothing is saved by itself", editing.saved.isEmpty())
+        c.save()
+        assertEquals(listOf<Pair<WholesalerOpened?, WholesalerInput>>(null to first.ui().input), editing.saved)
+        assertNull("saved", c.filled())
+    }
+
+    /** A save is judged against the firm as the sheet opened it, whatever somebody else saved while the app was closed. */
+    @Test fun anEditedWholesalerComesBackOverTheFirmItWasOpenedOnAndToNobodyElse() = runTest(UnconfinedTestDispatcher()) {
+        val first = again("", record = "w2")
+        first.openEdit(bolt)
+        first.change(first.ui().input.copy(name = "Bolt Trade Ltd"))
+        val kept = first.filled()!!
+        val editing = FakeEditing().apply { raw = Json.parseToJsonElement("[]"); hold = CompletableDeferred() }
+        val c = again(kept, editing, record = "w2")
+        assertEquals(first.ui(), c.ui())
+        assertEquals("the contacts it was opened with", listOf<JsonElement?>(RAW_CONTACTS), editing.checkedStored)
+        c.save()
+        assertNull("it could be saved twice", c.filled())
+        assertEquals(WholesalerOpened("w2", wholesalerInput(boltRow)) to first.ui().input, editing.saved.single())
+        editing.hold!!.complete(WholesalerSave.Failed("no"))
+        assertEquals("not saved: it is still there to lose", kept, c.filled())
+        val turned = again(kept, record = "w2").also { it.change(it.ui().input.copy(name = "Other")) }
+        turned.reopen(kept)
+        assertEquals("the phone was only turned: the open sheet stays", "Other", turned.ui().input.name)
+        c.cancel()
+        assertNull(c.filled())
+        val others = listOf(again(kept, record = "w1"), again(kept), again(kept, of = session.copy(uid = "u2"), record = "w2"), again(kept, of = session.copy(organizationId = "org2"), record = "w2"))
+        assertEquals(List(4) { null }, others.map { it.editor.value })
+    }
+
+    /** Android closed it before the firm's stored contacts were read: they are read now. */
+    @Test fun aWholesalerKeptBeforeItsContactsWereReadReadsThem() = runTest(UnconfinedTestDispatcher()) {
+        val first = again("", FakeEditing().apply { raw = null }, record = "w2")
+        first.openEdit(bolt)
+        val editing = FakeEditing()
+        val c = again(first.filled()!!, editing, record = "w2")
+        assertEquals(listOf("w2"), editing.loaded)
+        assertEquals(RAW_CONTACTS, c.ui().storedContacts)
+        assertTrue(c.ui().saveEnabled)
+    }
 }

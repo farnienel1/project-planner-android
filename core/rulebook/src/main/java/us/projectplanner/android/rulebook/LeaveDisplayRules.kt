@@ -413,7 +413,7 @@ suspend fun RulebookEngine.leaveAlsoOff(
         "timeZone" to JsonPrimitive(timeZone),
         "nonWorkingDayKeys" to strings(nonWorkingDayKeys),
     )
-    return batchInTrips(requests.map { RuleCall("leaveAlsoOff", args(JsonObject(shared + ("record" to it)))) }, tripSizeCarrying(JsonObject(shared)))
+    return batchInTrips(requests.map { RuleCall("leaveAlsoOff", args(JsonObject(shared + ("record" to it)))) }, TripSize.carrying(JsonObject(shared)))
         .map { readLeaveAlsoOff(it.valueOrNull()) ?: return null }
 }
 

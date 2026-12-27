@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -26,6 +27,9 @@ import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.FilledFor
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 
 /** The editor sheet (iOS `WholesalerEditorSheet`): Add Wholesaler, or Edit Wholesaler for [editingId]. */
 data class WholesalerEditorUi(
@@ -97,6 +101,8 @@ class WholesalerEditorController(
     private val editing: WholesalerEditing,
     private val scope: CoroutineScope,
     private val session: Session,
+    /** The firm whose page this is; null on the list. */
+    record: String? = null,
 ) {
     private val _editor = MutableStateFlow<WholesalerEditorUi?>(null)
     /** Non-null while the editor sheet is open. */
@@ -145,16 +151,33 @@ class WholesalerEditorController(
         open(w.id, wholesalerInput(row))
     }
 
-    private fun open(id: String?, input: WholesalerInput) {
+    /** [input] is what the fields show, [opened] what a save is judged against and [stored] its [WholesalerEditorUi.storedContacts], when they were read before. */
+    private fun open(id: String?, input: WholesalerInput, opened: WholesalerOpened? = id?.let { WholesalerOpened(it, input) }, stored: JsonElement? = null) {
         sheet++
-        _editor.value = WholesalerEditorUi(id, input, storedReady = id == null, opened = id?.let { WholesalerOpened(it, input) })
+        _editor.value = WholesalerEditorUi(id, input, storedContacts = stored, storedReady = id == null || stored != null, opened = opened)
         watching?.cancel()
         // Whether a save may be made now, asked again when the connection changes.
         watching = scope.launch {
             launch { askNeedContact() }
             editing.connection.collectLatest { refreshBlocked() }
         }
-        if (id == null) recheck() else loadStored(id)
+        if (id == null || stored != null) recheck() else loadStored(id)
+    }
+
+    private val filledFor = FilledFor.of(session, record)
+
+    /** The sheet as the page keeps it for when Android closes the app, with the firm as the sheet opened it. */
+    @Serializable
+    private data class Filled(val of: FilledFor, val id: String?, val input: WholesalerInput, val opened: WholesalerOpened?, val stored: JsonElement?)
+
+    /** The open sheet for `KeepFilledForm`; null while none is, and while it is being saved or deleted. */
+    fun filled(): String? = _editor.value?.takeUnless { it.busy || it.serverWait != null }
+        ?.let { Filled(filledFor, it.editingId, it.input, it.opened, it.storedContacts).asFilled() }
+
+    /** [filled] back after Android closed the app; a sheet already open stays. */
+    fun reopen(filled: String) {
+        val before = readFilled<Filled>(filled)?.takeIf { it.of == filledFor } ?: return
+        if (_editor.value == null) open(before.id, before.input, before.opened, before.stored)
     }
 
     /**

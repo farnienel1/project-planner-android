@@ -23,6 +23,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.nameInitials
 
@@ -54,7 +55,7 @@ class NameInitials(private val ask: suspend (List<String>) -> Map<String, String
 
 /** One for the app, so a name already asked for shows at once on the next page. */
 @Singleton
-class AppNameInitials @Inject constructor(engine: RulebookEngine) {
+class AppNameInitials @Inject constructor(@ForPages engine: RulebookEngine) {
     val names = NameInitials { engine.nameInitials(it) }
 }
 

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -50,6 +51,7 @@ import us.projectplanner.android.rulebook.textConstant
  *   `materialLineFields` and `materialLineWriteFields` then save without a day (RULEBOOK §28).
  * @param status the line's workflow status as read (`draft` for a new line); a save never changes it.
  */
+@Serializable
 data class MaterialLineInput(
     val name: String,
     val dayKey: String,

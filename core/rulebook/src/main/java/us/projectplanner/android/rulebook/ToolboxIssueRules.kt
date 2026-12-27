@@ -1,5 +1,6 @@
 package us.projectplanner.android.rulebook
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -112,6 +113,7 @@ suspend fun RulebookEngine.toolboxPlatformLibraryTalks(data: JsonObject): JsonAr
     call("toolboxPlatformLibraryTalks", args(data)).valueOrNull() as? JsonArray
 
 /** One talk on the picker. */
+@Serializable
 data class ToolboxPickerTalk(val id: String, val reference: String, val title: String, val detailText: String)
 
 /** One heading of the picker and its talks, A to Z. */
@@ -278,6 +280,7 @@ suspend fun RulebookEngine.toolboxRecipientsSelectedText(count: Int): String? =
 // MARK: - When
 
 /** A day of the organisation's calendar and a clock time of its day ("08:00"). */
+@Serializable
 data class ToolboxScheduleChoice(val dayKey: String, val time: String)
 
 /** `toolboxScheduleDefaults(nowMs, timeZone)`: what the date and time open on. */
@@ -455,6 +458,7 @@ suspend fun RulebookEngine.toolboxTalkAddRecipientsWrite(input: JsonObject): Too
 // MARK: - A RAMS to be signed
 
 /** `RAMS_SIGNATURE_COPY` (1.184.0, P710): the button on a RAMS and its sheet's words. iOS: the same, typed in Swift. */
+@Serializable
 data class RamsSignatureCopy(val button: String, val heading: String, val intro: String)
 
 suspend fun RulebookEngine.ramsSignatureCopy(): RamsSignatureCopy? {

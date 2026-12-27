@@ -30,6 +30,7 @@ import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.approvedWarningKeys
 import us.projectplanner.android.rulebook.bookingHoursLabel
 import us.projectplanner.android.rulebook.bookingJobId
+import us.projectplanner.android.rulebook.bookingJobIdEach
 import us.projectplanner.android.rulebook.bookingJobIds
 import us.projectplanner.android.rulebook.bookingStandardDayOn
 import us.projectplanner.android.rulebook.bookingsOccupyDay
@@ -337,6 +338,10 @@ class ScheduleSources(
     /** [jobIdOf] each of [bookings], in one batch and in their order. */
     suspend fun jobIdsOf(bookings: List<JsonObject>, collection: String): List<Maybe<String>>? =
         engine.bookingJobIds(bookings.map { inCollection(it, collection) })
+
+    /** [jobIdOf] each booking and its collection of [bookings], in order and all at once: null for one that had no answer, the others keep theirs. */
+    suspend fun jobIdOfEach(bookings: List<Pair<JsonObject, String>>): List<Maybe<String>?> =
+        engine.bookingJobIdEach(bookings.map { (booking, collection) -> inCollection(booking, collection) })
 
     private fun inCollection(booking: JsonObject, collection: String) = JsonObject(booking + ("collection" to JsonPrimitive(collection)))
 

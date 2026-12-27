@@ -6,9 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
@@ -235,6 +239,50 @@ class StatusBarContentTest {
         assertEquals("the app's stay white", false, rule.activity.window.darkIcons())
         rule.runOnIdle { open = false }
         assertEquals(false, rule.activity.window.darkIcons())
+    }
+
+    /**
+     * Known issue #1498: a sheet is a window over all of the screen, and Android's made the icons dark in light mode, over the navy
+     * dimmed behind them. They follow the page under the sheet, also while it is open; a sheet as tall as the screen has its own.
+     */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun aSheetLeavesTheIconsAsThePageUnderItHasThem() {
+        var pale by mutableStateOf(false)
+        var tall by mutableStateOf(false)
+        var another by mutableStateOf(false)
+        var sheet: Window? = null
+        var second: Window? = null
+        show {
+            Box(Modifier.fillMaxSize()) {
+                if (pale) PPPage(title = "Pale", tag = "pale", onBack = {}, systemBar = true) {} else PPPage(title = "Navy", tag = "navy", onBack = {}) {}
+            }
+            ModalBottomSheet(onDismissRequest = {}, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                sheet = LocalView.current.itsWindow()
+                Text("In the sheet", if (tall) Modifier.fillMaxHeight() else Modifier)
+                if (another) ModalBottomSheet(onDismissRequest = {}, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                    second = LocalView.current.itsWindow()
+                    Text("Over the sheet")
+                }
+            }
+        }
+        rule.onNodeWithText("In the sheet").assertIsDisplayed()
+        fun buttons() = rule.runOnIdle { sheet!!.let { WindowCompat.getInsetsController(it, it.decorView).isAppearanceLightNavigationBars } }
+        assertTrue(sheet !== rule.activity.window)
+        assertEquals("over navy", false, sheet!!.darkIcons())
+        assertEquals("Android's three buttons stand on the sheet itself", true, buttons())
+        rule.runOnIdle { tall = true }
+        assertEquals("as tall as the screen: the sheet is behind the clock", true, sheet!!.darkIcons())
+        rule.runOnIdle { tall = false }
+        assertEquals("over navy again", false, sheet!!.darkIcons())
+        rule.runOnIdle { another = true }
+        rule.onNodeWithText("Over the sheet").assertIsDisplayed()
+        assertEquals("a sheet over a sheet over navy", false, second!!.darkIcons())
+        rule.runOnIdle { pale = true }
+        assertEquals("over a pale page", true, sheet!!.darkIcons())
+        assertEquals("a sheet over a sheet over a pale page", true, second!!.darkIcons())
+        rule.runOnIdle { PPAppearance.choice = ThemeChoice.Dark }
+        assertEquals("dark mode", false, sheet!!.darkIcons())
+        assertEquals("dark mode", false, buttons())
     }
 
     private companion object {

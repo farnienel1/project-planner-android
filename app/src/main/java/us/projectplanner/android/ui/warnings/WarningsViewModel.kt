@@ -77,6 +77,7 @@ import us.projectplanner.android.data.DecisionsState
 import us.projectplanner.android.data.EditableBooking
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.ui.booking.BookingNotices
 import us.projectplanner.android.ui.booking.lateReason
 import us.projectplanner.android.ui.nav.SaysWhatFailed
@@ -145,7 +146,7 @@ sealed interface WarningsUi {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class WarningsViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val approvals: ClashApprovals,
     dismissals: WarningDismissals,
     private val offlineGate: OfflineGate,

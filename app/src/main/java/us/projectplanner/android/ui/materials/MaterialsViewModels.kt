@@ -622,7 +622,7 @@ class CatalogueItemViewModel @Inject constructor(private val editing: MaterialCa
         if (data.value != null) return
         val catalogue = MaterialCatalogueData(shared.engine, shared.listener, session, viewModelScope)
         data.value = catalogue to id
-        _controller.value = CatalogueEditorController(shared.engine, editing, viewModelScope, session).also { catalogueFor(it, catalogue) }
+        _controller.value = CatalogueEditorController(shared.engine, editing, viewModelScope, session, record = id).also { catalogueFor(it, catalogue) }
         this.session.value = session
     }
 
@@ -928,7 +928,7 @@ class WholesalerViewModel @Inject constructor(private val editing: WholesalerEdi
         val org = shared.organization(session)
         sends.value = WholesalerActivityData(shared.engine, org.viewer, org.jobs, org.users, shared.listener, session, wholesalers.wholesaler(id), viewModelScope)
         calendar = OrganizationCalendar(shared.engine, session.timeZone)
-        _controller.value = WholesalerEditorController(editing, viewModelScope, session)
+        _controller.value = WholesalerEditorController(editing, viewModelScope, session, record = id)
         this.session.value = session
     }
 }

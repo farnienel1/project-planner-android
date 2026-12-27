@@ -19,7 +19,8 @@ import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.DarkStatusBarIconsWhile
 
 /**
- * True while the app lock's screen or privacy cover is over the app ([AppLockOverlay.Locked] or [AppLockOverlay.Privacy]).
+ * True while the app lock's screen or privacy cover is over the app ([AppLockOverlay.Locked] or [AppLockOverlay.Privacy]), and
+ * while "Couldn't load the rules — try again" is (`AppUnderTheRulesPage`), which lies over the open app in the same way.
  *
  * iOS draws the lock in its own window at alert + 1, so nothing the app opens can sit above it. Android stacks windows
  * in the order they are added, so a dialog or sheet window added after the lock's would be drawn over the lock screen.

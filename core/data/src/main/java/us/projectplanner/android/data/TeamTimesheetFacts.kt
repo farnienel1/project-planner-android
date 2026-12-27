@@ -17,7 +17,7 @@ import us.projectplanner.android.rulebook.ListedSheet
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.flag
-import us.projectplanner.android.rulebook.overtimePersonIds
+import us.projectplanner.android.rulebook.overtimePersonIdsEach
 import us.projectplanner.android.rulebook.parsePayrollTimePolicyState
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetDaysEach
@@ -194,9 +194,8 @@ internal class TeamTimesheetFacts(
         val site = live.site.groupBy { filed(it.text("userId")) }
         val emails = JsonArray(live.people.map { person -> JsonObject(listOf("id", "email").associateWith { person[it] ?: JsonNull }) })
         val operatives = JsonArray(b.operatives)
-        val ids = held.map { it.second }.distinctBy { it.text("id") }.associate { person ->
-            person.text("id") to (engine.overtimePersonIds(person, b.users, b.operatives) ?: return null)
-        }
+        val people = held.map { it.second }.distinctBy { it.text("id") }
+        val ids = people.map { it.text("id") }.zip(engine.overtimePersonIdsEach(people, b.users, b.operatives) ?: return null).toMap()
         val lines = engine.timesheetPayrollLinesEach(held.map { (sheet, person) ->
             val own = ids.getValue(sheet.personId).map(::filed).distinct()
             val booked = own.flatMap { labour[it].orEmpty() }

@@ -24,7 +24,7 @@ private fun JsonElement?.numberAnswer(): Double? = (this as? JsonPrimitive)?.tak
 
 private fun JsonElement?.textAnswer(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-private suspend fun RulebookEngine.each(function: String, rows: List<JsonArray>, perTrip: Int = READ_EACH_PER_TRIP): List<JsonElement>? {
+private suspend fun RulebookEngine.each(function: String, rows: List<JsonArray>, perTrip: TripSize = TripSize.MOST): List<JsonElement>? {
     if (rows.isEmpty()) return emptyList()
     val answers = batchInTrips(rows.map { RuleCall(function, it) }, perTrip)
     if (answers.size != rows.size) return null
@@ -68,7 +68,7 @@ data class TimesheetLabourLineActions(val approve: Boolean, val removeBooking: B
  * `CanonicalBusinessEngine.timesheetLabourLineReviewActions` (`Rulebook+TimesheetReviewBooking.swift`).
  */
 suspend fun RulebookEngine.timesheetLabourLineReviewActions(sheet: JsonObject, lines: List<JsonObject>): List<TimesheetLabourLineActions>? =
-    each("timesheetLabourLineReviewActions", lines.map { args(options("sheet" to sheet, "line" to it)) }, tripSizeCarrying(sheet))?.map {
+    each("timesheetLabourLineReviewActions", lines.map { args(options("sheet" to sheet, "line" to it)) }, TripSize.carrying(sheet))?.map {
         val row = it as? JsonObject ?: return null
         TimesheetLabourLineActions(
             approve = row["approve"].flagAnswer() ?: return null,

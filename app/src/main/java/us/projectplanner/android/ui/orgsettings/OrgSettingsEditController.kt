@@ -59,10 +59,13 @@ import us.projectplanner.android.data.WarningsDraft
 import us.projectplanner.android.data.WarningsPreview
 import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.data.offline.ActionGate
+import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.files.FilledFile
+import us.projectplanner.android.ui.files.FilledFor
 import us.projectplanner.android.ui.files.asFilled
 import us.projectplanner.android.ui.files.readFilled
+import us.projectplanner.android.ui.session.SendTurn
 
 /** Why a picked logo was not taken (shown under the logo card, as iOS `errorMessage`). */
 sealed interface LogoProblem {
@@ -210,6 +213,8 @@ class OrgSettingsEditController(
      * their company ([us.projectplanner.android.ui.session.PageSends]; known issue #1695).
      */
     private val sendScope: CoroutineScope,
+    /** The saves of one page in one company, whichever model of it sent them: they go one after the other (known issue #1709). */
+    private val turns: (Session, OrgSettingsSave) -> SendTurn = { _, _ -> SendTurn(sendScope) },
     /** The server's answer for a page whose model has gone, so that there is no next visit to say it on: the app says a refusal then. */
     private val late: (Session, OrgSettingsSave, OrgNote) -> Unit = { _, _, _ -> },
 ) {
@@ -240,6 +245,8 @@ class OrgSettingsEditController(
         askChoices(session)
         // "At a glance" needs the organisation's zone: asked again once the session is known.
         refreshReminder()
+        // A day picked before Android closed the app ([reopen]): its calendar starts where it did.
+        if (mutable.value.hoursFrom.isNotBlank()) openSchedule()
         gateJob = scope.launch { saves.online.collect { online -> askGates(online) } }
     }
 
@@ -398,6 +405,63 @@ class OrgSettingsEditController(
         refreshCompanyChoices()
     }
 
+    /** Any other page's changes as it keeps them for when Android closes the app behind another one (known issue #1742). */
+    @Serializable
+    private data class FilledPage(
+        val of: FilledFor,
+        val page: OrgSettingsSave,
+        val draft: KeptDraft? = null,
+        /** Schedule options: the item typed and not added yet. */
+        val newItem: String = "",
+        /** Payment runs: [leftRunModes]. */
+        val leftRunModes: Map<String, PayRunsDraft> = emptyMap(),
+        val hours: JsonObject? = null,
+        val hoursFrom: String = "",
+        /** [hoursBase], of the organisation only its working hours' own fields: what `payrollTimePolicySaveConflict` compares. */
+        val hoursOrganization: JsonObject? = null,
+        val hoursPolicy: JsonObject? = null,
+    )
+
+    /** What is changed on [page] and not saved, for `KeepFilledForm`; null while nothing is, and while a page is saved. Company details: [filledCompany]. */
+    fun filled(session: Session, page: OrgSettingsSave): String? {
+        val now = mutable.value
+        if (now.saving != null) return null
+        val of = FilledFor.of(session)
+        val kept = when (page) {
+            OrgSettingsSave.Hours -> FilledPage(
+                of, page, hours = now.hours, hoursFrom = now.hoursFrom,
+                hoursOrganization = hoursBase?.first?.let { org -> JsonObject(org.filterKeys { it.startsWith(WORKING_HOURS_FIELDS) }) }, hoursPolicy = hoursBase?.second,
+            )
+            else -> {
+                val follower = followers.first { it.page == page }
+                // A choice put back leaves a draft that changes nothing.
+                val draft = follower.kept(now).takeIf { base == null || now.dirty(page, base) }
+                val modes = if (page == OrgSettingsSave.PayRuns && draft != null) leftRunModes.toMap() else emptyMap()
+                FilledPage(of, page, draft, newItem = if (page == OrgSettingsSave.Schedule) now.newItem else "", leftRunModes = modes)
+            }
+        }
+        return kept.takeIf { it != FilledPage(of, page) }?.asFilled()
+    }
+
+    /** [filled] back after Android closed the app, to the same person in the same company. Changes already on the page stay; nothing is saved. */
+    fun reopen(session: Session, page: OrgSettingsSave, filled: String) {
+        val before = readFilled<FilledPage>(filled)?.takeIf { it.of == FilledFor.of(session) && it.page == page } ?: return
+        if (filled(session, page) != null || mutable.value.saving != null) return
+        val organization = before.hoursOrganization
+        val policy = before.hoursPolicy
+        if (before.hours != null && organization != null && policy != null) {
+            hoursBase = organization to policy
+            mutable.update { it.copy(hours = before.hours) }
+        }
+        mutable.update { it.copy(hoursFrom = before.hoursFrom.ifBlank { it.hoursFrom }, newItem = before.newItem.ifBlank { it.newItem }) }
+        leftRunModes += before.leftRunModes
+        if (before.draft != null) mutable.value = followers.first { it.page == page }.broughtBack(mutable.value, before.draft, base)
+        if (before.hoursFrom.isNotBlank()) openSchedule()
+        refreshHoursPreview()
+        refreshReminder()
+        refreshWarningsPreview()
+    }
+
     private var pickJob: Job? = null
     private var logoJob: Deferred<SettingsSave>? = null
 
@@ -406,6 +470,9 @@ class OrgSettingsEditController(
 
     /** The company's details while their address is looked up; null once the write is handed to Firestore. */
     private var detailsJob: Deferred<SettingsSave>? = null
+
+    /** The save under way waits for the server with its details, and its logo goes up only after that ([thenLogo]). */
+    private var logoToCome = false
 
     /**
      * A logo was picked (iOS `PhotosPicker` / `fileImporter`). [copy] copies it into the app's cache (null: it could not
@@ -956,10 +1023,11 @@ class OrgSettingsEditController(
                 if (st.logoChecking) return
                 val draft = st.company?.takeIf { it != b.company }
                 val logo = st.logo
+                val opened = opened<CompanyDraft>(page)
                 val generation = discards
                 launchSave(page) {
                     // iOS `CompanyDetailsEditView.save`: the details first, then the logo.
-                    val details = if (draft != null) detailsStep(s, b.companyDetails, draft, generation) else SettingsSave.NothingToSave
+                    val details = if (draft != null) detailsStep(s, b.companyDetails, draft, opened, generation) else SettingsSave.NothingToSave
                     if (logo == null) details else thenLogo(details) { fallback ->
                         if (draft != null) detailsSaved(generation)
                         logoStep(s, logo, generation, fallback)
@@ -986,10 +1054,12 @@ class OrgSettingsEditController(
         }
     }
 
-    /** The details' save, which Discard can stop while the address is looked up: discarded then, it writes nothing. */
-    private suspend fun detailsStep(session: Session, saved: JsonObject, draft: CompanyDraft, generation: Int): SettingsSave {
+    /**
+     * The details' save, which Discard can stop while the address is looked up: discarded then, it writes nothing. [opened] is of the
+     * press, as [draft] is: read once the save has its turn, what a colleague saved meanwhile would count as changed here, and go back.
+     */
+    private suspend fun detailsStep(session: Session, saved: JsonObject, draft: CompanyDraft, opened: CompanyDraft?, generation: Int): SettingsSave {
         if (generation != discards) return SettingsSave.NothingToSave
-        val opened = opened<CompanyDraft>(OrgSettingsSave.Company)
         return coroutineScope {
             val job = async(start = CoroutineStart.LAZY) { saves.saveCompany(session, saved, draft, opened) { detailsJob = null } }
             detailsJob = job
@@ -1031,7 +1101,7 @@ class OrgSettingsEditController(
                         else -> late
                     }
                 },
-            )
+            ).also { logoToCome = true }
             else -> details
         }
     }
@@ -1085,21 +1155,43 @@ class OrgSettingsEditController(
 
     private fun launchSave(page: OrgSettingsSave, keepDraft: Boolean = false, quietOnceLeft: Boolean = false, save: suspend () -> SettingsSave) {
         val generation = discards
-        val asker = session
+        val asker = session ?: return
+        logoToCome = false
         mutable.update { it.copy(saving = page, notes = it.notes - page) }
+        val turn = turns(asker, page)
+        val earlier = turn.underWay.value
+        val going = turn.begin(scope, what = null)
         val sent = sendScope.launch {
             try {
-                answered(page, generation, keepDraft, quietOnceLeft, asker, save)
+                answered(page, generation, keepDraft, quietOnceLeft, asker, going) {
+                    if (itsTurn(earlier, page, generation)) save() else SettingsSave.NothingToSave
+                }
             } finally {
                 // The view model has gone meanwhile ([release]): no page has the picked logo any more. Not while a later save has it.
                 if (!scope.isActive && (companySave?.isActive != true || companySave === coroutineContext.job)) dropLogo()
             }
         }
+        going.runs(sent)
         if (page == OrgSettingsSave.Company) companySave = sent
     }
 
+    /**
+     * Waits for the [earlier] saves of [page], sent before a Discard or by the page as it was before the person's access changed: what
+     * was chosen first must not be written last (known issue #1709). False when this one was discarded meanwhile: it writes nothing.
+     */
+    private suspend fun itsTurn(earlier: List<SendTurn.Going>, page: OrgSettingsSave, generation: Int): Boolean {
+        if (earlier.isEmpty()) return true
+        earlier.forEach { it.handedOver() }
+        if (generation != discards) return false
+        // One sent before a Discard here has just taken "Saving…" away.
+        mutable.update { it.copy(saving = page) }
+        return true
+    }
+
     /** One save to its end: the answer on its page, or over the app once the pages' model has gone. */
-    private suspend fun answered(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, quietOnceLeft: Boolean, asker: Session?, save: suspend () -> SettingsSave) {
+    private suspend fun answered(
+        page: OrgSettingsSave, generation: Int, keepDraft: Boolean, quietOnceLeft: Boolean, asker: Session, going: SendTurn.Going, save: suspend () -> SettingsSave,
+    ) {
         var result: SettingsSave = SettingsSave.RulesUnavailable
         try {
             result = save()
@@ -1110,6 +1202,7 @@ class OrgSettingsEditController(
             if (r is SettingsSave.WaitingForServer) {
                 // Owner decision 17 Nov: stay on the page, locked, with the amber note until the server answers.
                 mutable.update { it.copy(notes = it.notes + (page to OrgNote.WaitingForServer(red = false))) }
+                if (!logoToCome) going.serverWait.value = ServerWaitState.WAITING
             } else {
                 settle(page, generation, keepDraft, r)
             }
@@ -1130,9 +1223,7 @@ class OrgSettingsEditController(
         settle(page, generation, keepDraft, answer, lateAnswer = true, quietOnceLeft = quietOnceLeft)
     }
 
-    private fun tellLate(asker: Session?, page: OrgSettingsSave, answer: SettingsSave) {
-        asker?.let { late(it, page, note(answer)) }
-    }
+    private fun tellLate(asker: Session, page: OrgSettingsSave, answer: SettingsSave) = late(asker, page, note(answer))
 
     /** The page's answer: Save comes back, the note shows it, a kept draft is cleared and the page's previews refreshed. */
     private fun settle(page: OrgSettingsSave, generation: Int, keepDraft: Boolean, r: SettingsSave, lateAnswer: Boolean = false, quietOnceLeft: Boolean = false) {
@@ -1189,6 +1280,9 @@ class OrgSettingsEditController(
         is SettingsSave.WaitingForServer -> OrgNote.WaitingForServer(red = false)
     }
 }
+
+/** How the organisation's working-hours fields are named, all of them (`parsePayrollTimePolicyState`). */
+private const val WORKING_HOURS_FIELDS = "payrollTimePolicy"
 
 /** iOS `daysStepperBox`: "Minimum 1 day · Maximum 365 days". */
 internal const val MIN_DAYS = 1

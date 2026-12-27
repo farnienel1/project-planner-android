@@ -22,18 +22,24 @@ import us.projectplanner.android.rulebook.ServerCopyState
  * the cases the tests use; the real rulebook is tested on the emulator (core/rulebook WriteRulesTest).
  */
 
-/** Answers by function name; a name it does not know gets no answer. */
-internal class CannedEngine(val answers: Map<String, (JsonArray) -> JsonElement>) : RulebookEngine {
+/** Answers by function name; a name it does not know, and a question [silent] picks out, gets no answer. */
+internal class CannedEngine(val answers: Map<String, (JsonArray) -> JsonElement>, private val silent: (String, JsonArray) -> Boolean = { _, _ -> false }) : RulebookEngine {
     val calls = mutableListOf<String>()
+    /** What each trip to the engine asked, by function. */
+    val trips = mutableListOf<List<String>>()
     override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
     override suspend fun start() = Unit
     override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
-        calls += function
-        return answers[function]?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned")
+        trips += listOf(function)
+        return answer(function, args)
     }
-    override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { c ->
-        this.calls += c.function
-        answers[c.function]?.let { RuleAnswer.Value(it(c.args)) } ?: RuleAnswer.NoAnswer("not canned")
+    override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> {
+        trips += calls.map { it.function }
+        return calls.map { answer(it.function, it.args) }
+    }
+    private fun answer(function: String, args: JsonArray): RuleAnswer {
+        calls += function
+        return answers[function]?.takeUnless { silent(function, args) }?.let { RuleAnswer.Value(it(args)) } ?: RuleAnswer.NoAnswer("not canned")
     }
 }
 

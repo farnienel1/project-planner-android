@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -164,6 +165,8 @@ class SandboxRulebookEngine(
         if (key != null && answer is RuleAnswer.Value) this.memo.put(key, answer)
         return answer
     }
+
+    override val measuresOn: CoroutineContext get() = dispatcher
 
     override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> =
         if (calls.isEmpty()) emptyList() else withContext(dispatcher) {

@@ -95,8 +95,8 @@ class SubcontractorFirmEditorControllerTest {
         permissionLevel = "manager", user = JsonObject(emptyMap()), userDocument = JsonObject(emptyMap()),
     )
 
-    private fun TestScope.controller(editing: FakeEditing, firms: List<JsonObject> = listOf(firm), vararg silent: String, scope: CoroutineScope = backgroundScope) =
-        SubcontractorFirmEditorController(Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent.toSet()), editing, scope, session).also { it.firms = firms }
+    private fun TestScope.controller(editing: FakeEditing, firms: List<JsonObject> = listOf(firm), vararg silent: String, scope: CoroutineScope = backgroundScope, of: Session = session, record: String? = null) =
+        SubcontractorFirmEditorController(Canned(canned["calls"]!!.jsonArray.map { it.jsonObject }, silent.toSet()), editing, scope, of, record).also { it.firms = firms }
 
     @Test fun aNewFirmIsSavedWithItsOperatives() = runTest {
         val editing = FakeEditing(SubcontractorFirmSave.Saved)
@@ -375,5 +375,85 @@ class SubcontractorFirmEditorControllerTest {
         late.complete(SubcontractorFirmSave.Failed("permission-denied"))
         runCurrent()
         assertEquals(listOf<LateReason>(LateReason.Words("permission-denied", "Acme Ltd")), page.said)
+    }
+
+    // MARK: Android closed the app behind another one (known issue #1742)
+
+    /** An operative's sheet over a new firm's: both are back, and the operative joins the firm that was being typed. */
+    @Test fun afterAndroidClosedTheAppAFirmAndItsOperativeAreBackAsTheyWere() = runTest {
+        val first = controller(FakeEditing())
+        assertNull("no sheet", first.filled())
+        first.openNew()
+        first.change(SubcontractorFirmInput(name = "Acme Ltd", trade = "Roofing", website = "acme.test"))
+        first.openNewOperative(null)
+        runCurrent()
+        first.changeOperative(first.operative.value!!.form.copy(firstName = "Dee", lastName = "Dale"))
+        runCurrent()
+        val editing = FakeEditing(SubcontractorFirmSave.Saved)
+        // The firms are not read yet when the page is drawn again.
+        val c = controller(editing, firms = emptyList())
+        c.reopen(first.filled()!!)
+        runCurrent()
+        assertEquals(first.firm.value to first.operative.value, c.firm.value to c.operative.value)
+        assertTrue("nothing is saved by itself", editing.saved.isEmpty())
+        c.saveOperative()
+        runCurrent()
+        c.saveFirm()
+        runCurrent()
+        val (opened, input) = editing.saved.single()
+        assertNull(opened)
+        assertEquals("acme.test" to listOf("Dee Dale"), input.website to input.contacts.map { it.text("name") })
+        assertNull("saved", c.filled())
+    }
+
+    /** A save is judged against the firm as the sheet opened it, whatever somebody else saved while the app was closed. */
+    @Test fun anEditedFirmComesBackOverTheFirmItWasOpenedOnAndToNobodyElse() = runTest {
+        val id = firm.text("id")
+        val first = controller(FakeEditing(), record = id)
+        first.openFirm(firm)
+        first.change(first.firm.value!!.input.copy(address = "2 High Street"))
+        runCurrent()
+        val kept = first.filled()!!
+        val editing = FakeEditing().apply { hold = CompletableDeferred() }
+        val c = controller(editing, record = id)
+        c.reopen(kept)
+        runCurrent()
+        c.saveFirm()
+        runCurrent()
+        assertEquals(firm to first.firm.value!!.input, editing.saved.single())
+        assertNull("it could be saved twice", c.filled())
+        editing.hold!!.complete(SubcontractorFirmSave.Failed("no"))
+        runCurrent()
+        assertEquals("not saved: it is still there to lose", kept, c.filled())
+        c.change(c.firm.value!!.input.copy(address = "3 High Street"))
+        c.reopen(kept)
+        assertEquals("the phone was only turned: the open sheet stays", "3 High Street", c.firm.value!!.input.address)
+        c.cancel()
+        assertNull(c.filled())
+        val others = listOf(
+            controller(FakeEditing(), record = "another"), controller(FakeEditing()),
+            controller(FakeEditing(), of = session.copy(uid = "u2"), record = id), controller(FakeEditing(), of = session.copy(organizationId = "org2"), record = id),
+        ).onEach { it.reopen(kept) }
+        runCurrent()
+        assertEquals(List(4) { null }, others.map { it.firm.value })
+    }
+
+    /** An operative's sheet on the firm's own page: saved with the firm as it was then. */
+    @Test fun anOperativeOnTheFirmsPageIsBackAsItWas() = runTest {
+        val first = controller(FakeEditing(), record = firm.text("id"))
+        first.openOperative(firm, al)
+        runCurrent()
+        first.changeOperative(first.operative.value!!.form.copy(lastName = "Ashe"))
+        runCurrent()
+        val editing = FakeEditing(SubcontractorFirmSave.Saved)
+        val c = controller(editing, record = firm.text("id"))
+        c.reopen(first.filled()!!)
+        runCurrent()
+        assertNull(c.firm.value)
+        assertEquals(first.operative.value, c.operative.value)
+        c.saveOperative()
+        runCurrent()
+        assertEquals(firm, editing.saved.single().first)
+        assertNull("saved", c.filled())
     }
 }

@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -21,6 +22,7 @@ import us.projectplanner.android.rulebook.text
  * @param contentAmount what is in one as the reader gave it ("50"), "" for none.
  * @param catalogueItemId the catalogue item's id, null for a material used before.
  */
+@Serializable
 data class MaterialSuggestion(
     val id: String,
     val fromCatalogue: Boolean,

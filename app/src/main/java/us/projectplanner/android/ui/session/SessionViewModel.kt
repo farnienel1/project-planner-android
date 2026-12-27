@@ -11,9 +11,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.OrganizationMemberships
 import us.projectplanner.android.data.OrganizationSwitcher
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.SwitchTarget
 import us.projectplanner.android.data.SessionAccessWatch
 import us.projectplanner.android.data.SessionGate
@@ -56,6 +58,7 @@ class SessionViewModel @Inject constructor(
     private val accessWatch: SessionAccessWatch,
     private val oneSignOut: OneSignOut,
     private val memberships: OrganizationMemberships,
+    retries: ReadRetries,
 ) : ViewModel() {
     private val attempt = MutableStateFlow(0)
     private var lastUser: SignedInUser? = null
@@ -121,6 +124,11 @@ class SessionViewModel @Inject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, SessionUi.Checking)
+
+    init {
+        // The rules went while the session was being opened: Try again on their own page over the app is enough for it too.
+        viewModelScope.launch { retries.asked.collect { if ((state.value as? SessionUi.SignedIn)?.gate == SessionGate.RulesUnavailable) retry() } }
+    }
 
     fun retry() {
         if (state.value.opensAgain()) attempt.value++

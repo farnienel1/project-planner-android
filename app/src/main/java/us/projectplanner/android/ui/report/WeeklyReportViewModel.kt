@@ -30,6 +30,7 @@ import us.projectplanner.android.data.WeeklyReportGenerator
 import us.projectplanner.android.data.WeeklyReportLists
 import us.projectplanner.android.data.WeeklyReportState
 import us.projectplanner.android.data.organizationLogoUrl
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.canOpenWeeklyReport
 import us.projectplanner.android.rulebook.textConstant
@@ -77,7 +78,7 @@ sealed interface WeeklyReportUi {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class WeeklyReportViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val reads: UserDeleteReads,
     private val fetcher: StoredFileFetcher,
     @ApplicationContext private val context: Context,

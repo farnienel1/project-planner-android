@@ -528,7 +528,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideVariationEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         reader: DocumentReader,
         gate: OfflineGate,
@@ -544,7 +544,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideDeadlineEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         reader: DocumentReader,
         connectivity: Connectivity,
@@ -571,7 +571,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideLeaveRequester(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         store: OutboxStore,
         connectivity: Connectivity,
@@ -594,7 +594,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideAnnualLeaveAdjuster(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         records: NewRecordSaver,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
@@ -614,7 +614,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideOwnLeaveChanger(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
@@ -771,6 +771,7 @@ object DataModule {
     fun provideSiteAuditSender(
         @ApplicationContext context: Context,
         engine: RulebookEngine,
+        @ForPages pages: RulebookEngine,
         writer: FirestoreWriter,
         reader: DocumentReader,
         uploader: StorageUploader,
@@ -793,6 +794,7 @@ object DataModule {
         companyAccess = { owner ->
             auth.user.first()?.takeIf { it.uid == owner.uid }?.let { CompanyAccessReader(reader, sessions::reopen).read(it, owner.organizationId) } ?: CompanyAccess.NotKnown
         },
+        pages = pages,
     )
 
     /** Marks an inbox row read (parity A14); the write outlives the inbox page. */
@@ -820,7 +822,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideBookingEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         store: OutboxStore,
         connectivity: Connectivity,
@@ -840,7 +842,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideMaterialCatalogueEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         reader: DocumentReader,
         connectivity: Connectivity,
@@ -937,7 +939,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideWholesalerEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         reader: DocumentReader,
         connectivity: Connectivity,
@@ -950,7 +952,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideLeaveDecider(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         connectivity: Connectivity,
         notices: BookingLeaveNotices,
@@ -965,7 +967,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun providePersonLeaveBooker(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         connectivity: Connectivity,
         lateBookings: LateBookingRefusals,
@@ -1089,7 +1091,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideJobEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         gate: OfflineGate,
         connectivity: Connectivity,
@@ -1112,7 +1114,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideClientEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         gate: OfflineGate,
         reader: DocumentReader,
@@ -1133,7 +1135,7 @@ object DataModule {
 
     /** Adding and removing job types (parity A45): one transaction on `settings/jobTypes`, online only. */
     @Provides @Singleton
-    fun provideJobTypesEditor(engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobTypesEditing =
+    fun provideJobTypesEditor(@ForPages engine: RulebookEngine, writer: FirestoreWriter, gate: OfflineGate, connectivity: Connectivity): JobTypesEditing =
         JobTypesEditor(engine, writer, gate, connectivity.isOnline)
 
     /**
@@ -1143,7 +1145,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideTaskEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         reader: DocumentReader,
         connectivity: Connectivity,
@@ -1164,7 +1166,7 @@ object DataModule {
 
     /** The catalogue CSV download and the picked file's checks (parity A50), read on the phone only. */
     @Provides @Singleton
-    fun provideMaterialCatalogueCsv(engine: RulebookEngine): MaterialCatalogueCsv = MaterialCatalogueCsv(engine)
+    fun provideMaterialCatalogueCsv(@ForPages engine: RulebookEngine): MaterialCatalogueCsv = MaterialCatalogueCsv(engine)
 
     /**
      * Saving a catalogue CSV, Update or "Replace entire catalogue" (parity A50): admins only, online only, the whole
@@ -1249,13 +1251,13 @@ object DataModule {
      * `SignedTimesheetPeople` + `FirebaseBackend.signedTimesheetCandidates`).
      */
     @Provides @Singleton
-    fun provideSignedTimesheetSheets(engine: RulebookEngine): SignedTimesheetSheets =
+    fun provideSignedTimesheetSheets(@ForPages engine: RulebookEngine): SignedTimesheetSheets =
         SignedTimesheetSheets(engine, FirestorePersonTimesheetReads(Firebase.firestore))
 
     /** Whether a booking's person is PAYE that day, for Edit booking's note (P73; `bookingPersonIsPayeOnDay`). */
     @Provides
     @Singleton
-    fun provideBookingPersonPay(engine: RulebookEngine, reader: DocumentReader): BookingPersonPay = BookingPersonPay(engine, reader)
+    fun provideBookingPersonPay(@ForPages engine: RulebookEngine, reader: DocumentReader): BookingPersonPay = BookingPersonPay(engine, reader)
 
     /**
      * My Profile's copy of a saved mobile number onto the person's own Operatives row (parity A18, known issue #47;
@@ -1337,7 +1339,7 @@ object DataModule {
 
     /** Whether a write control may be used offline: the rulebook's `offlineAvailability` (RULEBOOK §2). */
     @Provides @Singleton
-    fun provideOfflineGate(engine: RulebookEngine): OfflineGate = OfflineGate(engine)
+    fun provideOfflineGate(@ForPages engine: RulebookEngine): OfflineGate = OfflineGate(engine)
 
     @Provides @Singleton
     fun providePlatformConfigRepository(): PlatformConfigRepository = PlatformConfigRepository(Firebase.firestore)
@@ -1392,7 +1394,7 @@ object DataModule {
      * viewer's FileProvider), deleted when the viewer closes. Read only.
      */
     @Provides @Singleton
-    fun provideStoredFileFetcher(@ApplicationContext context: Context, engine: RulebookEngine, links: FileLinks): StoredFileFetcher =
+    fun provideStoredFileFetcher(@ApplicationContext context: Context, @ForPages engine: RulebookEngine, links: FileLinks): StoredFileFetcher =
         StoredFileFetcher(engine, links, HttpDownloader(), { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) })
 
     /**
@@ -1400,7 +1402,7 @@ object DataModule {
      * and collection; one create with the server's `createdAt` and no write metadata (web `firestore.rules` `fileReports`).
      */
     @Provides @Singleton
-    fun provideFileReporter(engine: RulebookEngine, records: NewRecordSaver, gate: OfflineGate, connectivity: Connectivity): FileReporter =
+    fun provideFileReporter(@ForPages engine: RulebookEngine, records: NewRecordSaver, gate: OfflineGate, connectivity: Connectivity): FileReporter =
         FileReporter(engine, records, gate, connectivity.isOnline)
 
     /**
@@ -1421,7 +1423,7 @@ object DataModule {
     /** PAYE price work and expenses (parity A69, iOS `FirebaseBackend+PayeClaims.swift`): online only, server times, no notices. */
     @Provides @Singleton
     fun providePayeClaimEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         records: NewRecordSaver,
         reader: DocumentReader,
@@ -1520,7 +1522,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun providePersonalSiteAuditEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         uploader: StorageUploader,
         gate: OfflineGate,
@@ -1542,7 +1544,7 @@ object DataModule {
      */
     @Provides @Singleton
     fun provideComplianceEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         reader: DocumentReader,
         uploader: StorageUploader,
@@ -1580,7 +1582,7 @@ object DataModule {
     /** A person's qualifications, expiry dates and certificates, and the company's library (parity A59): online only. */
     @Provides @Singleton
     fun provideQualificationsEditor(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         reader: DocumentReader,
         uploader: StorageUploader,
@@ -1609,7 +1611,7 @@ object DataModule {
     /** The Organisation settings saves (wave 6 slice 1, A70–A76), online only through [OfflineGate]. */
     @Provides @Singleton
     fun provideOrgSettingsSaves(
-        engine: RulebookEngine,
+        @ForPages engine: RulebookEngine,
         writer: FirestoreWriter,
         gate: OfflineGate,
         connectivity: Connectivity,
@@ -1621,7 +1623,7 @@ object DataModule {
 
     /** Public holidays from Nager.Date (no key), saved in the app's cache folder for offline use, as iOS does. */
     @Provides @Singleton
-    fun provideNagerDateSource(engine: RulebookEngine, @ApplicationContext context: Context): NagerDateSource = HttpNagerDateSource(engine, context.cacheDir)
+    fun provideNagerDateSource(@ForPages engine: RulebookEngine, @ApplicationContext context: Context): NagerDateSource = HttpNagerDateSource(engine, context.cacheDir)
 
     /** The maps' pictures from OpenStreetMap (no key), kept in the app's cache folder as its tile policy asks. */
     @Provides @Singleton
@@ -1629,7 +1631,7 @@ object DataModule {
 
     /** The site map's postcode lookups on postcodes.io (no key; only the postcode is sent), as iOS and web. */
     @Provides @Singleton
-    fun providePostcodeLookup(@ApplicationContext context: Context, engine: RulebookEngine): PostcodeLookup = PostcodeLookup(engine, context.filesDir)
+    fun providePostcodeLookup(@ApplicationContext context: Context, @ForPages engine: RulebookEngine): PostcodeLookup = PostcodeLookup(engine, context.filesDir)
 
     /** Where a company's address is, for its map: the phone's own map service (no key), as the iPhone asks Apple's. */
     @Provides @Singleton

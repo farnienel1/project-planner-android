@@ -86,6 +86,7 @@ import us.projectplanner.android.ui.components.noMatchTitle
 import us.projectplanner.android.ui.components.openOrSay
 import us.projectplanner.android.ui.components.record
 import us.projectplanner.android.ui.components.stateItems
+import us.projectplanner.android.ui.files.KeepFilledForm
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.theme.PPFont
 import us.projectplanner.android.ui.theme.ppDynamic
@@ -163,6 +164,7 @@ fun WholesalersScreen(session: Session, shared: SessionDataViewModel, viewModel:
  */
 @Composable
 internal fun wholesalerEditorHost(c: WholesalerEditorController): Boolean {
+    KeepFilledForm(now = c::filled, reopen = c::reopen)
     val editor by c.editor.collectAsState()
     val alert by c.alert.collectAsState()
     val confirmDelete by c.confirmDelete.collectAsState()

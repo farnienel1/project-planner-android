@@ -254,6 +254,9 @@ class BookLabourDataTest {
                 assertEquals("office", stored.text("locationType"))
                 return Answered(BookingSaveExisting(id, collection, "admin-uid", day, "FULL DAY", mayDelete = mayDelete))
             }
+            // Asked for the whole list: [NoSaver] would answer it with its own [existing].
+            override suspend fun existingEach(bookings: List<ExistingCandidate>, timeZone: String): List<Answered<BookingSaveExisting>>? =
+                bookings.map { existing(it.collection, it.id, it.stored, it.mayDelete, timeZone) ?: return null }
         }
         val input = withContext(Dispatchers.Default) {
             data.input(snap, session, snap.candidates, BookLabourPlace("office", "Office"), ScheduleHoursChoice("FULL DAY"), emptyMap(), saver)

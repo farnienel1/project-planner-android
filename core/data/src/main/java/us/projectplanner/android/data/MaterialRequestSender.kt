@@ -16,7 +16,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import us.projectplanner.android.data.write.BatchWrite
 import us.projectplanner.android.data.write.FirestoreWriter
 import us.projectplanner.android.data.write.RulebookWrite
 import us.projectplanner.android.data.write.WriteResult
@@ -45,6 +44,7 @@ import us.projectplanner.android.rulebook.taskViewerRole
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import us.projectplanner.android.rulebook.textConstant
 import us.projectplanner.android.rulebook.writeMetadataFields
 
@@ -178,6 +178,8 @@ class MaterialRequestSender(
     private val lateRefused: (Session, MaterialSendInput) -> Unit = { _, _ -> },
     /** Outlives the page, for an answer that comes after the wait. */
     private val later: CoroutineScope = afterwardsScope { log("materials/send: a late answer was not dealt with: ${it.javaClass.simpleName}") },
+    /** [engine] as the page asks it ([maySend], [offlineAllowed]). A send never waits for the rules: the email may have gone, and must be recorded. */
+    private val pages: RulebookEngine = engine,
 ) : MaterialEmailSending {
     override val connection: StateFlow<Boolean> get() = online
 
@@ -197,12 +199,12 @@ class MaterialRequestSender(
     private val retryIds = HashMap<String, Kept>()
 
     override suspend fun maySend(session: Session): Boolean? {
-        val role = engine.taskViewerRole(session.userDocument) ?: return null
-        return engine.canSendMaterialOrders(role)
+        val role = pages.taskViewerRole(session.userDocument) ?: return null
+        return pages.canSendMaterialOrders(role)
     }
 
     override suspend fun offlineAllowed(): Boolean? =
-        engine.offlineAvailability(ACTION)?.let { it == OfflineAvailability.ALLOWED_OFFLINE }
+        pages.offlineAvailability(ACTION)?.let { it == OfflineAvailability.ALLOWED_OFFLINE }
 
     override suspend fun check(session: Session, input: MaterialSendInput): MaterialSendResult? =
         when (val checked = checkRecipients(session, input)) {
@@ -379,63 +381,66 @@ class MaterialRequestSender(
 
     /**
      * Hands the send record and then every line's status to Firestore, without waiting in between, and waits once for the
-     * server; false when it refused one of them. The record goes on its own: in one batch with the lines it would be
-     * refused with them, for a line deleted meanwhile, and for a manager's second press of the same email (the security
-     * rules let a record be added but changed by an admin only; [FirestoreWriter.create] looks whether it is there).
+     * server; false when it refused one of them. Each is a write of its own: in one batch all would be refused together, for a
+     * line deleted meanwhile, and for a manager's second press of the same email (the security rules let a record be added
+     * but changed by an admin only; [FirestoreWriter.create] looks whether it is there).
      */
     private suspend fun storeSend(session: Session, record: SendRecord, before: Stored, keys: List<String>, refused: List<String>): Boolean = coroutineScope {
         val handedOver = CompletableDeferred<Unit>()
-        val history = async { recordSend(session, record, before, keys, refused) { handedOver.complete(Unit) }.also { handedOver.complete(Unit) } }
+        val refusals = Refusals(session, record.input)
+        val history = async {
+            recordSend(session, record, before, keys, refused, refusals) { handedOver.complete(Unit) }.also { if (!it) refusals.known(); handedOver.complete(Unit) }
+        }
         handedOver.await()
-        val statuses = recordStatuses(session, record.input, before)
+        val statuses = recordStatuses(session, record.input, before, refusals)
         history.await() && statuses
+    }
+
+    /** That a send could not be stored is said once: beside "sent" when something of it is refused by then ([known]), else over the app ([late]). */
+    private inner class Refusals(private val session: Session, private val input: MaterialSendInput) {
+        private val said = AtomicBoolean()
+
+        fun known() = said.set(true)
+
+        fun late() {
+            if (said.compareAndSet(false, true)) lateRefused(session, input)
+        }
     }
 
     /**
      * Each sent line's next status (iOS `updateMaterialWorkflowStatuses`): the rulebook's fields for a send at this
      * phone's time ([before]'s without an answer now), and the write metadata. The current status is the line reader's (iOS
-     * reads the server copy first; the list is a live listener). One batch, more lines than it holds several, all at once.
+     * reads the server copy first; the list is a live listener). Each line is an update of its own, all of them handed over at
+     * once, as web does: one deleted meanwhile is refused alone, also when the others go out after the app was closed.
      */
-    private suspend fun recordStatuses(session: Session, input: MaterialSendInput, before: Stored): Boolean {
+    private suspend fun recordStatuses(session: Session, input: MaterialSendInput, before: Stored, refusals: Refusals): Boolean = coroutineScope {
         val sentAt = nowMs()
         val updates = before.statuses.mapValues { (status, asked) -> engine.materialSendStatusUpdate(status, input.requestType, sentAt) ?: asked }
-        val lines = input.lines.mapNotNull { line ->
+        input.lines.mapNotNull { line ->
             val id = line.text("id") ?: return@mapNotNull null
             val (fields, tokens) = stored(updates.getValue(line.text("status")))
-            BatchWrite.UpdateDocument("organizations/${session.organizationId}/materials/$id", RulebookWrite(fields), withMetadata = true, tokens = tokens)
-        }
-        return together(lines.chunked(FirestoreWriter.MAX_BATCH_OPERATIONS)) { writeStatuses(session, input, it) }
+            async {
+                written("a line's status", refusals) { late ->
+                    writer.update(
+                        path = "organizations/${session.organizationId}/materials/$id", write = RulebookWrite(fields), uid = session.uid,
+                        trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens, onSettledAfterTimeout = late,
+                    )
+                }
+            }
+        }.awaitAll().all { it }
     }
-
-    /** One batch of [lines]. It is all or nothing, so refused for one line deleted meanwhile, each goes again on its own. */
-    private suspend fun writeStatuses(session: Session, input: MaterialSendInput, lines: List<BatchWrite>): Boolean {
-        val eachAlone: (suspend () -> Boolean)? = if (lines.size == 1) null else ({ together(lines) { writeStatuses(session, input, listOf(it)) } })
-        return written(session, input, "a line's status", eachAlone) { late ->
-            writer.batch(lines, session.uid, SyncWriteTrigger.USER_ACTION, onSettledAfterTimeout = late)
-        }
-    }
-
-    /** [write] of each of [parts] at the same time; true when all of them are stored. */
-    private suspend fun <T> together(parts: List<T>, write: suspend (T) -> Boolean): Boolean =
-        coroutineScope { parts.map { async { write(it) } }.awaitAll() }.all { it }
 
     /**
-     * Whether [write] is stored, or held by Firestore to go out later. Refused, [again] is another way to write it. A line
-     * that is gone has no status to change (iOS passes over it). A refusal that comes after the wait is taken the same way,
-     * and is said over the app ([lateRefused]).
+     * Whether [write] is stored, or held by Firestore to go out later. A line that is gone has no status to change (iOS
+     * passes over it). A refusal that comes after the wait is taken the same way. Both go to [refusals].
      */
-    private suspend fun written(
-        session: Session, input: MaterialSendInput, what: String, again: (suspend () -> Boolean)? = null, write: suspend (late: (Throwable?) -> Unit) -> WriteResult,
-    ): Boolean {
-        suspend fun WriteResult.isStored(): Boolean = when {
-            this is WriteResult.Saved || this is WriteResult.PendingSync -> true
-            again != null -> again()
-            else -> {
-                log("materials/send: email sent; $what was not written: ${forLog()}")
-                this is WriteResult.Refused
-            }
+    private suspend fun written(what: String, refusals: Refusals, write: suspend (late: (Throwable?) -> Unit) -> WriteResult): Boolean {
+        fun WriteResult.isStored(): Boolean {
+            if (this is WriteResult.Saved || this is WriteResult.PendingSync) return true
+            log("materials/send: email sent; $what was not written: ${forLog()}")
+            return this is WriteResult.Refused
         }
-        return write { error -> if (error != null) later.launch { if (!writer.outcomeOf(error).isStored()) lateRefused(session, input) } }.isStored()
+        return write { error -> if (error != null) later.launch { if (!writer.outcomeOf(error).isStored()) refusals.late() } }.isStored().also { if (!it) refusals.known() }
     }
 
     /**
@@ -446,7 +451,7 @@ class MaterialRequestSender(
      * [handedOver]: Firestore has it. False when there is no record of the send.
      */
     private suspend fun recordSend(
-        session: Session, record: SendRecord, before: Stored, keys: List<String>, refused: List<String>, handedOver: () -> Unit,
+        session: Session, record: SendRecord, before: Stored, keys: List<String>, refused: List<String>, refusals: Refusals, handedOver: () -> Unit,
     ): Boolean {
         val reached = reached(record.input.recipients, keys, refused)
         if (reached == null) {
@@ -463,7 +468,7 @@ class MaterialRequestSender(
             return false
         }
         val (fields, tokens) = stored(document)
-        return written(session, record.input, "the send record") { late ->
+        return written("the send record", refusals) { late ->
             writer.create(
                 path = "organizations/${session.organizationId}/materialSendRecords/${record.id}", fields = JsonObject(fields.filterValues { it !is JsonNull }), uid = session.uid,
                 trigger = SyncWriteTrigger.USER_ACTION, withMetadata = true, tokens = tokens, onSettledAfterTimeout = late, onSending = handedOver,

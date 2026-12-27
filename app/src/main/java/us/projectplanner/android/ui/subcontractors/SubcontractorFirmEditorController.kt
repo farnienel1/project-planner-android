@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.LateReason
@@ -27,6 +28,9 @@ import us.projectplanner.android.ui.components.ServerWaitState
 import us.projectplanner.android.ui.components.followServerAnswer
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
+import us.projectplanner.android.ui.files.FilledFor
+import us.projectplanner.android.ui.files.asFilled
+import us.projectplanner.android.ui.files.readFilled
 
 /**
  * The firm sheet (iOS `SubcontractorFirmEditorView`). [opened]: the firm's reader row as opened, null for a new one.
@@ -83,6 +87,8 @@ class SubcontractorFirmEditorController(
     private val editing: SubcontractorFirmEditing,
     private val scope: CoroutineScope,
     private val session: Session,
+    /** The firm whose page this is; null on the list. */
+    record: String? = null,
     /** Keeps the company's stored trades on this phone, under its id, for the boxes that suggest them. */
     private val keepTrades: (company: String, trades: List<String>) -> Unit = { _, _ -> },
 ) {
@@ -130,10 +136,49 @@ class SubcontractorFirmEditorController(
         _operative.value = null
         _firm.value = FirmEditorUi(row, row?.let(::firmInput) ?: SubcontractorFirmInput(), company = session.organizationId)
         checkFirm()
+        suggestTrades()
+    }
+
+    private fun suggestTrades() {
         scope.launch {
             val trades = engine.subcontractorTrades(firms) ?: return@launch
             _firm.update { it?.copy(trades = trades) }
         }
+    }
+
+    private val filledFor = FilledFor.of(session, record)
+
+    /** The open sheets as the page keeps them for when Android closes the app: an operative's may stand over the firm's. */
+    @Serializable
+    private data class Filled(val of: FilledFor, val firm: FilledFirm?, val operative: FilledOperative?)
+
+    /** [opened]: the firm as the sheet opened it, which a save is judged against. */
+    @Serializable
+    private data class FilledFirm(val opened: JsonObject?, val input: SubcontractorFirmInput, val trades: List<String>)
+
+    @Serializable
+    private data class FilledOperative(
+        val firm: JsonObject?, val firmName: String, val editing: Boolean, val form: SubcontractorContactForm, val positions: List<String>, val trades: List<String>,
+    )
+
+    /** The open sheets for `KeepFilledForm`; null while none is, and while a save is on its way or waiting for the server. */
+    fun filled(): String? {
+        val firm = _firm.value?.let { FilledFirm(it.opened, it.input, it.trades) }
+        val operative = _operative.value?.let { FilledOperative(it.firm, it.firmName, it.editing, it.form, it.positions, it.trades) }
+        if (firm == null && operative == null || _save.value.busy || _save.value.serverWait != null) return null
+        return Filled(filledFor, firm, operative).asFilled()
+    }
+
+    /** [filled] back after Android closed the app; a sheet already open stays. */
+    fun reopen(filled: String) {
+        val before = readFilled<Filled>(filled)?.takeIf { it.of == filledFor } ?: return
+        if (_firm.value != null || _operative.value != null) return
+        start()
+        _firm.value = before.firm?.let { FirmEditorUi(it.opened, it.input, it.trades, company = session.organizationId) }
+        _operative.value = before.operative?.let { OperativeEditorUi(it.firm, it.firmName, it.editing, it.form, it.positions, it.trades, company = session.organizationId) }
+        checkFirm()
+        checkOperative()
+        if (before.firm?.trades?.isEmpty() == true) suggestTrades()
     }
 
     fun change(input: SubcontractorFirmInput) {

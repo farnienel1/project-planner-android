@@ -82,6 +82,7 @@ import us.projectplanner.android.ui.nav.SaysWhatFailed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import us.projectplanner.android.data.LateRefusals
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.ui.booking.lateReason
 
 /** `myScheduleClashMarkers`' marker for a booking: red while not approved, grey once approved. */
@@ -209,7 +210,7 @@ sealed interface MyScheduleUi {
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class MyScheduleViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val bookingEditor: BookingEditor,
     private val signedTimesheets: SignedTimesheetSheets,
     private val outbox: OutboxStore,

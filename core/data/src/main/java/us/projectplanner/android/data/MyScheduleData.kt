@@ -98,7 +98,7 @@ sealed interface MyScheduleState {
         val managerDocuments: Map<String, JsonObject> = emptyMap(),
         /** This phone holds no booking at all and none was read: a day without one is not "no bookings". */
         val bookingsUnread: NotRead? = null,
-        /** The loaded job each booking is on ([jobOfBooking]), by booking id: `canWriteBooking`'s job. */
+        /** The loaded job each booking is on ([jobsOfBookings]), by booking id: `canWriteBooking`'s job. */
         val bookingJobs: Map<String, JsonObject> = emptyMap(),
         /** The managers list rows (`canWriteBooking`). */
         val managers: List<JsonObject> = emptyList(),
@@ -292,7 +292,7 @@ class MyScheduleData(
         // Who may change it goes by the job the booking itself names, as Daily Overview: the label keeps the project.
         val labourDocuments = storedOf(shownBookings, shown.labour)
         val managerDocuments = storedOf(shownManagerBookings, shown.schedule)
-        val bookingJobs = HashMap<String, JsonObject>()
+        val onJobs = ArrayList<Pair<String, Pair<JsonObject, String>>>()
         // Every booking's job is asked for at once: a job list of hundreds asked about one by one kept the page waiting.
         val labourJobIds = (sources.jobIdsOf(mineLabour, "bookings") ?: return unavailable).map { it.value }
         val scheduleJobIds = (sources.jobIdsOf(mineSchedule, "managerSiteBookings") ?: return unavailable).map { it.value }
@@ -302,15 +302,19 @@ class MyScheduleData(
             val job = jobId?.let(jobsById::get)
             places[id] = job?.let(::jobLabel) ?: PROJECT_BOOKING
             val stored = labourDocuments[id]
-            if (job != null && stored != null) (engine.jobOfBooking(stored, jobId, jobs.items, jobs.twinSmallWorks) ?: return unavailable).value?.let { bookingJobs[id] = it }
+            if (job != null && stored != null) onJobs += id to (stored to jobId)
         }
         for ((b, jobId) in mineSchedule.zip(scheduleJobIds)) {
             val id = b.text("id").orEmpty()
             val job = jobId?.let(jobsById::get)
             places[id] = job?.let(::jobLabel) ?: locationLabel(b)
             val stored = managerDocuments[id]
-            if (job != null && stored != null) (engine.jobOfBooking(stored, jobId, jobs.items, jobs.twinSmallWorks) ?: return unavailable).value?.let { bookingJobs[id] = it }
+            if (job != null && stored != null) onJobs += id to (stored to jobId)
         }
+        // The job lists are gone through once for the week, not once for each booking.
+        val bookingJobs = HashMap<String, JsonObject>()
+        val found = engine.jobsOfBookings(onJobs.map { it.second }, jobs.items, jobs.twinSmallWorks) ?: return unavailable
+        onJobs.zip(found) { (id, _), job -> if (job != null) bookingJobs[id] = job }
 
         // Leave: my records (`leaveRecordsForAccount`), the day's kind and record (`leaveDayKind`).
         val account = JsonObject(mapOf(

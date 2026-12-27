@@ -266,7 +266,7 @@ suspend fun RulebookEngine.isJobManager(viewer: JsonObject, job: JsonObject, man
 /** [isJobManager] for each of [jobs], in order, in trips sized by the managers each call carries; null when any had no answer. */
 suspend fun RulebookEngine.isJobManagerEach(viewer: JsonObject, jobs: List<JsonObject>, managers: List<JsonObject>): List<Boolean>? {
     val all = JsonArray(managers)
-    return batchInTrips(jobs.map { RuleCall("isJobManager", args(viewer, it, all)) }, tripSizeCarrying(all)).map { it.valueOrNull().boolOrNull() ?: return null }
+    return batchInTrips(jobs.map { RuleCall("isJobManager", args(viewer, it, all)) }, TripSize.carrying(all)).map { it.valueOrNull().boolOrNull() ?: return null }
 }
 
 /**

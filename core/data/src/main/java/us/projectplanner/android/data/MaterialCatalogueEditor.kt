@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import java.util.UUID
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,6 +38,7 @@ import us.projectplanner.android.rulebook.textConstant
  * @param contentMeasure the measure picked, one of the unit's `MATERIAL_ORDER_UNIT_DETAILS[unit].measures`; null when
  *   the unit has none.
  */
+@Serializable
 data class CatalogueItemInput(
     val name: String = "",
     val category: String = "",

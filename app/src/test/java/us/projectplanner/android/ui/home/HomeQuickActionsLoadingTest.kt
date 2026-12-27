@@ -23,6 +23,7 @@ import org.junit.Before
 import org.junit.Test
 import us.projectplanner.android.data.PlannedListener
 import us.projectplanner.android.data.PlannedRows
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PlannedQuery
@@ -75,7 +76,7 @@ class HomeQuickActionsLoadingTest {
         }
     }
 
-    private class Listener(val organization: Flow<PlannedRows>) : PlannedListener {
+    private class Listener(val organization: Flow<PlannedRows>, override val retryAsks: Flow<Unit>? = null) : PlannedListener {
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = organization
@@ -168,6 +169,21 @@ class HomeQuickActionsLoadingTest {
         val noWords = HomeQuickActionsViewModel(Engine(silent = setOf("homeQuickActionTitle")), Listener(MutableSharedFlow()), Store())
         noWords.open(session)
         assertTrue(noWords.state.value is HomeQuickActionsState.RulesUnavailable)
+    }
+
+    /** Known issue #1761: the rules went as Home was opened. "Try again" somewhere else is enough for the grid too. */
+    @Test fun aGridWithNoAnswerIsAskedAgainOnTryAgainAnywhere() {
+        val silent = mutableSetOf("homeQuickActionLayout")
+        val retries = ReadRetries()
+        val model = HomeQuickActionsViewModel(Engine(silent), Listener(MutableSharedFlow(), retries.asked), Store())
+        model.open(session)
+        assertEquals(HomeQuickActionsState.RulesUnavailable, model.state.value)
+        silent.clear()
+        retries.ask()
+        assertEquals(listOf("staff-tasks"), tiles(model))
+        val before = creators.size
+        retries.ask()
+        assertEquals("a grid that is there is left alone", before, creators.size)
     }
 
     @Test fun customiseAndSavingWaitForTheOrganisationDocument() {

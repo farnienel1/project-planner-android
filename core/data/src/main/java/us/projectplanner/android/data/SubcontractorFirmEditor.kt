@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -41,6 +42,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The firm as the editor holds it (iOS `SubcontractorFirmEditorView`'s fields), as typed; [contacts] are the reader's rows or `subcontractorContactFields`'. */
+@Serializable
 data class SubcontractorFirmInput(
     val name: String = "",
     val trade: String = "",

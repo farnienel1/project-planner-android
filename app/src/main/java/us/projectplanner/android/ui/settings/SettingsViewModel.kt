@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -17,6 +19,7 @@ import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SettingsHub
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.rulebookVersionLabel
@@ -27,7 +30,7 @@ import javax.inject.Inject
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val config: PlatformConfigRepository,
 ) : ViewModel() {
     /** "Rules x.y.z" from the rulebook (§15, `rulebookVersionLabel`), or null while loading or if it had no answer. */
@@ -42,7 +45,7 @@ class SettingsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val ready = engine.state.value as? EngineState.Ready ?: return@launch
+            val ready = engine.state.filterIsInstance<EngineState.Ready>().first()
             label.value = engine.rulebookVersionLabel(ready.stamp.version)
         }
     }

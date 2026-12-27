@@ -254,6 +254,10 @@ suspend fun RulebookEngine.approvedWarningKeys(records: List<JsonObject>): List<
 suspend fun RulebookEngine.isClashGroupApproved(group: JsonObject, decisions: JsonObject): Boolean? =
     call("isClashGroupApproved", args(group, decisions)).valueOrNull().asBool()
 
+/** [isClashGroupApproved] for each of [groups], in order, in trips of [tripSizeCarrying] (every call carries [decisions]). Null when any had no answer. */
+suspend fun RulebookEngine.clashGroupsApproved(groups: List<JsonObject>, decisions: JsonObject): List<Boolean>? =
+    batchInTrips(groups.map { RuleCall("isClashGroupApproved", args(it, decisions)) }, TripSize.carrying(decisions)).map { it.valueOrNull().asBool() ?: return null }
+
 /** `isWarningActive(row, decisions)`. iOS: `CanonicalBusinessEngine.isWarningActive`. */
 suspend fun RulebookEngine.isWarningActive(row: JsonObject, decisions: JsonObject): Boolean? =
     call("isWarningActive", args(row, decisions)).valueOrNull().asBool()
@@ -261,6 +265,10 @@ suspend fun RulebookEngine.isWarningActive(row: JsonObject, decisions: JsonObjec
 /** `isClashApproved(row, decisions)`. iOS: `CanonicalBusinessEngine.isClashApproved`. */
 suspend fun RulebookEngine.isClashApproved(row: JsonObject, decisions: JsonObject): Boolean? =
     call("isClashApproved", args(row, decisions)).valueOrNull().asBool()
+
+/** [isClashApproved] for each of [rows], in order, in trips of [tripSizeCarrying] (every call carries [decisions]). Null when any had no answer. */
+suspend fun RulebookEngine.clashesApproved(rows: List<JsonObject>, decisions: JsonObject): List<Boolean>? =
+    batchInTrips(rows.map { RuleCall("isClashApproved", args(it, decisions)) }, TripSize.carrying(decisions)).map { it.valueOrNull().asBool() ?: return null }
 
 // `parseWarningDetection` and `parseInvoicing` are in OrganisationSettingsRules.kt.
 
@@ -324,14 +332,18 @@ suspend fun RulebookEngine.bookingJobId(booking: JsonObject): Maybe<String>? {
  * never a partial list. No bookings, no trip. iOS asks one booking at a time.
  */
 suspend fun RulebookEngine.bookingJobIds(bookings: List<JsonObject>): List<Maybe<String>>? {
-    if (bookings.isEmpty()) return emptyList()
-    val answers = batchInTrips(bookings.map { RuleCall("bookingJobId", args(it)) })
-    if (answers.size != bookings.size) return null
-    return answers.map { answer ->
-        val value = answer.valueOrNull() ?: return null
-        if (value is JsonNull) Maybe(null) else Maybe(value.asText() ?: return null)
-    }
+    return bookingJobIdEach(bookings).map { it ?: return null }
 }
+
+/**
+ * [bookingJobId] of each of [bookings], in order and in trips ([batchInTrips]), each as the single call gives it: null for a booking that had no
+ * answer, the others keep theirs. For a caller that goes on without that one booking's job; [bookingJobIds] is no list then.
+ */
+suspend fun RulebookEngine.bookingJobIdEach(bookings: List<JsonObject>): List<Maybe<String>?> =
+    batchInTrips(bookings.map { RuleCall("bookingJobId", args(it)) }).map { answer ->
+        val value = answer.valueOrNull()
+        if (value is JsonNull) Maybe(null) else value.asText()?.let { Maybe(it) }
+    }
 
 // MARK: - Weekly report (§7)
 

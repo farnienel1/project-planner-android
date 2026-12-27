@@ -16,6 +16,7 @@ import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SubcontractorBookingSaver
 import us.projectplanner.android.data.offline.Connectivity
 import us.projectplanner.android.data.offline.OfflineGate
+import us.projectplanner.android.di.ForPages
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.dates.OrganizationCalendar
 import us.projectplanner.android.ui.schedule.PageVisit
@@ -28,7 +29,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class ScheduleSubcontractorViewModel @Inject constructor(
-    private val engine: RulebookEngine,
+    @param:ForPages private val engine: RulebookEngine,
     private val saver: SubcontractorBookingSaver,
     private val gate: OfflineGate,
     private val connectivity: Connectivity,

@@ -156,7 +156,7 @@ suspend fun RulebookEngine.toolboxTalksToSignInWeeks(
 ): List<List<String>>? {
     if (weekDayKeys.isEmpty()) return emptyList()
     val calls = weekDayKeys.map { RuleCall("toolboxTalksToSign", args(JsonObject(toSignInput(issues, signatures, personIds, it, nowMs, timeZone)))) }
-    return batchInTrips(calls, tripSizeCarrying(JsonArray(issues), JsonArray(signatures)))
+    return batchInTrips(calls, TripSize.carrying(JsonArray(issues), JsonArray(signatures)))
         .map { answer -> (answer.valueOrNull() as? JsonObject)?.get("rows").asObjects()?.map { it.text("issueId") ?: return null } ?: return null }
 }
 
@@ -179,7 +179,7 @@ suspend fun RulebookEngine.toolboxIssueTitles(
 ): List<String>? {
     if (issues.isEmpty()) return emptyList()
     val shared = mapOf("talks" to JsonArray(talks), "libraryTalks" to JsonArray(libraryTalks), "ramsDocuments" to JsonArray(ramsDocuments))
-    return batchInTrips(issues.map { RuleCall("toolboxIssueTitle", args(JsonObject(shared + ("issue" to it)))) }, tripSizeCarrying(JsonObject(shared)))
+    return batchInTrips(issues.map { RuleCall("toolboxIssueTitle", args(JsonObject(shared + ("issue" to it)))) }, TripSize.carrying(JsonObject(shared)))
         .map { it.valueOrNull().asText() ?: return null }
 }
 
@@ -327,7 +327,7 @@ suspend fun RulebookEngine.toolboxTalkTakeBackRefusals(issues: List<JsonObject>,
             "signatures" to rows, "nowMs" to JsonPrimitive(nowMs), "userId" to JsonPrimitive(userId),
         ))))
     }
-    return batchInTrips(calls, tripSizeCarrying(rows)).map { answer ->
+    return batchInTrips(calls, TripSize.carrying(rows)).map { answer ->
         when (val refusal = answer.valueOrNull()) {
             JsonNull -> null
             else -> refusal.asText() ?: return null

@@ -1,6 +1,7 @@
 package us.projectplanner.android.rulebook
 
 import android.util.Log
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -111,7 +112,7 @@ suspend fun RulebookEngine.formerLoginReadIds(
 /** [bookingIdsForAccount] for each of [accounts], in order (every call carries the operatives: [tripSizeCarrying]). Null when any had no answer. */
 suspend fun RulebookEngine.bookingIdsForAccounts(accounts: List<JsonObject>, operatives: JsonArray): List<List<String>>? {
     if (accounts.isEmpty()) return emptyList()
-    return batchInTrips(accounts.map { RuleCall("bookingIdsForAccount", args(it, operatives)) }, tripSizeCarrying(operatives))
+    return batchInTrips(accounts.map { RuleCall("bookingIdsForAccount", args(it, operatives)) }, TripSize.carrying(operatives))
         .map { it.valueOrNull().asStrings() ?: return null }
 }
 
@@ -353,6 +354,35 @@ fun tripSizeCarrying(sharedChars: Int): Int =
 fun tripSizeCarrying(vararg shared: JsonElement): Int = tripSizeCarrying(shared.sumOf { it.toString().length })
 
 /**
+ * How many calls go in one trip, when that is to be measured first: [batchInTrips] asks it on [RulebookEngine.measuresOn], never on the main
+ * thread a page may ask from. Plumbing, not a rule.
+ */
+internal fun interface TripSize {
+    fun calls(): Int
+
+    companion object {
+        /** [READ_EACH_PER_TRIP]: nothing to measure. */
+        val MOST = TripSize { READ_EACH_PER_TRIP }
+
+        /** [tripSizeCarrying] of [shared], the arguments every call of a list carries unchanged. */
+        fun carrying(vararg shared: JsonElement) = TripSize { tripSizeCarrying(*shared) }
+
+        /** [tripSizeCarrying] of the longest of [inputs]. A list that several of them hold as a field (the whole roster) is measured once. */
+        fun carryingLongestOf(inputs: List<JsonObject>) = TripSize {
+            val measured = IdentityHashMap<JsonElement, Int>()
+            tripSizeCarrying(inputs.maxOfOrNull { input -> input.jsonLength { field -> measured.getOrPut(field) { field.jsonLength() } } } ?: 0)
+        }
+    }
+}
+
+/** The length of [this]'s `toString()`, without writing it out. [ofField]: the same of what an object holds directly, for a caller that has measured it before. */
+internal fun JsonElement.jsonLength(ofField: (JsonElement) -> Int = { it.jsonLength() }): Int = when (this) {
+    is JsonPrimitive -> toString().length
+    is JsonArray -> sumOf { it.jsonLength() } + (size - 1).coerceAtLeast(0) + 2
+    is JsonObject -> entries.sumOf { (key, value) -> JsonPrimitive(key).toString().length + 1 + ofField(value) } + (size - 1).coerceAtLeast(0) + 2
+}
+
+/**
  * The most JSON one trip carries when it holds more than one call, counted in characters: a page of old records can carry
  * a signature or a long note in each, and 250 of those in one trip can pass the engine's time limit or heap, which loses the
  * whole list. Above [SHARED_ARGUMENT_CHARS_PER_TRIP], which already sizes the trips of a shared argument. Plumbing, not a rule.
@@ -367,16 +397,25 @@ private fun JsonElement.chars(): Int = when (this) {
 }
 
 /**
- * [calls] in order, in trips of at most [perTrip] calls and, with more than one call in it, [CHARS_PER_TRIP] characters. An argument that
- * many calls carry (the whole roster) is the same object in each: it is measured once, not once a call, as this can be the main thread.
+ * As [chars], for a call's argument. What many calls carry (the whole roster) is the same object in each, as the argument itself or as a field of
+ * the one object a rule takes: [measured] holds it, so that it is gone through once, not once a call.
  */
+private fun JsonElement.argumentChars(measured: IdentityHashMap<JsonElement, Int>): Int = when (this) {
+    is JsonPrimitive -> chars()
+    is JsonArray -> measured.getOrPut(this) { chars() }
+    is JsonObject -> measured.getOrPut(this) {
+        entries.sumOf { (key, value) -> key.length + 4 + if (value is JsonPrimitive) value.chars() else measured.getOrPut(value) { value.chars() } } + 2
+    }
+}
+
+/** [calls] in order, in trips of at most [perTrip] calls and, with more than one call in it, [CHARS_PER_TRIP] characters. */
 private fun trips(calls: List<RuleCall>, perTrip: Int): List<List<RuleCall>> {
     val measured = IdentityHashMap<JsonElement, Int>()
     val trips = ArrayList<List<RuleCall>>()
     var trip = ArrayList<RuleCall>()
     var chars = 0L
     for (call in calls) {
-        val size = call.args.sumOf { measured.getOrPut(it) { it.chars() } } + 2 // as the arguments' own [chars]
+        val size = call.args.sumOf { it.argumentChars(measured) } + 2 // as the arguments' own [chars]
         if (trip.isNotEmpty() && (trip.size == perTrip || chars + size > CHARS_PER_TRIP)) {
             trips += trip
             trip = ArrayList()
@@ -398,7 +437,13 @@ private fun trips(calls: List<RuleCall>, perTrip: Int): List<List<RuleCall>> {
  */
 suspend fun RulebookEngine.batchInTrips(calls: List<RuleCall>, perTrip: Int = READ_EACH_PER_TRIP): List<RuleAnswer> {
     require(perTrip > 0) { "perTrip must be at least 1" }
-    return trips(calls, perTrip).flatMap { part ->
+    return batchInTrips(calls) { perTrip }
+}
+
+/** [batchInTrips] with a trip's size still to be measured. All measuring is on [RulebookEngine.measuresOn] (known issue #1761). */
+internal suspend fun RulebookEngine.batchInTrips(calls: List<RuleCall>, perTrip: TripSize): List<RuleAnswer> {
+    if (calls.isEmpty()) return emptyList()
+    return withContext(measuresOn) { trips(calls, perTrip.calls()) }.flatMap { part ->
         val answers = batch(part)
         if (answers.size == part.size) answers
         else part.map { RuleAnswer.NoAnswer("${it.function}: the engine gave ${answers.size} answers to ${part.size} calls") }
@@ -494,8 +539,21 @@ suspend fun RulebookEngine.parseBookings(documents: List<StoredDocument>, timeZo
 suspend fun RulebookEngine.parseManagerSiteBookings(documents: List<StoredDocument>, timeZone: String, kept: KeptReads? = null): List<JsonObject>? =
     readEach("parseManagerSiteBookingDocument", documents, listOf(zone(timeZone)), kept = kept)?.okRows("booking")
 
-private fun List<JsonObject>.okRows(field: String): List<JsonObject> =
-    mapNotNull { row -> if (row["ok"].asBool() == true) row[field] as? JsonObject else null }
+private fun List<JsonObject>.okRows(field: String): List<JsonObject> = mapNotNull { it.okRow(field) }
+
+private fun JsonObject.okRow(field: String): JsonObject? = if (this["ok"].asBool() == true) this[field] as? JsonObject else null
+
+/**
+ * [parseBookings] ([manager] true: [parseManagerSiteBookings]) with a place for every one of [documents], in order: null for one the reader leaves
+ * out. Null as a whole when any had no answer, as those.
+ */
+suspend fun RulebookEngine.parseBookingsInPlace(documents: List<StoredDocument>, manager: Boolean, timeZone: String): List<JsonObject?>? {
+    val reader = if (manager) "parseManagerSiteBookingDocument" else "parseBookingDocument"
+    val options = zone(timeZone)
+    return batchInTrips(documents.map { RuleCall(reader, JsonArray(listOf(JsonPrimitive(it.id), it.data, options))) }).map { answer ->
+        ((answer as? RuleAnswer.Value ?: return null).json as? JsonObject)?.okRow("booking")
+    }
+}
 
 /** `parseSubcontractorBookingDocument(id, data, { timeZone })`. */
 suspend fun RulebookEngine.parseSubcontractorBookings(documents: List<StoredDocument>, timeZone: String, kept: KeptReads? = null): List<JsonObject>? =

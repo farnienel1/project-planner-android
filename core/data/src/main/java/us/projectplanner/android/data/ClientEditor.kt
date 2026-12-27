@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -28,6 +29,7 @@ import us.projectplanner.android.rulebook.textConstant
 import java.util.UUID
 
 /** The boxes of New Client and Edit Client (iOS `CreateClientView` / `EditClientView`), as typed. */
+@Serializable
 data class ClientInput(val name: String = "", val email: String = "", val phone: String = "", val address: String = "") {
     internal fun json() = JsonObject(mapOf(
         "name" to JsonPrimitive(name), "email" to JsonPrimitive(email), "phone" to JsonPrimitive(phone), "address" to JsonPrimitive(address),

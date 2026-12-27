@@ -5,16 +5,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import us.projectplanner.android.R
 import us.projectplanner.android.data.MembershipList
 import us.projectplanner.android.data.MembershipRow
 import us.projectplanner.android.data.OrganizationMemberships
 import us.projectplanner.android.data.OrganizationSwitcher
+import us.projectplanner.android.data.ReadRetries
 import us.projectplanner.android.data.SessionRepository.SwitchCheck
 import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.data.offline.Connectivity
@@ -59,9 +62,12 @@ class SwitchOrganisationViewModel internal constructor(
     private val offlineGate: OfflineGate,
     private val connectivity: Connectivity,
     private val unread: UnreadSwitchRefusal,
+    /** [ReadRetries.asked]. */
+    asked: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
-    @Inject constructor(memberships: OrganizationMemberships, switcher: OrganizationSwitcher, offlineGate: OfflineGate, connectivity: Connectivity, unread: UnreadSwitchRefusal) :
-        this(memberships, switcher::request, offlineGate, connectivity, unread)
+    @Inject constructor(
+        memberships: OrganizationMemberships, switcher: OrganizationSwitcher, offlineGate: OfflineGate, connectivity: Connectivity, unread: UnreadSwitchRefusal, retries: ReadRetries,
+    ) : this(memberships, switcher::request, offlineGate, connectivity, unread, retries.asked)
 
     private val state = MutableStateFlow(SwitchOrganisationUi())
     val ui: StateFlow<SwitchOrganisationUi> = state.asStateFlow()
@@ -78,6 +84,11 @@ class SwitchOrganisationViewModel internal constructor(
     /** The switch being asked about ([choose]). */
     private var asking: Job? = null
     private var online = true
+
+    init {
+        // Try again on the rules' own page over the app is enough for this list too.
+        viewModelScope.launch { asked.collect { if (state.value.rulesUnavailable) refresh() } }
+    }
 
     /**
      * Starts the page. [activeOrganizationId] / [activeName]: the organisation open now (or the gate's).

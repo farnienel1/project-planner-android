@@ -82,11 +82,11 @@ internal inline fun <reified T> T.asFilled(): String = filledJson.encodeToString
 /** Null when it cannot be read (kept by an older version of the app): the form then opens as new. */
 internal inline fun <reified T> readFilled(text: String?): T? = text?.let { runCatching { filledJson.decodeFromString(serializer<T>(), it) }.getOrNull() }
 
-/** Whom a form was filled in for: it goes back to that person in that company, and to nobody else. */
+/** Whom a form was filled in for: it goes back to that person in that company, and to nobody else. [record]: the client, job … whose page it is on. */
 @Serializable
-internal data class FilledFor(val uid: String, val organizationId: String) {
+data class FilledFor(val uid: String, val organizationId: String, val record: String? = null) {
     companion object {
-        fun of(session: Session) = FilledFor(session.uid, session.organizationId)
+        fun of(session: Session, record: String? = null) = FilledFor(session.uid, session.organizationId, record)
     }
 }
 
