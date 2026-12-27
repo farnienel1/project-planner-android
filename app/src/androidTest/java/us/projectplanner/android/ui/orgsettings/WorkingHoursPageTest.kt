@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.Json
@@ -62,6 +63,7 @@ import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.components.TYPED_TEXT_NO_ANSWER_MS
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -170,6 +172,31 @@ class WorkingHoursPageTest {
         rule.setContent { content() }
         reach("overtime").assertContentDescriptionEquals("Overtime multiplier, 1.5").performTextReplacement("1.75")
         reach("overtime").assertContentDescriptionEquals("Overtime multiplier, 1.75")
+    }
+
+    /** Typed back to 1.5 while a colleague saved 2: the box stays for the next key, and shows the 2 once it is left. Fails without the fix. */
+    @Test fun aRateTypedBackTakesNoColleaguesRateWhileItIsTypedIn() {
+        val field = "weekdayOutsideStandardMultiplier"
+        var stored by mutableStateOf(policy)
+        var draft by mutableStateOf<JsonObject?>(null)
+        rule.setContent {
+            OrgSettingsEditContent(
+                OrgSection.Hours, settings.copy(edit = base(stored)), OrgEditState(hoursPreview = preview, mayEdit = true, hours = draft),
+                // As the editor does: back to what it was opened with, there is no draft and the page has what is stored.
+                OrgEditActions(hoursField = { _, value -> draft = JsonObject(policy + (field to value)).takeIf { it != policy } }), onBack = {},
+            )
+        }
+        val box = reach("overtime").requestFocus()
+        // As typed, not as the number it stands for.
+        box.performTextReplacement("1.")
+        rule.waitForIdle()
+        box.assertContentDescriptionEquals("Overtime multiplier, 1.")
+        rule.runOnIdle { stored = JsonObject(policy + (field to JsonPrimitive(2))) }
+        box.performTextReplacement("1.5")
+        rule.waitForIdle()
+        box.assertContentDescriptionEquals("Overtime multiplier, 1.5")
+        rule.mainClock.advanceTimeBy(TYPED_TEXT_NO_ANSWER_MS + 500)
+        box.assertContentDescriptionEquals("Overtime multiplier, 2")
     }
 
     @Test fun aWeekendLunchShowsTheWeekdayOneUntilItHasItsOwnAndIsPicked() {

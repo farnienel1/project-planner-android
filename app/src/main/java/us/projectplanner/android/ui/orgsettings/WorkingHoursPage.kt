@@ -26,7 +26,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -68,6 +68,7 @@ import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.TwoSides
+import us.projectplanner.android.ui.components.rememberFollowingText
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.components.spokenField
 import us.projectplanner.android.ui.dates.OrganizationDayPickerDialog
@@ -379,22 +380,23 @@ private fun LengthBox(d: HoursDraft, label: String, tag: String, minutes: JsonPr
 
 /**
  * iOS `WorkingHoursMultiplierField`: typed, with an x after it. The text is kept as typed; the policy gets a number when it
- * is one, else the text, which `validatePayrollTimePolicy` refuses.
+ * is one, else the text, which `validatePayrollTimePolicy` refuses. A rate somebody else saved comes in once the box is left or
+ * nothing is typed for a while, never between two keys ([rememberFollowingText]).
  */
 @Composable
 private fun MultiplierBox(d: HoursDraft, title: String, note: String?, tag: String, vararg path: String) {
     val value = d.at(*path)
     val stored = (value as? JsonPrimitive)?.content.orEmpty()
-    var text by remember { mutableStateOf(stored) }
-    LaunchedEffect(stored) { if (typedNumber(text) != value) text = stored }
+    var typed by remember { mutableStateOf(stored) }
+    val box = rememberFollowingText(if (typedNumber(typed) == value) typed else stored, d.enabled)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
             Title(title)
             note?.let { Note(it) }
         }
         OutlinedTextField(
-            value = text,
-            onValueChange = { text = it; d.set(typedNumber(it), *path) },
+            value = box.text,
+            onValueChange = { typed = it; box.type(it); d.set(typedNumber(it), *path) },
             enabled = d.enabled,
             singleLine = true,
             suffix = { Text("x", color = PPInk.Ink2) },
@@ -402,7 +404,7 @@ private fun MultiplierBox(d: HoursDraft, title: String, note: String?, tag: Stri
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = PPInk.Card, unfocusedContainerColor = PPInk.Card, unfocusedBorderColor = PPInk.Line),
-            modifier = Modifier.width(104.dp).spokenField(title, text).testTag("${d.tag}.$tag"),
+            modifier = Modifier.width(104.dp).onFocusChanged { box.focused(it.isFocused) }.spokenField(title, box.text).testTag("${d.tag}.$tag"),
         )
     }
 }

@@ -1071,6 +1071,25 @@ class OrgSettingsEditControllerTest {
         assertEquals(9 to 7, change<WarningsDraft>(OrgSettingsSave.Warnings, saves.warningsCall) { it.days })
     }
 
+    /**
+     * A timesheet reminder of the admin's own, moved to the 3rd and tapped back to the 2nd while a colleague chose the 4th and
+     * another time. Fails without the fix: the page jumped to the 4th, with nothing left to save.
+     */
+    @Test fun aReminderDayTappedBackStaysAgainstAColleagues() = scope {
+        fun row(day: Int, minutes: Int) = JsonObject(mapOf("deadlineDay" to JsonPrimitive(day), "deadlineMinutes" to JsonPrimitive(minutes), "customised" to JsonPrimitive(true)))
+        fun runs(first: JsonObject, second: JsonObject = row(20, 540)) = twoRuns.copy(timesheetSubmission = JsonArray(listOf(first, second)))
+        val (c, saves) = controller(edit = base(payRuns = runs(row(2, 540))))
+        c.payRuns(runs(row(3, 540)))
+        val now = runs(row(4, 600), row(21, 540))
+        c.baseChanged(base(payRuns = now))
+        c.payRuns(c.currentPayRuns()!!.copy(timesheetSubmission = runs(row(2, 540)).timesheetSubmission))
+        assertTrue(c.unsaved(OrgSettingsSave.PayRuns))
+        c.save(OrgSettingsSave.PayRuns)
+        // The day is a change of what is saved now; the time and the second run were never touched here, so the save leaves theirs.
+        assertEquals(runs(row(4, 540)), saves.opened[OrgSettingsSave.PayRuns])
+        assertEquals(runs(row(2, 540)), saves.payRunsCall!!.first)
+    }
+
     /** What the rulebook makes of the words typed goes to their own box, which takes no other words while it is typed in. */
     @Test fun theRulebooksWritingOfWhatWasTypedIsToldToItsBox() = scope {
         val (c, _) = controller()

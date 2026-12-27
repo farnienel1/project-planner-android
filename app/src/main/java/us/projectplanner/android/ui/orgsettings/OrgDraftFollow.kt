@@ -1,5 +1,7 @@
 package us.projectplanner.android.ui.orgsettings
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import us.projectplanner.android.data.CompanyDraft
 import us.projectplanner.android.data.CoverDraft
 import us.projectplanner.android.data.CutOffDraft
@@ -112,6 +114,10 @@ internal fun draftFollowers(): List<DraftFollower<*>> = listOf(
             paymentDates = t.from.paymentDates.mapIndexed { i, day -> t { it.paymentDates.getOrElse(i) { day } } },
             recurringStart = t { it.recurringStart }, recurringEnd = t { it.recurringEnd }, recurringPayDay = t { it.recurringPayDay },
             reminderDays = t { it.reminderDays }, payePayday = t { it.payePayday },
+            // Each day and time of a timesheet reminder is a choice of its own.
+            timesheetSubmission = JsonArray(t.from.timesheetSubmission.mapIndexed { i, row ->
+                if (row !is JsonObject) row else JsonObject(row.mapValues { (part, opened) -> t { (it.timesheetSubmission.getOrNull(i) as? JsonObject)?.get(part) } ?: opened })
+            }),
         )
     }, ::followPayRuns),
     DraftFollower(OrgSettingsSave.Warnings, { it.warnings }, { copy(warnings = it) }, { it.warnings }, { t ->
