@@ -127,7 +127,7 @@ class OvertimeRulesEmulatorTest {
                 useEmulator(HOST, 8080)
                 firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
             }
-            runBlocking { auth.signInWithCustomToken(unsignedToken(uid, claimsFor(uid))).await() }
+            runBlocking { EmulatorSignIn.answered { auth.signInWithCustomToken(unsignedToken(uid, claimsFor(uid))) } }
             return firestore
         }
 

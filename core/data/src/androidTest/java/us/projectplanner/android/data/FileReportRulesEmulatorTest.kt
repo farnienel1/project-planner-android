@@ -92,7 +92,7 @@ class FileReportRulesEmulatorTest {
                 firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
             }
             runBlocking {
-                auth.signInWithCustomToken(unsignedToken(claimsFor(uid))).await()
+                EmulatorSignIn.answered { auth.signInWithCustomToken(unsignedToken(claimsFor(uid))) }
             }
             db = firestore
         }

@@ -110,7 +110,7 @@ class MaterialCatalogueUploadEmulatorTest {
         )
         val answer = TestEngine.engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject
         auth.signOut()
-        auth.signInWithCustomToken(unsignedToken(uid, answer["claims"] as JsonObject)).await()
+        EmulatorSignIn.answered { auth.signInWithCustomToken(unsignedToken(uid, answer["claims"] as JsonObject)) }
         return Session(
             uid = uid,
             email = null,
