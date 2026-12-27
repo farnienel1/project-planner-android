@@ -95,6 +95,29 @@ class WholesalerRulesTest {
         assertTrue(noContact.contactTimestampFields.isEmpty())
     }
 
+    /**
+     * Asked about one contact alone, as the editor asks before it saves (web `wholesalerContactRefusal`, 1.203.0): a stored
+     * contact's email cleared, or a new one with no email, is refused in the contact words; one untouched is not, nor one
+     * stored without an email from before.
+     */
+    @Test fun oneContactAloneIsRefusedWhenASaveWouldLeaveItOut() = runTest {
+        val al = """{"id":"C1","name":"Al","email":"al@bolt.test","phone":"","isPrimary":true}"""
+        val old = """{"id":"C2","name":"Old","email":"","phone":"","isPrimary":false}"""
+        val storedRows = Json.parseToJsonElement("[$al,$old]")
+        val edit = WholesalerEditContext("w2", obj("""{"name":"Bolt","contacts":[$al,$old]}"""), JsonPrimitive("C1"))
+        suspend fun error(contact: String): String? {
+            val answer = engine.wholesalerFields(obj("""{"name":"Bolt","contacts":[$contact]}"""), storedRows, "2026-12-27T10:00:00Z", edit)
+            assertNotNull(contact, answer)
+            return answer!!.error
+        }
+        val refused = "Add at least one contact with name and email."
+        assertEquals(refused, error(al.replace("al@bolt.test", "")))
+        assertEquals(refused, error("""{"id":"n1","name":"Bob","email":"","phone":"","isPrimary":false}"""))
+        assertNull(error(al))
+        assertNull(error(old))
+        assertNull("stored without an email, its name changed", error(old.replace("Old", "Older")))
+    }
+
     private fun contractSamples() = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
         .map { it.jsonObject }.filter { it.text("function") == "wholesalerFields" }
 

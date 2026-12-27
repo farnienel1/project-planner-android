@@ -307,6 +307,30 @@ class WholesalerEditorControllerTest {
         assertEquals("w2", c.ui().editingId)
     }
 
+    /** Bea's email cleared: Save is refused for her, everything stays on the sheet and her row says why until she is changed. */
+    @Test fun aContactSaveWouldLeaveOutIsMarkedAndNothingIsLost() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += WholesalerSave.Incomplete(CONTACT_REQUIRED, "C2"); answers += WholesalerSave.Saved }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        c.change(c.ui().input.copy(trade = "Electrical"))
+        c.changeContact(c.ui().input.contacts[1].copy(email = ""))
+        val typed = c.ui().input
+        fun marked() = c.ui().input.contacts.map { c.ui().refusedWords(it) }
+        assertEquals("nothing before Save is pressed", listOf(null, null), marked())
+        c.save()
+        assertEquals(WholesalerAlert.Incomplete(CONTACT_REQUIRED), c.alert.value)
+        assertEquals(typed, c.ui().input)
+        assertFalse(c.ui().busy)
+        assertEquals(listOf(null, CONTACT_REQUIRED), marked())
+        c.dismissAlert()
+        c.makePrimary("C2")
+        assertEquals("still lacks it", listOf(null, CONTACT_REQUIRED), marked())
+        c.changeContact(c.ui().input.contacts[1].copy(email = "bea@bolt.test"))
+        assertEquals(listOf(null, null), marked())
+        c.save()
+        assertEquals("the second Save closes the sheet", null, c.editor.value)
+    }
+
     @Test fun saveFollowsTheRulebooksFormCheck() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing())
         c.openEdit(bolt)

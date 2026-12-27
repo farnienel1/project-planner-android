@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -43,6 +44,7 @@ class WholesalerEditContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val offline = "Connect to the internet to change this"
+    private val needed = "Add at least one contact with name and email."
     private val al = WholesalerContactInput("C1", "Al", "al@bolt.test", "07700 900001", isPrimary = true)
     private val bea = WholesalerContactInput("C2", "Bea", "bea@bolt.test", "07700 900002")
     private val bolt = WholesalerInput("Bolt Trade", "Fixings", "1 High Street", "ACC-9", listOf(al, bea))
@@ -174,6 +176,24 @@ class WholesalerEditContentTest {
         assertEquals(1, deletes)
     }
 
+    /** Save refused for Bea, whose email was cleared: her row says why, Al's does not, what is typed stays, and once she is changed the words go. */
+    @Test fun theContactSaveWasRefusedForSaysWhyInItsRow() {
+        val cleared = bea.copy(email = "")
+        val typed = bolt.copy(contacts = listOf(al, cleared))
+        var ui by mutableStateOf(WholesalerEditorUi("w2", typed, checked = typed, refused = RefusedContact(cleared, needed)))
+        rule.setContent {
+            WholesalerEditorContent(
+                ui, onCancel = {}, onSave = {}, onChange = {}, onContact = {}, onAddContact = {}, onMakePrimary = {}, onRemoveContact = {}, onDelete = {}, onRetry = {},
+            )
+        }
+        rule.onNodeWithTag("wholesalerEditor.page").performScrollToNode(hasTestTag("wholesalerEditor.contact.C2.refused"))
+        rule.onNodeWithTag("wholesalerEditor.contact.C2.refused").assertIsDisplayed().assertTextEquals(needed)
+        rule.onNodeWithTag("wholesalerEditor.contact.C1.refused").assertDoesNotExist()
+        rule.onNodeWithTag("wholesalerEditor.contact.C2.name").assertTextContains("Bea")
+        ui = ui.copy(input = bolt)
+        rule.onNodeWithTag("wholesalerEditor.contact.C2.refused").assertDoesNotExist()
+    }
+
     @Test fun offlineSaveAndDeleteAreGreyedOutWithTheRulebooksWords() {
         var deletes = 0
         sheet(WholesalerEditorUi("w2", bolt, blocked = offline), onDelete = { deletes++ })
@@ -237,14 +257,15 @@ class WholesalerEditContentTest {
 
     /**
      * Launch checklist 6.7: the editor at the largest text, in dark mode, on a small phone and all together: Cancel and
-     * Save, the firm's fields, each contact's fields, PRIMARY and Make primary, Add contact and Delete Wholesaler, each
-     * drawn whole and reachable.
+     * Save, the firm's fields, each contact's fields, why Save was refused for one, PRIMARY and Make primary, Add contact and
+     * Delete Wholesaler, each drawn whole and reachable.
      */
     @Test fun theEditorStaysUsableAtTheLargestTextInDarkModeAndOnASmallPhone() {
         var saves = 0
         rule.showUnderEachCondition(content = {
             WholesalerEditorContent(
-                WholesalerEditorUi("w2", bolt, checked = bolt), onCancel = {}, onSave = { saves++ }, onChange = {}, onContact = {}, onAddContact = {},
+                WholesalerEditorUi("w2", bolt, checked = bolt, refused = RefusedContact(bea, needed)),
+                onCancel = {}, onSave = { saves++ }, onChange = {}, onContact = {}, onAddContact = {},
                 onMakePrimary = {}, onRemoveContact = {}, onDelete = {}, onRetry = {},
             )
         }) { condition ->
@@ -259,6 +280,8 @@ class WholesalerEditContentTest {
             rule.textOf("wholesalerEditor.contact.C1.primary").assertTextNotCut()
             // Captured while it is on screen (scrolled to above): a node scrolled out of the list has no pixels.
             if (condition.dark) rule.textOf("wholesalerEditor.contact.C1.primary").assertStandsOutInDark()
+            rule.onNodeWithTag("wholesalerEditor.page").performScrollToNode(hasTestTag("wholesalerEditor.contact.C2.refused"))
+            rule.textOf("wholesalerEditor.contact.C2.refused").assertTextNotCut()
             rule.onNodeWithTag("wholesalerEditor.page").performScrollToNode(hasTestTag("wholesalerEditor.contact.C2.makePrimary"))
             rule.onNodeWithTag("wholesalerEditor.contact.C2.makePrimary").assertUsable()
             rule.textOf("wholesalerEditor.contact.C2.makePrimary").assertTextNotCut()

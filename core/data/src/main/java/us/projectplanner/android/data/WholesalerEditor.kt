@@ -73,9 +73,10 @@ sealed interface WholesalerSave {
 
     /**
      * `wholesalerFields` refused it (no name, or no contact with a name and an email): nothing was written. [message] is
-     * the rulebook's words.
+     * the rulebook's words. [contactId]: the contact they are about, one with something typed in it that the save would
+     * have left out beside the complete ones; null when they are about the firm.
      */
-    data class Incomplete(val message: String) : WholesalerSave
+    data class Incomplete(val message: String, val contactId: String? = null) : WholesalerSave
 
     /** Nothing had changed, so nothing was written (RULEBOOK §1 "Never re-save what you didn't change"). */
     data object NothingToSave : WholesalerSave
@@ -149,6 +150,9 @@ interface WholesalerEditing {
  *   its id and the stored primary contact (1.174.0, RULEBOOK §1 "Two people edit one document"): only the boxes this
  *   person changed are written, so what a colleague saved meanwhile stays. `id` is the document's id, as iOS writes it.
  *   Then `wholesalerWriteFields(stored, next)`: only what changed, the contacts with the primary together.
+ * - **No contact is lost without a word**: `wholesalerFields` drops a contact without a name or an email beside complete
+ *   ones, so the save asks it about each typed contact alone and is refused, naming the contact, when one would go (web
+ *   `wholesalerContactRefusal`, 1.203.0). A row left wholly empty is dropped.
  * - **New firm**: `wholesalerWriteFields(null, next).set` written whole on a new id ([FirestoreWriter.create]) with
  *   `writeMetadataFields(uid, 'android')`, the server `updatedAt` and the server `createdAt` (iOS writes the phone's time).
  * - **Edit**: one transaction, as the website: the stored document read, the rulebook asked, then a partial update with
@@ -254,8 +258,11 @@ class WholesalerEditor(
         return if (opened == null) add(session, input) else edit(session, opened, input)
     }
 
-    /** What `wholesalerFields` and `wholesalerWriteFields` make of a save: the write, or the rulebook's words when refused. */
-    private class Built(val write: RulebookWrite? = null, val tokens: Map<String, Any?> = emptyMap(), val refused: String? = null)
+    /** What `wholesalerFields` and `wholesalerWriteFields` make of a save: the write, or why it is refused. */
+    private class Built(val write: RulebookWrite? = null, val tokens: Map<String, Any?> = emptyMap(), val refused: WholesalerSave.Incomplete? = null)
+
+    /** Something is typed in it: the row is not one left empty. */
+    private val WholesalerContactInput.typedIn: Boolean get() = name.isNotBlank() || email.isNotBlank() || phone.isNotBlank()
 
     /**
      * The write of [input] on [stored] (null: a new firm), each contact's time a Firestore Timestamp made by [timestamp],
@@ -266,7 +273,11 @@ class WholesalerEditor(
     ): Built? {
         // The stored contacts exactly as stored, so a field another app wrote on one is kept (RULEBOOK §28).
         val answer = fields(opened, input, stored?.get(CONTACTS), stored?.get(PRIMARY_CONTACT)) ?: return null
-        answer.error?.let { return Built(refused = it) }
+        answer.error?.let { return Built(refused = WholesalerSave.Incomplete(it)) }
+        for (contact in input.contacts.filter { it.typedIn }) {
+            val alone = fields(opened, input.copy(contacts = listOf(contact)), stored?.get(CONTACTS), stored?.get(PRIMARY_CONTACT)) ?: return null
+            alone.error?.let { return Built(refused = WholesalerSave.Incomplete(it, contact.id)) }
+        }
         val fields = answer.fields ?: return null
         val contacts = storedTimes(fields[CONTACTS], answer.contactTimestampFields) ?: return null
         val next = JsonObject(fields + mapOf("id" to JsonPrimitive(docId), CONTACTS to contacts))
@@ -279,7 +290,7 @@ class WholesalerEditor(
         val docId = newId()
         val built = build(docId, null, input, null) { seconds, nanos -> writer.timestamp(seconds * 1_000 + nanos / 1_000_000) }
             ?: return WholesalerSave.RulesUnavailable
-        built.refused?.let { return WholesalerSave.Incomplete(it) }
+        built.refused?.let { return it }
         val write = built.write ?: return WholesalerSave.RulesUnavailable
         val late = LateServerAnswer()
         // iOS awaits `setData`: the answer is the server's, at most 15 s here, then the sheet waits (#128).
@@ -298,7 +309,7 @@ class WholesalerEditor(
         val result = writer.transaction<WholesalerSave>(session.uid, SyncWriteTrigger.USER_ACTION) {
             val stored = read(path) ?: return@transaction WholesalerSave.Failed(engine.textConstant(MISSING_MESSAGE) ?: noAnswer())
             val built = build(opened.id, opened, input, stored) { seconds, nanos -> timestamp(seconds, nanos) } ?: noAnswer()
-            built.refused?.let { return@transaction WholesalerSave.Incomplete(it) }
+            built.refused?.let { return@transaction it }
             val write = built.write ?: noAnswer()
             if (!write.isEmpty) wrote.set(true)
             update(path, write, withMetadata = true, tokens = built.tokens)

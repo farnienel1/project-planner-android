@@ -104,8 +104,8 @@ class WholesalerEditorTest {
         name = " Acme Supplies ", trade = "Electrical", address = "  ", accountNumber = " 123 ",
         contacts = listOf(
             WholesalerContactInput("n1", "Sam Supplies", "sam@acme.test", " 07700 900123 ", isPrimary = true),
-            // No email: `wholesalerFields` leaves it out, as iOS and web.
-            WholesalerContactInput("n9", "Bob", "", ""),
+            // Left empty: `wholesalerFields` leaves it out, as iOS and web.
+            WholesalerContactInput("n9"),
         ),
     )
 
@@ -357,6 +357,34 @@ class WholesalerEditorTest {
         val e = editor(engine(), FakeSink(), FakeReader(DocumentRead.Failed(RuntimeException("offline"))))
         assertEquals(null, e.storedContacts(session, "w2"))
         assertEquals(JsonNull, editor(engine(), FakeSink(), FakeReader(DocumentRead.Missing)).storedContacts(session, "w2"))
+    }
+
+    /**
+     * A contact with something typed in it that `wholesalerFields` would drop beside a complete one: nothing is saved, and
+     * the answer names it. Before, Bob was never stored and clearing Bea's email removed her, each called saved.
+     */
+    @Test fun aContactTheSaveWouldLeaveOutIsRefusedByName() = runTest {
+        suspend fun assertRefused(why: String, id: String, opened: WholesalerOpened?, input: WholesalerInput) {
+            val engine = engine()
+            val sink = server()
+            val result = editor(engine, sink).save(session, opened, input)
+            assertEquals("$why ${engine.missed}", WholesalerSave.Incomplete("Add at least one contact with name and email.", id), result)
+            assertNothingWritten(why, sink)
+        }
+        val (al, bea) = bolt.contacts
+        assertRefused("no email, in a new firm", "n9", null, newFirm.copy(contacts = listOf(newFirm.contacts[0], WholesalerContactInput("n9", "Bob"))))
+        assertRefused("a stored contact's email cleared", "C2", opened, bolt.copy(contacts = listOf(al, bea.copy(email = ""))))
+        assertRefused("a stored contact's name cleared", "C2", opened, bolt.copy(contacts = listOf(al, bea.copy(name = " "))))
+        assertRefused("only a mobile", "n9", opened, bolt.copy(contacts = bolt.contacts + WholesalerContactInput("n9", phone = "07700 900123")))
+    }
+
+    /** "Add contact" pressed and nothing typed: the row is left out without a word, as before. */
+    @Test fun aRowLeftEmptyIsNoReasonToRefuse() = runTest {
+        val engine = engine()
+        val sink = server()
+        val result = editor(engine, sink).save(session, opened, bolt.copy(contacts = bolt.contacts + WholesalerContactInput("n9", name = " ")))
+        assertEquals(engine.missed.toString(), WholesalerSave.NothingToSave, result)
+        assertNothingWritten("nothing changed", sink)
     }
 
     @Test fun anIncompleteFirmIsNotWrittenAndTheRulebookSaysWhy() = runTest {

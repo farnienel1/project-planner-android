@@ -64,11 +64,20 @@ data class WholesalerEditorUi(
     val needContact: String? = null,
     /** No rulebook answer for [needContact]: "Couldn't load the rules — try again" with Try again. */
     val needContactUnavailable: Boolean = false,
+    /** The contact the last Save was refused for; its row says why ([refusedWords]). */
+    val refused: RefusedContact? = null,
 ) {
+    /** Why Save was refused for [contact], while it still reads as it did then; null: its row says nothing. */
+    fun refusedWords(contact: WholesalerContactInput): String? =
+        refused?.takeIf { it.contact == contact.copy(isPrimary = it.contact.isPrimary) }?.words
+
     /** iOS `canSave` (`wholesalerFields`' form check, 1.128.0) with nothing on its way. */
     val saveEnabled: Boolean get() =
         checked == input && formError == null && !formUnavailable && !busy && blocked == null && !rulesUnavailable && serverWait == null
 }
+
+/** A contact as typed when Save was refused for it, and the rulebook's words. */
+data class RefusedContact(val contact: WholesalerContactInput, val words: String)
 
 /** What the wholesaler pages tell the person after a write. */
 sealed interface WholesalerAlert {
@@ -301,16 +310,22 @@ class WholesalerEditorController(
         _editor.value = null
     }
 
-    /** Save (greyed out until there is a name and a complete contact, as iOS). */
+    /**
+     * Save (greyed out until there is a name and a complete contact, as iOS). Refused for one contact, the sheet keeps
+     * everything and that contact's row says why.
+     */
     fun save() {
         val ui = _editor.value ?: return
         if (!ui.saveEnabled) return
-        _editor.value = ui.copy(busy = true)
+        _editor.value = ui.copy(busy = true, refused = null)
         val mine = sheet
         scope.launch {
             // Once started, the save finishes even if the sheet and its page close (Cancel, then Back) meanwhile.
             val result = withContext(NonCancellable) { editing.save(session, ui.opened, ui.input) }
-            if (sheet == mine) _editor.update { it?.copy(busy = false) }
+            val refused = (result as? WholesalerSave.Incomplete)?.let { no ->
+                ui.input.contacts.firstOrNull { it.id == no.contactId }?.let { RefusedContact(it, no.message) }
+            }
+            if (sheet == mine) _editor.update { it?.copy(busy = false, refused = refused) }
             showSave(result, mine, ui.input.name)
         }
     }
