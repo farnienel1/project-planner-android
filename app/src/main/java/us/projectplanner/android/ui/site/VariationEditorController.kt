@@ -630,21 +630,35 @@ class VariationEditorController(
         refresh()
     }
 
+    /**
+     * The form is being saved. Nothing is typed or picked meanwhile: the save has the form as it was when Save was pressed, its
+     * files may take minutes to go up, and the form closes once it is saved.
+     */
+    private val held: Boolean get() = _editor.value?.busy == true
+
+    /** Something typed that changes no figure; nothing while [held]. */
+    private fun type(work: (VariationEditorUi) -> VariationEditorUi) = _editor.update { ui -> if (ui == null || ui.busy) ui else work(ui) }
+
+    /** Something typed or picked that the figures follow; nothing while [held]. */
+    private fun pick(work: (VariationEditorUi) -> VariationEditorUi) {
+        if (!held) change(work)
+    }
+
     // MARK: - The details card
 
-    override fun setHeading(text: String) = _editor.update { it?.copy(heading = text) }
-    override fun setDescription(text: String) = _editor.update { it?.copy(description = text) }
+    override fun setHeading(text: String) = type { it.copy(heading = text) }
+    override fun setDescription(text: String) = type { it.copy(description = text) }
 
     /** The "VO number" alert's Save: a blank one changes nothing (iOS). Shown at once: a Save right after it sends this number. */
     override fun setNumber(text: String) {
-        if (_editor.value?.editingId != null || text.isBlank()) return
+        if (held || _editor.value?.editingId != null || text.isBlank()) return
         typedNumber = text.trim()
         change { it.copy(number = text.trim(), numberNote = VariationNumberNote.OWN) }
     }
 
     /** "Use next number": no number, so no Save, until the rulebook has answered. */
     override fun useNextNumber() {
-        if (_editor.value?.editingId != null) return
+        if (held || _editor.value?.editingId != null) return
         typedNumber = null
         change { it.copy(number = null) }
     }
@@ -656,11 +670,11 @@ class VariationEditorController(
     private fun freshLabour(open: Boolean) = freshLabour(_editor.value?.fullDayHours, open)
 
     /** "+ Add labour item". */
-    override fun openLabour() = change { it.copy(labourComposer = freshLabour(open = true)) }
+    override fun openLabour() = pick { it.copy(labourComposer = freshLabour(open = true)) }
 
-    override fun cancelLabour() = change { it.copy(labourComposer = freshLabour(open = false)) }
+    override fun cancelLabour() = pick { it.copy(labourComposer = freshLabour(open = false)) }
 
-    override fun chooseTrade(trade: String) = change { it.copy(labourComposer = it.labourComposer.copy(open = true, trade = trade, duplicateOf = null), focus = VariationEditorField.HOURS) }
+    override fun chooseTrade(trade: String) = pick { it.copy(labourComposer = it.labourComposer.copy(open = true, trade = trade, duplicateOf = null), focus = VariationEditorField.HOURS) }
     override fun focused() = _editor.update { it?.copy(focus = null) }
 
     /**
@@ -669,7 +683,7 @@ class VariationEditorController(
      */
     override fun addTrade(typed: String) {
         val name = typed.trim()
-        if (name.isEmpty()) return
+        if (held || name.isEmpty()) return
         chooseTrade(name)
         extraTrades = (listOf(name) + extraTrades).distinct()
         scope.launch { showTrades() }
@@ -704,18 +718,18 @@ class VariationEditorController(
         _editor.update { it?.copy(trades = first + options.orEmpty().minus(first.toSet()), typedTrades = first.size, tradesUnavailable = options == null) }
     }
 
-    override fun setOperatives(text: String) = change { it.copy(labourComposer = it.labourComposer.copy(operatives = text)) }
+    override fun setOperatives(text: String) = pick { it.copy(labourComposer = it.labourComposer.copy(operatives = text)) }
 
     /** The − and + of "Operatives"; never below one. */
-    override fun bumpOperatives(by: Int) = change {
+    override fun bumpOperatives(by: Int) = pick {
         val composer = it.labourComposer
         it.copy(labourComposer = composer.copy(operatives = max(1, (composer.crew ?: 0) + by).toString()))
     }
 
-    override fun setHours(text: String) = change { it.copy(labourComposer = it.labourComposer.copy(hours = text)) }
+    override fun setHours(text: String) = pick { it.copy(labourComposer = it.labourComposer.copy(hours = text)) }
 
     /** The − and + of "Hours each": half an hour at a time, to the nearest half hour (iOS `bumpHours`). */
-    override fun bumpHours(by: Double) = change {
+    override fun bumpHours(by: Double) = pick {
         val composer = it.labourComposer
         it.copy(labourComposer = composer.copy(hours = numberInput(max(0.0, round((composer.hoursEach + by) * 2) / 2))))
     }
@@ -782,8 +796,8 @@ class VariationEditorController(
         }
     }
 
-    override fun editLabour(id: String) = change { ui ->
-        val line = ui.labour.firstOrNull { it.id == id } ?: return@change ui
+    override fun editLabour(id: String) = pick { ui ->
+        val line = ui.labour.firstOrNull { it.id == id } ?: return@pick ui
         // The crew from the reader; an old line is one person for its hours (iOS `LabourDraft`).
         val crew = line.number("operatives")?.toInt()?.coerceAtLeast(1) ?: 1
         ui.copy(labourComposer = LabourComposer(open = true, trade = line.text("trade").orEmpty(), operatives = crew.toString(), hours = numberInput(line.number("hoursEach") ?: line.number("hours") ?: 0.0), editId = id), focus = VariationEditorField.HOURS)
@@ -807,6 +821,7 @@ class VariationEditorController(
     }
 
     override fun setMaterial(value: MaterialComposer) {
+        if (held) return
         val before = _editor.value?.materialComposer
         _editor.update { it?.copy(materialComposer = value) }
         if (before?.name != value.name) search()
@@ -824,6 +839,7 @@ class VariationEditorController(
 
     /** A catalogue name picked, with its own unit. */
     override fun pickMaterial(hit: VariationMaterialHit) {
+        if (held) return
         searching?.cancel()
         _editor.update {
             it?.copy(
@@ -858,7 +874,7 @@ class VariationEditorController(
         }
     }
 
-    override fun cancelMaterial() = _editor.update { it?.copy(materialComposer = MaterialComposer(unit = it.materialComposer.unit), suggestions = emptyList(), suggestionsUnavailable = false) }
+    override fun cancelMaterial() = type { it.copy(materialComposer = MaterialComposer(unit = it.materialComposer.unit), suggestions = emptyList(), suggestionsUnavailable = false) }
 
     override fun editMaterial(id: String) {
         val line = _editor.value?.materials?.firstOrNull { it.id == id } ?: return
@@ -891,10 +907,10 @@ class VariationEditorController(
 
     fun setFirms(value: List<Pair<String, String>>) = _editor.update { it?.copy(firms = value) }
 
-    override fun setCustom(value: VariationCostInput) = change { it.copy(customComposer = value) }
+    override fun setCustom(value: VariationCostInput) = pick { it.copy(customComposer = value) }
 
     /** A typed name is not the picked firm any more (iOS). */
-    override fun setSubcontractor(value: VariationCostInput) = change {
+    override fun setSubcontractor(value: VariationCostInput) = pick {
         val before = it.subcontractorComposer
         it.copy(subcontractorComposer = if (value.name != before.name && value.subcontractorId == before.subcontractorId) value.copy(subcontractorId = "") else value)
     }
@@ -918,10 +934,10 @@ class VariationEditorController(
         }
     }
 
-    override fun editCustom(id: String) = change { ui -> ui.customLines.firstOrNull { it.id == id }?.let { ui.copy(customComposer = costInput(it)) } ?: ui }
-    override fun editSubcontractor(id: String) = change { ui -> ui.subcontractorLines.firstOrNull { it.id == id }?.let { ui.copy(subcontractorComposer = costInput(it)) } ?: ui }
-    override fun cancelCustom() = change { it.copy(customComposer = VariationCostInput()) }
-    override fun cancelSubcontractor() = change { it.copy(subcontractorComposer = VariationCostInput()) }
+    override fun editCustom(id: String) = pick { ui -> ui.customLines.firstOrNull { it.id == id }?.let { ui.copy(customComposer = costInput(it)) } ?: ui }
+    override fun editSubcontractor(id: String) = pick { ui -> ui.subcontractorLines.firstOrNull { it.id == id }?.let { ui.copy(subcontractorComposer = costInput(it)) } ?: ui }
+    override fun cancelCustom() = pick { it.copy(customComposer = VariationCostInput()) }
+    override fun cancelSubcontractor() = pick { it.copy(subcontractorComposer = VariationCostInput()) }
 
     private fun costInput(line: JsonObject) = VariationCostInput(
         id = line.id, name = line.text("name").orEmpty(), description = line.text("description").orEmpty(),
@@ -1037,7 +1053,7 @@ class VariationEditorController(
         nameField: String,
         clear: (VariationEditorUi) -> VariationEditorUi,
     ) {
-        val ui = _editor.value ?: return
+        val ui = _editor.value?.takeIf { !it.busy } ?: return
         val index = lines(ui).indexOfFirst { it.id == id }
         val removed = lines(ui).getOrNull(index) ?: return
         change { clear(put(it, lines(it).filterNot { line -> line.id == id })) }
@@ -1058,6 +1074,7 @@ class VariationEditorController(
     }
 
     override fun undo() {
+        if (held) return
         toasting?.cancel()
         _editor.update { it?.copy(toast = null) }
         undo?.invoke()
@@ -1071,7 +1088,7 @@ class VariationEditorController(
      * Closing the form stops it, so a late answer never reaches the next form.
      */
     private fun onSheet(work: suspend () -> Unit) {
-        if (lineWork?.isActive == true) return
+        if (held || lineWork?.isActive == true) return
         lineWork = scope.launch { work() }
     }
 
@@ -1102,10 +1119,19 @@ class VariationEditorController(
         _editor.value = ui.copy(busy = true, error = null)
         val mine = sheet
         val id = addingId
-        val form = VariationFormInput(ui.number.orEmpty(), ui.heading, ui.description, ui.labour, ui.materials, ui.customLines, ui.subcontractorLines)
         val files = queued
-        val trades = typedTrades(ui.labour)
+        // "Add" pressed just before Save: the rulebook may still be making that line, and it belongs to this save.
+        val adding = lineWork?.takeIf { it.isActive }
+        var trades = typedTrades(ui.labour)
         scope.launch {
+            val now = if (adding == null) ui else withContext(NonCancellable) {
+                adding.join()
+                _editor.value?.takeIf { sheet == mine } ?: ui
+            }
+            // It was refused, or its trade is there already: the form says so and stays open with what was typed.
+            if (now !== ui && (now.error != null || (now.sameTradeLine != null && ui.sameTradeLine == null))) return@launch _editor.update { it?.copy(busy = false) }
+            if (now !== ui) trades = typedTrades(now.labour)
+            val form = VariationFormInput(now.number.orEmpty(), now.heading, now.description, now.labour, now.materials, now.customLines, now.subcontractorLines)
             // To its end even when the page is left (iOS).
             val result = withContext(NonCancellable) {
                 if (base != null) saving.edit(session, base, form)

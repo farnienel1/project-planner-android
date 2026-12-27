@@ -195,6 +195,25 @@ class VariationEditorContentTest {
         assertEquals("the form can be left while it saves, as on the iPhone", listOf("cancel()"), calls)
     }
 
+    /** While it saves nothing can be typed or picked: the form closes once its files are up, and that would never have been sent. */
+    @Test fun nothingCanBeTypedOrPickedWhileItSaves() {
+        val typing = full.copy(
+            labourComposer = LabourComposer(open = true, hours = "8"), materialComposer = MaterialComposer(name = "Clip", unit = "no"),
+            suggestions = listOf(VariationMaterialHit("Clips", "box")),
+        )
+        var ui by mutableStateOf(typing.copy(busy = true))
+        rule.setContent { VariationEditorContent(ui, actions, picker) }
+        val held = listOf(
+            "number", "heading", "description", "labour.0.edit", "labour.0.remove", "labour.trade", "labour.chip.0", "labour.allTrades", "labour.operatives", "labour.operatives.more",
+            "labour.hours", "labour.hours.more", "labour.hours.0", "material.0.edit", "material.0.remove", "material.name", "material.quantity", "material.unit.m", "material.suggestion.0",
+            "material.commit", "custom.0.remove", "subcontractor.pick", "evidence.0.remove", "addMoreEvidence",
+        ).map { "variationEditor.$it" }
+        held.forEach { reach(it).assertIsNotEnabled() }
+        ui = typing
+        held.forEach { reach(it).assertIsEnabled() }
+        assertEquals(emptyList<String>(), calls)
+    }
+
     @Test fun offlineOrWithoutTheRulesItSaysSo() {
         var ui by mutableStateOf(empty.copy(blocked = "Connect to the internet to change this"))
         rule.setContent { VariationEditorContent(ui, actions) }

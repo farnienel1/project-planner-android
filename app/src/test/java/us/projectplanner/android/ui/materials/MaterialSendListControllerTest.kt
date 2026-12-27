@@ -743,6 +743,40 @@ class MaterialSendListControllerTest {
         assertNull(c.email.value.error)
     }
 
+    /** The email goes as it was when Quote was pressed and the list closes once it is sent, so nothing is typed or ticked meanwhile. */
+    @Test fun nothingIsTypedOrTickedWhileTheEmailIsOnItsWay() = runTest {
+        val answer = CompletableDeferred<MaterialSendResult>()
+        val email = object : MaterialEmailSending by FakeEmail() {
+            override suspend fun send(session: Session, input: MaterialSendInput): MaterialSendResult = answer.await()
+        }
+        val c = MaterialSendListController(engine(), this, sender, email, session).also { it.listReady(list) }
+        advanceUntilIdle()
+        c.toggleContact("c1")
+        c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+        advanceUntilIdle()
+        assertTrue(c.email.value.sending)
+        val before = Triple(c.email.value, c.selection.value, c.delivery.value)
+        fun change(words: String) {
+            c.setOneOffName(words)
+            c.setOneOffEmail("$words@other.test")
+            c.setPlainText(true)
+            c.toggleLine("m1")
+            c.toggleContact("c2")
+            c.setDeliveryTime(9 * 60)
+        }
+        change("late")
+        c.addOneOff()
+        advanceUntilIdle()
+        assertEquals("not on the list, as it would not be sent", before, Triple(c.email.value, c.selection.value, c.delivery.value))
+        answer.complete(MaterialSendResult.EmailRefused("bad address"))
+        advanceUntilIdle()
+        c.dismissSendError()
+        change("after")
+        assertEquals("after an email that did not go it can be changed again", listOf("after", "after@other.test"), c.email.value.let { listOf(it.name, it.email) })
+        assertEquals(setOf("m2") to setOf("c1", "c2"), c.selection.value.run { lineIds to contactIds })
+        assertTrue(c.email.value.plainText)
+    }
+
     /** An order to two wholesalers, stopped once its page was left. */
     @Test fun twoWholesalersAreSaidOverTheAppToo() = runTest {
         val c = emailController(FakeEmail())

@@ -10,6 +10,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -120,6 +122,26 @@ class MaterialsSendEmailContentTest {
         show(ready.copy(sending = true, pressed = MaterialRequestType.Order))
         rule.onNodeWithTag("materialsSendList.order").performScrollTo().assertIsNotEnabled().assertTextEquals("Sending…")
         rule.onNodeWithTag("materialsSendList.quote").assertIsNotEnabled().assertTextEquals("Quote")
+    }
+
+    /** The email goes as it was when the button was pressed: the one-off boxes are off until it has gone, or did not. */
+    @Test fun theOneOffBoxesAreOffWhileItSends() {
+        val typed = ready.copy(name = "One Off", email = "one@other.test", pending = OneOffRecipient("pending", "One Off", "one@other.test"))
+        var email by mutableStateOf(typed.copy(sending = true, pressed = MaterialRequestType.Order))
+        rule.setContent { Page(email, ticked, online = true) }
+        val held = listOf("materialsSendList.nameForEmailGreeting", "materialsSendList.email", "materialsSendList.add")
+        fun reach(tag: String) = rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag(tag)).let { rule.onNodeWithTag(tag) }
+        held.forEach { reach(it).assertIsNotEnabled() }
+        email = typed
+        held.forEach { reach(it).assertIsEnabled() }
+    }
+
+    /** The two letters of a wholesaler stand whole in their tile at the largest text too. */
+    @Test fun aWholesalersLettersAreNotCut() {
+        rule.showUnderEachCondition(content = { Page(ready, ticked, online = true) }) { _ ->
+            rule.onNodeWithTag("materialsSendList.page").performScrollToNode(hasTestTag("materialsSendList.wholesaler.w1"))
+            rule.onNode(hasText("TE") and hasAnyAncestor(hasTestTag("materialsSendList.wholesaler.w1")), useUnmergedTree = true).assertTextNotCut()
+        }
     }
 
     @Test fun plainTextSaysSo() {

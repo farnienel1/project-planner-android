@@ -1113,6 +1113,98 @@ class VariationEditorControllerTest {
         assertFalse(wall.file.exists() || redraw.of(wall).exists())
     }
 
+    /** While its photos go up nothing changes on the form: it closes once they are up, and what was typed then was never sent. */
+    @Test fun nothingIsTypedThatWillNotBeSentWhileTheFilesGoUp() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.setDescription("Level 4")
+        c.openLabour(); c.chooseTrade("Electrician"); c.commitLabour()
+        c.setMaterial(MaterialComposer("Cable", "1", "m")); c.commitMaterial()
+        c.setCustom(VariationCostInput(name = "Skip", cost = "150")); c.commitCustom()
+        c.setSubcontractor(VariationCostInput(name = "Acme", cost = "150")); c.commitSubcontractor()
+        c.pickEvidence(photo("wall.jpg"))
+        saving.answer = VariationSave.Saved("NEW-1")
+        saving.opens = VariationOpened.Ready(json("""{"id":"NEW-1","voNumber":"VO-002","heading":"Extra lighting"}"""))
+        val hold = CompletableDeferred<Unit>()
+        files.hold = hold
+        c.save()
+        assertTrue(c.ui.busy)
+        val before = c.ui
+        listOf<Pair<String, () -> Unit>>(
+            "heading" to { c.setHeading("late") }, "description" to { c.setDescription("late") }, "number" to { c.setNumber("EX-9") }, "next number" to c::useNextNumber,
+            "labour" to c::openLabour, "labour cancelled" to c::cancelLabour, "trade" to { c.chooseTrade("Plumber") }, "own trade" to { c.addTrade("Dry liner") },
+            "operatives" to { c.setOperatives("7") }, "one more" to { c.bumpOperatives(1) }, "hours" to { c.setHours("7") }, "half an hour more" to { c.bumpHours(0.5) },
+            "labour added" to c::commitLabour, "labour edited" to { c.editLabour(c.ui.labour[0].text("id")!!) }, "labour removed" to { c.removeLabour(c.ui.labour[0].text("id")!!) },
+            "material" to { c.setMaterial(MaterialComposer("Late", "1", "m")) }, "suggestion" to { c.pickMaterial(VariationMaterialHit("Late", "m")) }, "material added" to c::commitMaterial,
+            "material edited" to { c.editMaterial(c.ui.materials[0].text("id")!!) }, "material removed" to { c.removeMaterial(c.ui.materials[0].text("id")!!) }, "material cancelled" to c::cancelMaterial,
+            "custom" to { c.setCustom(VariationCostInput(name = "Late", cost = "1")) }, "custom edited" to { c.editCustom(c.ui.customLines[0].text("id")!!) }, "custom removed" to { c.removeCustom(c.ui.customLines[0].text("id")!!) },
+            "firm" to { c.setSubcontractor(VariationCostInput(name = "Late", cost = "1")) }, "firm edited" to { c.editSubcontractor(c.ui.subcontractorLines[0].text("id")!!) }, "firm removed" to { c.removeSubcontractor(c.ui.subcontractorLines[0].text("id")!!) },
+        ).forEach { (what, late) ->
+            late()
+            assertEquals("$what: not on the form, as it would not be sent", before, c.ui)
+        }
+        files.goesUp = { AttachmentOutcome.Failed() }
+        hold.complete(Unit)
+        assertEquals("the form stays, with what was typed", listOf("Extra lighting", "Level 4"), listOf(c.ui.heading, c.ui.description))
+        assertEquals(VariationEditorError.SavedWithoutFiles(1, null), c.ui.error)
+        c.setHeading("Extra lighting, level 4")
+        c.removeCustom(c.ui.customLines[0].text("id")!!)
+        files.goesUp = { AttachmentOutcome.Stored(StoredUpload("up/$it", "u")) }
+        c.save()
+        assertNull(c.editor.value)
+        assertEquals("and it can be changed again", "Extra lighting, level 4" to 0, saving.edited.single().second.let { it.heading to it.customLines.size })
+    }
+
+    /** "Undo" of a line taken off just before Save: it would put the line back on a form that has gone without it. */
+    @Test fun undoWaitsWhileTheFormIsBeingSaved() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.setMaterial(MaterialComposer("Cable", "1", "m")); c.commitMaterial()
+        c.removeMaterial(c.ui.materials.single().text("id")!!)
+        saving.answer = VariationSave.Failed("No permission.")
+        val hold = CompletableDeferred<Unit>()
+        saving.hold = hold
+        c.save()
+        c.undo()
+        assertTrue(c.ui.materials.isEmpty())
+        hold.complete(Unit)
+        c.undo()
+        assertEquals("after a failed save it is there again", 1, c.ui.materials.size)
+    }
+
+    /** "Add" and at once Save: the line the rulebook was still making goes with the variation; one it refuses keeps the form open. */
+    @Test fun aLineAddedJustBeforeSaveGoesWithIt() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        fun addThenSave(add: () -> Unit = c::commitMaterial) {
+            val hold = CompletableDeferred<Unit>()
+            rules.hold = hold
+            add()
+            c.save()
+            assertTrue(saving.added.isEmpty())
+            rules.hold = null
+            hold.complete(Unit)
+        }
+        c.setMaterial(MaterialComposer("Cable", "0", "m"))
+        addThenSave()
+        assertEquals(VariationEditorError.Words("Too small."), c.ui.error)
+        assertFalse(c.ui.busy)
+        assertEquals("what was typed stays", "Cable" to "0", c.ui.materialComposer.let { it.name to it.quantity })
+        assertTrue(saving.added.isEmpty())
+        c.setMaterial(MaterialComposer("Cable", "1", "m"))
+        c.openLabour(); c.chooseTrade("Electrician"); c.commitLabour()
+        c.chooseTrade("Electrician")
+        addThenSave(c::commitLabour)
+        assertTrue("Add separate or Merge is asked first", c.ui.sameTradeLine != null && !c.ui.busy && saving.added.isEmpty())
+        c.chooseTrade("")
+        addThenSave()
+        assertNull(c.editor.value)
+        assertEquals(listOf("Cable"), saving.added.single().form.materials.map { it.text("name") })
+    }
+
     /** iOS: "The variation was saved. One file did not upload.", and the form stays open on the saved variation. */
     @Test fun aFileThatDoesNotGoUpKeepsTheFormOpenOnTheSavedVariation() = test {
         val c = controller()

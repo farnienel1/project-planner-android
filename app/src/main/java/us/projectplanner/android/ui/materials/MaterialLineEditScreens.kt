@@ -30,12 +30,14 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -531,13 +533,16 @@ private fun FailedDialog(title: String, message: String, onDismiss: () -> Unit) 
 
 /** iOS "Add" (`Label("Add", systemImage: "plus")`, bordered prominent capsule in the brand colour) on the day's header. */
 @Composable
-internal fun AddLineButton(onAdd: () -> Unit) {
+internal fun AddLineButton(onAdd: () -> Unit) = CompositionLocalProvider(
+    // As high as the row's other buttons, and higher only where larger text needs it.
+    LocalMinimumInteractiveComponentSize provides 0.dp,
+) {
     Button(
         onClick = onAdd,
         shape = CircleShape,
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-        modifier = Modifier.height(34.dp).testTag("materials.add"),
+        modifier = Modifier.heightIn(min = 34.dp).testTag("materials.add"),
     ) {
         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))

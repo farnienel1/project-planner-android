@@ -80,6 +80,7 @@ import us.projectplanner.android.data.OrganisationSettings
 import us.projectplanner.android.data.WarningsDraft
 import us.projectplanner.android.data.WeekendCoverDraft
 import us.projectplanner.android.ui.components.IconTile
+import us.projectplanner.android.ui.components.LettersTile
 import us.projectplanner.android.ui.components.LoadingRow
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PPPage
@@ -527,10 +528,7 @@ private fun ExcludedPreview(d: WarningsDraft, people: AccountLoad<List<Excludabl
                     .testTag("$tag.row.${person.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    person.name.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink,
-                    textAlign = TextAlign.Center, modifier = Modifier.size(28.dp).clip(CircleShape).background(PPInk.Line).padding(top = 6.dp),
-                )
+                LettersTile(person.name.take(1).uppercase(), 28.dp, 11.dp, CircleShape, SolidColor(PPInk.Line), color = PPInk.Ink, weight = FontWeight.SemiBold)
                 Spacer(Modifier.width(10.dp))
                 Text(person.name, style = MaterialTheme.typography.bodyMedium, color = PPInk.Ink, modifier = Modifier.weight(1f))
                 IconButton(
