@@ -77,6 +77,7 @@ import us.projectplanner.android.ui.components.PPSegment
 import us.projectplanner.android.ui.components.PPSegmentedControl
 import us.projectplanner.android.ui.components.RowDivider
 import us.projectplanner.android.ui.components.UnavailableNotice
+import us.projectplanner.android.ui.components.cardRows
 import us.projectplanner.android.ui.theme.PPSystem
 
 /** What the viewer typed, picked and opened on the Exported list (iOS keeps the same while the app is open). */
@@ -121,15 +122,11 @@ internal fun LazyListScope.exportedList(users: UserTimesheets, ui: ExportedListU
         else -> {
             // Over the list, which can be long: every row's PDF is off for this one reason.
             export?.options?.let { exportHeld(it.gate) }
-            item {
-                PPCard(tag = "pay.users.list") {
-                    shown.forEachIndexed { i, sheet ->
-                        if (i > 0) RowDivider(66.dp)
-                        row(sheet)
-                        ExportedRowActions(sheet, sheet.key in ui.open, ui.onToggle, export)
-                        if (sheet.key in ui.open) ExportedVersions(sheet, timeZone, users.todayKey, export)
-                    }
-                }
+            // Every sheet the company ever exported: only what is on the screen is drawn.
+            cardRows(shown, "exported", { it.key }, tag = "pay.users.list", divider = { RowDivider(66.dp) }) { _, sheet ->
+                row(sheet)
+                ExportedRowActions(sheet, sheet.key in ui.open, ui.onToggle, export)
+                if (sheet.key in ui.open) ExportedVersions(sheet, timeZone, users.todayKey, export)
             }
         }
     }
