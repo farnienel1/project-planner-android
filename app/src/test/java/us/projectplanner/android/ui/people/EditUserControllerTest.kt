@@ -1,11 +1,15 @@
 package us.projectplanner.android.ui.people
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -24,6 +28,8 @@ import us.projectplanner.android.data.AllowanceToggle
 import us.projectplanner.android.data.EditUserState
 import us.projectplanner.android.data.InvitationFill
 import us.projectplanner.android.data.InvitationFilling
+import us.projectplanner.android.data.LateReason
+import us.projectplanner.android.data.LateRefusals
 import us.projectplanner.android.data.LineManagerPick
 import us.projectplanner.android.data.MemberDetailsShown
 import us.projectplanner.android.data.NotRead
@@ -45,10 +51,14 @@ import us.projectplanner.android.rulebook.EditUserSections
 import us.projectplanner.android.rulebook.LineManagerOptions
 import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.nav.OpenPages
+import us.projectplanner.android.ui.nav.Page
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.nav.SaysWhatFailed
 import us.projectplanner.android.ui.nav.SessionModels
 import us.projectplanner.android.ui.nav.whileOpen
 import us.projectplanner.android.ui.profile.SensitiveDraft
+import us.projectplanner.android.ui.session.PageSends
 
 /**
  * Edit user's screen state (parity A56, A60) with canned rulebook answers: what the screen holds, when Save is offered,
@@ -95,10 +105,13 @@ class EditUserControllerTest {
         var running: CompletableDeferred<Unit>? = null
         /** Holds a type change until it is completed. */
         var changing: CompletableDeferred<Unit>? = null
-        override suspend fun save(session: Session, edit: UserEdit): UserEditSave { saves += edit; running?.await(); return answer }
+        /** The saves and type changes that came to their end. */
+        var ended = 0
+        override suspend fun save(session: Session, edit: UserEdit): UserEditSave { saves += edit; running?.await(); ended++; return answer }
         override suspend fun changeType(session: Session, loaded: EditUserState.Ready, kind: String, screen: Map<String, Boolean>): UserEditSave {
             types += kind to screen
             changing?.await()
+            ended++
             return answer
         }
     }
@@ -297,6 +310,140 @@ class EditUserControllerTest {
         runCurrent()
         assertEquals(1, editing.saves.size)
         assertTrue("the save went on to its answer", controller.closed.value)
+    }
+
+    // MARK: - Saves whose page or model has gone (known issue #1747)
+
+    /** Edit user behind the app's own alert ([OpenPages], [LateRefusals]): its model, the account signed in and the company open. */
+    private inner class Behind(test: TestScope, editing: FakeEditing) {
+        val model = CoroutineScope(test.coroutineContext + Job())
+        val uid = MutableStateFlow<String?>("a1")
+        var company = "org1"
+        val pages = OpenPages(afterwards = test.backgroundScope)
+        val told = LateRefusals({ uid.value }, { company })
+        private var pageOpen = true
+        val controller = EditUserController(
+            model, session, editing, FakeRules(), MutableStateFlow<EditUserState>(ready()), pageOpen = { pageOpen },
+            sendScope = PageSends(uid, "a1", UnconfinedTestDispatcher(test.testScheduler)),
+        )
+        private val page = Page(Routes.EDIT_USER, mapOf("id" to "o1"))
+
+        init {
+            pages.now(listOf(page))
+            val says = object : SaysWhatFailed {
+                override val failed get() = controller.failed
+                override fun failedTold() = controller.failedTold()
+            }
+            pages.sayWhatFailed(says, model, page) { told.refusedFor(session, it) }
+            test.runCurrent()
+        }
+
+        fun leave() {
+            pageOpen = false
+            pages.now(emptyList())
+        }
+    }
+
+    private val olly = "Olly Operative"
+
+    /** Each way to change them: Save, Deactivate and Change user type. */
+    private fun changes(test: TestScope): Map<String, (EditUserController) -> Unit> = mapOf(
+        "save" to { it.setToggle("siteAudit", true); test.runCurrent(); it.save() },
+        "deactivate" to { it.setActiveNow(false) },
+        "type" to { it.openTypeSheet(); test.runCurrent(); it.chooseKind("manager"); test.runCurrent(); it.applyType() },
+    )
+
+    @Test
+    fun aSaveGoesOnToItsEndWhenItsModelGoesAndAFailureIsToldOnce() = runTest {
+        for ((how, change) in changes(this)) for (answer in listOf(UserEditSave.Saved(), UserEditSave.Failed("SERVER SAID NO"))) {
+            val case = "$how, $answer"
+            val gate = CompletableDeferred<Unit>()
+            val editing = FakeEditing(answer).apply { running = gate; changing = gate }
+            val behind = Behind(this, editing)
+            change(behind.controller)
+            runCurrent()
+            assertEquals("$case: sent", 1, editing.saves.size + editing.types.size)
+            // Another of their companies is opened: the page and its model go, the save does not.
+            behind.company = "org2"
+            behind.model.cancel()
+            runCurrent()
+            assertEquals(case, 0, editing.ended)
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals("$case: it went on", 1, editing.ended)
+            assertEquals("$case: not said in another company", emptyList<LateReason>(), behind.told.pending.value)
+            behind.company = "org1"
+            behind.told.opened("org1")
+            assertEquals(case, if (answer is UserEditSave.Saved) emptyList() else listOf(LateReason.Words("SERVER SAID NO", olly)), behind.told.pending.value)
+            advanceTimeBy(10 * 60_000L)
+            runCurrent()
+            assertEquals("$case: once", if (answer is UserEditSave.Saved) 0 else 1, behind.told.pending.value.size)
+        }
+    }
+
+    /** Signing out, or somebody else signed in, still stops it: no step after the one under way, and nothing is said to the next person. */
+    @Test
+    fun aSaveStopsWhenItsPersonSignsOut() = runTest {
+        for ((how, change) in changes(this)) for (next in listOf(null, "u2")) {
+            val gate = CompletableDeferred<Unit>()
+            val editing = FakeEditing(UserEditSave.Failed("SERVER SAID NO")).apply { running = gate; changing = gate }
+            val behind = Behind(this, editing)
+            change(behind.controller)
+            runCurrent()
+            assertEquals("$how: sent", 1, editing.saves.size + editing.types.size)
+            behind.uid.value = next
+            behind.model.cancel()
+            runCurrent()
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals("$how, $next", 0, editing.ended)
+            assertEquals("$how, $next", emptyList<LateReason>(), behind.told.pending.value)
+        }
+    }
+
+    /** Back during the save: the row left behind, and a type that was not changed, were said on the page alone, which nobody sees any more. */
+    @Test
+    fun whatFailsOnceThePageWasLeftIsToldOnce() = runTest {
+        val row = LateReason.Words(rowLeft("the server refused it."))
+        val no = LateReason.Words("SERVER SAID NO", olly)
+        val cases = listOf(
+            Triple("save", UserEditSave.SavedRowNotUpdated(null), listOf(row)),
+            Triple("deactivate", UserEditSave.Failed("SERVER SAID NO", partly = true, rowNotUpdated = true), listOf(no, row)),
+            Triple("type", UserEditSave.Failed("SERVER SAID NO"), listOf(no)),
+        )
+        for ((how, answer, said) in cases) for (gone in listOf(false, true)) {
+            val gate = CompletableDeferred<Unit>()
+            val behind = Behind(this, FakeEditing(answer).apply { running = gate; changing = gate })
+            changes(this).getValue(how)(behind.controller)
+            runCurrent()
+            behind.leave()
+            if (gone) behind.model.cancel()
+            runCurrent()
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals("$how, its model gone: $gone", said, behind.told.pending.value)
+            behind.model.cancel()
+        }
+    }
+
+    /** On the page still open it is the page's to say: the row's line as before, a refused type on its sheet, or over Save once that is closed. */
+    @Test
+    fun whatFailsOnTheOpenPageIsSaidThere() = runTest {
+        for (closed in listOf(false, true)) {
+            val gate = CompletableDeferred<Unit>()
+            val behind = Behind(this, FakeEditing(UserEditSave.Failed("SERVER SAID NO")).apply { changing = gate })
+            changes(this).getValue("type")(behind.controller)
+            runCurrent()
+            if (closed) behind.controller.closeTypeSheet()
+            gate.complete(Unit)
+            runCurrent()
+            val ui = (behind.controller.ui.value as PageState.Ready).value
+            assertEquals("closed $closed", if (closed) "SERVER SAID NO" to null else null to "SERVER SAID NO", ui.blockingMessage to ui.typeSheet?.message)
+            behind.leave()
+            behind.model.cancel()
+            runCurrent()
+            assertEquals("closed $closed: said already", emptyList<LateReason>(), behind.told.pending.value)
+        }
     }
 
     // MARK: - A box put back to what it opened with (known issue #1561)

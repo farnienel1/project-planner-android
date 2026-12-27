@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -539,7 +540,7 @@ class EditUserController(
     private val deleting: UserDeleting? = null,
     /** Where a delete's notice goes: told over whatever page is open once Edit user has closed ([UserDeleteNoticeHost]). */
     private val deleteNotices: UserDeleteNotices? = null,
-    /** For how long the page listens and asks: the app's until it closes (`whileOpen`). A save runs in [scope], whatever this says. */
+    /** For how long the page listens and asks: the app's until it closes (`whileOpen`). A save runs in [sendScope], whatever this says. */
     sharing: SharingStarted = SharingStarted.Eagerly,
     /** Somebody pressed Try again ([us.projectplanner.android.data.PlannedListener.retryAsks]): what had no answer is asked again. */
     asked: Flow<Unit>? = null,
@@ -549,10 +550,18 @@ class EditUserController(
     private val pageOpen: () -> Boolean = { true },
     /** What was typed when somebody of another company was invited, for the page to fill in; null: nothing is. */
     private val invitations: InvitationFilling? = null,
+    /**
+     * Where Save, Deactivate, Reactivate and Change user type run: each step after the one before it, to the end, when the page's model
+     * goes with the viewer's access or their company ([us.projectplanner.android.ui.session.PageSends]; known issue #1747).
+     */
+    private val sendScope: CoroutineScope = scope,
 ) : EditUserActions {
     private val draft = MutableStateFlow(EditUserDraft())
     private val saving = MutableStateFlow(false)
     private val refusal = MutableStateFlow<String?>(null)
+
+    /** The last save left their roster row behind: the page's line about it ([EditUserDraft.rowLeft]), for [failed]. */
+    private val rowFailed = MutableStateFlow<String?>(null)
     private val note = MutableStateFlow<String?>(null)
     private val sheet = MutableStateFlow<TypeSheet?>(null)
     private val confirmDeactivate = MutableStateFlow(false)
@@ -571,21 +580,22 @@ class EditUserController(
         if (state is EditUserState.Ready && fill != null) invitations?.filledIn(session, state, fill) ?: state else state
 
     /** What was not saved or deleted, for the app to say once the page has closed ([us.projectplanner.android.ui.nav.SaysWhatFailed]). */
-    val failed: Flow<LateReason?> = refusal.map { words ->
+    val failed: Flow<LateReason?> = combine(refusal, rowFailed) { words, row ->
         val person = personName()
-        when (words) {
+        when (words ?: row) {
             null -> null
             RULES_UNAVAILABLE -> LateReason.NoRules(person)
-            else -> LateReason.Words(words, person)
+            // The line about the row names them itself.
+            else -> if (words != null) LateReason.Words(words, person) else row?.let { LateReason.Words(it) }
         }
     }
 
     /** The person as the page names them; null until they are read. */
     fun personName(): String? = (latest.value as? EditUserState.Ready)?.let { nameOf(it.person) }
 
-    /** [failed] is said over the app instead. */
+    /** [failed] is said over the app instead: the refusal, then the row left behind. */
     fun failedTold() {
-        refusal.value = null
+        if (refusal.value != null) refusal.value = null else rowFailed.value = null
     }
 
     private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false, val question: DeleteUserQuestion? = null)
@@ -1052,8 +1062,9 @@ class EditUserController(
         val loaded = edit.loaded
         saving.value = true
         refusal.value = null
+        rowFailed.value = null
         val sentLeave = draft.value.leave
-        scope.launch {
+        sendScope.launch {
             // Your own new sign-in email first (web's order): refused or unanswered, nothing else is saved and all that was typed stays.
             val request = edit.ownEmail?.let { typed -> ownEmail?.ask(session, storedEmail(loaded), typed) ?: OwnEmailRequest.RulesUnavailable }
             val stopped = when (request) {
@@ -1116,6 +1127,8 @@ class EditUserController(
                 is UserEditSave.Refused -> if (result.rateField) refuseRate(result.message) else refusal.value = message(result, loaded)
                 else -> refusal.value = message(result, loaded)
             }
+            // After the refusal, which [failedTold] takes first.
+            if (result is UserEditSave.SavedRowNotUpdated || (result is UserEditSave.Failed && result.rowNotUpdated)) rowFailed.value = rowLeft
         }
     }
 
@@ -1233,7 +1246,7 @@ class EditUserController(
         if (!current.canApply) return
         if (current.promotes && !confirmed) { sheet.value = current.copy(confirmPromote = true); return }
         sheet.value = current.copy(busy = true, confirmPromote = false, message = null)
-        scope.launch {
+        sendScope.launch {
             // Only the toggles the admin tapped on the sheet: an untouched row is the rulebook's own value
             // (`accountTypeWritePermissions` starts from `accountTypePermissions`), so nothing in effect is written over it.
             val shown = rows.map { it.field }.toSet()
@@ -1243,7 +1256,11 @@ class EditUserController(
             when (result) {
                 is UserEditSave.Saved -> { sheet.value = null; note.value = result.note }
                 UserEditSave.PendingSync -> { sheet.value = null; note.value = loaded.pendingSyncLabel }
-                else -> sheet.update { it?.copy(busy = false, message = message(result, loaded)) }
+                // The sheet was closed meanwhile, or its page: said on the page, or over the app ([failed]).
+                else -> if (sheet.value != null && scope.isActive && pageOpen()) sheet.update { it?.copy(busy = false, message = message(result, loaded)) } else {
+                    sheet.value = null
+                    refusal.value = message(result, loaded)
+                }
             }
         }
     }

@@ -2,9 +2,12 @@ package us.projectplanner.android.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -319,6 +322,18 @@ class ComplianceEditorTest {
         r.store.failPut = true
         assertEquals(ComplianceOutcome.Failed("Storage refused"), r.editor.add(session, "insurance", details, pdf()))
         assertEquals(0, r.sink.transactionRuns)
+        assertEquals("it may have landed all the same, its answer lost", listOf(newPath), r.store.deletes)
+    }
+
+    /** Known issue #1749: the form is closed, or another company opened, as the last of the file goes up. */
+    @Test
+    fun anUploadStoppedOnItsWayDeletesWhatLanded() = runTest {
+        val r = rig()
+        r.store.hang = true
+        val job = launch { r.editor.replace(session, "insurance", "e1", details, opened, pdf()) }
+        while (r.store.puts.isEmpty()) yield()
+        job.cancelAndJoin()
+        assertEquals(listOf(newPath) to 0, r.store.deletes to r.sink.transactionRuns)
     }
 
     @Test

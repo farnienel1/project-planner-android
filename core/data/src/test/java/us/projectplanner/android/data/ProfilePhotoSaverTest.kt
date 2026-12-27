@@ -100,6 +100,7 @@ class ProfilePhotoSaverTest {
     private val online = MutableStateFlow(true)
     private val linksAsked = mutableListOf<String>()
     private var linkFails = false
+    private var linkHangs = false
 
     private fun saver(engine: CannedEngine = CannedEngine(answers())) = ProfilePhotoSaver(
         engine,
@@ -107,6 +108,7 @@ class ProfilePhotoSaverTest {
         StorageUploader(engine, store, Dispatchers.Unconfined),
         FileLinks { p ->
             linksAsked += p
+            if (linkHangs) awaitCancellation()
             if (linkFails) throw IllegalStateException("Object does not exist") else url
         },
         OfflineGate(engine),
@@ -249,6 +251,15 @@ class ProfilePhotoSaverTest {
         assertEquals(1, store.puts.size)
         assertTrue(store.deletes.isEmpty())
         assertTrue(sink.written.isEmpty())
+    }
+
+    /** Known issue #1748: the signal drops once the photo is up; Storage itself would go on trying for minutes. */
+    @Test fun aLinkThatNeverComesIsGivenUp() = runTest {
+        linkHangs = true
+        val outcome = withTimeoutOrNull(10 * 60_000L) { saver().save(session, jpeg()) }
+        assertEquals(ProfilePhotoOutcome.Failed("profile.jpg stopped uploading. Check your connection and retry."), outcome)
+        assertEquals(15_000L, testScheduler.currentTime)
+        assertTrue(store.deletes.isEmpty() && sink.written.isEmpty())
     }
 
     @Test fun aRefusedWriteIsNotSaved() = runTest {

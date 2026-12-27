@@ -289,6 +289,15 @@ class HealthSafetyUploadsTest {
         assertEquals("the third answer is used", HsUploadOutcome.Saved, save())
     }
 
+    /** Known issue #1748: the signal drops once the file is up; Storage itself would go on trying for minutes, each of the three times. */
+    @Test fun aLinkThatNeverComesIsGivenUp() = runTest {
+        var asked = 0
+        links = { asked++; awaitCancellation() }
+        assertEquals(HsUploadOutcome.LinkFailed, withTimeoutOrNull(10 * 60_000L) { save() })
+        assertEquals("15 seconds each", 45_000L, testScheduler.currentTime)
+        assertEquals(listOf(3, listOf(ramsFile), 0), listOf(asked, store.deletes, sink.transactionRuns))
+    }
+
     @Test fun cancellingTheUploadDeletesWhatLanded() = runTest {
         store.hang = true
         val job = launch { save() }

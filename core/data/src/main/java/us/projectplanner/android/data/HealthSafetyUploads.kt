@@ -319,11 +319,11 @@ class HealthSafetyUploads(
         return outcome
     }
 
-    /** The file's link, asked for up to [LINK_TRIES] times, as iOS (`uploadHealthSafetyFile`). Null: none. */
+    /** The file's link, asked for up to [LINK_TRIES] times, as iOS (`uploadHealthSafetyFile`), each with a time limit ([ofSentFile]). Null: none. */
     private suspend fun link(path: String): String? {
         repeat(LINK_TRIES) {
             try {
-                links.downloadUrl(path).takeIf { url -> url.isNotBlank() }?.let { url -> return url }
+                links.ofSentFile(path)?.takeIf { url -> url.isNotBlank() }?.let { url -> return url }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
