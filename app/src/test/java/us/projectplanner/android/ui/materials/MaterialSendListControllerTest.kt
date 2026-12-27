@@ -1,11 +1,15 @@
 package us.projectplanner.android.ui.materials
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -36,6 +40,7 @@ import us.projectplanner.android.data.WholesalerEditing
 import us.projectplanner.android.data.WholesalerInput
 import us.projectplanner.android.data.WholesalerOpened
 import us.projectplanner.android.data.WholesalerSave
+import us.projectplanner.android.data.write.ServerConfirmation
 import us.projectplanner.android.data.write.ServerReason
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.MaterialWhatsAppRecipient
@@ -557,6 +562,45 @@ class MaterialSendListControllerTest {
             advanceUntilIdle()
             assertEquals(WhatsAppHint.Reason(said), c.whatsApp.value!!.hint)
         }
+    }
+
+    /** Known issue #1873: Back, or another contact, while "Saving…": the refusal went with the page and nobody was told. */
+    @Test fun aMobileRefusedOnceItsPageHasGoneIsStillSaid() = runTest {
+        for (leave in listOf<(MaterialSendListController) -> Unit>({ it.closeWhatsApp() }, { it.selectRecipient("c3") })) {
+            val c = whatsAppController(FakeWholesalers(true, WholesalerSave.Failed("The server refused it.", ServerReason("The server refused it."))))
+            c.toggleContact("c2")
+            c.toggleContact("c3")
+            c.beginWhatsApp(list)
+            advanceUntilIdle()
+            assertEquals("c2", c.whatsApp.value!!.recipientId)
+            c.setPhone("07700 900456")
+            val firm = c.whatsApp.value!!.recipients.first { it.id == "c2" }.wholesalerName
+            c.saveMobile()
+            leave(c)
+            advanceUntilIdle()
+            val said = "Could not save the mobile number. The server refused it."
+            assertEquals(WholesalerAlert.SaveFailed(said, firm), c.mobileAlert.value)
+            assertEquals(LateReason.Words(said, firm), c.failed.first())
+            c.failedTold()
+            assertNull(c.mobileAlert.value)
+            assertNull(c.failed.first())
+        }
+    }
+
+    /** Another company or a changed access takes the page, not the save. */
+    @Test fun aMobileBeingSavedOutlivesItsPagesModel() = runTest(UnconfinedTestDispatcher()) {
+        val slow = CompletableDeferred<WholesalerSave>()
+        val wholesalers = FakeWholesalers(true, WholesalerSave.WaitingForServer(ServerConfirmation { slow.await() }))
+        val page = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job())
+        val c = MaterialSendListController(engine(), page, sender, FakeEmail(), session, wholesalers).also { it.listReady(list) }
+        c.toggleContact("c2")
+        c.beginWhatsApp(list)
+        c.setPhone("07700 900456")
+        c.saveMobile()
+        page.cancel()
+        assertEquals(1, wholesalers.saved.size)
+        slow.complete(WholesalerSave.RulesUnavailable)
+        assertEquals(LateReason.NoRules(), c.failed.first())
     }
 
     @Test fun aTypedMobileIsSavedToTheContact() = runTest {
