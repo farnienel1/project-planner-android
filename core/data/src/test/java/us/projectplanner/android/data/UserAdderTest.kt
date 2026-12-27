@@ -26,6 +26,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -160,8 +161,11 @@ class UserAdderTest {
         var problem: String? = null
         /** A slow connection: when set, a send waits for it. */
         var hold: CompletableDeferred<Unit>? = null
+        /** Who is signed in: the real sender sends nothing under another account. */
+        var signedIn: String? = "a1"
         override suspend fun send(invite: UnsentInvite): String? {
             assertEquals("under the sign-in of whoever asked", "a1", invite.senderUid)
+            if (signedIn != invite.senderUid) return "sign in again"
             sent += Triple(invite.organizationId, invite.email, invite.invitationId)
             hold?.await()
             return problem
@@ -175,6 +179,13 @@ class UserAdderTest {
             this.rows += rows
             return NoticeReport(written = rows.size)
         }
+    }
+
+    /** What the app is told of an invitation the server answered after the wait. */
+    private class Heard : LateInvites {
+        val all = mutableListOf<Pair<String, Any>>()
+        override fun added(session: Session, person: String, result: AddUserResult) { all += person to result }
+        override fun accessGiven(session: Session, person: String, result: AppAccessResult) { all += person to result }
     }
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -236,6 +247,7 @@ class UserAdderTest {
         val notices: Notices,
         val server: Server,
         val company: Company,
+        val heard: Heard,
     )
 
     private fun setup(
@@ -260,11 +272,13 @@ class UserAdderTest {
         val company = Company(roster)
         company.documents["organizations/org1"] = ServerRead.Found(json("""{"creatorUserId":"a1","members":{"a1":"admin","m1":"manager","o1":"operative"}}"""))
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
+        val heard = Heard()
         val adder = UserAdder(
             engine, writer, server, online, emails, company, NewRecordSaver(engine, writer, CoroutineScope(Dispatchers.Unconfined), signalBack = signalBack),
             { ids.removeFirst() }, readWaitMillis = 1_000, invitesOn = invitesOn, notices = notices,
+            late = heard, signedInUid = { emails.signedIn }, afterwards = CoroutineScope(Dispatchers.Unconfined),
         )
-        return Setup(engine, sink, emails, adder, online, notices, server, company)
+        return Setup(engine, sink, emails, adder, online, notices, server, company, heard)
     }
 
     private fun Map<String, Any?>.text(key: String): String? = this[key] as? String
@@ -1087,6 +1101,111 @@ class UserAdderTest {
         val result = s.adder.invite(session("manager"), context(admin = false, operatives = false), invite(), nameConfirmed = false)
         assertEquals(AddUserResult.Refused(UserAdder.NOT_ALLOWED_MESSAGE), result)
         assertTrue(s.sink.written.isEmpty())
+    }
+
+    // An invitation the server answers only after the wait.
+
+    /** The rulebook's answers for [invite] with a VAT number, with one admin to tell. */
+    private fun lateRules() = listOf(
+        json("""{"function":"sensitiveProfileDocPath","args":["id1"],"answer":"users/id1/sensitive/private"}"""),
+        json("""{"function":"sensitiveProfileWriteFields","args":[{"utrNumber":"","vatNumber":"GB1","updatedByUserId":"a1"}],"answer":{"ok":true,"fields":{"vatNumber":"GB1"}}}"""),
+        json("""{"function":"editOfMissingDocumentIsRefused","args":[{"isCreate":false,"exists":null,"code":"permission-denied"}],"answer":false}"""),
+        canned.map { it.jsonObject }.first {
+            it["function"] == JsonPrimitive("operativeCreatedNotices") && it["args"]!!.jsonArray[0] == json("""{"id":"id1","firstName":"Nia","surname":"New","email":"nia@x.test"}""")
+        }.let { JsonObject(it + ("answer" to JsonArray(listOf(json("""{"userId":"a2"}"""))))) },
+    )
+
+    /** Presses Add with no answer in time, twice; gives the server's way to answer. From then on it answers [then] at once. */
+    private suspend fun Setup.pressWithoutAnAnswer(then: (String) -> Result<Unit> = { Result.success(Unit) }, press: suspend () -> Unit): (Throwable?) -> Unit {
+        sink.answerAtOnce = null
+        press()
+        val answer = sink.finish!!
+        // Pressed again meanwhile: still not known, and nothing goes a second time.
+        press()
+        assertEquals(engine.missed.toString(), 1, sink.batches.size)
+        assertTrue("nothing follows before the answer", sink.sets.isEmpty() && emails.sent.isEmpty() && notices.rows.isEmpty() && heard.all.isEmpty())
+        sink.onUpdate = { sink.answerAtOnce = then(it) }
+        return answer
+    }
+
+    private suspend fun Setup.addWithVat() {
+        val result = adder.invite(session(), context(privatePay = true), invite(vat = "GB1"), nameConfirmed = false)
+        assertEquals(engine.missed.toString(), AddUserResult.Failed(UserAdder.NOT_CONFIRMED_MESSAGE), result)
+    }
+
+    /** Fails without the cure: the person was there with no pay record, no tax numbers, no email, and no admin knew. */
+    @Test
+    fun anInvitationAnsweredLateGetsItsPayItsTaxNumbersItsEmailAndTheNotice() = runTest {
+        // A refusal can be of the second send, when the answer to the first was lost: the server has it.
+        for (error in listOf(null, Refusal("permission-denied"))) {
+            val s = setup(first = lateRules())
+            val answer = s.pressWithoutAnAnswer { s.addWithVat() }
+            if (error != null) s.sink.onServer["invitations/id2"] = json("""{"email":"nia@x.test"}""")
+            answer(error)
+            assertEquals(listOf("organizations/org1/payProfiles/id1"), s.sink.batches.drop(1).flatten().map { it.path })
+            assertEquals(listOf("users/id1/sensitive/private"), s.sink.sets.map { it.first })
+            assertEquals(listOf(Triple("org1", "nia@x.test", "id2")), s.emails.sent)
+            assertEquals(listOf(json("""{"userId":"a2"}""")), s.notices.rows)
+            assertEquals(listOf<Pair<String, Any>>("Nia New" to AddUserResult.Created(null)), s.heard.all)
+        }
+    }
+
+    @Test
+    fun whatFailsAfterALateAnswerIsToldAsAddUserDoes() = runTest {
+        val s = setup(first = lateRules())
+        s.emails.problem = "500"
+        val refused = Result.failure<Unit>(Refusal("permission-denied"))
+        s.pressWithoutAnAnswer(then = { if ("/payProfiles/" in it) refused else Result.success(Unit) }) { s.addWithVat() }(null)
+        val told = AddUserResult.Created("500", UserAdder.PAY_NOT_SAVED_NOTE, UnsentInvite("org1", "nia@x.test", "id2", "a1"))
+        assertEquals(listOf<Pair<String, Any>>("Nia New" to told), s.heard.all)
+    }
+
+    @Test
+    fun anInvitationRefusedLateIsToldAndNothingFollows() = runTest {
+        val s = setup(first = lateRules())
+        s.pressWithoutAnAnswer { s.addWithVat() }(Refusal("permission-denied", "NOT ALLOWED"))
+        assertEquals(listOf<Pair<String, Any>>("Nia New" to AddUserResult.Failed("NOT ALLOWED")), s.heard.all)
+        assertTrue(s.sink.batches.size == 1 && s.sink.sets.isEmpty() && s.emails.sent.isEmpty() && s.notices.rows.isEmpty())
+        // The answer is known: the next press is a new try.
+        assertNotEquals(AddUserResult.Failed(UserAdder.NOT_CONFIRMED_MESSAGE), s.adder.invite(session(), context(privatePay = true), invite(vat = "GB1"), nameConfirmed = false))
+    }
+
+    /** The old records are linked then too; whoever signed in on this phone meanwhile writes nothing for the first person. */
+    @Test
+    fun aLateAnswerLinksTheOldRecordsButNothingIsWrittenUnderAnotherAccount() = runTest {
+        for (now in listOf("a1", "b1", null)) {
+            val s = formerSetup()
+            val answer = s.pressWithoutAnAnswer { assertEquals(AddUserResult.Failed(UserAdder.NOT_CONFIRMED_MESSAGE), s.press(FormerLink.Link(offer))) }
+            s.emails.signedIn = now
+            answer(null)
+            assertEquals("signed in: $now", if (now == "a1") 1 else 0, s.links.size)
+            assertEquals("signed in: $now", if (now == "a1") 1 else 0, s.emails.sent.size)
+        }
+        val s = setup(first = lateRules())
+        val answer = s.pressWithoutAnAnswer { s.addWithVat() }
+        s.emails.signedIn = "b1"
+        answer(null)
+        assertTrue(s.sink.batches.size == 1 && s.sink.sets.isEmpty() && s.emails.sent.isEmpty() && s.notices.rows.isEmpty())
+    }
+
+    /** "Give app access": the email goes once the server has the invitation, once, whatever email was asked for meanwhile. */
+    @Test
+    fun appAccessAnsweredLateSendsItsEmailOrIsToldAsRefused() = runTest {
+        suspend fun Setup.ask() {
+            for (email in listOf("Nia@X.test ", "other@x.test").take(if (sink.batches.isEmpty()) 1 else 2)) {
+                assertEquals(engine.missed.toString(), AppAccessResult.Refused(UserAdder.NOT_CONFIRMED_MESSAGE), adder.giveAppAccess(session(), storedGhost, email))
+            }
+        }
+        val other = json("""{"function":"ghostUpgradeRefusal","args":[$admin,$storedGhost,"other@x.test"],"answer":null}""")
+        val lookup = json("""{"function":"inviteEmailOrgLookupConstraints","args":["org1","other@x.test"],"answer":{"organizationId":"org1","email":"other@x.test"}}""")
+        for (error in listOf(null, Refusal("permission-denied", "NOT ALLOWED"))) {
+            val s = setup(first = upgradeAnswers() + lateRules() + other + lookup)
+            s.pressWithoutAnAnswer { s.ask() }(error)
+            val told = if (error == null) AppAccessResult.Given("nia@x.test", null, UnsentInvite("org1", "nia@x.test", "id1", "a1")) else AppAccessResult.Refused("NOT ALLOWED")
+            assertEquals(listOf<Pair<String, Any>>("Gus Ghost" to told), s.heard.all)
+            assertEquals(if (error == null) listOf(Triple("org1", "nia@x.test", "id1")) else emptyList(), s.emails.sent)
+            assertEquals(1, s.sink.batches.size)
+        }
     }
 
     @Test

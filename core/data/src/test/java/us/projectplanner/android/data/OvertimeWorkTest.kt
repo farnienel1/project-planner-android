@@ -143,7 +143,10 @@ class OvertimeWorkTest {
     }
 
     /** [saved]: this person's reports as the server has them when one is generated; null: it does not answer. */
-    private fun actions(w: World, online: Boolean = true, engine: RulebookEngine = w.engine, saved: () -> List<StoredDocument>? = { emptyList() }): Writes {
+    private fun actions(
+        w: World, online: Boolean = true, engine: RulebookEngine = w.engine, late: (LateReason) -> Unit = {}, signedIn: () -> String? = { w.session.uid },
+        saved: () -> List<StoredDocument>? = { emptyList() },
+    ): Writes {
         val sink = FakeSink()
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         var id = 0
@@ -152,6 +155,7 @@ class OvertimeWorkTest {
             finished(engine), w.session, writer,
             NewRecordSaver(engine, writer, CoroutineScope(Dispatchers.Unconfined), newId = { "new-${++id}" }), OfflineGate(engine), MutableStateFlow(online),
             nowMs = { NOW }, newId = { "new-${++id}" }, newNoticeId = { "NOTICE-${++notice}" }, savedReports = { _, _ -> saved() },
+            late = late, signedInUid = signedIn, afterwards = CoroutineScope(Dispatchers.Unconfined),
         )
         return Writes(sink, actions)
     }
@@ -359,6 +363,32 @@ class OvertimeWorkTest {
         assertEquals("2026-11-26", first["dayKey"])
         assertEquals("SERVER_TIME", first["createdAt"])
         assertNull(first["updatedFrom"])
+    }
+
+    /**
+     * No answer in time: "Pending sync", and the managers hear of the request once the server has it, never of one it refused: then the
+     * person does. Fails without the cure: they were told at once, and a refusal was told to nobody.
+     */
+    @Test fun theManagersHearOfASlowRequestOnlyOnceTheServerHasIt() = runTest {
+        val w = world("sam", OvertimeCanned.engine(given = listOf("newRecordSaveOutcome", "editOfMissingDocumentIsRefused").associateWith(cannedWriteRules::getValue)))
+        val p = page(w, "sam", emptyList())
+        val choices = JsonObject(mapOf("b1" to choice("tick"), "b2" to choice("cross")))
+        val refusal = Refusal("permission-denied", "NOT ALLOWED")
+        for (case in listOf("yes", "no", "stored, its answer lost", "yes, somebody else signed in")) {
+            val heard = mutableListOf<LateReason>()
+            var signedIn = "sam"
+            val writes = actions(w, late = { heard += it }, signedIn = { signedIn })
+            fun told() = writes.sink.sets.filter { it.first.contains("/notifications/") }.map { it.second["userId"] }
+            writes.sink.answerAtOnce = null
+            assertEquals(OvertimeWriteResult.PendingSync, writes.actions.send(p, choices, null))
+            assertEquals(case, emptyList<Any?>(), told())
+            writes.sink.answerAtOnce = Result.success(Unit)
+            if (case.startsWith("stored")) writes.sink.onServer["organizations/o1/overtimeRequests/new-1"] = JsonObject(mapOf("userId" to JsonPrimitive("sam")))
+            if (case.endsWith("signed in")) signedIn = "lee"
+            writes.sink.finish!!(if (case.startsWith("yes")) null else refusal)
+            assertEquals(case, if (case == "yes" || case.startsWith("stored")) listOf("lee", "ann") else emptyList(), told())
+            assertEquals(case, if (case == "no") listOf(LateReason.Words("NOT ALLOWED", "Overtime request · 26 Nov – 25 Dec")) else emptyList(), heard)
+        }
     }
 
     @Test fun sendWithdrawsTheRequestItReplacesInTheSameBatch() = runTest {

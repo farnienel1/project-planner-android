@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import us.projectplanner.android.data.AuthRepository
 import us.projectplanner.android.data.BookingCancelledNotifier
 import us.projectplanner.android.data.OvertimeActions
 import us.projectplanner.android.data.OvertimeChoices
@@ -39,6 +40,7 @@ class OvertimeViewModel @Inject constructor(
     private val cancelled: BookingCancelledNotifier,
     private val savedReports: SavedOvertimeReads,
     private val fetcher: StoredFileFetcher,
+    private val auth: AuthRepository,
     @ApplicationContext private val context: Context,
 ) : ViewModel(), StartsAgain {
     private var opened: String? = null
@@ -63,7 +65,10 @@ class OvertimeViewModel @Inject constructor(
         )
         val pay = PayData(engine, org, shared.listener, session, scope, platformConfig = shared.platformConfigSnapshots)
         val work = OvertimeWork(engine, pay, org, shared.listener, session)
-        val actions = OvertimeActions(engine, session, writer, records, offlineGate, connectivity.isOnline, cancelled = cancelled, savedReports = savedReports)
+        val actions = OvertimeActions(
+            engine, session, writer, records, offlineGate, connectivity.isOnline, cancelled = cancelled, savedReports = savedReports,
+            late = { why -> shared.lateRefusals.refusedFor(session, why) }, signedInUid = { auth.currentUid },
+        )
         return OvertimeController(engine, OvertimeChoices(engine), actions, scope, work.page(person, start, end), connectivity.isOnline)
             .also {
                 opened = key
