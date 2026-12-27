@@ -318,6 +318,29 @@ class ScheduleSubcontractorModelTest {
         assertEquals(listOf(MONDAY, TUESDAY), saver.requests.single().days.map { it.dayKey })
     }
 
+    /** Another firm starts on today alone. Until the page shows that, Confirm would book it for days nobody saw. */
+    @Test
+    fun confirmNeverBooksAFirmThePageDoesNotShowYet() = runTest(UnconfinedTestDispatcher()) {
+        val saver = Saver()
+        val rules = LateRulebook(engine(), "subcontractorFirmList")
+        val h = backgroundScope.harness(saver = saver, rules = rules)
+        h.model.ready()
+        h.model.selectFirm("F1")
+        h.model.toggleDay(TUESDAY)
+        advanceUntilIdle()
+        rules.holds()
+        h.model.selectFirm("F2")
+        assertEquals("Acme Roofing" to listOf(MONDAY, TUESDAY), h.model.ready().let { it.firmName to it.selectedDays })
+        h.model.confirm()
+        rules.answers()
+        advanceUntilIdle()
+        assertTrue(saver.requests.isEmpty())
+        assertEquals("Volt Ltd" to listOf(MONDAY), h.model.ready().let { it.firmName to it.selectedDays })
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals("F2" to listOf(MONDAY), saver.requests.single().let { it.firmId to it.days.map { day -> day.dayKey } })
+    }
+
     @Test
     fun twoQuickTapsOnTheMonthArrowMoveTwoMonths() = runTest(UnconfinedTestDispatcher()) {
         val months = LateRulebook(PlainCalendarRules, "clampMonthDayInZone")

@@ -18,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.AppEnded
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.rulebook.BookingSaveOutcomeText
 import us.projectplanner.android.rulebook.BookingCollection
@@ -102,6 +103,19 @@ class JobGridEditContentTest {
     @Test fun aLeaveDayIsNoButtonWhenBookingIsNotAllowed() {
         rule.setContent { JobSchedulingContent(withLeave(opens = false), onClose = {}, onShift = {}) }
         rule.onNodeWithTag("jobgrid.row.ollie.2026-12-11").assert(!hasClick)
+    }
+
+    /** Schedule booking and Schedule subcontractor open once for a tap, and never by themselves after Android ended the app. */
+    @Test fun aTapOpensItsPageOnceAndNotAgainAfterAndroidEndedTheApp() {
+        var opened = 0
+        val app = AppEnded<Long>(rule) { taps -> OpensOncePerTap(taps ?: 0L) { opened++ } }
+        app.open(1L)
+        rule.runOnIdle { assertEquals(1, opened) }
+        // The page gets its own count back, and the view model counts from nought.
+        app.end()
+        rule.runOnIdle { assertEquals("nobody tapped", 1, opened) }
+        app.open(1L)
+        rule.runOnIdle { assertEquals("the next tap", 2, opened) }
     }
 
     @Test fun aLeaveDayUnderEachCondition() {

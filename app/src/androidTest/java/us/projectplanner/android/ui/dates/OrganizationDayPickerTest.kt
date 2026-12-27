@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -26,11 +27,16 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.TimeZone
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.SmallPhoneLargeFont
 
 /**
@@ -180,6 +186,51 @@ class OrganizationDayPickerTest {
         rule.waitForDayGrid("March 2027")
         day("2027-03-31").assertIsDisplayed()
         assertTrue(picks.isEmpty())
+    }
+
+    /** The app's engine, whose answer for a month's short name is held back until [gate] opens, or missing while [silent]. */
+    private class LateMonthNames(private val rules: RulebookEngine) : RulebookEngine by rules {
+        @Volatile var gate: CompletableDeferred<Unit>? = null
+        @Volatile var silent = false
+        override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+            if (function == "englishDayKeyText" && args.lastOrNull() == JsonPrimitive("dayShortMonthYear")) {
+                gate?.await()
+                if (silent) return RuleAnswer.NoAnswer("no month names")
+            }
+            return rules.call(function, args, memo)
+        }
+    }
+
+    private fun showChooser(rules: RulebookEngine) {
+        show(OrganizationCalendar(rules, "Europe/London") { OrgCalendarForTests.NOON_12_DEC }, selected = "2026-12-08")
+        rule.waitForDayGrid("December 2026")
+        rule.onNodeWithTag("dayPicker.title").performClick()
+    }
+
+    private fun waitForTag(tag: String) = rule.waitUntil(20_000) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+    /** A month tapped right after the year arrow would be the last year's: none is there until the new year's are answered. */
+    @Test fun noMonthOfTheLastYearStandsUnderTheNext() {
+        val rules = LateMonthNames(OrgCalendarForTests.engine)
+        showChooser(rules)
+        waitForTag("dayPicker.months.2026-09-01")
+        val gate = CompletableDeferred<Unit>().also { rules.gate = it }
+        rule.onNodeWithTag("dayPicker.months.nextYear").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("dayPicker.months.year").assertTextEquals("2027")
+        rule.onNodeWithTag("dayPicker.months.2026-09-01").assertDoesNotExist()
+        gate.complete(Unit)
+        waitForTag("dayPicker.months.2027-09-01")
+    }
+
+    @Test fun aChooserWithNoMonthsSaysSoAndCanBeAskedAgain() {
+        val rules = LateMonthNames(OrgCalendarForTests.engine).apply { silent = true }
+        showChooser(rules)
+        waitForTag("dayPicker.months.retry")
+        rule.onNodeWithText("Couldn't load the rules — try again").assertIsDisplayed()
+        rules.silent = false
+        rule.onNodeWithTag("dayPicker.months.retry").performClick()
+        waitForTag("dayPicker.months.2026-09-01")
     }
 
     @Test fun theMonthChooserKeepsToTheRange() {

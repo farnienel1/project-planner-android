@@ -114,24 +114,12 @@ fun JobSchedulingScreen(
     val chooser by viewModel.chooser.collectAsStateWithLifecycle()
     val quickAdd by viewModel.quickAdd.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
-    // An empty day of a firm's row asked for Schedule subcontractor (each new count opens it once).
+    // An empty day of a firm's row asked for Schedule subcontractor.
     val bookSub by viewModel.bookSub.collectAsStateWithLifecycle()
-    var bookSubSeen by rememberSaveable { mutableStateOf(bookSub) }
-    LaunchedEffect(bookSub) {
-        if (bookSub != bookSubSeen) {
-            bookSubSeen = bookSub
-            onBookSub()
-        }
-    }
-    // A person's leave day asked for Schedule booking (each new count opens it once).
+    OpensOncePerTap(bookSub, onBookSub)
+    // A person's leave day asked for Schedule booking.
     val bookPeople by viewModel.bookPeople.collectAsStateWithLifecycle()
-    var bookPeopleSeen by rememberSaveable { mutableStateOf(bookPeople) }
-    LaunchedEffect(bookPeople) {
-        if (bookPeople != bookPeopleSeen) {
-            bookPeopleSeen = bookPeople
-            onBookPeople()
-        }
-    }
+    OpensOncePerTap(bookPeople, onBookPeople)
     Box(Modifier.fillMaxSize()) {
         // While Edit booking is open the grid underneath is hidden from TalkBack (the editor also takes every touch).
         Box(if (editor != null) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
@@ -149,6 +137,20 @@ fun JobSchedulingScreen(
     }
     // Quick Add over the grid (iOS `.sheet(item: $quickAddRequest)`), from an empty tile.
     quickAdd?.let { QuickAddSheet(it) }
+}
+
+/**
+ * Does [open] once for each tap the view model counted in [taps]. After Android ended the app the page gets back the count it had
+ * seen while the view model counts from nought again: a lower count is no tap, so no page opens by itself.
+ */
+@Composable
+internal fun OpensOncePerTap(taps: Long, open: () -> Unit) {
+    var seen by rememberSaveable { mutableStateOf(taps) }
+    LaunchedEffect(taps) {
+        val tapped = taps > seen
+        seen = taps
+        if (tapped) open()
+    }
 }
 
 @Composable

@@ -90,7 +90,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
-import kotlinx.coroutines.flow.getAndUpdate
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.di.ForPages
 
@@ -337,9 +336,12 @@ class JobSchedulingViewModel @Inject constructor(
     }
 
     /** The page closed over an alert nobody had read (a notification opened over it): what was not saved is said over the app. */
+    @Synchronized
     private fun sayUnread() {
-        val late = _notice.getAndUpdate { null }?.late ?: return
-        session?.let { lateRefusals.refusedFor(it, late) }
+        val unread = listOfNotNull(_notice.value) + waiting
+        waiting.clear()
+        _notice.value = null
+        session?.let { session -> unread.mapNotNull { it.late }.forEach { lateRefusals.refusedFor(session, it) } }
     }
 
     /** Answers, whenever it is asked later, whether the visit open now still is: its page has not closed, nor been opened again. */
@@ -498,8 +500,14 @@ class JobSchedulingViewModel @Inject constructor(
     private val opening = AtomicBoolean(false)
     private val editorScopes = ConcurrentHashMap<BookingEditorController, CoroutineScope>()
 
+    /** What came while something not saved was still unread: a second booking's answer never takes the first one's reason off the screen. */
+    private val waiting = ArrayDeque<GridEditRouting.Notice>()
+
+    /** Shows [outcome], or lets it wait for the OK of what was not saved ([us.projectplanner.android.ui.booking.BookingNotices]). */
+    @Synchronized
     private fun post(outcome: GridEditRouting.Outcome, words: BookingSaveOutcomeText? = null, late: LateReason? = null, about: String? = null) {
-        _notice.value = GridEditRouting.Notice(noticeIds.incrementAndGet(), outcome, words, late, about)
+        val next = GridEditRouting.Notice(noticeIds.incrementAndGet(), outcome, words, late, about)
+        if (_notice.value?.late != null) waiting.addLast(next) else _notice.value = next
     }
 
     /**
@@ -517,8 +525,9 @@ class JobSchedulingViewModel @Inject constructor(
         GridEditRouting.saveResult(outcome)?.let { engine.bookingSaveOutcome(listOf(it), everyClashingDayDropped = false, edit = true)?.value }
 
     /** The screen has shown the notice [id] (a newer one stays). */
+    @Synchronized
     fun noticeShown(id: Long) {
-        _notice.update { if (it?.id == id) null else it }
+        if (_notice.value?.id == id) _notice.value = waiting.removeFirstOrNull()
     }
 
     /**

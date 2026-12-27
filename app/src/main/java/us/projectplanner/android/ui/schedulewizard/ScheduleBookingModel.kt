@@ -795,7 +795,7 @@ class ScheduleBookingModel(
             initial = initial?.takeIf { it.timeSlot == word },
             personName = person?.name,
         )
-        _sheet.value = WizardHoursSheet(engine, session.timeZone, scope, input) { chosen ->
+        _sheet.value = WizardHoursSheet(engine, session.timeZone, scope, input, asked) { chosen ->
             _sheet.value = null
             if (chosen != null) hoursChosen(person?.key, chosen)
         }
