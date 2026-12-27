@@ -107,6 +107,14 @@ internal suspend fun PlannedListener.awaitAsk(): Boolean {
     return true
 }
 
+/** What [question] is answered, put again on each ask until it is; null: it was not, and nobody will ask again ([awaitAsk]). */
+internal suspend fun <T : Any> PlannedListener.answerOnAsk(question: suspend () -> T?): T? {
+    while (true) {
+        question()?.let { return it }
+        if (!awaitAsk()) return null
+    }
+}
+
 /** [mapLatest], with the newest value put to [answer] again on each ask while its answer was [unanswered]. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun <T, R> Flow<T>.mapLatestAgain(asked: Flow<Unit>?, unanswered: (R) -> Boolean, answer: suspend (T) -> R): Flow<R> {

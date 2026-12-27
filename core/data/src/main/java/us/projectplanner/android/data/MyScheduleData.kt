@@ -208,7 +208,7 @@ class MyScheduleData(
      */
     private val holidays: StateFlow<BankHolidayYears> = bankHolidays.watch(
         sources.organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }.filterNotNull(),
-        holidayYears,
+        holidayYears, asked = org.asked,
     ).stateIn(sources.scope, SharingStarted.WhileSubscribed(5_000), BankHolidayYears())
 
     /**

@@ -139,7 +139,7 @@ class LeaveReportData(
 
     /** The region's bank holidays, loaded on their own. */
     private val holidays: StateFlow<BankHolidayYears> = bankHolidays
-        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears)
+        .watch(organizationDocument.map { (it as? Live.Rows)?.items?.firstOrNull() }, holidayYears, asked = org.asked)
         .stateIn(scope, sharing, BankHolidayYears())
 
     /**
@@ -166,7 +166,7 @@ class LeaveReportData(
             else -> null to false
         }
     }.distinctUntilChanged()
-        .mapLatest { (config, known) -> if (!known) Waiting else engine.securitySwitchOn(config, session.organizationId, "privatePay") }
+        .mapLatestAgain<Pair<JsonObject?, Boolean>, Any?>(org.asked, { it == null }) { (config, known) -> if (!known) Waiting else engine.securitySwitchOn(config, session.organizationId, "privatePay") }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 

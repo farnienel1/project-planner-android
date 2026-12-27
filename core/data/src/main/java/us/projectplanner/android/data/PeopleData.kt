@@ -250,7 +250,7 @@ class PeopleData(
             else -> null to false
         }
     }.distinctUntilChanged()
-        .mapLatest { (config, known) -> if (!known) Waiting else engine.securitySwitchOn(config, session.organizationId, "privatePay") }
+        .mapLatestAgain<Pair<JsonObject?, Boolean>, Any?>(org.asked, { it == null }) { (config, known) -> if (!known) Waiting else engine.securitySwitchOn(config, session.organizationId, "privatePay") }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
 

@@ -103,13 +103,13 @@ internal class LeavePayRecords(
      * The switches: a copy (cached or the server's) or the server's "none". A cache miss is not an answer; if nothing
      * better comes within [waitMs], `securitySwitchOn` is asked with no document, as the website (`securitySwitchesReady`,
      * 3 s) and the iPhone (`AnnualLeaveEmploymentModel.waitForSwitches`, the same 5 s) do, and as [LeaveReportData]. The
-     * real answer still replaces it when it comes (known issue #30).
+     * real answer still replaces it when it comes (known issue #30). With no answer from the rulebook, Try again asks it again.
      */
     private val gate: Flow<PayGate> = platformConfig
         .map { if (it.failed || it.config != null || !it.fromCache) Switches.Known(it.config) else Switches.Waiting }
         .orAfter(waitMs, Switches.Known(null)) { it is Switches.Known }
         .distinctUntilChanged()
-        .mapLatest { switches ->
+        .mapLatestAgain(listener.retryAsks, { it == PayGate.RulesUnavailable }) { switches ->
             when (switches) {
                 Switches.Waiting -> PayGate.Waiting
                 is Switches.Known -> when (engine.securitySwitchOn(switches.config, organizationId, "privatePay")) {
@@ -156,7 +156,7 @@ internal class LeavePayRecords(
                 .mapLatest(::payRecordOf)
                 .orAfter(waitMs, LeavePayRecord.Unread) { it !is LeavePayRecord.Loading },
         )
-    }
+    }.startedAgain(listener.retryAsks) { it == LeavePayRecord.RulesUnavailable }
 
     private suspend fun payRecordOf(reads: List<PlannedRows>): LeavePayRecord = when (val answer = payProfileAnswer(reads)) {
         PayProfileAnswer.Waiting -> LeavePayRecord.Loading
@@ -177,7 +177,7 @@ internal class LeavePayRecords(
      */
     fun adjustments(ids: List<String>): Flow<LeaveAdjustments> {
         val collection = flow { emit((engine.constant(ADJUSTMENTS_COLLECTION).valueOrNull() as? JsonPrimitive)?.content) }
-        return collection.flatMapLatest { name ->
+        return collection.flatMapLatest<String?, LeaveAdjustments> { name ->
             if (name == null) return@flatMapLatest flowOf(LeaveAdjustments.RulesUnavailable)
             val queries = ids.map { PlannedQuery.Where(name, "userId", "==", listOf(it)) }
             listener.listen(organizationId, queries).mapLatest { rows ->
@@ -185,7 +185,7 @@ internal class LeavePayRecords(
                 val parsed = engine.parseAnnualLeaveAdjustments(rows.documents) ?: return@mapLatest LeaveAdjustments.RulesUnavailable
                 LeaveAdjustments.Rows(parsed, failed = rows.failedSources > 0)
             }.orAfter(waitMs, LeaveAdjustments.Rows(emptyList(), failed = true)) { it !is LeaveAdjustments.Loading }
-        }.onStart { emit(LeaveAdjustments.Loading) }
+        }.startedAgain(listener.retryAsks) { it == LeaveAdjustments.RulesUnavailable }.onStart { emit(LeaveAdjustments.Loading) }
     }
 
     /**
