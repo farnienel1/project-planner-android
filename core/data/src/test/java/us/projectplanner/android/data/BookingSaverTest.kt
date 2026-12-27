@@ -801,14 +801,14 @@ class BookingSaverTest {
     /** A phone with no space left: "This booking could not be saved.", the page stays open, and nobody is told they are booked. */
     @Test fun onAFullPhoneABookingAndAReplaceAreNotSaved() = runTest {
         online.value = false
-        for (case in listOf("TWO_PEOPLE", "CLASH_REPLACE")) {
+        val booking = input("FILED").copy(personContext = saverInput("PERSON_CONTEXT"))
+        for ((case, asked) in mapOf("a booking" to booking, "a Replace" to input("CLASH_REPLACE"))) {
             val file = MemoryOutboxFile()
             val engine = engine()
             val store = OutboxStore(engine, file, Dispatchers.Unconfined)
-            val saver = saver(engine, store, newIds = listOf("G-NEW", "ID-2", "ID-3", "G-NEW", "ID-2", "ID-3")).first
             file.full = true
-            val report = saver.save(session, input(case))
-            assertTrue(case, report.results.isNotEmpty() && report.results.values.all { it == BookingRequestResult.NotSaved(null) })
+            val report = saver(engine, store).first.save(session, asked)
+            assertEquals(case, BookingRequestResult.NotSaved(null), report.results.values.single())
             assertOutcome(BookingSaveOutcomeText.NOT_SAVED, report.outcome, constant("BOOKING_NOT_SAVED_MESSAGE"))
             assertFalse(case, report.outcome.closesScreen)
             assertTrue(case, store.entries.value.isEmpty() && told.isEmpty())
