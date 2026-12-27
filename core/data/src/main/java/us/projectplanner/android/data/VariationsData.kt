@@ -148,7 +148,7 @@ data class VariationsPage(
     val jobStoredName: String? = null,
     /**
      * The job's tracker document was not read: [trackerEnabled], [numberPrefix] and [numberPadding] are then nobody's answer,
-     * so the page says so and nothing is added (web `VARIATION_TRACKER_NOT_LOADED`). Null: read, or kept on this phone.
+     * so nothing is numbered or added, and it is said (web `VARIATION_TRACKER_NOT_LOADED`). Null: read, or kept on this phone.
      */
     val trackerUnread: NotRead? = null,
 )

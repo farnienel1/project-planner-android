@@ -175,7 +175,7 @@ sealed interface JobSchedulingUi {
         val offline: Boolean,
         /** No booking is known and none was read: an empty grid does not say that nobody is booked. */
         val peopleUnread: NotRead? = null,
-        /** No firm's booking is known and none was read: said in place of the firms' rows. */
+        /** No firm's booking is known and none was read: said in place of the firms' rows once they could not be read. */
         val subcontractorsUnread: NotRead? = null,
         /**
          * The bank holidays could not be loaded: the leave marks were worked out without them. The page says nothing of it,

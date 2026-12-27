@@ -46,12 +46,14 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.projectplanner.android.R
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.booking.PendingSyncMark
 import us.projectplanner.android.ui.booking.RevampColors
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LastUpdatedLabel
 import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.saysNotRead
 import us.projectplanner.android.ui.components.spokenAsHeading
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
@@ -96,9 +98,9 @@ internal fun OverviewBody(
     }
     when {
         view.bookingsUnread != null -> NotReadCard(view.bookingsUnread, "dailyOverview.bookings")
-        view.subcontractorBookingsUnread != null -> {
+        saysNotRead(view.subcontractorBookingsUnread) -> {
             SectionHeader(stringResource(R.string.overview_subcontractor_bookings))
-            NotReadCard(view.subcontractorBookingsUnread, "dailyOverview.subcontractorBookings")
+            NotReadCard(NotRead.FAILED, "dailyOverview.subcontractorBookings")
         }
         view.empty -> NoBookings()
     }

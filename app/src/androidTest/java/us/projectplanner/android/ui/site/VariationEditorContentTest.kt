@@ -526,25 +526,22 @@ class VariationEditorContentTest {
         rule.onNodeWithTag("variations.add.off").assertIsDisplayed()
     }
 
-    /** Row 1783: the tracker's settings were not read, so the next number is not known. */
-    @Test fun addWaitsForTheTrackersSettingsAndSaysSo() {
-        val words = "Variation numbering settings did not load. Check the connection and reload before adding variations."
+    private val numberingWords = "Variation numbering settings did not load. Check the connection and reload before adding variations."
+
+    /** Row 1783: the tracker's settings could not be read, so the next number is not known. Not here yet, the form opens and waits. */
+    @Test fun addIsOffWhenTheTrackersSettingsCouldNotBeRead() {
         var why by mutableStateOf<NotRead?>(NotRead.FAILED)
         var online by mutableStateOf(true)
         rule.setContent { WithSignal(online) { VariationsListContent(PageState.Ready(page().copy(trackerUnread = why)), "all", onFilter = {}, onBack = {}, onOpen = {}) } }
         rule.onNodeWithTag("variations.add").assertIsNotEnabled()
-        rule.onNodeWithTag("variations.add.off").assertTextEquals(words)
-        why = NotRead.WAITING
-        rule.waitForIdle()
-        rule.onNodeWithTag("variations.add").assertIsNotEnabled()
-        rule.onNodeWithTag("variations.add.off").assertTextEquals("Loading…")
-        online = false
-        rule.waitForIdle()
-        rule.onNodeWithTag("variations.add.off").assertTextEquals(words)
-        why = null
-        rule.waitForIdle()
-        rule.onNodeWithTag("variations.add").assertIsEnabled()
-        rule.onNodeWithTag("variations.add.off").assertDoesNotExist()
+        rule.onNodeWithTag("variations.add.off").assertTextEquals(numberingWords)
+        for ((unread, signal) in listOf(NotRead.WAITING to true, NotRead.WAITING to false, null to false)) {
+            why = unread
+            online = signal
+            rule.waitForIdle()
+            rule.onNodeWithTag("variations.add").assertIsEnabled()
+            rule.onNodeWithTag("variations.add.off").assertDoesNotExist()
+        }
     }
 
     @Test fun whoeverMayNotSeeVariationsHasNoAdd() {
