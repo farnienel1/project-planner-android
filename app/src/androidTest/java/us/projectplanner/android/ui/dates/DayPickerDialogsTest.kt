@@ -189,6 +189,19 @@ class DayPickerDialogsTest {
         rule.onNode(decemberDay(18) and isSelected()).assertExists()
     }
 
+    /** A tap the rulebook never answered holds nothing up: the day that moves on by itself is still followed. */
+    @Test fun dateOverviewsCalendarFollowsTheDayAlsoAfterATapWithoutAnAnswer() {
+        var day by mutableStateOf("2026-12-12")
+        val bounds = DayPickerBounds("2026-12-12", "2025-12-12", "2027-12-12")
+        rule.setContent { WithOrgCalendar(calendar) { DateOverviewCalendar(bounds, onPicked = {}, dayKey = day) } }
+        rule.waitForDayGrid("December 2026")
+        rule.onNode(decemberDay(15)).performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { day = "2026-12-13" }
+        rule.waitForIdle()
+        rule.onNode(decemberDay(13) and isSelected()).assertExists()
+    }
+
     /** My Schedule's page moved on to the new day under the open picker: yesterday can be tapped again. */
     @Test fun chooseADayFollowsThePagesDay() {
         var day by mutableStateOf("2026-12-08")
