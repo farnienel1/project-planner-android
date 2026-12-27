@@ -64,6 +64,7 @@ import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
+import us.projectplanner.android.ui.endsWithTheTest
 import us.projectplanner.android.ui.booking.BookingEditRouting
 import us.projectplanner.android.ui.booking.EditSlotAnswers
 import us.projectplanner.android.ui.booking.LeaveDecision
@@ -326,6 +327,7 @@ class MoveBookingViewModelTest {
             override fun retryDownload() = Unit
         }
         val model = MyScheduleViewModel(rig.engine, rig.editor, SignedTimesheetSheets(rig.engine, NoReads), rig.outbox, { name, _ -> File(name) }, rig.offline, LateRefusals())
+        endsWithTheTest(model)
         backgroundScope.launch { model.ui.collect {} }
         model.open(session, "visit-1", DAY, need = {}) { weeks }
         runCurrent()
