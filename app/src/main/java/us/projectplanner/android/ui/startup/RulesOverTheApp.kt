@@ -21,11 +21,11 @@ import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.ui.applock.AppLockMainWindowCover
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.applock.StayOnTop
+import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.WholePageDialog
 import us.projectplanner.android.ui.components.clearOfTheSides
 import us.projectplanner.android.ui.gates.ForcedUpdateScreen
 import us.projectplanner.android.ui.session.ForcedUpdate
-import us.projectplanner.android.ui.theme.PPInk
 
 /**
  * The rules engine as the app's root shows it. [appOpen]: the rules have been there since this app was opened, so its pages are

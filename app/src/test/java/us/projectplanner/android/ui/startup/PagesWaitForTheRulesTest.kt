@@ -25,7 +25,7 @@ class PagesWaitForTheRulesTest {
 
     /** What pages ask through without a view model of their own. */
     @Test fun soDoTheDaysTheInitialsAndTheReportLine() {
-        for (asks in listOf("@ForPages fun rulebookEngine()", "class AppNameInitials @Inject constructor(@ForPages ", "fun provideFileReporter(@ForPages ", "fun provideOfflineGate(@ForPages ")) {
+        for (asks in listOf("@ForPages fun rulesForPages()", "class AppNameInitials @Inject constructor(@ForPages ", "fun provideFileReporter(@ForPages ", "fun provideOfflineGate(@ForPages ")) {
             assertTrue(asks, sources.any { asks in it })
         }
     }

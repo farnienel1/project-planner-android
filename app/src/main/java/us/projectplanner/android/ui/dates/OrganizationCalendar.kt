@@ -169,9 +169,9 @@ val LocalOrganizationCalendar = staticCompositionLocalOf<OrganizationCalendar?> 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface OrganizationCalendarEntryPoint {
-    @ForPages fun rulebookEngine(): RulebookEngine
+    @ForPages fun rulesForPages(): RulebookEngine
 }
 
 /** The organisation's calendar in [timeZone] (the session's `organizationTimeZone`), on the app's engine. */
 fun organizationCalendar(context: Context, timeZone: String): OrganizationCalendar =
-    OrganizationCalendar(EntryPointAccessors.fromApplication(context.applicationContext, OrganizationCalendarEntryPoint::class.java).rulebookEngine(), timeZone)
+    OrganizationCalendar(EntryPointAccessors.fromApplication(context.applicationContext, OrganizationCalendarEntryPoint::class.java).rulesForPages(), timeZone)

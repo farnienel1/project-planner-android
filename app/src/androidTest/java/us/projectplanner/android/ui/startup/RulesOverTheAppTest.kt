@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
@@ -85,6 +86,7 @@ class RulesOverTheAppTest {
     @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     /** A half-filled form, whose own part from the rules has no answer while they are away, as a page's. */
+    @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun Form() {
         var typed by rememberSaveable { mutableStateOf("") }
