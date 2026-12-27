@@ -173,7 +173,8 @@ interface LeaveRequestNotices {
 
 /**
  * Where a booking save hands its "You've Been Booked" notices ([BookingLeaveNotices.bookingCreated]; a fake in tests).
- * [BookingSaver] calls it once per save, with every kept booking grouped per person.
+ * [BookingSaver] calls it once per save, with every kept booking grouped per person, and once for each Replace the server
+ * confirmed only after the save had ended.
  */
 fun interface BookingCreatedNotices {
     suspend fun bookingCreated(save: BookingNoticeSave): NoticeReport

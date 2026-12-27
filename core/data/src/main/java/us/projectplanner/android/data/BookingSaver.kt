@@ -572,7 +572,10 @@ class BookingSaver(
         }
 
         val timings = engine.bookingWriteTimings() ?: return BookingSaveReport(BookingSaveOutcome.RulesUnavailable)
-        val run = SaveRun(WaitBudget(timings.bookingFirstWaitSeconds, startedAt), timings.ackSeconds, words)
+        val run = SaveRun(WaitBudget(timings.bookingFirstWaitSeconds, startedAt), timings.ackSeconds, words) { late ->
+            // As every late notice: only while the account that booked is the one signed in.
+            if (!accountChanged(session)) tellBooked(session, input, mapOf(late.request.requestId to BookingRequestResult.Saved), byId, documents)
+        }
         val results = LinkedHashMap<String, BookingRequestResult>()
 
         // Replace first, in day order (iOS): a booking replaced on an earlier day is not replaced again.
@@ -623,8 +626,8 @@ class BookingSaver(
         data object NoAnswer : Build
     }
 
-    /** One save's shared state: its waits, the online Replace's bound and the refusals' words. */
-    private class SaveRun(val wait: WaitBudget, val ackSeconds: Double, val words: BookingRefusalWords)
+    /** One save's shared state: its waits, the online Replace's bound, the refusals' words and who is told of a Replace saved [tellLate]. */
+    private class SaveRun(val wait: WaitBudget, val ackSeconds: Double, val words: BookingRefusalWords, val tellLate: (Built) -> Unit)
 
     /**
      * The id a labour booking is filed under (RULEBOOK 1.101.0 §11, iOS `BookingPersonFiling.forCreate`):
@@ -807,7 +810,8 @@ class BookingSaver(
      * A server refusal is read by `offlineReplaceRefusalDecision`: not-found or permission-denied reads and decides once
      * more, as the queue does. It waits at most `WRITE_TIMINGS.ackSeconds` (iOS `FirestoreWriteAck.defaultTimeoutSeconds`);
      * a transaction is never queued, so one that has not answered by then is "not confirmed", and if it commits later
-     * its follow-ups still run (iOS `onLateApply`).
+     * its follow-ups still run (iOS `onLateApply`) and the person booked is told then: the save itself told nobody, and saving
+     * it again is a repeat, which tells nobody either.
      */
     private suspend fun replaceOnline(session: Session, built: Built, targets: List<Target>, run: SaveRun): BookingRequestResult {
         val document = built.document!!
@@ -859,7 +863,11 @@ class BookingSaver(
         }
         val result = withTimeoutOrNull((run.ackSeconds * 1000).toLong()) { transaction.await() }
         if (result == null) {
-            scope.launch { followUps(session, targets, transaction.await()) }
+            scope.launch {
+                val late = transaction.await()
+                followUps(session, targets, late)
+                if (late.saved() != null) run.tellLate(built)
+            }
             return notReplaced(session, built, code = null)
         }
         followUps(session, targets, result)
@@ -913,14 +921,17 @@ class BookingSaver(
         val saved get() = decision.decision == OnlineReplaceDecision.APPLY || decision.decision == OnlineReplaceDecision.ALREADY_SAVED
     }
 
+    /** What the server holds of a Replace that is saved; null for one that is not. */
+    private fun ReplaceOnline.saved(): ReplaceCommit? =
+        ((this as? ReplaceOnline.Done)?.result as? TransactionResult.Committed)?.value?.takeIf { it.saved }
+
     /**
      * After a saved Replace (now or late): the follow-ups for the bookings it deleted, each with the copy the transaction
      * read from the server (as every other delete path passes it), not the screen's. The screen's is used only when no run
      * here read one, so that a Replace found saved already still tells the people it touched.
      */
     private suspend fun followUps(session: Session, targets: List<Target>, outcome: ReplaceOnline) {
-        val committed = ((outcome as? ReplaceOnline.Done)?.result as? TransactionResult.Committed)?.value ?: return
-        if (!committed.saved) return
+        val committed = outcome.saved() ?: return
         val live = committed.replaced.associate { refKey(it.collection, it.bookingId) to it.live }
         val deleted = targets.map { it.row.copy(stored = live[refKey(it.row.collection, it.row.id)] ?: it.row.stored) }
         scope.launch { replaceFollowUps.replaced(session, deleted) }
@@ -964,7 +975,7 @@ class BookingSaver(
      * iOS `notifyBookedUsers` after the save: every kept booking, its days grouped per person. A save has one place: its job,
      * or the place of a manager's booking that is on none (web `managerBookingForNotice`). Each person's row names the ids
      * their bookings are stored under, so a second booking on the same day and job is told too (P954); a save queued offline
-     * is stored under the same ids when it is sent.
+     * is stored under the same ids when it is sent, and a Replace the server confirmed late is told by its own.
      */
     private fun tellBooked(
         session: Session,
