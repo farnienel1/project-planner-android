@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import java.util.IdentityHashMap
 
 /*
  * Typed calls for what the organisation's data is read from (rulebook §17 "Reads are enforced", §9, §27): who the
@@ -364,13 +365,17 @@ private fun JsonElement.chars(): Int = when (this) {
     is JsonObject -> entries.sumOf { (key, value) -> key.length + 4 + value.chars() } + 2
 }
 
-/** [calls] in order, in trips of at most [perTrip] calls and, with more than one call in it, [CHARS_PER_TRIP] characters. */
+/**
+ * [calls] in order, in trips of at most [perTrip] calls and, with more than one call in it, [CHARS_PER_TRIP] characters. An argument that
+ * many calls carry (the whole roster) is the same object in each: it is measured once, not once a call, as this can be the main thread.
+ */
 private fun trips(calls: List<RuleCall>, perTrip: Int): List<List<RuleCall>> {
+    val measured = IdentityHashMap<JsonElement, Int>()
     val trips = ArrayList<List<RuleCall>>()
     var trip = ArrayList<RuleCall>()
     var chars = 0L
     for (call in calls) {
-        val size = call.args.chars()
+        val size = call.args.sumOf { measured.getOrPut(it) { it.chars() } } + 2 // as the arguments' own [chars]
         if (trip.isNotEmpty() && (trip.size == perTrip || chars + size > CHARS_PER_TRIP)) {
             trips += trip
             trip = ArrayList()
