@@ -30,10 +30,7 @@ WE KNOW ABOUT THESE
 - My Timesheets shows no hours or total without a signal. Tasks need a signal too.
 - "Add this week to Calendar" may not offer Google Calendar.
 - Reminders can come a few minutes late.
-- A saved site audit can't be changed, and everybody booked on that job can see it.
-- A new task isn't yours until you pick your own name.
 - Files over 10 MB are refused, and so are Word files in H&S. Use a PDF.
-- Type a pay rate without a comma: 1250, not 1,250.
 - Home says "Maintenance: Soon". That isn't ready.
 
 PLEASE DON'T
