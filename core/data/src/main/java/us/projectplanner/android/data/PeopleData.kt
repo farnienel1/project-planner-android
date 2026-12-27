@@ -175,8 +175,6 @@ sealed interface PersonState {
         val pay: ProfilePay,
         /** Null when the rules had no answer: "Qualifications could not be loaded. Try again." */
         val qualifications: List<ProfileQualification>?,
-        /** Why nobody can say that somebody without [qualifications] has none: the company's list of them was not read. */
-        val qualificationsUnread: NotRead? = null,
         val fromCache: Boolean,
         val failedSources: Int,
         /** A read failed, or the server did not answer within the wait and what shows is the phone's cache: the offline banner. */
@@ -195,6 +193,8 @@ sealed interface PersonState {
          * 1.195.0): the number, "Not set", "…" while it is being read or "Not loaded". Null: it is on their account.
          */
         val mobileText: String? = null,
+        /** Why nobody can say that somebody without [qualifications] has none: the company's list of them was not read. */
+        val qualificationsUnread: NotRead? = null,
     ) : PersonState
 }
 
