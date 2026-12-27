@@ -175,16 +175,11 @@ here, stop and send me its words. Choose the kind of app that is a tool for work
 | Full description | 4000 characters | About 2720 | Fits |
 | `icon-512.png` | 512 x 512, 32-bit PNG, at most 1024 KB | 512 x 512, 32-bit PNG, 20 KB | Fits |
 | `feature-1024x500.png` | 1024 x 500, JPEG or 24-bit PNG with no see-through parts | 1024 x 500, 24-bit PNG, 49 KB | Fits |
-| Six screenshots | 2 to 8; JPEG or 24-bit PNG with no see-through parts; each side 320 to 3840; at most 8 MB; 9:16 or 16:9 shapes | 1236 x 2472 (1:2), 24-bit PNG, 197 to 402 KB | Fits, apart from the shape: see below |
+| Six screenshots | 2 to 8; JPEG or 24-bit PNG with no see-through parts; each side 320 to 3840; at most 8 MB; 9:16 or 16:9 shapes | 1242 x 2208 (9:16), 24-bit PNG, 167 to 374 KB | Fits |
 
-One thing our pictures don't do: Google shows an app in its large "recommended" rows only when it has four or more pictures of
-exactly 9:16 (1080 x 1920 or larger). Ours are 1:2. That matters only after the public launch, and can wait.
-
-**Can you use the six pictures now? Yes.** They were drawn from the app's own pages on 24 December. Some sizes and corners have changed a
-little since [Likely], and you can change a picture at any time, so don't wait for new ones.
-
-**The shape:** Google's page asks for 9:16 or 16:9, and ours are a little taller (1:2). Its limit is 2.3 times as tall as wide, so ours (2 times) fit [Certain].
-If Play Console refuses them, stop and tell me: I draw them again at 1080 x 1920.
+**The six pictures were drawn again on 27 December**, from the app's own pages as they are now, with a made-up company. Their shape is exactly
+9:16 and they are larger than 1080 x 1920. Google asks for that, with four or more such pictures, before it shows an app in its large
+"recommended" rows. You can change a picture at any time.
 
 ## Questions for the owner
 

@@ -53,11 +53,11 @@ import java.io.File
 
 /**
  * Draws the phone pictures for Google Play with [DemoCompany] (`play-screenshots.sh`; no CI job runs it). Each is the app's
- * own page, whole and as it opens, in light mode on a 412 x 824 dp phone; the strip at the top is where the phone draws its
+ * own page, whole and as it opens, in light mode on a 414 x 736 dp phone (9:16, the shape Google asks for); the strip at the top is where the phone draws its
  * clock and battery. Nothing is added.
  */
 @RunWith(AndroidJUnit4::class)
-@Config(qualifiers = "en-rGB-w412dp-h824dp-xxhdpi")
+@Config(qualifiers = "en-rGB-w414dp-h736dp-xxhdpi")
 class PlayScreenshots {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
@@ -74,7 +74,7 @@ class PlayScreenshots {
     }
 
     @Test fun dailyOverview() = draw("3-daily-overview") {
-        DailyOverviewContent(OverviewUi.Ready(DemoCompany.dailyOverview), onClose = {}, onToday = {}, onBack = {}, onNext = {})
+        DailyOverviewContent(OverviewUi.Ready(DemoCompany.dailyOverview), onClose = {}, onBack = {}, onNext = {})
     }
 
     @Test fun aJob() = draw("4-job") {
@@ -97,7 +97,9 @@ class PlayScreenshots {
     private val cards by demo<HomeCardsViewModel> {
         answer(it.cards, DemoCompany.homeCards)
         answer(it.hideProblem, null)
-        answer(it.avatar, HomeAvatar(DemoCompany.ADMIN_NAME, null))
+        answer(it.avatar, HomeAvatar(DemoCompany.initials.getValue(DemoCompany.ADMIN_NAME), null))
+        answer(it.emailGreeting, null)
+        answer(it.person, null)
     }
     private val bell by demo<NotificationsInboxViewModel> { answer(it.unread, 2) }
     private val overview by demo<HomeOverviewViewModel> {
@@ -148,7 +150,7 @@ class PlayScreenshots {
         picture.setHasAlpha(false)
         val file = File(System.getProperty("playScreenshots.out"), "$name.png")
         file.outputStream().use { assertTrue(picture.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        assertEquals("the whole phone, at Play's 2:1 limit", 412 * DENSITY to 824 * DENSITY, picture.width to picture.height)
+        assertEquals("the whole phone, 9:16 for Play's large rows", 414 * DENSITY to 736 * DENSITY, picture.width to picture.height)
         assertEquals("${file.name} is a 24-bit PNG (its header's colour type)", 2, file.readBytes()[25].toInt())
         assertTrue("${file.name} is under Play's 8 MB", file.length() < 8_000_000)
     }

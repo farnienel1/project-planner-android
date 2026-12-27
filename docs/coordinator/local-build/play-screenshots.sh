@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: cd <your worktree> && docs/coordinator/local-build/play-screenshots.sh
 # Draws the phone pictures for Google Play (docs/release/play/screenshots/): the app's own pages with the made-up company in
-# play-screenshots/src/test, 1236 x 2472 (412 x 824 dp, exactly Play's 2:1 limit). Nothing is added to a page or drawn over it.
+# play-screenshots/src/test, 1242 x 2208 (414 x 736 dp, 9:16: the shape Play shows in its large rows). Nothing is added to a page or drawn over it.
 # Not a test and not part of the app: no CI job runs it. Run setup.sh and then screen-tests.sh once first (it downloads what this needs).
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
