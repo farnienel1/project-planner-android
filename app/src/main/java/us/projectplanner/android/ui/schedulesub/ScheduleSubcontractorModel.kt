@@ -518,6 +518,8 @@ class ScheduleSubcontractorModel(
         val d = draft.value
         val firmId = d.firmId ?: return
         if (d.saving) return
+        // The page is worked out a moment after each change: no firm, day or time is booked that it does not show yet.
+        if (!ready.shows(d, snap)) return
         draft.update { it.copy(saving = true) }
         scope.launch {
             // Each day with its slot, and a Custom day's start and finish as last set.
@@ -541,6 +543,11 @@ class ScheduleSubcontractorModel(
             if (isActive && pageOpen()) finished(report) else report.lateReason(engine)?.let(refusedAfterLeaving)
         }
     }
+
+    /** Whether the page shows the firm of [d], its days with their slots, and the times picked on them. */
+    private fun ScheduleSubcontractorUi.Ready.shows(d: Draft, snap: ScheduleSubcontractorSnapshot): Boolean =
+        firmName == snap.firm(d.firmId)?.let(::firmOf)?.name && days.associate { it.dayKey to it.slot } == d.days &&
+            days.all { day -> d.times[day.dayKey].let { own -> own == null || ((own.start == null || own.start == day.times?.start) && (own.end == null || own.end == day.times?.end)) } }
 
     /** Days kept by the last save, for [onClose] once its alert is closed. */
     private var bookedDays: List<String> = emptyList()

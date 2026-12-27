@@ -1,10 +1,16 @@
 package us.projectplanner.android.ui.profile
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import us.projectplanner.android.R
 import us.projectplanner.android.data.LateReason
 import us.projectplanner.android.data.LinkedRowCopyResult
 import us.projectplanner.android.data.MyProfile
+import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.offline.OutboxEntry
 
 /*
  * My Profile's editors as plain state (wave 3 slice 1, A18), so the glue is tested on the JVM. Text-field state only,
@@ -29,7 +35,7 @@ data class SensitiveDraft(val typed: String = "", val removed: Boolean = false) 
 
 /**
  * Values this visit queued offline (they are not in Firestore's copy yet, so the live document still shows the old
- * ones): the editors start from these until the page closes. Masks are the rulebook's (`maskSensitiveValue`).
+ * ones): the editors start from these for as long as they wait there ([followQueue]). Masks are the rulebook's (`maskSensitiveValue`).
  */
 data class QueuedValues(
     val mobile: String? = null,
@@ -149,6 +155,17 @@ data class ProfileEdit(
      */
     fun discarded(): ProfileEdit = copy(mobile = null, mobileOpened = null, vat = SensitiveDraft(), utr = SensitiveDraft(), mobileNote = null, billingNote = null, notKept = null)
 
+    /** With the queued values that still wait: the number ([mobile]), the VAT and UTR numbers ([billing]). "Saved offline" goes with the others. */
+    fun waiting(mobile: Boolean, billing: Boolean): ProfileEdit = copy(
+        queued = QueuedValues(
+            mobile = queued.mobile.takeIf { mobile },
+            vat = queued.vat.takeIf { billing }, vatMasked = queued.vatMasked.takeIf { billing },
+            utr = queued.utr.takeIf { billing }, utrMasked = queued.utrMasked.takeIf { billing },
+        ),
+        mobileNote = mobileNote.takeIf { mobile || it != ProfileNote.SavedOffline },
+        billingNote = billingNote.takeIf { billing || it != ProfileNote.SavedOffline },
+    )
+
     /** With [vat] entered again or removed: what was said of the last Save goes, and [notKept] names only the UTR number, if that is still missing. */
     fun withVat(vat: SensitiveDraft): ProfileEdit = copy(vat = vat, billingNote = null, notKept = notKept?.copy(vat = false)?.takeIf { it.utr })
 
@@ -177,6 +194,18 @@ data class ProfileEdit(
     fun typed(current: SensitiveDraft, text: String): SensitiveDraft {
         val cut = maxLength?.let { if (text.length > it) text.take(it) else text } ?: text
         return SensitiveDraft(typed = cut, removed = if (cut.isNotEmpty()) false else current.removed)
+    }
+}
+
+/**
+ * Queued values are shown only while the phone's queue ([waiting]) holds their change, as My notifications' are: one that left it was
+ * sent (the stored document has it), refused, or discarded in "Changes to sync", and the page then shows what is stored. The number
+ * waits as a change of the account's own document (`users/{uid}`), the VAT and UTR numbers as one of another.
+ */
+internal suspend fun MutableStateFlow<ProfileEdit>.followQueue(waiting: StateFlow<List<OutboxEntry>>, uid: String) {
+    combine(waiting, this) { _, _ -> }.collect {
+        val ofTheAccount = waiting.value.filter { it.actionId == OwnAccountWriter.PROFILE_ACTION }.map { it.entityId == "users/$uid" }
+        update { it.waiting(mobile = true in ofTheAccount, billing = false in ofTheAccount) }
     }
 }
 

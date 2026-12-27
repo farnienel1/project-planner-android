@@ -39,6 +39,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -294,17 +297,24 @@ internal fun BlueGhostButton(
 private const val TALK_PDF_TYPE = "application/pdf"
 
 /**
- * [document] with every signature's picture that is a document of its own read by [picture], each once (RULEBOOK §1). Throws
- * when one cannot be read: the file would print somebody as signed without the signature they gave.
+ * [document] with every signature's picture that is a document of its own read by [picture], each once (RULEBOOK §1) and
+ * all at the same time: one after another, a slow line would be waited for as often as there are signatures. Throws when one
+ * cannot be read: the file would print somebody as signed without the signature they gave.
  */
 internal suspend fun withPictures(document: ToolboxTalkDocument, picture: suspend (path: String) -> SignaturePictureRead): ToolboxTalkDocument {
-    val read = HashMap<String, String?>()
-    suspend fun at(path: String): String? = if (path in read) read[path] else when (val one = picture(path)) {
-        is SignaturePictureRead.Read -> one.base64.also { read[path] = it }
-        SignaturePictureRead.NotLoaded -> throw IOException("a signature's picture was not loaded")
+    val paths = (document.pdf.signatures.mapNotNull { it.imagePath } + document.signers.mapNotNull { it.imagePath }).distinct()
+    val read = coroutineScope {
+        paths.map { path ->
+            async {
+                when (val one = picture(path)) {
+                    is SignaturePictureRead.Read -> path to one.base64
+                    SignaturePictureRead.NotLoaded -> throw IOException("a signature's picture was not loaded")
+                }
+            }
+        }.awaitAll().toMap()
     }
     return document.copy(
-        pdf = document.pdf.copy(signatures = document.pdf.signatures.map { one -> one.imagePath?.let { one.copy(imageBase64 = at(it), imagePath = null) } ?: one }),
-        signers = document.signers.map { one -> one.imagePath?.let { one.copy(imageBase64 = at(it), imagePath = null) } ?: one },
+        pdf = document.pdf.copy(signatures = document.pdf.signatures.map { one -> one.imagePath?.let { one.copy(imageBase64 = read[it], imagePath = null) } ?: one }),
+        signers = document.signers.map { one -> one.imagePath?.let { one.copy(imageBase64 = read[it], imagePath = null) } ?: one },
     )
 }

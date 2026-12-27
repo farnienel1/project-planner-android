@@ -42,10 +42,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.R
 import us.projectplanner.android.data.HsIssueView
 import us.projectplanner.android.data.HsSignerView
 import us.projectplanner.android.data.IssueRemoveOutcome
+import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.rulebook.ToolboxTakeBackCopy
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
@@ -376,3 +380,11 @@ internal fun initials(name: String): String =
  */
 internal fun removeOutcomeToWord(outcome: IssueRemoveOutcome): IssueRemoveOutcome? =
     if (outcome == IssueRemoveOutcome.Saved) null else outcome
+
+/**
+ * The company's people for "Remind pending". Somebody whose account is at home in another company is read after the first
+ * list ([Live.Rows.moreToCome]), and the rulebook writes no notice to a person who is not on the list it is given: they are
+ * waited for, for [waitMs] at most.
+ */
+internal suspend fun Flow<Live>.forReminder(waitMs: Long = 5_000): Live =
+    withTimeoutOrNull(waitMs) { first { it !is Live.Rows || !it.moreToCome } } ?: first()

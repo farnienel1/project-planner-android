@@ -1742,6 +1742,8 @@ class PayData(
         // Their own sheet: the subject is one of the ids the signed-in person goes by (`personIdSet`).
         val myIds = engine.personIdSet(session.user, JsonArray(b.users)) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val own = ownsSheet(myIds, personId) && !reviewer && payVisible
+        // Every id the sheet's person goes by: a file they added under another login of theirs is on the sheet too.
+        val ownerIds = if (ownsSheet(myIds, personId)) myIds else engine.personIdSet(person, JsonArray(b.users)) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val labour: Flow<OwnLabourRead?> = when {
             platformConfig == null || !payVisible -> flowOf(null)
             own -> ownLabourReads(b, person, startDayKey, endDayKey, openSheet = documentId)
@@ -1757,7 +1759,7 @@ class PayData(
             .distinctUntilChanged()
             .settled({ listOf(it.first) }) { (rows, read, others), offline ->
                 buildSheet(
-                    rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, offline, read.takeIf { own }, revision,
+                    rows, b, documentId, name(person, personId), startDayKey, endDayKey, revisionLabel, payVisible, who, ownerIds, offline, read.takeIf { own }, revision,
                     // My Timesheets opens every sheet of theirs as their own users id, an older login's too (known issue #575).
                     signerIds = myIds.takeIf { own && personId == session.uid },
                     signElsewhere = own && personId != session.uid,
@@ -2037,7 +2039,7 @@ class PayData(
 
     private suspend fun buildSheet(
         rows: PlannedRows, b: Base, documentId: String, personName: String, start: String?, end: String?, revisionLabel: String,
-        payVisible: Boolean, who: SheetReviewer, offline: Boolean, labourRead: OwnLabourRead? = null, revision: Int = 0,
+        payVisible: Boolean, who: SheetReviewer, ownerIds: List<String>, offline: Boolean, labourRead: OwnLabourRead? = null, revision: Int = 0,
         signerIds: List<String>? = null, signElsewhere: Boolean = false, reviewRead: OwnLabourRead? = null, person: JsonObject? = null,
         context: SheetReviewContext? = null, noneStored: Boolean = false,
     ): PayLoad<SheetDetail> {
@@ -2046,7 +2048,7 @@ class PayData(
         // A day no calendar has on the sheet: it was not read, in this page's words for that. No figures, no signature and no
         // entries (web `TimesheetPeriodPage`, RULEBOOK §8, 1.190.0).
         if (engine.recordDatesOffCalendar("settings", rows.documents) ?: return unavailable) return buildSheet(
-            rows.copy(documents = emptyList(), failedSources = rows.failedSources + 1), b, documentId, personName, start, end, revisionLabel, payVisible, who, offline, revision = revision,
+            rows.copy(documents = emptyList(), failedSources = rows.failedSources + 1), b, documentId, personName, start, end, revisionLabel, payVisible, who, ownerIds, offline, revision = revision,
         )
         // A never-saved sheet offline: `settled` waits, then builds the empty sheet here, shown offline.
         val saved = rows.documents.firstOrNull()?.data ?: JsonObject(emptyMap())
@@ -2055,7 +2057,7 @@ class PayData(
         val data = if (labourRead != null && who.subjectSelfSigned) engine.timesheetSelfApproved(saved, selfSigned = true) ?: return unavailable else saved
         val stored = sheets(rows.documents.map { StoredDocument(documentId, it.data) }, b)?.firstOrNull()
         val fields = engine.parseTimesheetStatusFields(data) ?: return unavailable
-        val entries = engine.parseTimesheetEntries(documentId, data, zone, orgId) ?: return unavailable
+        val entries = engine.parseTimesheetEntries(documentId, data, zone, orgId, ownerIds) ?: return unavailable
         // Money needs the organisation's currency (`resolveOrganizationCurrency`) and `formatMoney`: without either answer
         // the sheet says the rules are unavailable rather than guess a currency.
         var noMoneyAnswer = false

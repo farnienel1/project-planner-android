@@ -362,6 +362,21 @@ class PersonLeaveBookerTest {
         assertTrue(told.isEmpty())
     }
 
+    /**
+     * The server removed it and only its answer was lost, so Firestore runs the transaction again and finds nothing. Fails without the
+     * fix: it was taken for a record somebody else had removed, and the person was never told.
+     */
+    @Test fun aRemovalWhoseAnswerWasLostStillTellsThePerson() = runTest {
+        sink.docs[heldPath] = held
+        sink.lostReplies += null
+        assertEquals(PersonLeaveBookResult.Saved(pendingSync = false), booker().removeForOther(basis(), held))
+        assertEquals(2, sink.transactionRuns)
+        val row = told.single().first.single()
+        assertEquals("holiday_cancelled_by_manager", text(row["type"]))
+        assertEquals("Lee for 2026-12-22 (AM)", text(row["message"]))
+        assertEquals("u1", text(row["userId"]))
+    }
+
     @Test fun whoMayNotDecideRemovesNothing() = runTest {
         sink.docs[heldPath] = held
         mayDecide = false

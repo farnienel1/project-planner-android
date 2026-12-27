@@ -39,6 +39,7 @@ import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.ReasonOrRetry
 import us.projectplanner.android.ui.components.roomForWords
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.nav.LocalDraftSlot
 
 /*
@@ -108,7 +109,8 @@ fun StickySaveBar(
 }
 
 /**
- * A caption under an editor: green when it saved, red when it did not (iOS `mobileSaveMessage`, `billingSaveMessage`).
+ * A caption under an editor: green when it saved, red when it did not (iOS `mobileSaveMessage`, `billingSaveMessage`), which
+ * TalkBack says as it comes up.
  * [side]: in line with a footer, 4 points inside the page's 16; [SettingsCardInset] for one inside a card.
  */
 @Composable
@@ -117,7 +119,7 @@ fun SaveNoteLine(text: String, ok: Boolean, tag: String, side: Dp = 20.dp) {
         text,
         style = SettingsText.Caption,
         color = if (ok) PPInk.GreenText else PPInk.RedText,
-        modifier = Modifier.padding(horizontal = side, vertical = 4.dp).testTag(tag),
+        modifier = Modifier.padding(horizontal = side, vertical = 4.dp).spokenWhenItAppears().testTag(tag),
     )
 }
 

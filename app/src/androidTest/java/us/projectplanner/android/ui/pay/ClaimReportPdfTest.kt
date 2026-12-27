@@ -2,6 +2,9 @@ package us.projectplanner.android.ui.pay
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.serialization.json.Json
@@ -133,6 +136,25 @@ class ClaimReportPdfTest {
         assertEquals(1, drawn.failed)
         assertTrue(drawn.texts.any { it.page == 4 && it.shown == "Page 4 of 4" })
         assertWhole(drawn)
+    }
+
+    /** Android keeps every picture drawn until the file is written: a photo of 2560 px is drawn at 1600, in 16-bit colour (3.8 MB, not 19.7). */
+    @Test fun aLargePhotoIsDrawnSmallerInSixteenBitColour() {
+        val photo = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "claim-report-large.jpg").apply {
+            outputStream().use { Bitmap.createBitmap(2560, 1920, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        }
+        val drawn = mutableListOf<Triple<Int, Int, Bitmap.Config?>>()
+        val pages = ClaimReportPages(content(), null, emptyList(), words) { _, w, h ->
+            object : Canvas(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)) {
+                override fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: RectF, paint: Paint?) {
+                    drawn += Triple(bitmap.width, bitmap.height, bitmap.config)
+                    super.drawBitmap(bitmap, src, dst, paint)
+                }
+            }
+        }
+        pages.draw(listOf(heading to ClaimEvidenceContent.Image(photo)))
+        assertEquals(listOf(Triple(1600, 1200, Bitmap.Config.RGB_565)), drawn)
+        assertEquals(0, pages.failed)
     }
 
     /** `payeClaimReportRows` and `payeClaimEvidencePages` in the shape the script gives. */

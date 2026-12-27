@@ -251,6 +251,41 @@ class LeaveDecisionsControllerTest {
         assertEquals(LeaveDecisionKind.CANCELLATION, c.ui.value.offers["h1"])
     }
 
+    private fun leave(cancel: Boolean) = JsonObject(mapOf("id" to JsonPrimitive("h1"), "cancellationRequested" to JsonPrimitive(cancel)))
+    private val requestOrCancellation: (JsonObject) -> Answered<LeaveDecisionKind>? =
+        { r -> Answered(if (r == leave(cancel = true)) LeaveDecisionKind.CANCELLATION else LeaveDecisionKind.REQUEST) }
+
+    /** Row 1880: leave approved here came back as a request to cancel it with Decline and Approve, which could only be refused. */
+    @Test fun leaveThatComesBackAsACancellationIsAskedAboutAgain() = runTest(UnconfinedTestDispatcher()) {
+        val deciding = FakeDeciding().apply { offer = requestOrCancellation }
+        val c = controller(deciding)
+        val other = mapOf("h2" to JsonObject(emptyMap()))
+        c.check(other + ("h1" to leave(cancel = false)))
+        assertEquals(LeaveDecisionKind.REQUEST, c.ui.value.offers["h1"])
+        c.approve("h1")
+        // Approved: gone from "Waiting for you", until the person asks to cancel it.
+        c.check(other)
+        c.check(other + ("h1" to leave(cancel = true)))
+        assertEquals(LeaveDecisionKind.CANCELLATION, c.ui.value.offers["h1"])
+        assertEquals("the other one is asked about once", 3, deciding.asked)
+    }
+
+    /** Row 1880: the answer about the older copy comes last, and is not put over the newer one's. */
+    @Test fun aLateAnswerAboutAnOlderCopyIsLetGo() = runTest(UnconfinedTestDispatcher()) {
+        val older = CompletableDeferred<Unit>()
+        val newer = CompletableDeferred<Unit>()
+        val waits = ArrayDeque(listOf(older, newer))
+        val c = LeaveDecisionsController(FakeDeciding().apply { offer = requestOrCancellation }, backgroundScope, session) {
+            waits.removeFirst().await()
+            basis
+        }
+        c.check(mapOf("h1" to leave(cancel = false)))
+        c.check(mapOf("h1" to leave(cancel = true)))
+        newer.complete(Unit)
+        older.complete(Unit)
+        assertEquals(LeaveDecisionKind.CANCELLATION, c.ui.value.offers["h1"])
+    }
+
     @Test fun anAcceptedCancellationShowsNoApprovedToast() {
         // iOS plays `.leaveRemoved` and shows no words; never "Request approved.".
         assertEquals(LeaveDecisionAlert.Removed, LeaveDecisionsController.alertFor(LeaveDecisionResult.Saved, LeaveDecision.ApproveCancellation))

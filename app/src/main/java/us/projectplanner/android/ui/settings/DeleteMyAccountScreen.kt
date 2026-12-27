@@ -8,6 +8,7 @@ import us.projectplanner.android.data.PlannedRows
 import us.projectplanner.android.data.startedAgain
 import us.projectplanner.android.ui.components.RulesUnavailableRow
 import us.projectplanner.android.ui.components.spokenField
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.feedback.Feedback
 import us.projectplanner.android.ui.feedback.FeedbackOutcomes
 import androidx.compose.foundation.background
@@ -464,13 +465,14 @@ private fun DeleteMyAccountList(
     }
 }
 
+/** A sentence in red that comes up by itself; TalkBack says it then. */
 @Composable
 internal fun RedLine(text: String, tag: String) {
     Text(
         text,
         style = SettingsText.Subheadline,
         color = PPInk.RedText,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag(tag),
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).spokenWhenItAppears().testTag(tag),
     )
 }
 

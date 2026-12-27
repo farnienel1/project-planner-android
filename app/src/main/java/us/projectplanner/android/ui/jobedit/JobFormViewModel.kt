@@ -374,7 +374,9 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
         if (input.value == null) madeClient = id else edit { it.copy(clientId = id) }
     }
 
+    /** Nothing while it is being saved: the page closes with what was on it when Save was pressed, and this would be lost. */
     fun edit(change: (JobFormInput) -> JobFormInput) {
+        if (saving.busy.value) return
         input.update { it?.let(change) }
         refusals.update { it.cleared() }
     }
@@ -392,7 +394,7 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
     /** Edit's Address / Map pin switch (iOS `applyMutualExclusion`). */
     fun locationMode(pin: Boolean) {
         val current = input.value ?: return
-        if (current.usesPin == pin) return
+        if (current.usesPin == pin || saving.busy.value) return
         val (next, kept) = switchLocation(current, pin, backup)
         backup = kept
         edit { next }

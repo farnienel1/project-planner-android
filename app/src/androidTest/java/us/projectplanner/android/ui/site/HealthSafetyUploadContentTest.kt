@@ -76,6 +76,7 @@ class HealthSafetyUploadContentTest {
     private val actions = object : HsUploadActions {
         override fun edit(change: (HsUploadForm) -> HsUploadForm) { form = change(form) }
         override fun pick() { pressed += "pick" }
+        override fun stopWaiting() { pressed += "stop" }
         override fun save() { pressed += "save" }
         override fun close() { pressed += "close" }
     }
@@ -203,6 +204,19 @@ class HealthSafetyUploadContentTest {
         rule.runOnIdle { form = form.copy(file = pdf) }
         rule.onNodeWithContentDescription("Trade, General, change").assertExists()
         reach("hsUpload.save").assertIsEnabled().assertTextEquals("Save to library")
+    }
+
+    /** A file out of the cloud may take minutes, or never come: the page goes on without it, as every other form does. */
+    @Test fun aFileThatDoesNotComeCanBeLeftOut() {
+        form = form.copy(title = "Roof RAMS", reading = true)
+        rule.setContent { Page() }
+        rule.onNodeWithText("Reading the file…").assertExists()
+        reach("hsUpload.save").assertIsNotEnabled()
+        reach("hsUpload.reading.stop").assertTextEquals("Stop waiting").performClick()
+        assertEquals(listOf("stop"), pressed)
+        rule.runOnIdle { form = form.copy(reading = false) }
+        rule.onNodeWithTag("hsUpload.reading.stop").assertDoesNotExist()
+        reach("hsUpload.save").assertIsEnabled()
     }
 
     @Test fun aRefusedFileSaysWhyAndASaveOnItsWayCannotBePressedAgain() {

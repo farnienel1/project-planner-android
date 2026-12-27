@@ -210,6 +210,36 @@ class TaskFilesControllerTest {
         assertEquals(listOf("https://files.test/3.jpg"), c.attachments()!!.newImages)
     }
 
+    /**
+     * A photo still on its way here is not dropped by Retry on another file. Fails without the cure: the file went up at once, and
+     * the photo that came meanwhile was thrown away without a word.
+     */
+    @Test fun retryWaitsForAPhotoOnItsWay() = runTest {
+        val c = files()
+        c.open("T9", "J1", null, proof = false)
+        pick(c, "1.jpg")
+        uploads.answers["1.jpg"] = ArrayDeque(listOf(AttachmentOutcome.Failed()))
+        assertFalse(c.sendAll())
+        val hold = CompletableDeferred<Unit>()
+        uploads.checking = hold
+        val goingUp = CompletableDeferred<AttachmentOutcome>()
+        uploads.holds["1.jpg"] = goingUp
+        pick(c, "2.jpg")
+        assertTrue(c.ui.value!!.coming)
+        c.retry(c.ui.value!!.files.single().key)
+        runCurrent()
+        assertFalse("not while one is on its way", c.uploading)
+        hold.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("1.jpg" to TaskFileUi.State.FAILED, "2.jpg" to TaskFileUi.State.WAITING), states(c))
+        c.retry(c.ui.value!!.files.first().key)
+        runCurrent()
+        assertTrue("then it can be pressed", c.uploading)
+        goingUp.complete(AttachmentOutcome.Stored(uploads.up("1.jpg")))
+        runCurrent()
+        assertEquals(listOf("1.jpg" to TaskFileUi.State.UPLOADED, "2.jpg" to TaskFileUi.State.WAITING), states(c))
+    }
+
     @Test fun anEditTakesOffWhatIsStoredAndCountsIt() = runTest {
         val c = files()
         assertTrue(c.open("T1", "J1", task, proof = false))

@@ -1,12 +1,22 @@
 package us.projectplanner.android.ui.notifications
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.NotificationToggle
+import us.projectplanner.android.data.OwnAccountWriter
+import us.projectplanner.android.data.offline.OutboxEntry
+import us.projectplanner.android.data.offline.OutboxOperation
 
 /** My notifications' editor state: taps remembered, only changed switches written. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class NotificationsEditTest {
     private val booked = NotificationToggle("bookedOntoJob", "Booked onto a job", "", on = false)
     private val leave = NotificationToggle("leaveDecided", "Leave decided", "", on = true)
@@ -64,5 +74,28 @@ class NotificationsEditTest {
         assertTrue(edit.dirty(rows))
         assertEquals(NotificationsEdit(queued = mapOf("leaveDecided" to false)), edit.discarded())
         assertFalse(edit.discarded().dirty(rows))
+    }
+
+    /**
+     * A switch turned on without a signal, whose change never reached the server. Fails without the fix: discarded in "Changes to
+     * sync" (or refused), the switch went on showing on until sign-out, and turned off it sprang back.
+     */
+    @Test fun aQueuedSwitchThatLeftTheQueueShowsWhatIsStored() = runTest {
+        fun entry(action: String) = OutboxEntry(action, action, OutboxOperation.PARTIAL_UPDATE, "o1", "u1", "users/u1", JsonObject(emptyMap()), 0L)
+        val waiting = MutableStateFlow(listOf(entry("profile.own_fields"), entry(OwnAccountWriter.TOGGLES_ACTION)))
+        val edit = MutableStateFlow(NotificationsEdit())
+        backgroundScope.launch { edit.followQueue(waiting) }
+        edit.value = NotificationsEdit(queued = mapOf("bookedOntoJob" to true), savedOffline = true)
+        runCurrent()
+        assertTrue("still waiting", edit.value.shown(booked))
+        assertTrue(edit.value.savedOffline)
+        waiting.value = listOf(entry("profile.own_fields"))
+        runCurrent()
+        assertFalse(edit.value.shown(booked))
+        assertFalse(edit.value.savedOffline)
+        // It left while the save that queued it was still answering.
+        edit.value = NotificationsEdit(draft = mapOf("leaveDecided" to false), queued = mapOf("bookedOntoJob" to true))
+        runCurrent()
+        assertEquals(NotificationsEdit(draft = mapOf("leaveDecided" to false)), edit.value)
     }
 }

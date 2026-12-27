@@ -368,7 +368,12 @@ private fun MonthChooser(
     var year by rememberSaveable { mutableStateOf(startYear) }
     val firstYear = OrganizationCalendar.yearMonthOf(firstKey)?.first ?: MIN_YEAR
     val lastYear = OrganizationCalendar.yearMonthOf(lastKey)?.first ?: MAX_YEAR
-    val months by produceState<List<PickerMonthChoice>?>(null, calendar, year) { value = onMainThread { calendar?.monthsOf(year) } }
+    var attempt by remember { mutableIntStateOf(0) }
+    // With the year they are of: until the next year's are answered, no month of the last one stands under its title.
+    val answered by produceState<Pair<Int, List<PickerMonthChoice>?>?>(null, calendar, year, attempt) {
+        value = null
+        value = year to onMainThread { calendar?.monthsOf(year) }
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("$tag.months")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { year-- }, enabled = year > firstYear, modifier = Modifier.testTag("$tag.months.previousYear")) {
@@ -379,9 +384,19 @@ private fun MonthChooser(
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.day_picker_next_year), tint = if (year < lastYear) accent else PPInk.Ink3)
             }
         }
-        val choices = months
-        if (choices == null) {
+        val answer = answered?.takeIf { it.first == year }
+        val choices = answer?.second
+        if (answer == null) {
             Box(Modifier.fillMaxWidth().heightIn(min = 200.dp))
+        } else if (choices == null) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp).testTag("$tag.months.failed"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(stringResource(R.string.engine_failed), color = PPInk.Ink, textAlign = TextAlign.Center)
+                TextButton(onClick = { attempt++ }, modifier = Modifier.testTag("$tag.months.retry")) { Text(stringResource(R.string.try_again)) }
+            }
         } else {
             choices.chunked(MONTHS_PER_ROW).forEach { row ->
                 Row(Modifier.fillMaxWidth()) {

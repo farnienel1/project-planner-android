@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import us.projectplanner.android.data.offline.OutboxFile
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.materialCutOffReminderInstants
+import java.io.IOException
 
 /** The three plans a phone holds. Each is replaced on its own ([LocalReminderSchedule.replace]). */
 enum class ReminderKind { MATERIAL_CUT_OFF, QUALIFICATION, DEADLINE }
@@ -89,6 +90,11 @@ class LocalReminderSchedule(
     private val mutex = Mutex()
     private var openFor: ReminderOwner? = null
 
+    /** The list as it should be, while the phone could not keep it (no space left). Null: the file holds it. */
+    private var unkept: Unkept? = null
+
+    private class Unkept(val reminders: StoredReminders?)
+
     /** [owner]'s app is open: anybody else's reminders go, theirs that are due are shown, and the next alarm is set. */
     suspend fun open(owner: ReminderOwner) = locked {
         openFor = owner
@@ -161,15 +167,24 @@ class LocalReminderSchedule(
     }
 
     private fun save(before: StoredReminders?, after: StoredReminders?) {
-        if (after != before) file.write(after?.let { JSON.encodeToString(StoredReminders.serializer(), it) } ?: "")
+        if (after != before || unkept != null) unkept = try {
+            file.write(after?.let { JSON.encodeToString(StoredReminders.serializer(), it) } ?: "")
+            null
+        } catch (e: IOException) {
+            // A full phone never closes the app over its reminders: this run goes by [after], and the next save tries the file again.
+            Unkept(after)
+        }
         // Set again even when nothing changed: Android drops alarms on a restart and a force stop.
         val next = after?.reminders?.minOfOrNull { it.fireAtMs }
         if (next == null) alarm.cancel() else alarm.set(next)
     }
 
     /** An unreadable copy holds nothing: the next plan, made while the app is open, replaces it. */
-    private fun read(): StoredReminders? = file.read()?.takeIf(String::isNotBlank)
-        ?.let { runCatching { JSON.decodeFromString(StoredReminders.serializer(), it) }.getOrNull() }
+    private fun read(): StoredReminders? {
+        unkept?.let { return it.reminders }
+        return file.read()?.takeIf(String::isNotBlank)
+            ?.let { runCatching { JSON.decodeFromString(StoredReminders.serializer(), it) }.getOrNull() }
+    }
 
     companion object {
         /** How many cut-offs are set at a time, and with fewer than how many the next are asked for. Plumbing. */

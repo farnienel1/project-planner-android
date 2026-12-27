@@ -178,6 +178,50 @@ class WorksListViewModelTest {
         assertNull(h.ready.pickerNote)
     }
 
+    /** Known issue #1870: the rulebook was still busy with a tick when Save was tapped, and the list was saved without it. */
+    @Test fun aTickJustBeforeSaveIsSavedToo() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        val answer = CompletableDeferred<Unit>()
+        h.engine.holdToggles = answer
+        h.model.togglePick("j2", picked = true)
+        h.model.savePicker()
+        assertTrue("not without the tick", h.sink.sets.isEmpty())
+        h.model.togglePick("j3", picked = true) // after Save: not in the list that is saved, so never shown as ticked
+        answer.complete(Unit)
+        assertEquals(listOf("j1", "j2"), h.sink.sets.single().first["projects"])
+        assertNull(h.model.sheet.value)
+    }
+
+    /** Cancel while Save still waits for a tick: nothing is saved. */
+    @Test fun cancelBeforeTheTickIsAnsweredSavesNothing() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        val answer = CompletableDeferred<Unit>()
+        h.engine.holdToggles = answer
+        h.model.togglePick("j2", picked = true)
+        h.model.savePicker()
+        h.model.closePicker()
+        answer.complete(Unit)
+        assertTrue(h.sink.sets.isEmpty())
+        assertNull(h.model.sheet.value)
+    }
+
+    /** No answer to the tick Save waits for: the sheet stays, says so, and Save can be tapped again. */
+    @Test fun aTickWithoutAnAnswerIsNotSavedWithoutAWord() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        val answer = CompletableDeferred<Unit>()
+        h.engine.holdToggles = answer
+        h.model.togglePick("j2", picked = true)
+        h.model.savePicker()
+        h.engine.silent += "myWorksPicksAfterToggle"
+        answer.complete(Unit)
+        assertTrue(h.sink.sets.isEmpty())
+        assertNull(h.model.sheet.value!!.shown)
+        assertFalse(h.model.sheet.value!!.saving)
+    }
+
     /** iOS `catch { errorMessage = … }`: nothing could be handed over, so the sheet stays with the ticks and says why. */
     @Test fun aSaveNobodyTookKeepsTheSheetOpenWithItsTicks() = runTest(UnconfinedTestDispatcher()) {
         val h = harness()

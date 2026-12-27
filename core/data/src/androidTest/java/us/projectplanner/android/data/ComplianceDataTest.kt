@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -171,17 +172,20 @@ class ComplianceDataTest {
     }
 
     @Test fun noStoredDocumentIsEmptySections() = runTest(timeout = 120.seconds) {
-        val page = ready(compliance("ada", stored() - compliancePath).first)
+        val state = compliance("ada", stored() - compliancePath).first
+        assertNull("the server says there are none", (state as SiteState.Ready).unread)
+        val page = ready(state)
         assertEquals(0, page.counts.total)
         assertEquals("PI, PL, trade and ISO certificates", page.hubSubtitle)
         assertTrue(page.sections.all { it.entries.isEmpty() })
     }
 
-    @Test fun offlineWithNoStoredDocumentCachedShowsTheEmptyPageOfflineAfterTheWait() = runTest(timeout = 120.seconds) {
+    @Test fun offlineWithNoStoredDocumentCachedSaysItWasNotReadAfterTheWait() = runTest(timeout = 120.seconds) {
         val states = offlineStates("ada", cacheOnly = setOf(compliancePath))
         assertTrue("spinner first: $states", states.first() is SiteState.Loading)
         val last = states.last()
         assertTrue("offline: $last", last is SiteState.Ready && last.offline)
+        assertEquals("not \"no documents\"", NotRead.WAITING, (last as SiteState.Ready).unread)
         val page = ready(last)
         assertTrue(page.allowed)
         assertEquals(0, page.counts.total)

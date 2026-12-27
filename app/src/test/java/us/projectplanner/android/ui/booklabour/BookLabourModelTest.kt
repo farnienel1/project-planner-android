@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -1749,6 +1750,30 @@ class BookLabourModelTest {
         advanceUntilIdle()
         assertTrue(h.model.ready().step is BookLabourStep.Clock)
         assertTrue(saver.saved.isEmpty())
+    }
+
+    /** Try again under "Couldn't load the rules" on the Hours sheet is the page's own (known issue #1894): the rulebook is asked once more. */
+    @Test
+    fun tryAgainReachesTheHoursSheet() = runTest(UnconfinedTestDispatcher()) {
+        val asks = MutableSharedFlow<Unit>()
+        var weekendAsked = 0
+        val canned = Canned()
+        val engine = object : RulebookEngine by canned {
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
+                if (function == "isWeekendDayKey") weekendAsked++
+                return canned.call(function, args, memo)
+            }
+        }
+        val model = BookLabourModel(engine, Source(snapshot()), noClash(), session, MutableStateFlow(true), backgroundScope, asked = asks) { }
+        model.start()
+        annOnTheJob(Harness(model, mutableListOf()))
+        model.clockAdvanced()
+        advanceUntilIdle()
+        assertTrue(model.sheet.value!!.ui.value.rulesUnavailable)
+        weekendAsked = 0
+        asks.emit(Unit)
+        advanceUntilIdle()
+        assertEquals(1, weekendAsked)
     }
 
     @Test

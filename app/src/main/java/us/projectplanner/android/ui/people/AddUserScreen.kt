@@ -76,6 +76,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -1057,17 +1058,18 @@ private fun TradePicker(ui: AddUserUi, actions: AddUserActions) {
     }
 }
 
-/** iOS `monthPill`: the short month in a pill, with [label] read out. */
+/** iOS `monthPill`: the short month in a pill, with [label] and the month read out (`accessibilityValue`). */
 @Composable
 private fun MonthPicker(month: Int, label: String, tag: String, onSelect: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val shown = shortMonth(month)
     val shape = RoundedCornerShape(50)
     Box {
         Box(
             Modifier.widthIn(min = 60.dp).heightIn(min = 48.dp).clip(shape).background(PPInk.Page).border(0.5.dp, PPInk.Line, shape)
-                .clickable(role = Role.Button) { open = true }.semantics { contentDescription = label }.padding(horizontal = 12.dp).testTag(tag),
+                .clickable(role = Role.Button) { open = true }.semantics { contentDescription = label; stateDescription = shown }.padding(horizontal = 12.dp).testTag(tag),
             contentAlignment = Alignment.Center,
-        ) { Text(shortMonth(month), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = PPInk.Blue, modifier = Modifier.spokenByItsRow()) }
+        ) { Text(shown, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = PPInk.Blue, modifier = Modifier.spokenByItsRow()) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             (1..12).forEach { m ->
                 DropdownMenuItem(text = { Text(shortMonth(m)) }, onClick = { open = false; onSelect(m) }, modifier = Modifier.testTag("$tag.$m"))

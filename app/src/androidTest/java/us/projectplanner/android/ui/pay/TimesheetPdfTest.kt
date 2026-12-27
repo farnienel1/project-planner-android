@@ -6,11 +6,22 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.data.StoredFileFetcher
+import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PayeClaimReportCaptions
+import us.projectplanner.android.rulebook.RuleAnswer
+import us.projectplanner.android.rulebook.RuleCall
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.ui.pay.claims.ClaimEvidenceContent
 import us.projectplanner.android.ui.pay.claims.ClaimEvidenceHeading
 import us.projectplanner.android.ui.pay.claims.ClaimReportContent
@@ -94,6 +105,33 @@ class TimesheetPdfTest {
             assertTrue("page $number", on(number).containsAll(listOf("Parking", "£12.00", "Car park", note, "Raccord · Timesheet · Ada Booked", "Page $number of $total")))
         assertTrue(on(before + 1).none { it == "AGREED WITH" || it == "APPROVED BY" })
         assertTrue(on(before + 2).containsAll(listOf("AGREED WITH", "Mia Manager")))
+    }
+
+    /** Photos the phone has no memory for: the timesheet is made without them, and the app stays open. */
+    @Test fun withoutMemoryForItsEvidenceTheTimesheetIsStillMade() {
+        val answers = mapOf(
+            "PAYE_CLAIM_EVIDENCE_NOT_DRAWN_NOTE" to "\"Not drawn\"", "PAYE_CLAIM_EVIDENCE_UNREADABLE_NOTE" to "\"Not read\"",
+            "PAYE_CLAIM_REPORT_CAPTIONS" to """{"company":"Company","name":"Name","generated":"Generated","period":"Period","items":"Items","evidence":"Evidence",
+                "date":"Date","jobNumber":"Job number","amount":"Amount","approvedBy":"Approved by","agreedWith":"Agreed with"}""",
+            "storedFileTarget" to """{"kind":"url","url":"https://example.com/receipt.jpg"}""",
+        )
+        val engine = object : RulebookEngine {
+            override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
+            override suspend fun start() = Unit
+            override suspend fun batch(calls: List<RuleCall>) = calls.map { call(it.function, it.args, false) }
+            override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer =
+                answers[function]?.let { RuleAnswer.Value(Json.parseToJsonElement(it)) } ?: RuleAnswer.NoAnswer("not canned: $function")
+        }
+        var asked = 0
+        val fetcher = StoredFileFetcher(engine, { error("no link is asked for") }, { _, _ -> asked += 1; throw OutOfMemoryError() }, { File(cache, "own-timesheet-memory") })
+        val document = Json.parseToJsonElement(
+            """{"title":"Timesheet","brand":"Project Planner","metaRows":[[{"label":"Company","value":"Raccord"},null]],"columns":["Date / Project","Details","Amount"],
+                "rows":[],"emptyMessage":"No work entries.","totalLabel":"Total","totalText":"£0.00","notesTitle":"Notes","notes":[]}""",
+        ).jsonObject
+        val evidence = Json.parseToJsonElement("""{"path":"claims/receipt.jpg","drawAs":"image"}""").jsonObject
+        val made = runBlocking { OwnTimesheetPdf(engine, fetcher).draw(document, listOf(evidence), "Raccord · Timesheet · Ada Booked") }
+        assertEquals("the evidence was reached", 1, asked)
+        assertEquals("the sheet alone", 1, pages(made!!, "timesheet-no-memory.pdf"))
     }
 
     private val tableRight = 595f - 28f

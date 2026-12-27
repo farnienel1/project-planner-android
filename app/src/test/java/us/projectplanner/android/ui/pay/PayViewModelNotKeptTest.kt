@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -25,12 +26,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import us.projectplanner.android.data.BookingHours
 import us.projectplanner.android.data.DocumentRead
 import us.projectplanner.android.data.DocumentReader
 import us.projectplanner.android.data.EntryReviewRequest
@@ -80,6 +83,7 @@ import us.projectplanner.android.data.write.WriteSink
 import us.projectplanner.android.pictures.ShadowNoFirebase
 import us.projectplanner.android.rulebook.EngineState
 import us.projectplanner.android.rulebook.PlannedQuery
+import us.projectplanner.android.rulebook.ReviewedBooking
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.RuleCall
 import us.projectplanner.android.rulebook.RulebookEngine
@@ -146,6 +150,9 @@ class PayViewModelNotKeptTest {
     }
 
     private object Listener : PlannedListener {
+        /** Try again, as the pay pages hear it. */
+        val asks = MutableSharedFlow<Unit>()
+        override val retryAsks: Flow<Unit> get() = asks
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> = emptyFlow()
         override fun listenUsers(organizationId: String): Flow<PlannedRows> = emptyFlow()
         override fun listenOrganization(organizationId: String): Flow<PlannedRows> = emptyFlow()
@@ -280,16 +287,36 @@ class PayViewModelNotKeptTest {
         assertEquals("$unanswered", listOf("SUCCESS", "ACTION_REFUSED", "SUCCESS"), played)
     }
 
-    @Test fun aLineManagersSaveThatWasNotKeptIsNotToldAsSaved() {
+    /** Sam's sheet, as the line manager has it open. */
+    private fun managersRequest(): ManagerSheetRequest {
         val inputs = OwnLabourInputs(
             person = json("""{"id":"sam"}"""), payProfile = null, aliasUserIds = null, roster = listOf(json("""{"id":"sam"}""")), bookings = emptyList(), managerSiteBookings = emptyList(),
             operatives = emptyList(), jobs = emptyList(), payRateHistory = emptyList(), organization = json("{}"), bookingsLoaded = true, bookingsFailed = false,
             bookingsFromServer = true, payProfileLoaded = true, rateHistoryLoaded = true,
         )
-        val request = ManagerSheetRequest("t1", "sam", listOf("sam"), "2026-11-30", "2026-12-06", inputs, who, stored)
+        return ManagerSheetRequest("t1", "sam", listOf("sam"), "2026-11-30", "2026-12-06", inputs, who, stored)
+    }
+
+    @Test fun aLineManagersSaveThatWasNotKeptIsNotToldAsSaved() {
+        val request = managersRequest()
         val approve = ManagerAction.Decide(TimesheetAmountEditLists.EXPENSES, "e1", TimesheetEntryDecisions.APPROVED)
         val played = playedFor(model("mia"), done = { it.review.first { ui -> ui.busy == null } }) { it.managerSave(request, "expense:e1", approve) }
         assertEquals("$unanswered", listOf("SUCCESS", "ACTION_REFUSED", "SUCCESS"), played)
+    }
+
+    /** Try again under "Couldn't load the rules" on Edit Hours is the page's own (known issue #1894): the rulebook is asked once more. */
+    @Test fun tryAgainReachesTheHoursSheet() = runBlocking {
+        val session = Session("mia", "mia@example.test", "org1", "Acme", "Europe/London", "manager", json("""{"id":"mia"}"""), json("{}"))
+        val hours = BookingHours(
+            lineId = "l1", dayKey = "2026-12-02", subtitle = "Wed 2 Dec", overtimeLine = false, start = "07:30", end = "16:00", breakRemoved = false, slotKnown = true, rate = null,
+            customSlot = "CUSTOM_HOURS", organizationRate = 1.5, note = "", currency = "GBP", policy = json("{}"), policyState = json("{}"), organization = json("{}"),
+            booking = ReviewedBooking("bookings", "b1"), stored = json("{}"), linesInput = json("{}"),
+        )
+        val sheet = model("mia").hoursSheet(engine, session, managersRequest(), hours)
+        withTimeout(10_000) { sheet.ui.first { it.rulesUnavailable } }
+        unanswered.clear()
+        Listener.asks.emit(Unit)
+        assertTrue("$unanswered", "isWeekendDayKey" in unanswered)
     }
 
     @Test fun aDeletionThatWasNotKeptIsNotToldAsSaved() {

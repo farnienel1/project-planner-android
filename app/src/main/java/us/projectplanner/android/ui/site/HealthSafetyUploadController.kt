@@ -143,6 +143,10 @@ class HealthSafetyUploadController(
 
     private var saveJob: Job? = null
 
+    /** The pick the open page waits for ([pickStarted]'s answer); null once it was given up ([stopWaiting]). */
+    private var coming: String? = null
+    private var picks = 0
+
     /** The page is gone for good ([pageGone]): nobody tries the open form again. */
     private var gone = false
 
@@ -216,21 +220,33 @@ class HealthSafetyUploadController(
     }
 
     /**
-     * A file was chosen and is being copied; the one before stays until the new one is taken. Answers the page's own id,
-     * for [pickFailed] and [picked], so a file never lands on a page opened since. Null: no page takes it.
+     * A file was chosen and is being copied; the one before stays until the new one is taken. Answers this pick's own mark,
+     * for [wanted], [pickFailed] and [picked], so a file never lands on a page opened since, nor on this one once it stopped
+     * waiting for it. Null: no page takes it.
      */
     fun pickStarted(): String? {
         edit { it.copy(reading = true, problem = null) }
-        return _form.value?.takeIf { it.reading }?.id
+        val open = _form.value?.takeIf { it.reading } ?: return null
+        return "${open.id}/${++picks}".also { coming = it }
     }
 
-    /** The file picked for page [formId] could not be taken, before its copy was made. */
-    fun pickFailed(formId: String, problem: HsPickProblem) =
-        edit { if (it.id == formId) it.copy(reading = false, problem = problem) else it }
+    /** Whether the open page still waits for [pick]: a copy nobody waits for is stopped. */
+    fun wanted(pick: String): Boolean = _form.value?.reading == true && pick == coming
 
-    /** The copy picked for page [formId], made ready to upload ([preparePick]: checked, a photo drawn again); a talk's must be a PDF. */
-    suspend fun picked(formId: String, source: UploadSource) {
-        val open = _form.value?.takeIf { it.id == formId } ?: return discard(source)
+    /** "Stop waiting": what was typed and the file from before stay, and the one on its way is deleted when it comes after all. */
+    fun stopWaiting() {
+        coming = null
+        edit { it.copy(reading = false) }
+    }
+
+    /** The file of [pick] could not be taken, before its copy was made. */
+    fun pickFailed(pick: String, problem: HsPickProblem) {
+        if (wanted(pick)) edit { it.copy(reading = false, problem = problem) }
+    }
+
+    /** The copy of [pick], made ready to upload ([preparePick]: checked, a photo drawn again); a talk's must be a PDF. */
+    suspend fun picked(pick: String, source: UploadSource) {
+        val open = _form.value?.takeIf { wanted(pick) } ?: return discard(source)
         val made = preparePick(source, uploads.picks, redraw)
         val ready = (made as? PreparedPick.Ready)?.source
         val problem = try {
@@ -241,9 +257,9 @@ class HealthSafetyUploadController(
         }
         var replaced: UploadSource? = ready
         _form.update { form ->
-            // The page was closed, or another opened, while the file was copied and read.
+            // The page was closed, another opened, or it stopped waiting, while the file was checked and drawn.
             replaced = ready
-            if (form == null || form.id != formId) return@update form
+            if (form == null || !form.reading || pick != coming) return@update form
             if (problem != null) return@update form.copy(reading = false, problem = problem)
             replaced = form.file
             form.copy(file = ready, reading = false, problem = null)

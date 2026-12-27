@@ -1,5 +1,6 @@
 package us.projectplanner.android.data
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -103,6 +104,45 @@ class OwnAccountWriterTest {
         sink.answerAtOnce = Result.success(Unit)
         assertEquals(OwnSave.Saved, writer().saveMobileNumber(session, stored, "0713") { heard++ })
         assertEquals(1, heard)
+    }
+
+    /**
+     * The page said that the change waits for the server, which then refuses it: the app hears which one and why. Fails without the
+     * cure: nobody was told, and the old value was there again.
+     */
+    @Test fun anOwnChangeRefusedLateIsTold() = runTest {
+        val heard = mutableListOf<Triple<Session, String, String?>>()
+        fun telling(e: CannedEngine = engine) = OwnAccountWriter(
+            e, FirestoreWriter(e, sink, PendingWrites(), waitMillis = 1_000), store, online,
+            lateScope = CoroutineScope(Dispatchers.Unconfined), lateRefused = { asked, change, why -> heard += Triple(asked, change, why) },
+        )
+        val saves = listOf<Pair<String, suspend (OwnAccountWriter) -> OwnSave>>(
+            OwnAccountWriter.PROFILE_ACTION to { it.saveMobileNumber(session, JsonObject(emptyMap()), "0712") },
+            // In a company that is not their own.
+            OwnAccountWriter.PROFILE_ACTION to { it.saveMobileNumber(session, away, "0712", shownMobile = "0700") },
+            OwnAccountWriter.TOGGLES_ACTION to { it.saveNotificationToggles(session, mapOf("bookedOntoJob" to true)) },
+            OwnAccountWriter.MY_LIST_ACTION to { it.saveMyWorksPicks(session, "projects", listOf("j1")) },
+        )
+        for ((change, save) in saves) {
+            heard.clear()
+            sink.answerAtOnce = null
+            assertEquals(change, OwnSave.PendingSync, save(telling()))
+            sink.finish!!(null)
+            assertEquals("$change, saved late", emptyList<Any>(), heard)
+            assertEquals(change, OwnSave.PendingSync, save(telling()))
+            assertEquals("$change, still waiting", emptyList<Any>(), heard)
+            sink.finish!!(Refusal("permission-denied"))
+            assertEquals(listOf(Triple(session, change, "The server refused it.")), heard)
+            // Refused while the page waits: the page says it, and nothing else does.
+            sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+            assertTrue(change, save(telling()) is OwnSave.Failed)
+            assertEquals(change, 1, heard.size)
+        }
+        // Without the rulebook's answer it is told all the same, without its words.
+        sink.answerAtOnce = null
+        saves.last().second(telling(CannedEngine(engine.answers - "editOfMissingDocumentIsRefused")))
+        sink.finish!!(Refusal("permission-denied"))
+        assertEquals(Triple(session, OwnAccountWriter.MY_LIST_ACTION, null), heard.last())
     }
 
     @Test fun aBlankMobileNumberRemovesTheStoredOne() = runTest {
