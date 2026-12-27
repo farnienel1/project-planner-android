@@ -31,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.compose.ui.unit.dp
+import us.projectplanner.android.rulebook.SiteAuditLast
 import us.projectplanner.android.rulebook.SiteAuditListStats
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.assertLiftedTile
@@ -155,11 +156,12 @@ class SiteAuditContentTest {
         rule.onNodeWithText("No Projects").assertExists()
     }
 
-    /** iOS `JobAuditsHeader`: when the newest audit was sent, and by whom. */
+    /** iOS `JobAuditsHeader`: when the audit made last was sent, and by whom. That is not always the first of the list (rulebook 1.198.0). */
     @Test fun aJobsAuditsSayWhenTheLastWasSubmitted() {
-        rule.setContent { JobSiteAuditsContent(PageState.Ready(page.copy(stats = SiteAuditListStats(1, 1, 0, listOf("Snags" to 1)), lastSubmitted = SentMoment(1796634000000, "2026-12-07", 0))), onBack = {}, onOpen = {}) }
+        rule.setContent { JobSiteAuditsContent(PageState.Ready(page.copy(stats = SiteAuditListStats(1, 1, 0, listOf("Snags" to 1), SiteAuditLast("Kim Reed", 1796634000000)), lastSubmitted = SentMoment(1796634000000, "2026-12-07", 0))), onBack = {}, onOpen = {}) }
         rule.onNodeWithTag("siteAudits.stat.audits.value", useUnmergedTree = true).assertTextEquals("1")
         rule.onNodeWithTag("siteAudits.lastSubmitted").assertIsDisplayed()
+        rule.onNodeWithText("by Kim Reed", substring = true, useUnmergedTree = true).assertExists()
     }
 
     @Test fun anOperativeWithoutTheRuleSeesNoRules() {

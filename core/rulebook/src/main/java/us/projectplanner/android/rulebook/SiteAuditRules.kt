@@ -62,8 +62,18 @@ private suspend fun RulebookEngine.photoSpec(name: String): SiteAuditPhotoSpec? 
     )
 }
 
-/** `siteAuditListStats`: the figures above a list of audits; [chips] is each type with how many. */
-data class SiteAuditListStats(val auditCount: Int, val itemCount: Int, val photoCount: Int, val chips: List<Pair<String, Int>>)
+/**
+ * `siteAuditListOrder(audits, timeZone)` (1.198.0, §29): [audits] in the order every list of a job's audits shows them, by
+ * audit day in the company's zone. The audit made last is not always the first: [SiteAuditListStats.last]. iOS: same name.
+ */
+suspend fun RulebookEngine.siteAuditListOrder(audits: List<JsonObject>, timeZone: String): List<JsonObject>? =
+    call("siteAuditListOrder", args(JsonArray(audits), JsonPrimitive(timeZone))).valueOrNull().objects()?.takeIf { it.size == audits.size }
+
+/** `siteAuditListStats`: the figures above a list of audits; [chips] is each type with how many, [last] the audit made last ("Last submitted"). */
+data class SiteAuditListStats(val auditCount: Int, val itemCount: Int, val photoCount: Int, val chips: List<Pair<String, Int>>, val last: SiteAuditLast? = null)
+
+/** `lastByCreated`: who made the audit that was made last, and when. */
+data class SiteAuditLast(val authorName: String, val createdAtMs: Long?)
 
 /** `siteAuditListStats(audits, { typeReading: 'general' })`. iOS: `SiteAuditProjectListView` counts in Swift. */
 suspend fun RulebookEngine.siteAuditListStats(audits: List<JsonObject>): SiteAuditListStats? {
@@ -76,6 +86,7 @@ suspend fun RulebookEngine.siteAuditListStats(audits: List<JsonObject>): SiteAud
         chips = answer["chips"].objects()?.map { chip ->
             (chip["type"].textValue() ?: return null) to (chip["count"].number()?.toInt() ?: return null)
         } ?: return null,
+        last = (answer["lastByCreated"] as? JsonObject)?.let { SiteAuditLast(it["authorName"].textValue() ?: return null, it["createdAtMs"].number()) },
     )
 }
 

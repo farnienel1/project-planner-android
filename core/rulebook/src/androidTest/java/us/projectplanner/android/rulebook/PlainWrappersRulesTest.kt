@@ -215,7 +215,7 @@ class PlainWrappersRulesTest {
             )
         }
         check("variationLogEntryFields") {
-            engine.variationLogEntryFields(it[0] as? JsonObject, it[1].jsonObject)?.let { entry ->
+            engine.variationLogEntryFields(it[0] as? JsonObject, it[1].jsonObject, it.getOrNull(2) as? JsonObject)?.let { entry ->
                 JsonObject(mapOf("fields" to entry.fields, "timestampFields" to JsonArray(entry.timestampFields.map(::JsonPrimitive))))
             }
         }
