@@ -11,7 +11,7 @@ it is history.
 **Where it stands.** **81 of the 82 screens** are ✅ in the checklist. The last one, A78 (error reports), waits for the owner to switch Crashlytics
 on. Rulebook **1.199.0** is the newest taken (#466); 1.200.0 is built on the website and waits there for the owner's six answers about people in several companies. **When the iPhone's main moves again, compare from `e48a9a2`**; its screens stay as they
 are until after launch. **The owner has tried none of it on a real phone yet**, so what is left on the launch
-checklist is his: the walkthrough on a phone, Firebase and Google Play. Since 27 December the owner keeps **two linked checklists** (two private artifacts, at the owner's request): "Android App Launch Checklist" is Claude's work, 102 of 106 lines (96%); "Farnie To Do Checklist" is the owner's own tasks. What needs the owner is written on both in the same step (`tasks` on the owner's list, `asks` on the launch list, the same ids), and the ticks there are read at the start of each piece of work. Launch stays 1 January. The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
+checklist is his: the walkthrough on a phone, Firebase and Google Play. Since 27 December the owner keeps **two linked checklists** (two private artifacts, at the owner's request): "Android App Launch Checklist" is Claude's work, 102 of 105 lines (97%); "Farnie To Do Checklist" is the owner's own tasks. What needs the owner is written on both in the same step (`tasks` on the owner's list, `asks` on the launch list, the same ids), and the ticks there are read at the start of each piece of work. Launch stays 1 January. The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
 `docs/reports/NOT_FINISHED_27DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 
 **Like for like (asked by the owner on 26 Dec), counted from the notes and not by a new look at both phones.** **64 of 82 screens** are settled: no visible difference
@@ -70,6 +70,8 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 | #474 | A list or a page says "none" or "not found" only when it was read; a renamed company keeps no old name; the walk on the shrunk build testers get (`-f 'inputs[app]=shrunk'`) |
 | #475 | Three faint labels; new Google Play pictures; the walk measures words where they stand |
 | #476 | A hidden colleague is not called removed; approvals in a second company tested against the real rules; the release version walked through |
+| #478, #479 | Times off the quarter hour stay as stored; a half day is counted by its slot on Edit booking and Edit Hours |
+| #480 | A refused save is told also when the person's access changed meanwhile; no order goes without its record; dialogs' buttons in dark mode; 07:15 can be picked again. The walk on the version before it: 376 steps, nothing wrong |
 
 ### Open with the website, none needed for launch
 
