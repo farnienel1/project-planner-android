@@ -53,11 +53,14 @@ internal class DraftFollower<T : Any>(
         return state.withDraft(next)
     }
 
-    /** What was changed is put back by hand: nothing is changed, so the page follows the server again (as Working hours'). */
+    /**
+     * What was changed is put back by hand while somebody else saved something else: nothing is changed here, so the page
+     * follows the server again (as Working hours'). Not while this page is saved, as in [baseChanged].
+     */
     fun putBack(state: OrgEditState, base: OrgSettingsEditBase?): OrgEditState {
-        val draft = draftOf(state) ?: return state
-        if (draft != from) return state
-        from = base?.let(savedIn) ?: from
+        val now = base?.let(savedIn) ?: return state
+        if (draftOf(state) != from || now == from || state.saving == page) return state
+        from = now
         return state.withDraft(null)
     }
 
