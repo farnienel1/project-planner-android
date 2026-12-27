@@ -20,7 +20,8 @@ one() { find "$built" -path "$1" | sort | head -1; }
 tests=$(one '*/built_in_kotlinc/debugAndroidTest/*/classes')
 [ -d "$tests/us/projectplanner/android/walk" ] || { echo "::error::The walk's compiled tests are not there"; exit 1; }
 rm -f "$work/walk.jar"
-(cd "$tests" && zip -q -r "$OLDPWD/$work/walk.jar" us/projectplanner/android/walk && zip -q "$OLDPWD/$work/walk.jar" us/projectplanner/android/ui/*.class)
+(cd "$tests" && zip -q -r "$OLDPWD/$work/walk.jar" us/projectplanner/android/walk &&
+  find us/projectplanner/android/ui -maxdepth 1 -name '*.class' ! -name '*Test*' -print0 | xargs -0 zip -q "$OLDPWD/$work/walk.jar")
 
 args=(--keep-rules --output "$rules" --map-diagnostics error warning --lib "$platform/android.jar")
 for jar in "$platform"/optional/android.test.*.jar; do args+=(--lib "$jar"); done
