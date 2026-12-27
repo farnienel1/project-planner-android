@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.ScrollableState
@@ -348,20 +349,22 @@ private fun TrackerRows(rows: List<VariationTrackerRow>, tracker: VariationTrack
     var whole by remember { mutableStateOf(Rect.Zero) }
     var inSight by remember { mutableStateOf(Rect.Zero) }
     val edge = with(LocalDensity.current) { SCROLL_EDGE.toPx() }
-    LaunchedEffect(dragging, pulled) {
-        val id = dragging ?: return@LaunchedEffect
-        if (!pulled) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        while (true) {
+    // How far into the edge the finger is, up to 1; below nought at the top. 0 where there is no more to scroll to.
+    fun near(): Float {
+        val finger = dragging?.takeIf { pulled }?.let { centres[it] }?.plus(grip + offset) ?: return 0f
+        return when {
+            whole.bottom > inSight.bottom + 1f && finger > inSight.bottom - edge -> (finger - inSight.bottom + edge) / edge
+            whole.top < inSight.top - 1f && finger < inSight.top + edge -> (finger - inSight.top - edge) / edge
+            else -> 0f
+        }.coerceIn(-1f, 1f)
+    }
+    val scrolls by remember(edge) { derivedStateOf { near() != 0f } }
+    LaunchedEffect(scrolls) {
+        var last = if (scrolls) withFrameNanos { it } else return@LaunchedEffect
+        while (scrolls) {
             val now = withFrameNanos { it }
-            val finger = (centres[id] ?: break) + grip + offset
-            val near = when {
-                whole.bottom > inSight.bottom + 1f && finger > inSight.bottom - edge -> (finger - inSight.bottom + edge) / edge
-                whole.top < inSight.top - 1f && finger < inSight.top + edge -> (finger - inSight.top - edge) / edge
-                else -> 0f
-            }.coerceIn(-1f, 1f)
             // The row stays under the finger: what the page moves up, it goes further down.
-            if (near != 0f) offset += list.dispatchRawDelta(near * SCROLL_EDGES_A_SECOND * edge * (now - last) / 1_000_000_000f)
+            offset += list.dispatchRawDelta(near() * SCROLL_EDGES_A_SECOND * edge * (now - last) / 1_000_000_000f)
             last = now
         }
     }
