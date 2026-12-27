@@ -74,6 +74,17 @@ class PlannedSourceStatesTest {
         assertEquals(listOf("a"), rows.documents.map { it.id })
     }
 
+    /** A colleague whose account the server hides from now on is hidden, not gone: what was read of them stays. */
+    @Test
+    fun whatWasReadStaysWhenTheServerRefusesItLater() {
+        val s = PlannedSourceStates(1)
+        s.attached(0)
+        s.snapshot(0, docs("a"), fromCache = false, pendingWrites = false)
+        s.failed(0, denied = true)
+        assertTrue(s.rows().refused)
+        assertEquals(listOf("a"), s.rows().documents.map { it.id })
+    }
+
     @Test
     fun reattachAfterAnErrorWaitsForItsOwnServerAnswer() {
         val s = PlannedSourceStates(1)

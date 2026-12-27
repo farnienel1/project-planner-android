@@ -337,7 +337,7 @@ private fun MaintenanceTeaser() {
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.6.sp,
-                    color = PPFamily.Trade.bottom,
+                    color = PPInk.AmberText,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(PPFamily.Trade.bottom.copy(alpha = 0.14f))
                         .padding(horizontal = 7.dp, vertical = 3.dp).testTag("home.maintenance.badge"),
                 )

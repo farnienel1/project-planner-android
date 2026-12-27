@@ -62,7 +62,12 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 | #466 | Rulebooks 1.198.0 and 1.199.0: small signature pictures, two people changing one record, who sees pay, the real reason of a refused booking, a refused booking that keeps its page open |
 | #467 | Late refusals told to the right person and company; the booking sheet and the settings follow what a colleague saves |
 | #468 | The last small faults only Android had; a pale page's words no longer run through the phone's clock |
-| branch `sync-told-after-access` | A save that fails after somebody's access changed is told; the job form's menus say it when a list was not read; every row file applied to the two tables |
+| #469 | A save that fails after somebody's access changed is told; the job form's menus say it when a list was not read; every row file applied to the two tables |
+| #470 | Why a save was refused stays in sight on every page |
+| #471 | The Tracker scrolls while a row is dragged; full-screen pages keep clear of Android's three buttons |
+| #472 | The walk on Android 14 and the versions between; the rules need a web engine of version 110 or later; filter buttons that could not be read |
+| #473 | Faint words put right, and measured on every page of the walk |
+| #474 | A list or a page says "none" or "not found" only when it was read; a renamed company keeps no old name; the walk on the shrunk build testers get (`-f 'inputs[app]=shrunk'`) |
 
 ### Open with the website, none needed for launch
 

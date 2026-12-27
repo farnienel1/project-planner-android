@@ -16,12 +16,13 @@ import kotlin.math.pow
  * picture, so it doesn't matter how a colour came about: a job's Tasks page had three white buttons on a pale page, and
  * every other test of it passed.
  *
- * Left out: what is turned off (it may be faint), what is partly out of sight, and what lies behind the tab bar.
+ * Left out: what is turned off (it may be faint), what is partly out of sight, what lies behind the tab bar, and what reaches above
+ * [from] in the picture: a page's words pass behind the phone's own bar on their way up.
  *
  * [nodes]: those of one window, unmerged. [picture]: of the window, or of the whole screen with [shift] from the one to the other.
  * [onLooked] is told of every text that was measured, so a check that sees nothing can't pass for a page without faults.
  */
-internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (SemanticsNode) -> Offset = { Offset.Zero }, onLooked: () -> Unit = {}): List<Faint> {
+internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (SemanticsNode) -> Offset = { Offset.Zero }, from: Float = 0f, onLooked: () -> Unit = {}): List<Faint> {
     val bar = nodes.firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == "tab.bar" }
     return nodes.mapNotNull { node ->
         val words = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
@@ -29,7 +30,9 @@ internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (Sem
         if (words.isBlank() || node.andAbove().any { SemanticsProperties.Disabled in it.config }) return@mapNotNull null
         if (bar != null && node.boundsInRoot.overlaps(bar.boundsInRoot) && node.andAbove().none { it.id == bar.id }) return@mapNotNull null
         val lines = node.linesInRoot() ?: return@mapNotNull null
-        val best = bestContrast(picture, lines.translate(shift(node))) ?: return@mapNotNull null
+        val at = lines.translate(shift(node))
+        if (at.top < from) return@mapNotNull null
+        val best = bestContrast(picture, at) ?: return@mapNotNull null
         onLooked()
         val tag = node.andAbove().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
         if (best >= 3.0) null else Faint(words.take(60), tag, best)

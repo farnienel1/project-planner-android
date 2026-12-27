@@ -4,8 +4,10 @@ import android.accessibilityservice.AccessibilityService
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.view.View
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -26,6 +28,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.auth.FirebaseAuth
@@ -50,6 +54,8 @@ import us.projectplanner.android.ui.settings.AppearancePreference
 import us.projectplanner.android.ui.settings.SharedPreferencesAppearanceStore
 import us.projectplanner.android.ui.settings.ThemeChoice
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The real app on a phone, signed in, against the Firebase emulators (`.github/workflows/whole-app-walk.yml`), and the hands
@@ -343,11 +349,8 @@ abstract class WalkRig {
             s.tags.filter { tag -> "rulesUnavailable" in tag || BAD_ENDS.any { tag.endsWith(it) } }.map { "shows $it" }
 
     internal fun shot(name: String) {
-        // The phone draws what the test's clock last did a moment later: without this the picture is of the page before.
         pass(400)
-        rule.waitForIdle()
-        Thread.sleep(250)
-        val picture = instrumentation.uiAutomation.takeScreenshot() ?: return
+        val picture = picture() ?: return
         canBeRead(picture)
         val small = Bitmap.createScaledBitmap(picture, picture.width / 2, picture.height / 2, true)
         File(book.folder, "%03d-%s.jpg".format(book.pictures + 1, fileName(name))).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }
@@ -355,16 +358,13 @@ abstract class WalkRig {
 
     /**
      * Every word on the screen, against what is behind it in the picture ([hardToRead]), and every button's name ([badlyNamed]).
-     * A word is written down only when a second picture, taken once the page has come to rest, says the same: on 27 December 280
-     * words were "hard to read" because the first picture was of the page still moving, where the words no longer stood.
+     * A word is written down only when a second picture, taken once the page has come to rest, says the same.
      */
-    private fun canBeRead(picture: Bitmap? = instrumentation.uiAutomation.takeScreenshot()) {
+    private fun canBeRead(picture: Bitmap? = picture()) {
         val first = faint(picture) { measured++ }
         if (first.isNotEmpty()) {
             pass(600)
-            rule.waitForIdle()
-            Thread.sleep(400)
-            val second = faint(instrumentation.uiAutomation.takeScreenshot()) {}
+            val second = faint(picture()) {}
             first.filter { one -> second.any(one::isAlso) }.forEach { remark("hard to read: $it") }
         }
         badlyNamed(onTop(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false))).forEach { remark(it.take(240)) }
@@ -372,7 +372,34 @@ abstract class WalkRig {
 
     private fun faint(picture: Bitmap?, onLooked: () -> Unit): List<Faint> {
         val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return emptyList()
-        return hardToRead(plain, onTop(nodes()), { it.positionOnScreen - it.positionInRoot }, onLooked)
+        return hardToRead(plain, onTop(nodes()), { it.positionOnScreen - it.positionInRoot }, phonesBar(), onLooked)
+    }
+
+    /** The view of the window on top. */
+    private fun viewOnTop(): View? = (nodes().lastOrNull { it.isRoot }?.root as? ViewRootForTest)?.view
+
+    /** How far down the phone's own bar reaches. */
+    private fun phonesBar(): Float = viewOnTop()?.let { ViewCompat.getRootWindowInsets(it) }?.getInsets(WindowInsetsCompat.Type.statusBars())?.top?.toFloat() ?: 0f
+
+    /**
+     * The screen as the page is now. The test holds the page's clock, so the phone need not have drawn what that clock last did: on
+     * 27 December words were looked for where they stood after a scroll, in pictures of the page before it, and a hundred were
+     * called hard to read. So the window on top is drawn once more first, as Compose's own `captureToImage` does.
+     */
+    private fun picture(): Bitmap? {
+        rule.waitForIdle()
+        viewOnTop()?.let { view ->
+            val drawn = CountDownLatch(1)
+            rule.runOnUiThread {
+                view.viewTreeObserver.registerFrameCommitCallback { drawn.countDown() }
+                view.rootView.invalidate()
+                view.invalidate()
+            }
+            drawn.await(3, TimeUnit.SECONDS)
+        }
+        // From the window onto the screen.
+        Thread.sleep(150)
+        return instrumentation.uiAutomation.takeScreenshot()
     }
 
     /** Those of [some] that stand in the window on top. */

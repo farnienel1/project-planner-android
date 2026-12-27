@@ -1,5 +1,6 @@
 package playscreenshots
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.data.CardPerson
@@ -34,6 +35,7 @@ import us.projectplanner.android.data.SheetPayRuns
 import us.projectplanner.android.data.SheetSigning
 import us.projectplanner.android.data.SignOffer
 import us.projectplanner.android.data.SignPage
+import us.projectplanner.android.data.SignShown
 import us.projectplanner.android.data.WarningLinks
 import us.projectplanner.android.data.WarningRow
 import us.projectplanner.android.rulebook.ClashLane
@@ -116,7 +118,7 @@ internal object DemoCompany {
     val quickActions = HomeQuickActionsState.Ready(
         tiles = listOf(
             HomeQuickTile("staff-weekly", "Weekly\nreport"), HomeQuickTile("staff-daily", "Daily\noverview"), HomeQuickTile("staff-tasks", "Tasks"),
-            HomeQuickTile("staff-projects", "Projects"), HomeQuickTile("staff-subs", "Sub\ncontractors"), HomeQuickTile("staff-qualifications", "Qualifi-\ncations"),
+            HomeQuickTile("staff-projects", "Projects"),
         ),
         addable = emptyList(), removable = emptySet(),
     )
@@ -214,6 +216,7 @@ internal object DemoCompany {
                 payProfileLoaded = true, rateHistoryLoaded = true,
             ),
         ),
+        shown = SignShown(none, JsonArray(emptyList())),
     )
 
     val timesheet = SheetDetail(
