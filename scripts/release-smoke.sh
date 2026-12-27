@@ -17,7 +17,7 @@
 #   4. Turned on its side and back, then put in the background and opened again, it still shows the page.
 #   5. The phone's log has no crash and no "not responding" for the app.
 #
-# On a phone whose Android System WebView is older than 104 (the emulators of Android 10 to 13; a real phone gets a newer
+# On a phone whose Android System WebView is older than 110 (the emulators of Android 10 to 13; a real phone gets a newer
 # one from the Play Store) the engine can't run: there 1 is the page "This phone needs an update", 2 and 3 are left out,
 # and 4 and 5 are as above.
 #
@@ -35,9 +35,10 @@ offline_words="Connect to the internet to change this"
 out=app/build/release-smoke
 phone_xml=/data/local/tmp/release-smoke.xml
 runner_port=8765
-# The app's own words (unsupported_title) and the oldest WebView the rule engine runs in.
+# The app's own words (unsupported_title) and the oldest WebView the rule engine is taken to run in:
+# Android 13's emulator has 109, which can't take a script of the rulebook's size, and Android 14's has 113, which can.
 update_words="This phone needs an update"
-oldest_webview=104
+oldest_webview=110
 old_webview=""
 # Every call to the phone has a time limit, so a phone that stops answering can't hang the job.
 call_seconds=60
