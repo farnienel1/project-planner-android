@@ -82,7 +82,7 @@ class ScheduleBookingViewModel @Inject constructor(
         if (!started) return
         val scope = visits.scope
         val stillOpen = pageOpen.stateIn(scope, SharingStarted.Eagerly, true)
-        val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries)
+        val sources = ScheduleSources(engine, shared.organization(session), shared.listener, session, scope, queue = outbox.entries, online = connectivity.isOnline)
         val collection = if (kind == SMALL_WORKS) SMALL_WORKS else PROJECTS
         val data = ScheduleBookingData(engine, sources, shared.bankHolidays, jobId, collection)
         need = { days -> shared.need(NEED_OWNER, days) }

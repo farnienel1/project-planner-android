@@ -11,12 +11,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.UnfinishedExports
+import us.projectplanner.android.ui.files.storableFileName
+import us.projectplanner.android.ui.pay.claims.claimReportFileName
 
 /** What User timesheets shows of an export, account by account, and what of it stays on the phone. */
 class TimesheetExportStatesTest {
@@ -93,6 +97,20 @@ class TimesheetExportStatesTest {
         uid.value = null
         withContext(Dispatchers.Default) { withTimeout(5_000) { while (folders.any { it.exists() } || unfinished.held.isNotEmpty()) { testScheduler.runCurrent(); delay(5) } } }
         job.cancel()
+        cache.deleteRecursively()
+    }
+
+    /** The name of a week's PDF has the person's and the company's in it: too long for the phone, it was not kept and nothing was shared. */
+    @Test fun aVeryLongNameIsCutAndStaysAPdf() {
+        val cache = Files.createTempDirectory("export-long").toFile()
+        val kept = TimesheetExportFiles.writeOrNull(cache, "É".repeat(150) + "_2026-12-21.pdf", byteArrayOf(1, 2))!!
+        assertEquals("É".repeat(125) + ".pdf", kept.name)
+        assertEquals("no two dots before the ending", "a".repeat(249) + ".pdf", storableFileName("a".repeat(249) + "..." + "b".repeat(9) + ".pdf"))
+        assertEquals("never half a letter", "a" + "\uD83D\uDE00".repeat(62) + ".pdf", storableFileName("a" + "\uD83D\uDE00".repeat(80) + ".pdf"))
+        assertEquals("Site no. 4", storableFileName("Site no. 4"))
+        val claim = claimReportFileName(JsonObject(mapOf("userName" to JsonPrimitive("Ann ".repeat(90)), "rangeStart" to JsonPrimitive("2026-12-01"), "rangeEnd" to JsonPrimitive("2026-12-31"))), priceWork = true)
+        assertEquals(255, claim.length)
+        assertTrue(claim, claim.startsWith("price-work-Ann-Ann-") && claim.endsWith("-2026-12-01-2026-12-31.pdf"))
         cache.deleteRecursively()
     }
 

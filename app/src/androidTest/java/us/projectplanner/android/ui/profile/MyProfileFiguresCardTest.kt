@@ -152,4 +152,9 @@ class MyProfileFiguresCardTest {
         for (row in listOf("leave", "tasks")) rule.onNodeWithTag("myProfileFigures.$row.detail", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("myProfileFigures.qualifications.value", useUnmergedTree = true).assertTextEquals("1 expired · 1 expiring soon")
     }
+
+    @Test fun qualificationsThatWereNotReadAreADash() {
+        rule.setContent { MyProfileFiguresCard(ready().copy(unread = MyProfileFiguresState.Unread(qualifications = NotRead.FAILED)), onFigure = {}, onRetry = {}) }
+        rule.onNodeWithTag("myProfileFigures.qualifications.value", useUnmergedTree = true).assertTextEquals("–")
+    }
 }

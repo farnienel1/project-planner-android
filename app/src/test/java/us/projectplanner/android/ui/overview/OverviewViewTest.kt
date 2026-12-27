@@ -9,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.DailyOverviewState
 import us.projectplanner.android.data.HolidayStatus
+import us.projectplanner.android.data.Live
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.rulebook.OverviewDayWords
 
 class OverviewViewTest {
@@ -95,6 +97,24 @@ class OverviewViewTest {
             assertTrue(known.unbookedKnown)
             assertEquals(Triple(2, listOf("Una Booked", "Uma Two"), 1), Triple(known.unbookedCount, known.unbookedNames, known.leaveCover.size))
         }
+    }
+
+    /** One booking list came with other days in it and the other did not: nobody can say yet that this day has no bookings. */
+    @Test fun aDayIsNotEmptyWhileABookingListWasNotRead() {
+        val day = Json.parseToJsonElement("""{"labourHoursText":"0","standardWorkedHoursText":"0","overtimeWorkedHoursText":"0","empty":true,"jobCards":[]}""").jsonObject
+        fun view(mayPublish: Boolean, vararg reads: Live.Rows) = OverviewView.from(
+            DailyOverviewState.Ready(
+                "2026-12-08", day, JsonObject(emptyMap()), emptyList(), emptyList(), emptyList(), bankHolidayDayKeys = emptyList(), bankHolidayStatus = HolidayStatus.Loaded,
+                fromCache = !mayPublish, failedSources = 0, mayPublish = mayPublish, bookingReads = reads.toList(),
+            ),
+            JsonObject(emptyMap()), words,
+        )!!
+        val came = Live.Rows(emptyList(), fromCache = false, failedSources = 0)
+        val waiting = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
+        assertEquals(NotRead.WAITING, view(false, waiting, came).bookingsUnread)
+        assertEquals(NotRead.FAILED, view(false, came, waiting.copy(failedSources = 1)).bookingsUnread)
+        assertNull("both came: no bookings", view(true, came, came).bookingsUnread)
+        assertTrue(view(true, came, came).empty)
     }
 
     /** An answer without the hours texts gives no view: the screen says "Couldn't load the rules — try again". */

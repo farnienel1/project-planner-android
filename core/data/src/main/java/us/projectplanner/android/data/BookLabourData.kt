@@ -156,6 +156,8 @@ data class BookLabourSnapshot(
     val peopleUnread: NotRead? = null,
     /** No [jobs] at all, and they were not read. */
     val jobsUnread: NotRead? = null,
+    /** The server has not said yet what is booked on the days asked for ([BookingsWait]): somebody without a clash here may have one. */
+    val awaitingServer: Boolean = false,
 )
 
 sealed interface BookLabourState {
@@ -196,7 +198,7 @@ interface BookLabourSource {
     /** `customHoursPrefillForDays(dayKeys)`: the custom hours the Hours sheet opens on. */
     suspend fun prefill(snapshot: BookLabourSnapshot): Pair<String, String>?
 
-    /** The bookings are downloaded back to the day and the day before (`bookingLoadStart`); null with no answer. */
+    /** The bookings are downloaded back to the day and the day before (`bookingLoadStart`), and the server has answered them ([BookLabourSnapshot.awaitingServer]); null with no answer. */
     suspend fun covered(snapshot: BookLabourSnapshot): Boolean?
 
     /** `multiPersonBookingBlocks` for [people] on the day (empty for one person). */
@@ -292,7 +294,7 @@ class BookLabourData(
     override fun state(): Flow<BookLabourState> {
         val inputs: List<Flow<Any?>> = listOf(
             overview.day(dayKey), org.viewer, sources.bookings, sources.managerBookings, storedUsers, org.downloadStartUnanswered,
-            org.operatives, sources.midnight,
+            org.operatives, sources.midnight, sources.stillAwaited,
         )
         return combine(inputs) { it.toList() }
             .mapLatest { build(it) }
@@ -401,6 +403,7 @@ class BookLabourData(
             twinSmallWorks = day.twinSmallWorks,
             peopleUnread = day.usersUnread,
             jobsUnread = day.jobsUnread,
+            awaitingServer = (values[8] as BookingsWait).awaits(labour, schedule),
         ))
     }
 
@@ -524,7 +527,7 @@ class BookLabourData(
     }
 
     override suspend fun covered(snapshot: BookLabourSnapshot): Boolean? =
-        bookingsCover(engine, listOf(snapshot.labour.window, snapshot.schedule.window), snapshot.dayKeys, snapshot.downloadUnanswered, zone)
+        bookingsCover(engine, listOf(snapshot.labour.window, snapshot.schedule.window), snapshot.dayKeys, snapshot.downloadUnanswered, zone)?.let { it && !snapshot.awaitingServer }
 
     override suspend fun blocks(snapshot: BookLabourSnapshot, people: List<BookLabourCandidate>): List<MultiPersonBookingBlock>? {
         if (people.size < 2) return emptyList()

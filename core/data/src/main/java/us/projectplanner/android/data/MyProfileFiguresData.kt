@@ -70,7 +70,7 @@ sealed interface MyProfileFiguresState {
     ) : MyProfileFiguresState
 
     /** Each list the figures count that was not read and of which the phone holds nothing; null: read. */
-    data class Unread(val leave: NotRead? = null, val hours: NotRead? = null, val tasks: NotRead? = null)
+    data class Unread(val leave: NotRead? = null, val hours: NotRead? = null, val tasks: NotRead? = null, val qualifications: NotRead? = null)
 
     /**
      * The leave figure in the rulebook's words (P160): [remaining] "23 days" and [pending] "1 day" are `leaveDaysText`,
@@ -618,6 +618,8 @@ class MyProfileFiguresData(
                 hours = (if (rows[6].items.isEmpty() && rows[7].items.isEmpty()) rows[6].notRead() ?: rows[7].notRead() else null)
                     ?: NotRead.WAITING.takeUnless { rows[6].everySourceSpoke && rows[7].everySourceSpoke },
                 tasks = rows[5].wholeNotRead(),
+                // On the person's row of the operatives list.
+                qualifications = rows[2].notRead(),
             ),
         ))
         built.holidayYears?.let { years -> holidayYears.update { it + years } }

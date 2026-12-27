@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import us.projectplanner.android.R
 import us.projectplanner.android.data.UnfinishedExports
+import us.projectplanner.android.ui.files.storableFileName
 
 /**
  * An exported timesheet PDF's own FileProvider (manifest authority `{applicationId}.timesheetfiles`), reading only
@@ -32,9 +33,9 @@ object TimesheetExportFiles {
     /** Where an export writes a PDF while it uploads. */
     fun uploads(cache: File) = File(cache, "timesheet-export")
 
-    /** The PDF in the folder it is shared from, or null when the phone could not keep it (no space left): no half of it, with pay in it, stays behind. */
+    /** The PDF in the folder it is shared from, or null when the phone could not keep it (no space left): no half of it, with pay in it, stays behind. A name too long to keep is cut ([storableFileName]). */
     fun writeOrNull(cache: File, fileName: String, bytes: ByteArray, write: (File, ByteArray) -> Unit = File::writeBytes): File? {
-        val file = File(shared(cache).apply { mkdirs() }, File(fileName).name)
+        val file = File(shared(cache).apply { mkdirs() }, storableFileName(File(fileName).name))
         return try {
             write(file, bytes)
             file

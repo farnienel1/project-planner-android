@@ -115,6 +115,20 @@ class MainMenuDetailsBuilderTest {
         assertTrue("nothing is asked on a guess", engine.asked.none { it.first == "mainMenuRowDetails" })
     }
 
+    /** "0 on file" for clients the phone never read is a guess: a list that failed, or has nothing saved and no server answer, gives no detail. */
+    @Test fun aListThatWasNotReadIsNotCounted() = runTest {
+        val unread = Live.Rows(emptyList(), fromCache = true, failedSources = 0)
+        val failed = unread.copy(failedSources = 1)
+        suspend fun shown(inputs: MainMenuDetailsBuilder.Inputs) = (builder(Fake(JsonObject(adminAnswer + ("qualifications" to JsonPrimitive("1 expiring"))))).build(inputs) as MenuDetails.Ready).details.keys
+        val all = setOf("clients", "projects", "small_works", "operatives", "managers", "qualifications")
+        assertEquals(all - "clients", shown(inputs(clients = failed)))
+        assertEquals(setOf("clients", "managers"), shown(inputs(jobs = unread, operatives = failed)))
+        val projectsOnly = Live.Rows(listOf(row("id" to "P1", "collection" to "projects")), fromCache = true, failedSources = 1)
+        assertEquals("the projects came, the small works did not", all - "small_works", shown(inputs(jobs = projectsOnly)))
+        assertEquals("managers", all - "managers", shown(inputs(managers = unread)))
+        assertEquals("the server says there are none", all, shown(inputs(clients = rows(), managers = rows())))
+    }
+
     @Test fun noAnswerIsCouldntLoadTheRulesNeverACount() = runTest {
         assertEquals(MenuDetails.RulesUnavailable, builder(Fake(null)).build(inputs()))
         assertEquals(MenuDetails.RulesUnavailable, builder(Fake(adminAnswer, expiries = false)).build(inputs()))
