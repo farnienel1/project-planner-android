@@ -711,7 +711,7 @@ class JobSchedulingViewModel @Inject constructor(
         // A firm's booking is deleted with its editor open, which closes only once the booking is gone (iOS
         // `SubcontractorBookingEditSheet.deleteBooking`, `SubcontractorBookingEditSheet.swift:150–166`).
         val deleteInPlace: (suspend () -> BookingEditResult)? = if (target.booking.collection == BookingCollection.SUBCONTRACTOR) {
-            { deleteFirmBooking(session, target) }
+            { deleteFirmBooking(session, target) { _editor.value === controller } }
         } else {
             null
         }
@@ -733,13 +733,17 @@ class JobSchedulingViewModel @Inject constructor(
 
     /**
      * Deletes a firm's booking while its editor stays open, which says itself what came of it. Closing the editor or the page,
-     * or opening the page again, does not stop it ([sends]); a refusal with that page left is said over the app.
+     * or opening the page again, does not stop it ([sends]); a refusal with the editor closed ([editorOpen]) is said on the page,
+     * and with that page left over the app.
      */
-    internal suspend fun deleteFirmBooking(session: Session, target: BookingEditTarget): BookingEditResult {
+    internal suspend fun deleteFirmBooking(session: Session, target: BookingEditTarget, editorOpen: () -> Boolean): BookingEditResult {
         val here = thisVisit()
         return sends.async {
             bookingEditor.delete(session, target.access, target.booking, deleteSummary(target)).withFeedback(FeedbackEvent.BOOKING_DELETED).also { result ->
-                if (!here()) GridEditRouting.lateReason(GridEditRouting.deleteOutcome(result, target.booking.collection), null, target.about)?.let { lateRefusals.refusedFor(session, it) }
+                val outcome = GridEditRouting.deleteOutcome(result, target.booking.collection)
+                GridEditRouting.lateReason(outcome, null, target.about)?.let { late ->
+                    if (!here()) lateRefusals.refusedFor(session, late) else if (!editorOpen()) post(outcome, null, late)
+                }
             }
         }.await()
     }

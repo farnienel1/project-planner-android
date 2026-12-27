@@ -91,11 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -124,6 +120,8 @@ import us.projectplanner.android.rulebook.PermissionToggleRow
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.PPInk
+import us.projectplanner.android.ui.components.more
+import us.projectplanner.android.ui.components.scrollBar
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.PPSwitch
 import us.projectplanner.android.ui.components.PageRefresh
@@ -218,7 +216,7 @@ internal fun EditUserContent(
     val tag = "editUser"
     val ready = (ui as? PageState.Ready)?.value
     // A new reason starts at its first line.
-    val reasonScroll = remember(ready?.blockingMessage) { ScrollState(0) }
+    val reasonScroll = remember(ready?.blockingMessage ?: ready?.rowNotice) { ScrollState(0) }
     val reasonCut by remember(reasonScroll) { derivedStateOf { reasonScroll.more > 0 } }
     BoxWithConstraints(Modifier.fillMaxSize().background(PPInk.Page)) {
         // What the bar may take of the page: with the keyboard open on a small phone, large text would leave no room to type.
@@ -228,7 +226,7 @@ internal fun EditUserContent(
                 EditUserPage(ui, ready, actions, onCancel, onQualifications, remaining, account, accountActions, onLeaveReport, refresh, photo, reasonCut, tag)
             }
             // iOS `.safeAreaInset(edge: .bottom) { editUserSaveFooter }`: always in sight, above the keyboard too.
-            if (ready != null && ready.loaded.canEdit && ready.loaded.payNotRead == null && (ready.hasChanges || ready.blockingMessage != null)) SaveBar(ready, actions, tag, barAtMost, reasonScroll)
+            if (ready != null && ready.loaded.canEdit && ready.loaded.payNotRead == null && (ready.hasChanges || ready.blockingMessage != null || ready.rowNotice != null)) SaveBar(ready, actions, tag, barAtMost, reasonScroll)
         }
     }
     ready?.let { EditUserDialogs(it, actions, tag) }
@@ -268,20 +266,6 @@ private fun SaveBar(ui: EditUserUi, actions: EditUserActions, tag: String, atMos
                 Text(stringResource(if (ui.saving) R.string.edit_user_saving else R.string.edit_user_save), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
-    }
-}
-
-/** How far this can scroll in all, in pixels: 0 when everything is in sight, and before it is laid out (`maxValue` has no limit then). */
-private val ScrollState.more: Int get() = maxValue.takeIf { it != Int.MAX_VALUE } ?: 0
-
-/** A thin bar just right of what [scroll] moves, in its margin, as long as there is more than is in sight. */
-private fun Modifier.scrollBar(scroll: ScrollState, colour: Color): Modifier = drawWithContent {
-    drawContent()
-    val more = scroll.more
-    if (more > 0) {
-        val length = (size.height * size.height / (size.height + more)).coerceAtLeast(8.dp.toPx()).coerceAtMost(size.height)
-        val top = (size.height - length) * scroll.value / more
-        drawRoundRect(colour, Offset(size.width + 6.dp.toPx(), top), Size(4.dp.toPx(), length), CornerRadius(2.dp.toPx()))
     }
 }
 
@@ -451,12 +435,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).spokenWhenItAppears().testTag("$tag.lineManagerMessage")) }
     }
     // A refused save's own message, where the foot has no room for the whole of it (a phone on its side with the keyboard open).
-    if (reasonCut && loaded.canEdit) ui.blockingMessage?.takeIf { it != ui.lineManagerMessage }?.let { message ->
+    // RULEBOOK §11: also when they were saved but their own roster row was not; Save stays on to copy it again.
+    if (reasonCut && loaded.canEdit) (ui.blockingMessage ?: ui.rowNotice)?.takeIf { it != ui.lineManagerMessage }?.let { message ->
         item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).spokenWhenItAppears().testTag("$tag.refusedMessage")) }
-    }
-    // RULEBOOK §11: saved, but their own roster row not; Save stays on to copy it again.
-    ui.rowNotice?.let { message ->
-        item { Text(message, style = MaterialTheme.typography.bodySmall, color = PPInk.RedText, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).spokenWhenItAppears().testTag("$tag.rowNotice")) }
     }
     // `editUserAccess(...).sections` (1.128.0, P226): Change user type and Deactivate / Reactivate.
     val changeType = loaded.sections.changeUserType

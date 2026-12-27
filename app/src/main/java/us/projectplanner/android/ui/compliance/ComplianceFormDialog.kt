@@ -35,8 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import us.projectplanner.android.ui.components.FormWindow
 import us.projectplanner.android.R
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -71,7 +70,7 @@ internal fun ComplianceFormDialog(
         is ComplianceFormMode.Edit -> labels["edit"].orEmpty()
         is ComplianceFormMode.Replace -> labels["replace"].orEmpty()
     }
-    Dialog(onDismissRequest = { if (!form.saving) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FormWindow({ if (!form.saving) onClose() }) {
         PPPage(systemBar = true, title = heading, tag = "orgCompliance.form", onBack = onClose.takeUnless { form.saving }) {
             if (form.mode.needsFile) {
                 item {

@@ -137,7 +137,7 @@ fun OvertimeLinesPage(session: Session, shared: SessionDataViewModel, person: St
 internal fun OvertimeWorkContent(ui: OvertimeUi, c: OvertimePageActions, onBack: () -> Unit) {
     val ready = (ui.page as? PayLoad.Ready)?.value
     // A manager's ✓, ✕ and Return stand on each card, far from the end of the page where iOS says what came of them.
-    SaidUnderThePage(ui.message?.takeIf { ready?.mine == false }?.let { { MessageText(it, c) } }) { OvertimeWorkPage(ui, c, ready, onBack) }
+    SaidUnderThePage(ui.message?.takeIf { ready != null && !ready.mine && ready.visible }?.let { { MessageText(it, c) } }) { OvertimeWorkPage(ui, c, ready, onBack) }
     ui.confirm?.let { confirm ->
         val w = confirm.warning
         AlertDialog(

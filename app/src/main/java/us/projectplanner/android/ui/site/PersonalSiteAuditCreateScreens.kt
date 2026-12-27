@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import us.projectplanner.android.ui.components.FormWindow
 import us.projectplanner.android.ui.components.GradientIconTile
 import us.projectplanner.android.ui.components.ServerWaitNote
 import android.content.ActivityNotFoundException
@@ -66,8 +67,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -183,7 +182,7 @@ fun PersonalSiteAuditCreateDialog(session: Session, engine: RulebookEngine, onCl
         form.close()
         onClose()
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FormWindow(close) {
         Column(Modifier.fillMaxSize()) { PersonalAuditForm(viewModel, form, onClose = close) }
     }
 }

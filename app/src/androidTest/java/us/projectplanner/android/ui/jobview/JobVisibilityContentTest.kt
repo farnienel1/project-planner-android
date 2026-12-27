@@ -57,6 +57,16 @@ class JobVisibilityContentTest {
         rule.onNodeWithTag("projectVisibilitySettings.row.pip").assertDoesNotExist()
     }
 
+    /** Each switch saves by itself, also the last of many: why it was not saved is in sight there. */
+    @Test fun aSwitchNotSavedIsSaidWhereverTheListIs() {
+        val many = page.copy(people = List(40) { VisibilityPerson("u$it", "Person $it", "u$it@example.test", "active", canSee = true) })
+        rule.setContent { JobVisibilityContent(PageState.Ready(many), onBack = {}, error = VisibilityError.RulesUnavailable) }
+        for (id in listOf("u0", "u39")) {
+            rule.onNodeWithTag("projectVisibilitySettings.page").performScrollToNode(hasTestTag("projectVisibilitySettings.row.$id"))
+            rule.onNodeWithTag("projectVisibilitySettings.error").assertIsDisplayed()
+        }
+    }
+
     @Test fun theFilterShowsEachSegment() {
         rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}) }
         rule.onNodeWithTag("projectVisibilitySettings.filter.inactive").performClick()

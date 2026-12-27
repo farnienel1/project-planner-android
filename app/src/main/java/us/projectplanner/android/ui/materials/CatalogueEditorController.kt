@@ -223,17 +223,18 @@ class CatalogueEditorController(
     /** A text field changed (name, category, brand, code, what's in one, size). */
     fun change(input: CatalogueItemInput) {
         val before = _editor.value?.input?.category
-        _editor.update { it?.copy(input = input) }
+        // Why the last save was refused goes once it is being put right.
+        _editor.update { it?.copy(input = input, contentError = null) }
         if (before != input.category) suggestCategories()
     }
 
     /** An order unit button: the measure kept only when the new unit offers it (iOS `fitMeasureToUnit`). */
     fun selectUnit(unit: String) = _editor.update { ui ->
         val units = ui?.units ?: return@update ui
-        ui.copy(input = fit(ui.input.copy(orderUnit = unit), units))
+        ui.copy(input = fit(ui.input.copy(orderUnit = unit), units), contentError = null)
     }
 
-    fun selectMeasure(measure: String) = _editor.update { it?.copy(input = it.input.copy(contentMeasure = measure)) }
+    fun selectMeasure(measure: String) = _editor.update { it?.copy(input = it.input.copy(contentMeasure = measure), contentError = null) }
 
     /**
      * Cancel and back: closes the sheet, also while a save is on its way, which carries on (iOS's Cancel is never greyed

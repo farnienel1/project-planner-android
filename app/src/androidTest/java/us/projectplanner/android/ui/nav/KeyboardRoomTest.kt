@@ -52,7 +52,9 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.clients.ClientEditorContent
 import us.projectplanner.android.ui.clients.ClientEditorUi
 import us.projectplanner.android.ui.clients.PageGate
+import us.projectplanner.android.ui.components.AboveTheKeyboard
 import us.projectplanner.android.ui.components.PPPage
+import us.projectplanner.android.ui.components.SaidUnderThePage
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.qualifications.LibraryUi
 import us.projectplanner.android.ui.qualifications.QualificationPickerContent
@@ -240,6 +242,26 @@ class KeyboardRoomTest {
         assertTrue("Save ends at ${bottomOf("bar.save")}, the keyboard starts at $keyboardTop", bottomOf("bar.save") <= keyboardTop + 1.dp)
         val page = rule.onNodeWithTag("bar.page").getUnclippedBoundsInRoot()
         assertTrue("the page keeps ${page.bottom - page.top}", page.bottom - page.top >= 100.dp)
+    }
+
+    /** Why a save was refused, at its longest and with the largest text on a small phone, still leaves room to put it right. */
+    @Test fun aRefusalLeavesThePageItsRoomAboveTheKeyboard() {
+        showWithTheKeyboardUp(Modifier.size(SmallPhoneSize)) {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) {
+                AboveTheKeyboard {
+                    SaidUnderThePage({ Text("This could not be saved. ".repeat(12), Modifier.testTag("said")) }) { Box(Modifier.fillMaxSize().testTag("said.page")) }
+                }
+            }
+        }
+        rule.onNodeWithTag("said").assertIsDisplayed()
+        val page = rule.onNodeWithTag("said.page").getUnclippedBoundsInRoot()
+        assertTrue("the page keeps ${page.bottom - page.top}", page.bottom - page.top >= 180.dp)
+    }
+
+    /** A claim, an insurance document and a personal site audit are windows of their own ([FormWindow]): they make the room themselves. */
+    @Test fun aFormInItsOwnWindowEndsWhereTheKeyboardStarts() {
+        showWithTheKeyboardUp { AboveTheKeyboard { Box(Modifier.fillMaxSize().testTag("window.form")) } }
+        assertEquals(keyboardTop.value, bottomOf("window.form").value, 1f)
     }
 
     /** "Saving…" stays on the button while the keyboard is open. */

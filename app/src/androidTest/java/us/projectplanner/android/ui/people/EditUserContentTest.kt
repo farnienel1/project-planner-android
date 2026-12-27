@@ -281,9 +281,8 @@ class EditUserContentTest {
         val actions = Recorder()
         val notice = "Sam Lee's profile was saved, but updating their Operatives record failed: Missing or insufficient permissions. Open their profile and check it."
         rule.showUnderEachCondition(content = { EditUserContent(PageState.Ready(ui(hasChanges = true, rowNotice = notice)), actions, onCancel = {}) }) { _ ->
-            rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.rowNotice"))
-            rule.onNodeWithTag("editUser.rowNotice").assertTextContains(notice)
-            rule.textOf("editUser.rowNotice").assertTextNotCut()
+            // Beside Save, wherever the page is scrolled to.
+            rule.onNodeWithTag("editUser.saveBlockingMessage").assertIsDisplayed().assertTextContains(notice)
             rule.onNodeWithTag("editUser.saveFooter").assertUsable()
         }
         rule.onNodeWithTag("editUser.saveFooter").performClick()
