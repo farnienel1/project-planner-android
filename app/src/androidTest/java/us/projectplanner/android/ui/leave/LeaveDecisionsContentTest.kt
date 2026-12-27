@@ -198,14 +198,22 @@ class LeaveDecisionsContentTest {
             LeaveDecisionBasis(nobody, emptyList())
         }
         controller.openDecline("h2", "Ollie Op", "Fri 18 Dec · AM")
+        // The clock is turned by hand: a box for typing in a dialog never comes to rest in the local screen tests.
+        rule.mainClock.autoAdvance = false
+        fun settle() = rule.mainClock.advanceTimeBy(500)
         rule.setContent { LeaveDecisionDialogs(controller) }
+        settle()
         rule.onNodeWithTag("leave.reason").performTextInput("Busy week")
+        settle()
         rule.onNodeWithTag("leave.decline.confirm").performClick()
+        settle()
         rule.onNodeWithTag("leave.decision.alert.text").assertTextEquals("No access.")
         rule.onNodeWithTag("leave.decision.ok").performClick()
+        settle()
         rule.onNodeWithTag("leave.reason").assertTextContains("Busy week")
         answer = LeaveDecisionResult.Saved
         rule.onNodeWithTag("leave.decline.confirm").performClick()
+        settle()
         rule.onNodeWithTag("leave.decline.sheet").assertDoesNotExist()
         assertEquals(listOf("Busy week", "Busy week"), reasons)
     }
