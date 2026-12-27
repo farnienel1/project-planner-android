@@ -48,6 +48,14 @@ class LateInviteWordsTest {
         assertEquals("with the invitation, to send its email again", Triple("Nia New", "email not sent: 500", unsent), emails())
     }
 
+    /** The alert's title is "Invitation" and the person: "Change not saved" would say more than is known. */
+    @Test
+    fun whatIsNotKnownIsNotSaidAsNotSaved() = runTest {
+        late.added(ada, "Nia New", AddUserResult.Failed(UserAdder.NOT_CONFIRMED_MESSAGE))
+        assertEquals(emptyList<LateReason>(), refusals.pending.value)
+        assertEquals(Triple("Nia New", UserAdder.NOT_CONFIRMED_MESSAGE, null), emails())
+    }
+
     @Test
     fun nobodyElseIsTold() = runTest {
         signedIn = "b1"

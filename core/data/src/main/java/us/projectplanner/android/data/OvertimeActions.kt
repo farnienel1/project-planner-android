@@ -143,6 +143,8 @@ class OvertimeActions(
     private val savedReports: SavedOvertimeReads = SavedOvertimeReads.None,
     /** Why a request that was said to wait for the server was refused after all: the app says it ([LateRefusals.refusedFor]). */
     private val late: (LateReason) -> Unit = {},
+    /** The same when nobody can say whether the server has it: the request's title. */
+    private val lateUnconfirmed: (about: String) -> Unit = {},
     /** The account signed in now; null: not checked. */
     private val signedInUid: (() -> String?)? = null,
     /** Outlives the page: a late answer is followed here. */
@@ -212,12 +214,14 @@ class OvertimeActions(
 
     /** The server's answer to a request that was "Pending sync": the managers hear of one it has, the person of one it refused. */
     private suspend fun answeredLate(page: OvertimePage, requestId: String, create: JsonObject, error: Throwable?) {
-        if (writer.storedAfterAll(engine, error, path(REQUESTS, requestId), create, LookBy("userId", session.uid))) {
+        val stored = writer.storedAfterAll(engine, error, path(REQUESTS, requestId), create, LookBy("userId", session.uid))
+        if (stored == true) {
             // A notice is written by whoever is signed in: not by somebody else.
             if (signedInUid == null || signedInUid.invoke() == session.uid) notifySubmitted(page, requestId)
             return
         }
         val about = engine.overtimeRequestTitle(page.rangeStart, page.rangeEnd) ?: page.rangeTitle
+        if (stored == null) return lateUnconfirmed(about)
         late(when (val refused = writer.outcomeOf(error ?: return)) {
             is WriteResult.Refused -> LateReason.Words(refused.message, about)
             is WriteResult.Failed -> LateReason.Words(refused.message, about)

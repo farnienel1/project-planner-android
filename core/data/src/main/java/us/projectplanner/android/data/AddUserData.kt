@@ -448,32 +448,47 @@ class UserAdder(
     private val afterwards: CoroutineScope = afterwardsScope(),
 ) : UserAdding, AppAccessGiving {
 
+    /** An invitation of Add user: as it was [sent], and as it was [asked] for at the last press, which may have changed it since. */
+    private class Unanswered(val sent: NewInvite?) {
+        var asked = sent
+    }
+
     /** The invitations handed to the server and not answered yet: by who sent them, and their email or ghost. */
-    private val unanswered = HashSet<String>()
+    private val unanswered = HashMap<String, Unanswered>()
 
     private fun accountChanged(session: Session): Boolean = signedInUid != null && signedInUid.invoke() != session.uid
 
     private fun keyOf(session: Session, whose: String) = "${session.uid}|${session.organizationId}|$whose"
 
-    private fun isUnanswered(key: String) = synchronized(unanswered) { key in unanswered }
+    /** [asked]: Add user's form at this press. */
+    private fun isUnanswered(key: String, asked: NewInvite? = null) = synchronized(unanswered) {
+        unanswered[key]?.also { if (asked != null) it.asked = asked } != null
+    }
 
     /**
      * Writes the [batch] of an invitation known by [keys]. While one of them has no answer nothing is sent a second time, and it is
-     * still [WriteResult.PendingSync]. [whenLate]: the server's answer, once, when it comes after that was said.
+     * still [WriteResult.PendingSync]. [whenLate]: the server's answer, once, when it comes after that was said; with true when
+     * the [invite] was changed and asked for again meanwhile, which was not sent.
      */
-    private suspend fun sendOnce(session: Session, keys: Set<String>, batch: List<BatchWrite>, whenLate: suspend (Throwable?) -> Unit): WriteResult {
-        fun answered() = synchronized(unanswered) { unanswered -= keys }
+    private suspend fun sendOnce(
+        session: Session, keys: Set<String>, batch: List<BatchWrite>, invite: NewInvite? = null, whenLate: suspend (Throwable?, changed: Boolean) -> Unit,
+    ): WriteResult {
+        val sent = Unanswered(invite)
+        fun answered(): Boolean = synchronized(unanswered) {
+            unanswered -= keys
+            sent.asked != sent.sent
+        }
         synchronized(unanswered) {
-            if (keys.any { it in unanswered }) return WriteResult.PendingSync
-            unanswered += keys
+            if (keys.any { isUnanswered(it, invite) }) return WriteResult.PendingSync
+            keys.forEach { unanswered[it] = sent }
         }
         var held = false
         try {
             // Not stopped half way: whoever leaves meanwhile has still sent it, and what follows it depends on the answer.
             return withContext(NonCancellable) {
                 writer.batch(batch, session.uid, SyncWriteTrigger.USER_ACTION, onSettledAfterTimeout = { error ->
-                    answered()
-                    afterwards.launch { whenLate(error) }
+                    val changed = answered()
+                    afterwards.launch { whenLate(error, changed) }
                 }).also { held = it == WriteResult.PendingSync }
             }
         } finally {
@@ -533,7 +548,8 @@ class UserAdder(
         val (organizationId, emailLower) = engine.inviteEmailOrgLookup(session.organizationId, invite.email) ?: return rules
         if (organizationId.isEmpty() || emailLower.isEmpty()) return AddUserResult.Refused(LOOKUP_MESSAGE)
         val key = keyOf(session, emailLower)
-        if (isUnanswered(key)) return AddUserResult.Failed(NOT_CONFIRMED_MESSAGE)
+        val typed = invite.copy(email = emailLower)
+        if (isUnanswered(key, typed)) return AddUserResult.Failed(NOT_CONFIRMED_MESSAGE)
 
         // 4. Same name (owner decision 10 Nov): a warning; no answer saves nothing.
         sameName(context, invite.firstName, invite.surname, nameConfirmed)?.let { return it }
@@ -629,8 +645,10 @@ class UserAdder(
         )
         // From here the person is added: a failed pay or tax write is reported with the success, never instead of it,
         // and the set-up email is still sent. Under the account that added them only: the note says what another one left undone.
-        suspend fun rest(): AddUserResult.Created {
+        suspend fun rest(changed: Boolean = false): AddUserResult.Created {
             val notSaved = mutableListOf<String>()
+            // What was typed at a press since was never sent: a rate put right must not be thought saved.
+            if (changed) notSaved += SAVED_AS_FIRST_TYPED_NOTE
             if (payPath != null) {
                 val op = BatchWrite.SetDocument(payPath, payFields!!.value!!, withMetadata = true, merge = true)
                 val result = if (accountChanged(session)) WriteResult.NotAllowed else writer.batch(listOf(op), session.uid, SyncWriteTrigger.USER_ACTION)
@@ -661,10 +679,12 @@ class UserAdder(
         // From here to the end whatever becomes of the page, or of the company it was opened in: a person half added, or their old
         // records left unlinked, would be told nowhere.
         return withContext(NonCancellable) {
-            val sent = sendOnce(session, setOf(key), batch) { error ->
-                val stored = writer.storedAfterAll(engine, error, "$INVITATIONS/$invitationId", invitation)
-                val result = if (stored) rest() else failure(writer.outcomeOf(error!!, isCreate = true)) ?: return@sendOnce
-                late.added(session, person, result)
+            val sent = sendOnce(session, setOf(key), batch, typed) { error, changed ->
+                late.added(session, person, when (writer.storedAfterAll(engine, error, "$INVITATIONS/$invitationId", invitation)) {
+                    true -> rest(changed)
+                    false -> failure(writer.outcomeOf(error!!, isCreate = true)) ?: return@sendOnce
+                    null -> AddUserResult.Failed(NOT_CONFIRMED_MESSAGE)
+                })
             }
             failure(sent) ?: rest()
         }
@@ -837,9 +857,12 @@ class UserAdder(
         val unsent = UnsentInvite(organizationId, emailLower, invitationId, session.uid)
         suspend fun given() = AppAccessResult.Given(emailLower, this.email.send(unsent), unsent)
         fun refused(failed: AddUserResult) = if (failed is AddUserResult.Failed) AppAccessResult.Refused(failed.message) else rules
-        val sent = sendOnce(session, setOf(key, ghostKey), batch) { error ->
-            val stored = writer.storedAfterAll(engine, error, plan.invitationPath, plan.invitation)
-            val result = if (stored) given() else refused(failure(writer.outcomeOf(error!!)) ?: return@sendOnce)
+        val sent = sendOnce(session, setOf(key, ghostKey), batch) { error, _ ->
+            val result = when (writer.storedAfterAll(engine, error, plan.invitationPath, plan.invitation)) {
+                true -> given()
+                false -> refused(failure(writer.outcomeOf(error!!)) ?: return@sendOnce)
+                null -> AppAccessResult.Refused(NOT_CONFIRMED_MESSAGE)
+            }
             late.accessGiven(session, "${ghost.text("firstName").orEmpty()} ${ghost.text("surname").orEmpty()}".trim(), result)
         }
         return failure(sent)?.let(::refused) ?: given()
@@ -1069,6 +1092,8 @@ class UserAdder(
         /** The app's own words, when no answer came: the save may still arrive. */
         const val PAY_UNCONFIRMED_NOTE = "The connection dropped before their pay details were confirmed. Check them in their profile."
         const val TAX_IDS_UNCONFIRMED_NOTE = "The connection dropped before their VAT and UTR numbers were confirmed. Check them in their profile."
+        /** The app's own words (known issue #1752): the form was changed and pressed again before the server had answered the first press. */
+        const val SAVED_AS_FIRST_TYPED_NOTE = "What was typed first was saved, not the changes since: check their pay and details in Edit user."
         const val NOT_ALLOWED_MESSAGE = "You don't have permission to add this person."
         const val RULES_MESSAGE = "Couldn't load the rules — try again"
 
