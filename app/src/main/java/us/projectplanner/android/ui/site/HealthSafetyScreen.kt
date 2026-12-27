@@ -256,7 +256,7 @@ class HealthSafetyViewModel @Inject constructor(
         if (!_reminding.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
             try {
-                val outcome = when (val users = shared.organization(session).users.first { it is Live.Rows || it is Live.RulesUnavailable }) {
+                val outcome = when (val users = shared.organization(session).users.forReminder()) {
                     is Live.Rows -> reminders.remind(session, ToolboxRemindRequest(jobId, kind == "smallWorks", issue.id, users.items))
                     else -> ToolboxRemindOutcome.RulesUnavailable
                 }
