@@ -132,7 +132,10 @@ interface PlannedListener {
     /** Live top-level `users` of the organisation. */
     fun listenUsers(organizationId: String): Flow<PlannedRows>
 
-    /** The live `organizations/{organizationId}` document itself (none listed when it is missing or refused). */
+    /**
+     * The live `organizations/{organizationId}` document itself (none listed when it is missing or was never read). Once held it
+     * stays through a refusal and the phone's own empty copy; only the server says that it is gone.
+     */
     fun listenOrganization(organizationId: String): Flow<PlannedRows>
 
     /**
@@ -179,7 +182,7 @@ class FirestorePlannedListener(
         run(listOf(usersSource(db, organizationId)))
 
     override fun listenOrganization(organizationId: String): Flow<PlannedRows> =
-        run(listOf(PlannedSource.Doc(db.collection("organizations").document(organizationId), retry = true)))
+        run(listOf(PlannedSource.Doc(db.collection("organizations").document(organizationId), retry = true, outlivesEmptyCopy = true)))
 
     override fun listenDocument(path: String): Flow<PlannedRows> =
         run(listOf(PlannedSource.Doc(db.document(path), retry = true)))
@@ -293,6 +296,7 @@ class FirestorePlannedListener(
                     // iOS `ProjectStore` merges the whole slice (`liveWorkSliceResult`). The organisation and settings
                     // documents are not lists: each snapshot replaces, as before.
                     liveMerge = !source.retry,
+                    outlivesEmptyCopy = source.outlivesEmptyCopy,
                 )
                 emit()
                 if (!snapshot.metadata.isFromCache) asks.answered(index)
@@ -383,8 +387,10 @@ internal sealed interface PlannedSource {
      * leaves out ([PlannedSlots]).
      */
     data class Q(val query: Query, val withoutDateBound: Query?, val parts: List<Q> = emptyList(), val skipAs: String? = null) : PlannedSource
-    /** [refusedIsMissing]: see [PlannedListener.listenOldLoginDocument]. */
-    data class Doc(val ref: com.google.firebase.firestore.DocumentReference, val retry: Boolean = false, val refusedIsMissing: Boolean = false) : PlannedSource
+    /** [refusedIsMissing]: see [PlannedListener.listenOldLoginDocument]; [outlivesEmptyCopy]: see [PlannedSourceStates.snapshot]. */
+    data class Doc(
+        val ref: com.google.firebase.firestore.DocumentReference, val retry: Boolean = false, val refusedIsMissing: Boolean = false, val outlivesEmptyCopy: Boolean = false,
+    ) : PlannedSource
 }
 
 /** The organisation's people as [PlannedListener.listenUsers] reads them (and the data check counts them). */

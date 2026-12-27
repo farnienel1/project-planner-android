@@ -279,14 +279,14 @@ class MyScheduleEditorTest {
         advanceUntilIdle()
         c.pickRate(3.0)
         refusal = "Not now."
-        c.save()
+        c.save(breakWarningConfirmed = true)
         advanceUntilIdle()
         assertEquals(EditorMessage.Text("Not now."), c.ui.value.error)
         refusal = null
         stored.value = withRate(1.75)
         advanceUntilIdle()
         assertEquals(3.0 to true, c.rateShown())
-        c.save()
+        c.save(breakWarningConfirmed = true)
         advanceUntilIdle()
         assertEquals(JsonPrimitive(1.75) to JsonPrimitive(3.0), moves.single())
         val save = requests.single() as BookingEditRequest.Save

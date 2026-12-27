@@ -234,6 +234,24 @@ class PlannedSourceStatesTest {
         assertEquals(emptyList<String>(), s.rows().documents.map { it.id })
     }
 
+    /** Fails without the fix: refused once and asked again without a signal, the company on screen lost its zone and currency. */
+    @Test
+    fun theOrganisationStaysWhenThePhonesOwnCopyHasNothing() {
+        val s = PlannedSourceStates(1)
+        fun copy(vararg ids: String, fromCache: Boolean) = s.snapshot(0, docs(*ids), fromCache, pendingWrites = false, liveMerge = false, outlivesEmptyCopy = true)
+        s.attached(0)
+        copy("org", fromCache = false)
+        s.failed(0, denied = true)
+        s.attached(0)
+        copy(fromCache = true)
+        assertEquals(listOf(listOf("org"), 1, true, true), s.rows().let { r -> listOf(r.documents.map { it.id }, r.failedSources, r.refused, r.fromCache) })
+        // The phone's copy with something in it is an answer, as before.
+        copy("org", fromCache = true)
+        assertEquals(listOf(listOf("org"), 0, true), s.rows().let { r -> listOf(r.documents.map { it.id }, r.failedSources, r.fromCache) })
+        copy(fromCache = false)
+        assertEquals("the server says that it is gone", listOf(emptyList<String>(), 0, false), s.rows().let { r -> listOf(r.documents.map { it.id }, r.failedSources, r.fromCache) })
+    }
+
     /** Annual leave → Team reads several people in one listener: each source's own answer is told apart. */
     @Test
     fun eachSourceSaysWhereItStands() {
