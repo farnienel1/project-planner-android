@@ -10,9 +10,9 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -664,7 +664,11 @@ class MaterialRequestSenderTest {
             engine, FirestoreWriter(engine(), sink, PendingWrites(), waitMillis = 1_000), transport, MutableStateFlow(true),
             newId = { "r1" }, nowMs = { now }, pages = RulesWaitedFor(engine, { "u1" }, MutableStateFlow("u1")),
         )
-        assertEquals(MaterialSendResult.Sent(2, 2), withTimeoutOrNull(3_600_000) { s.send(session, input()) })
+        // On its own: what follows the email cannot be stopped, so a send that waits would keep this test waiting with it.
+        val sent = CoroutineScope(UnconfinedTestDispatcher(testScheduler)).async { s.send(session, input()) }
+        testScheduler.advanceUntilIdle()
+        assertTrue("the send waits for the rules", sent.isCompleted)
+        assertEquals(MaterialSendResult.Sent(2, 2), sent.await())
         assertEquals(listOf<Any?>("ordered", "ordered"), statusesOf(sink))
         assertEquals("organizations/org1/materialSendRecords/r1", recordOf(sink).single().first)
         val asked = async { s.maySend(session) }
