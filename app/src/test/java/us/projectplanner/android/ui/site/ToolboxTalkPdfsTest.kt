@@ -2,11 +2,13 @@ package us.projectplanner.android.ui.site
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -126,6 +128,15 @@ class ToolboxTalkPdfsTest {
         assertEquals("signed without a picture", listOf(null, null), withPictures(elsewhere) { SignaturePictureRead.Read(null) }.pdf.signatures.map { it.imageBase64 })
         assertTrue(runCatching { withPictures(elsewhere) { SignaturePictureRead.NotLoaded } }.exceptionOrNull() is java.io.IOException)
         assertEquals("one in the row is printed as before", talk, withPictures(talk) { error("not asked") })
+    }
+
+    /** On a slow line a talk with many signatures takes as long as its slowest picture, not as long as all of them together. */
+    @Test fun theSignaturesPicturesAreReadAtTheSameTime() = runTest {
+        val signed = talk.pdf.signatures.first()
+        val many = talk.copy(pdf = talk.pdf.copy(signatures = List(30) { signed.copy(imageBase64 = null, imagePath = "settings/s$it") }), signers = emptyList())
+        val whole = withPictures(many) { delay(2_000); SignaturePictureRead.Read("ink of $it") }
+        assertEquals(List(30) { "ink of settings/s$it" }, whole.pdf.signatures.map { it.imageBase64 })
+        assertEquals(2_000L, currentTime)
     }
 
     /** The iPhone's page of a talk still scheduled has no "View signed toolbox talk". */
