@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -506,8 +505,11 @@ class MaterialSendListController(
         mobile?.let(::mobileNotSaved) ?: notSent(ui) ?: hinted?.takeIf { page?.hint == it.first }?.let { mobileNotSaved(it.second) }
     }
 
-    /** What of [failed] waits for its OK ([us.projectplanner.android.ui.nav.SaysWhatFailed.unread]): a mobile not saved ([mobileAlert]). */
-    val unread: Flow<LateReason?> get() = _mobileAlert.map { it?.let(::mobileNotSaved) }
+    /**
+     * What of [failed] waits for its OK ([us.projectplanner.android.ui.nav.SaysWhatFailed.unread]): a mobile not saved
+     * ([mobileAlert]), then an email that did not go ("Could not send").
+     */
+    val unread: Flow<LateReason?> get() = combine(_email, _mobileAlert) { ui, mobile -> mobile?.let(::mobileNotSaved) ?: ui.error?.lateReason(ui.job) }
 
     private fun notSent(ui: SendEmailUi): LateReason? = when {
         ui.error != null -> ui.error.lateReason(ui.job)

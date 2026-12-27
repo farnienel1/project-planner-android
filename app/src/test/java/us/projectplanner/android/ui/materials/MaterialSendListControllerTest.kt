@@ -638,6 +638,28 @@ class MaterialSendListControllerTest {
         }
     }
 
+    /** Known issue #1873: "Could not send" went with the list when a tapped notice closed it before its OK. */
+    @Test fun anEmailThatDidNotGoIsSaidWhenItsAlertGoesUnread() = runTest {
+        for (read in listOf(false, true)) {
+            val c = emailController(FakeEmail(result = MaterialSendResult.EmailRefused("bad address")))
+            val app = Heard(c, backgroundScope)
+            fun settle() { advanceUntilIdle(); runCurrent() }
+            settle()
+            c.toggleContact("c1")
+            c.beginSend(MaterialRequestType.Quote, list, "j1", "2026-12-10")
+            settle()
+            assertNotNull("the page's own alert", c.email.value.error)
+            assertTrue("while the page is open it is the page's to say", app.said.isEmpty())
+            if (read) c.dismissSendError()
+            settle()
+            app.close()
+            settle()
+            val once = listOf<LateReason>(LateReason.Own(R.string.materials_email_not_sent, list.siteName, "bad address"))
+            assertEquals("read: $read", if (read) emptyList<LateReason>() else once, app.said)
+            assertNull(c.email.value.error)
+        }
+    }
+
     /** Another company or a changed access takes the page, not the save. */
     @Test fun aMobileBeingSavedOutlivesItsPagesModel() = runTest(UnconfinedTestDispatcher()) {
         val slow = CompletableDeferred<WholesalerSave>()
