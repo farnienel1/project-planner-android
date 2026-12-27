@@ -5,7 +5,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,7 +100,10 @@ class OvertimeDirectWrappersTest {
     }
 
     @Test fun aBookingChangedMeanwhileHasTheRulebooksWords() = runTest {
-        assertEquals("Booking changed — check it again", engine.overtimeBookingChangedLabel())
-        assertNotNull(engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE"))
+        assertEquals("Somebody else changed this booking in the meantime. Nothing was saved. Look at it and try again.", engine.overtimeBookingChangedMeanwhileMessage())
+        assertEquals("one that is gone is not the one on screen", listOf(true), engine.overtimeLinesStale(listOf("2026-12-09|CUSTOM HOURS|17:00|19:00|||confirmed" to null)))
+        assertEquals(listOf(true), engine.overtimeBookingsAreTheirs(listOf(evening), listOf("lee")))
+        assertEquals("one somebody else has now", listOf(false), engine.overtimeBookingsAreTheirs(listOf(evening), listOf("max")))
+        assertEquals("a refused read", OfflineRefusalDecision.REFUSE_PERMISSION, engine.offlineDeleteRefusalDecision("permission-denied"))
     }
 }

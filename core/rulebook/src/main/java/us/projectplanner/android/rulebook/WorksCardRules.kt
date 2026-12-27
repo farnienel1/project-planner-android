@@ -26,8 +26,9 @@ private fun JsonElement?.textList(): List<String>? = (this as? JsonArray)?.map {
 /**
  * The roster `jobManagerDisplayName` reads: the `managers` catalogue rows, everyone on the organisation's roster
  * (`parseManagerDocument` / `parseUserDocument` rows, not folded) and the open organisation's id. Pass no users only
- * while the roster has not loaded. Each of [users] is given as [organizationId]'s, whose roster they are on: the rule leaves out
- * a row that names another company, which the account of somebody in two companies does.
+ * while the roster has not loaded. Somebody whose own company is another one is named too: until 1.198.0 the rule left out a row
+ * that named another company, so each of [users] is given as [organizationId]'s, whose roster they are on. The rule no longer
+ * reads whose they are, and answers the same.
  */
 fun jobManagerRoster(managers: List<JsonObject>, users: List<JsonObject>, organizationId: String): JsonObject {
     val open = JsonPrimitive(organizationId)

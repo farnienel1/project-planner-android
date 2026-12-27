@@ -1122,7 +1122,12 @@ class VariationEditorController(
                 sheet != mine -> error?.let { show(VariationAlert.About.SAVE, it) }
                 error == null -> close()
                 sent == null || saved == null -> _editor.update { it?.copy(busy = false, error = error) }
-                else -> savedWithoutFiles(saved, sent, error)
+                else -> savedWithoutFiles(saved, form, sent, error)
+            }
+            // Saved by an earlier press and removed by somebody since: the next press adds what was typed as a variation of its own.
+            if (sheet == mine && base == null && (result as? VariationSave.Refused)?.removed == true) {
+                addingId = saving.newId()
+                refresh()
             }
             showCopyNote(result, sent?.copyNote)
             if (sheet != mine) sender.forget(scope, files)
@@ -1131,8 +1136,12 @@ class VariationEditorController(
         }
     }
 
-    /** The form stays open on the variation it saved, with the files that are not on it still waiting (iOS `persistedVariation`). */
-    private suspend fun savedWithoutFiles(id: String, sent: EvidenceSent, error: VariationEditorError) {
+    /**
+     * The form stays open on the variation it saved as [form], with the files that are not on it still waiting (iOS
+     * `persistedVariation`). The next save is counted from [form], not from what is stored by now: a line somebody else added
+     * meanwhile is not on the form, and must not go for that.
+     */
+    private suspend fun savedWithoutFiles(id: String, form: VariationFormInput, sent: EvidenceSent, error: VariationEditorError) {
         val mine = sheet
         val now = saving.open(session, id) as? VariationOpened.Ready
         if (sheet != mine) return
@@ -1140,8 +1149,8 @@ class VariationEditorController(
         queued = queued - gone.toSet()
         sender.forget(scope, gone)
         val waiting = queued.associateBy { it.id }
-        // Could not be read again: Add with the same id writes nothing twice, and an edit writes the same fields again.
-        now?.let { opened = it.row }
+        // Could not be read again: Add with the same id writes nothing twice, and an edit goes on from what it saved.
+        opened = (now?.row ?: opened)?.let(form::over)
         _editor.update { ui ->
             ui?.copy(
                 busy = false,

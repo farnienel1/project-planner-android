@@ -165,6 +165,13 @@ class MaterialRequestSender(
     /** One email's request id, and the presses of it in the order they were made: the last one's answer says whether the id is still wanted. */
     private class Kept(val requestId: String) {
         val presses = mutableListOf<Any>()
+
+        /** Whom the email greets, and how many presses are sending it now. */
+        var names = emptyMap<String, String>()
+        var sending = 0
+
+        /** One of the presses was not confirmed: the email may have gone. */
+        var unconfirmed = false
     }
 
     /** Emails not confirmed and recorded yet, by their lines' ids and content signature (iOS `MaterialRequestRetryIds`). */
@@ -220,6 +227,9 @@ class MaterialRequestSender(
         val quantities = engine.materialSendLineQuantityFields(input.lines) ?: return unavailable
         val lines = input.lines.zip(quantities) { line, quantity -> JsonObject(line + quantity) }
         val sentBy = engine.personSignatureName(session.user) ?: return unavailable
+        // Each address's own name, as the call names the address; the first of two recipients with one address, as on web.
+        val keys = engine.materialRecipientEmailKeys(input.recipients.map { it.email }) ?: return unavailable
+        val names = keys.zip(input.recipients) { key, recipient -> key to recipient.name }.asReversed().toMap()
 
         val freshId = newId()
         val draft = MaterialEmailRequest(
@@ -237,18 +247,26 @@ class MaterialRequestSender(
             // Of somebody whose own company is another one this company's number (1.195.0), which [Session.user] holds.
             senderPhone = session.user.text("mobileNumber"),
             requestId = freshId,
+            names = check.to.mapNotNull { address -> names[address]?.let { address to it } }.toMap(),
         )
         val signature = input.lines.map { it.text("id") }.toString() + MaterialRequestEmailPayload.contentSignature(draft)
         val press = Any()
-        val kept = synchronized(retryIds) { retryIds.getOrPut(signature) { Kept(freshId) }.also { it.presses += press } }
+        val kept = synchronized(retryIds) {
+            retryIds.getOrPut(signature) { Kept(freshId) }.also {
+                it.presses += press
+                // While it is being sent or may have gone it stays word for word the same, a name put right since included:
+                // with other names it could reach the supplier twice.
+                if (it.sending++ == 0 && !it.unconfirmed) it.names = draft.names
+            }
+        }
         val requestId = kept.requestId
-        val request = draft.copy(requestId = requestId)
+        val request = draft.copy(requestId = requestId, names = kept.names)
 
         // Once the email request leaves, it and the records of it always finish, even if the person leaves the page
         // (the screen's scope is cancelled): otherwise a sent email could have no status, record or message. Because
         // nothing can cancel it, the transport has its own limit ([SEND_LIMIT_MS]): past it the press is "not
         // confirmed" (the request id is kept, so Send again never emails it twice), never a spinner for ever.
-        return withContext(NonCancellable) { when (val answer = sendWithRetries(request)) {
+        return withContext(NonCancellable) { when (val answer = sendWithRetries(request).also { ended(kept, it) }) {
             is MaterialEmailAnswer.Sent -> {
                 if (answer.deduped) log("materials/send: already sent earlier with this request id; not sent again")
                 if (answer.failed.isNotEmpty()) log("materials/send: addresses refused: ${answer.failed.size}")
@@ -258,7 +276,10 @@ class MaterialRequestSender(
                 } finally {
                     // Only now is the same email a new one, unless it was pressed again meanwhile: that press may end as
                     // not confirmed, and its Send again is still this email.
-                    synchronized(retryIds) { if (retryIds[signature] === kept && kept.presses.lastOrNull() === press) retryIds.remove(signature) }
+                    synchronized(retryIds) {
+                        kept.sending--
+                        if (retryIds[signature] === kept && kept.presses.lastOrNull() === press) retryIds.remove(signature)
+                    }
                 }
                 MaterialSendResult.Sent(
                     recipientCount = if (answer.failed.isEmpty()) input.recipients.size else answer.sentCount,
@@ -267,17 +288,25 @@ class MaterialRequestSender(
                 )
             }
             MaterialEmailAnswer.StillSending -> {
-                // The press that is sending it says how it ended, not this one.
-                synchronized(retryIds) { kept.presses -= press }
-                MaterialSendResult.StillSending
+                // The press that is sending it says how it ended, not this one. After a press that was not confirmed there may be
+                // none: the function answers this for some minutes more, so it is still not confirmed.
+                if (synchronized(retryIds) { kept.unconfirmed.also { kept.presses -= press } }) unconfirmed() else MaterialSendResult.StillSending
             }
-            MaterialEmailAnswer.Unconfirmed -> MaterialSendResult.Unconfirmed(engine.textConstant("MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE"))
+            MaterialEmailAnswer.Unconfirmed -> unconfirmed()
             MaterialEmailAnswer.NoConnection -> engine.offlineOnlineOnlyMessage()?.let { MaterialSendResult.OnlineOnly(it) } ?: unavailable
             MaterialEmailAnswer.NotSignedIn -> MaterialSendResult.NotSignedIn
             MaterialEmailAnswer.NotConfigured -> MaterialSendResult.NotConfigured
             is MaterialEmailAnswer.Refused -> MaterialSendResult.EmailRefused(answer.reason)
         } }
     }
+
+    /** One that was sent counts as being sent until its records are written: pressed again before that, it is still this email. */
+    private fun ended(kept: Kept, answer: MaterialEmailAnswer) = synchronized(retryIds) {
+        if (answer !is MaterialEmailAnswer.Sent) kept.sending--
+        if (answer == MaterialEmailAnswer.Unconfirmed) kept.unconfirmed = true
+    }
+
+    private suspend fun unconfirmed() = MaterialSendResult.Unconfirmed(engine.textConstant("MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE"))
 
     /** The call, and the call again while `materialSendRetryStep` says so; each one within [SEND_LIMIT_MS]. */
     private suspend fun sendWithRetries(request: MaterialEmailRequest): MaterialEmailAnswer {

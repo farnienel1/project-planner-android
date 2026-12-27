@@ -35,7 +35,7 @@ class PersonQualificationsRowTest {
 
     private var asked = JsonObject(emptyMap())
 
-    private suspend fun answer(plan: String, duplicate: JsonElement? = JsonNull, live: Live.Rows = rows, accounts: PlannedRows = users): MyQualifications? {
+    private suspend fun answer(plan: String, duplicate: JsonElement? = JsonNull, live: Live.Rows = rows, accounts: PlannedRows = users, claims: CompanyClaims = CompanyClaims.Read(emptyMap())): MyQualifications? {
         val rules = mutableMapOf<String, (JsonArray) -> JsonElement>(
             "qualificationRowPlan" to { a -> asked = a[0].jsonObject; json(plan) },
             "QUALIFICATION_ROW_NOT_LINKED_MESSAGE" to { _ -> JsonPrimitive("No operative record matches this email.") },
@@ -48,7 +48,7 @@ class PersonQualificationsRowTest {
             assertEquals(listOf("org1", "true"), listOf("organizationId", "matchUsersByEmail").map { (a[0].jsonObject[it] as JsonPrimitive).content })
             duplicate
         }
-        return CannedEngine(rules).qualificationsOf(session, "u-cal", listOf(cal), live, accounts)
+        return CannedEngine(rules).qualificationsOf(session, "u-cal", listOf(cal), live, accounts, claims)
     }
 
     private val create = """{"decision":"create","rowId":"u-cal","viewerMayCreate":true,"message":null}"""
@@ -147,6 +147,19 @@ class PersonQualificationsRowTest {
         runCurrent()
         assertEquals(listOf(false), again)
         assertEquals("no signal is not waited for", false, AccountsWait().mayWait(flowOf(false)).first())
+    }
+
+    /** 1.199.0: a new entry waits for the company's email claims, not where they are never asked for. */
+    @Test fun aNewEntryWaitsForTheClaims() = runTest {
+        assertEquals(MyQualifications.NotLinked("The Operatives list is still loading.", loading = true), answer(create, claims = CompanyClaims.Loading))
+        assertEquals("said as not read", JsonNull, asked["emailClaims"])
+        assertEquals("u-cal", (answer(create, claims = CompanyClaims.Unread) as MyQualifications.Listed).operativeId)
+        assertNull("the rules could not say whose they are", answer(create, claims = CompanyClaims.RulesUnavailable))
+        // An entry that is there waits for nothing.
+        val existing = """{"decision":"existing","rowId":"op1","viewerMayCreate":true,"message":null}"""
+        for (claims in listOf(CompanyClaims.Loading, CompanyClaims.Unread, CompanyClaims.RulesUnavailable)) assertEquals("op1", (answer(existing, claims = claims) as MyQualifications.Listed).operativeId)
+        answer(existing, claims = CompanyClaims.Read(mapOf("cal@here.test" to "u-cal")))
+        assertEquals(json("""{"cal@here.test":"u-cal"}"""), asked["emailClaims"])
     }
 
     @Test fun withoutAnAnswerNothingIsGuessed() = runTest {

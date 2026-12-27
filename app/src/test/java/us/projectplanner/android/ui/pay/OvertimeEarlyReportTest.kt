@@ -59,7 +59,7 @@ class OvertimeEarlyReportTest {
             "writeMetadataFields" to obj("""{"updatedFrom":"android"}"""), "personSignatureName" to JsonPrimitive("Pat Paye"),
             "overtimeReportSnapshot" to obj("""{"userId":"u1","rangeStart":"2026-11-26","rangeEnd":"2026-12-25"}"""),
             "newRecordSaveOutcome" to JsonPrimitive("saved"), "parseOvertimeReportDocument" to obj("""{"id":"new"}"""),
-            "overtimeReportCheck" to JsonPrimitive("upToDate"), "overtimeReportRows" to obj("""{"totalValue":"2h"}"""),
+            "overtimeGenerateReady" to obj("""{"ready":true,"message":null}"""), "overtimeReportCheck" to JsonPrimitive("upToDate"), "overtimeReportRows" to obj("""{"totalValue":"2h"}"""),
         )
         override val state: StateFlow<EngineState> = MutableStateFlow(EngineState.Starting)
         override suspend fun start() = Unit
@@ -94,7 +94,7 @@ class OvertimeEarlyReportTest {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val scope = CoroutineScope(backgroundScope.coroutineContext + dispatcher)
         val writer = FirestoreWriter(engine, sink, PendingWrites())
-        val actions = OvertimeActions(engine, session, writer, NewRecordSaver(engine, writer, scope), OfflineGate(engine), online, nowMs = { 1_796_990_400_000L })
+        val actions = OvertimeActions(engine, session, writer, NewRecordSaver(engine, writer, scope), OfflineGate(engine), online, nowMs = { 1_796_990_400_000L }, savedReports = { _, _ -> emptyList() })
         val controller = OvertimeController(engine, OvertimeChoices(engine), actions, scope, flowOf(PayLoad.Ready(page, offline = false)), online)
         backgroundScope.launch(dispatcher) { controller.state.collect { } }
         runCurrent()

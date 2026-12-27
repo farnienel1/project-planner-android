@@ -21,7 +21,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
-import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.overtimePersonIds
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.parseBookings
@@ -190,7 +189,7 @@ class TimesheetExportReads(
         val none = PersonRead.RulesUnavailable
         val name = engine.personSignatureName(person)?.ifBlank { null } ?: person.text("email")?.ifBlank { null } ?: return none
         val owners = engine.personIdSet(person, JsonArray(b.users)) ?: return none
-        val mayPrice = engine.canViewPersonPay(session.user, person, b.users, "timesheetReview") ?: return none
+        val mayPrice = engine.maySeePayOf(session, person, b.users, "timesheetReview") ?: return none
         // Their private pay, under their own id or else a login id they had before ([OwnPayProfile]). A read the server gives
         // no answer for is never read as "no pay": it stays not loaded.
         var noRule = false

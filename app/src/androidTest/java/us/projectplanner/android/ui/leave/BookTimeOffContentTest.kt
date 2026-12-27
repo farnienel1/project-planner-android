@@ -20,6 +20,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -188,6 +190,30 @@ class BookTimeOffContentTest {
         rule.runOnIdle { tooltip = DayTooltip.AlreadyBooked }
         rule.onNodeWithTag("leave.tooltip.title").assertTextEquals("Already booked")
         rule.onNodeWithText("This day already has annual leave on it.").assertIsDisplayed()
+    }
+
+    /** 1.198.0 (P956): tapping an approved half day the person may not change says so; one they may opens its editor. */
+    @Test fun aHalfDayThatMayNotBeChangedSaysAlreadyBooked() {
+        fun half(id: String) = JsonObject(mapOf("kind" to JsonPrimitive("approvedHalf"), "recordId" to JsonPrimitive(id), "isLocked" to JsonPrimitive(false)))
+        val colours = LeaveDayColours("approvedHalf", "selected")
+        val cells = AnnualLeaveViewModel.dayCells(
+            mapOf("2026-12-21" to half("H1"), "2026-12-22" to half("H2")), "2026-12-08",
+            mapOf("2026-12-21" to colours, "2026-12-22" to colours), fixedSlotRecordIds = setOf("H1"),
+        ).associateBy { it.dayKey }
+        var tooltip: DayTooltip? by mutableStateOf(null)
+        val edited = mutableListOf<String?>()
+        rule.setContent {
+            AnnualLeaveContent(
+                ready().copy(days = days.map { cells[it.dayKey] ?: it }), onPage = {}, onMonth = {}, tooltip = tooltip,
+                book = actions.copy(onDay = { cell -> tooltip = AnnualLeaveViewModel.tap(cell); edited += AnnualLeaveViewModel.editsTheSlot(cell) }),
+            )
+        }
+        scrollTo("leave.day.2026-12-22")
+        rule.onNodeWithTag("leave.day.2026-12-22").performClick()
+        rule.onNodeWithTag("leave.tooltip.title").assertDoesNotExist()
+        rule.onNodeWithTag("leave.day.2026-12-21").performClick()
+        rule.onNodeWithTag("leave.tooltip.title").assertTextEquals("Already booked")
+        assertEquals(listOf("H2", null), edited)
     }
 
     @Test fun aSaveShowsTheIPhonesToast() {

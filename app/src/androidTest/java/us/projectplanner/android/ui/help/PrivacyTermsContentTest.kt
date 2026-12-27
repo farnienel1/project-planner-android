@@ -87,7 +87,7 @@ class PrivacyTermsContentTest {
         rule.onNodeWithTag("legalWeb.terms").assert(isRole(Role.Button)).assertTextEquals("Terms on web").performClick()
         rule.onNodeWithTag("legalWeb.processors").assert(isRole(Role.Button)).assertTextEquals("Processors on web").performClick()
         assertEquals(
-            listOf("https://www.projectplanner.us/privacy", "https://www.projectplanner.us/terms", "https://www.projectplanner.us/processors"),
+            listOf("https://www.projectplanner.us/in-app/privacy", "https://www.projectplanner.us/in-app/terms", "https://www.projectplanner.us/in-app/processors"),
             opened,
         )
     }
@@ -124,7 +124,7 @@ class PrivacyTermsContentTest {
     @Test fun atTwiceTheFontSizeTheLinksCanStillBeReachedAndTheTextWraps() {
         show(largeFont = true)
         rule.onNodeWithTag("legalWeb.processors").scrollIntoReach().assertIsDisplayed().performClick()
-        assertEquals(listOf("https://www.projectplanner.us/processors"), opened)
+        assertEquals(listOf("https://www.projectplanner.us/in-app/processors"), opened)
         scrollTo("privacyPolicy.document.privacy")
         val card = rule.onNodeWithTag("privacyPolicy.document.privacy").getUnclippedBoundsInRoot()
         assertTrue("card right edge ${card.right}", card.right <= 360.dp)

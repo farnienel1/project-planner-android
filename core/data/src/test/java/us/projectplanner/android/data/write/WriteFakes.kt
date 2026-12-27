@@ -65,7 +65,7 @@ internal val cannedTaxNumberChange: Pair<String, (JsonArray) -> JsonElement> = "
     }
 }
 
-internal class Refusal(val code: String) : Exception("refused: $code")
+internal class Refusal(val code: String, message: String = "refused: $code") : Exception(message)
 
 internal class FakeSink : WriteSink {
     val written = mutableListOf<Pair<String, Map<String, Any?>>>()
@@ -120,8 +120,11 @@ internal class FakeSink : WriteSink {
     var serverSays: ServerCopy? = null
     /** Each look at the server: the path, and how it was looked for. */
     val looked = mutableListOf<Pair<String, LookBy?>>()
+    /** Runs as the server is looked at, before its answer. */
+    var onLook: ((String) -> Unit)? = null
     override fun serverCopy(path: String, by: LookBy?, onRead: (ServerCopy) -> Unit) {
         looked += path to by
+        onLook?.invoke(path)
         onRead(serverSays ?: onServer[path]?.let { ServerCopy(ServerCopyState.FOUND, it) } ?: ServerCopy(ServerCopyState.MISSING))
     }
     override fun errorCode(error: Throwable): String? = (error as? Refusal)?.code

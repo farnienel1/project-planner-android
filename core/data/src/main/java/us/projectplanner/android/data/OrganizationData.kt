@@ -445,10 +445,30 @@ class OrganizationData(
         val whole: Boolean get() = all.all { it.documents.isNotEmpty() || it.serverAnswered }
     }
 
+    /**
+     * This company's email claims (`organizations/{orgId}/userEmails`) as stored: one listener for the session, while anybody asks
+     * (whether somebody visiting is active here, the people lists' pending invitations, and [emailClaims]).
+     */
+    internal val emailClaimRows: Flow<PlannedRows> = flow { emitAll(listener.listen(org, all(STAFF_EMAIL_CLAIMS))) }.distinctUntilChanged().shareIn(scope, sharing, 1)
+
     /** Asked for only once somebody visiting has no membership to read. */
     private val staffHere: Flow<StaffRead> = flow {
-        emitAll(combine(listener.listen(org, all(STAFF_OPERATIVES)), listener.listen(org, all(STAFF_MANAGERS)), listener.listen(org, all(STAFF_EMAIL_CLAIMS)), ::StaffRead))
+        emitAll(combine(listener.listen(org, all(STAFF_OPERATIVES)), listener.listen(org, all(STAFF_MANAGERS)), emailClaimRows, ::StaffRead))
     }.distinctUntilChanged().shareIn(scope, sharing, 1)
+
+    /**
+     * [emailClaimRows] as the rules take them, from the server only: the phone's own copy may lack one or have an old one. Says
+     * [CompanyClaims.Loading] at once, so no page waits for it, and while a read that failed is tried again. Once read they stay: a
+     * later read that fails, or is on its way after a while in the background, never makes an entry that was found look as if
+     * there were none. An operative's app does not ask for them here: the rule sends an operative without an entry to an admin all the same.
+     */
+    val emailClaims: StateFlow<CompanyClaims> =
+        if (session.permissionLevel == "operative") MutableStateFlow(CompanyClaims.Unread).asStateFlow()
+        else emailClaimRows.filter { it.serverAnswered && it.failedSources == 0 }
+            .mapLatestAgain<PlannedRows, CompanyClaims>(listener.retryAsks, { it == CompanyClaims.RulesUnavailable }) { rows ->
+                engine.emailClaimsOf(rows.documents)?.let { CompanyClaims.Read(it) } ?: CompanyClaims.RulesUnavailable
+            }
+            .stateIn(scope, sharing, CompanyClaims.Loading)
 
     /**
      * The visiting people as read ([people]; null: no answer) and [memberships], what was heard of each one's membership here, by

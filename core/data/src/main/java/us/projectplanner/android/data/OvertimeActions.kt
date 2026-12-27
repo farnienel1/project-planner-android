@@ -21,6 +21,7 @@ import us.projectplanner.android.rulebook.NewRecordOutcome
 import us.projectplanner.android.rulebook.OfflineRefusalDecision
 import us.projectplanner.android.rulebook.OvertimeEarlyWarning
 import us.projectplanner.android.rulebook.OvertimeOfflineAction
+import us.projectplanner.android.rulebook.OvertimeReadState
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.SyncWriteTrigger
@@ -34,9 +35,11 @@ import us.projectplanner.android.rulebook.jobManagerIds
 import us.projectplanner.android.rulebook.notificationCreateFields
 import us.projectplanner.android.rulebook.notificationRelatedId
 import us.projectplanner.android.rulebook.offlineDeleteRefusalDecision
-import us.projectplanner.android.rulebook.overtimeBookingChangedLabel
+import us.projectplanner.android.rulebook.overtimeBookingChangedMeanwhileMessage
+import us.projectplanner.android.rulebook.overtimeBookingsAreTheirs
 import us.projectplanner.android.rulebook.overtimeDeciderIsLineManager
 import us.projectplanner.android.rulebook.overtimeDirectWrites
+import us.projectplanner.android.rulebook.overtimeGenerateReady
 import us.projectplanner.android.rulebook.overtimeLinesStale
 import us.projectplanner.android.rulebook.overtimeNoticeType
 import us.projectplanner.android.rulebook.overtimeReportEarlyWarning
@@ -129,6 +132,8 @@ class OvertimeActions(
     private val newNoticeId: () -> String = { UUID.randomUUID().toString().uppercase() },
     /** "Booking cancelled" for each booking a Return deleted (RULEBOOK §13 1.138.0, §25). */
     private val cancelled: BookingCancelledNotices = BookingCancelledNotices.None,
+    /** The saved reports as the server has them, read again before one is made. */
+    private val savedReports: SavedOvertimeReads = SavedOvertimeReads.None,
 ) {
     private val zone = session.timeZone
     private val orgId = session.organizationId
@@ -318,8 +323,10 @@ class OvertimeActions(
     /**
      * One ✓ ✕ ⚙ on the person's own [item] at once (iOS `applyDirectOvertime`, web `lib/overtime/overtimeData.ts`):
      * [decision] is `{ action: 'approve' | 'strike' }` or `{ action: 'edit', start, end, multiplier }`. The booking is read
-     * again in the same transaction: gone (`EDIT_OF_MISSING_DOCUMENT_MESSAGE`) or no longer the one on screen
-     * (`overtimeLineIsStale`), nothing is written. The notices go out once the server has the change.
+     * again in the same transaction. One that is gone, may no longer be read, belongs to somebody else (`overtimeBookingIsTheirs`) or is
+     * no longer the one on screen (`overtimeLineIsStale`) is left as it is: `OVERTIME_BOOKING_CHANGED_MEANWHILE_MESSAGE`. When the
+     * answer of the save itself got lost Firestore runs this again over it: a booking that is as this press left it, with this
+     * press's review beside it, is saved. The notices go out once the server has the change.
      * [OvertimeWriteResult.NotAllowed]: the rulebook does not allow it on this booking.
      */
     suspend fun direct(page: OvertimePage, item: OvertimeLineItem, decision: JsonObject): OvertimeWriteResult {
@@ -328,8 +335,7 @@ class OvertimeActions(
         // The same write as a decision (the booking and its review), so the same online-only action.
         blocked(OvertimeOfflineAction.DECIDE)?.let { return it }
         val rules = OvertimeWriteResult.RulesUnavailable
-        val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return rules
-        val changed = engine.overtimeBookingChangedLabel() ?: return rules
+        val changed = engine.overtimeBookingChangedMeanwhileMessage() ?: return rules
         val plan = (engine.overtimeDirectWrites(booking, decision, session.uid, page.organization, zone) ?: return rules).value
             ?: return OvertimeWriteResult.NotAllowed
         val collection = item.line.text("collection") ?: return rules
@@ -339,20 +345,24 @@ class OvertimeActions(
         val reviewFields = review["fields"] as? JsonObject ?: return rules
         val reviewPath = path(REVIEWS, review.text("docId") ?: return rules)
         val tombstonePath = if (removed == null) null else engine.bookingTombstonePath(orgId, bookingId)?.value ?: return rules
-        // Firestore runs a transaction again when its answer was lost: the stored copy an earlier run wrote over tells
-        // this change's own write from another device's.
+        // What an earlier run of this press wrote over: Firestore runs the transaction again when its answer was lost.
         var before: JsonObject? = null
         val result = writer.transaction(session.uid, SyncWriteTrigger.USER_ACTION) {
-            val stored = read(path(collection, bookingId))
-            if (stored == null) {
-                val ours = before != null && tombstonePath != null && read(tombstonePath)?.text("deletedBy") == session.uid
-                return@transaction if (ours) DirectAnswer.Done(before) else DirectAnswer.Refused(gone)
-            }
-            val live = liveBooking(page, collection, bookingId, stored) ?: return@transaction DirectAnswer.Refused(changed)
-            val (stale, notOurs) = engine.overtimeLinesStale(
+            // The rules refuse somebody who may not see every booking one that is gone, or is theirs no more.
+            suspend fun mine(path: String) = readUnless(path) { code -> (engine.offlineDeleteRefusalDecision(code) ?: noAnswer()) == OfflineRefusalDecision.REFUSE_PERMISSION }
+            val stored = mine(path(collection, bookingId))
+            val live = stored?.let { liveBooking(page, collection, bookingId, it) }
+            // Given to somebody else with the same hours, it is not the booking on screen either.
+            val theirs = live == null || (engine.overtimeBookingsAreTheirs(listOf(live), page.personIds) ?: noAnswer()).single()
+            val (stale, notAsLeft) = engine.overtimeLinesStale(
                 listOf(item.line.text("fingerprint").orEmpty() to live, reviewFields.text("fingerprint").orEmpty() to live),
             ) ?: noAnswer()
-            if (stale) return@transaction if (before != null && !notOurs) DirectAnswer.Done(null) else DirectAnswer.Refused(changed)
+            if (stored == null || !theirs || stale) {
+                val asLeft = theirs && if (removed != null) stored == null else !notAsLeft
+                // This press's own save left its review as well; a change somebody else made did not.
+                val ours = before != null && asLeft && mine(reviewPath).let { saved -> saved != null && OWN_REVIEW.all { saved.text(it) == reviewFields.text(it) } }
+                return@transaction if (ours) DirectAnswer.Done(before.takeIf { removed != null }) else DirectAnswer.Refused(changed)
+            }
             before = stored
             (plan["bookingWrite"] as? JsonObject)?.let { write ->
                 update(path(collection, bookingId), RulebookWrite(write["set"] as? JsonObject ?: JsonObject(emptyMap()), texts(write["remove"])), withMetadata = true)
@@ -418,8 +428,11 @@ class OvertimeActions(
      * ([RulebookEngine.savedReportChecks]). iOS: `generateReport` →
      * `saveOvertimeReport`, then `OvertimeReportPDF.makeFile`. As [PayeClaimEditor.saveReport], one document for the same
      * lines and dates until its answer was seen; [onScreen] is false once the page it was asked on has closed.
+     *
+     * The saved reports are read again from the server first ([savedReports]) and `overtimeGenerateReady` is asked with them: another
+     * phone may have made this range's report since the page was read. [choices]: the person's marks not sent yet.
      */
-    suspend fun generateReport(page: OvertimePage, onScreen: () -> Boolean = { true }): GeneratedReport {
+    suspend fun generateReport(page: OvertimePage, choices: JsonObject = JsonObject(emptyMap()), onScreen: () -> Boolean = { true }): GeneratedReport {
         if (!page.mine || !page.visible) return GeneratedReport(OvertimeWriteResult.NotAllowed, null)
         blocked(OvertimeOfflineAction.REPORT)?.let { return GeneratedReport(it, null) }
         val userName = engine.personSignatureName(page.person) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
@@ -432,6 +445,8 @@ class OvertimeActions(
             "lines" to JsonArray(page.lines.map { it.line }),
             "generatedBy" to JsonPrimitive(session.uid),
         ))) ?: return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
+        val mine = records.unseenOwnReport("organizations/$orgId/$REPORTS", snapshot, session.uid)
+        notReadyNow(page, choices, mine)?.let { return GeneratedReport(it, null) }
         val answer = when (val saved = records.saveOwnReport("organizations/$orgId/$REPORTS", snapshot, session.uid)) {
             NewRecordSave.RulesUnavailable -> return GeneratedReport(OvertimeWriteResult.RulesUnavailable, null)
             NewRecordSave.NotAllowed -> return GeneratedReport(OvertimeWriteResult.NotAllowed, null)
@@ -452,6 +467,19 @@ class OvertimeActions(
         }
         if (onScreen()) answer.seen()
         return GeneratedReport(OvertimeWriteResult.Saved(documentId = answer.id), rows)
+    }
+
+    /** What stops a report of [page] with the saved reports as the server has them now; null: nothing. */
+    private suspend fun notReadyNow(page: OvertimePage, choices: JsonObject, mine: String?): OvertimeWriteResult? {
+        val rules = OvertimeWriteResult.RulesUnavailable
+        val stored = savedReports.reports(orgId, session.uid)
+        val reports = stored?.let { engine.parseOvertimeReports(it) ?: return rules }.orEmpty()
+            .filter { it.text("rangeStart") == page.rangeStart && it.text("rangeEnd") == page.rangeEnd && it.text("id") != mine }
+        val ready = engine.overtimeGenerateReady(
+            page.lines.map { it.line }, page.hasLineManager, choices, reports, if (stored == null) OvertimeReadState.Failed else OvertimeReadState.Read,
+        ) ?: return rules
+        if ((ready["ready"] as? JsonPrimitive)?.content == "true") return null
+        return ready.text("message")?.let(OvertimeWriteResult::Refused) ?: rules
     }
 
     // MARK: - Notices (§13)
@@ -568,6 +596,8 @@ class OvertimeActions(
         private const val DECIDED_AT = "decidedAt"
         private const val REVIEWED_AT = "reviewedAt"
         private const val DELETED_AT = "deletedAt"
+        /** What tells this press's own review from one another change left. */
+        private val OWN_REVIEW = listOf("fingerprint", "decision")
         /** Stands for the server time in `notificationCreateFields`' answer (its `serverTimestamp` input). */
         private const val SERVER_TIME_TOKEN = "__overtimeNoticeServerTime__"
     }

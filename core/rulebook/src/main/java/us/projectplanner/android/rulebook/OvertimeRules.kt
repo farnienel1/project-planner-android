@@ -308,14 +308,20 @@ suspend fun RulebookEngine.overtimeMultiplierSteps(): List<Double>? =
 // MARK: - Report
 
 /**
- * `overtimeGenerateReady({ lines, hasLineManager, choices, reports })`: `{ ready, message }` for Generate overtime
- * report ([reports]: the saved reports of exactly this range). iOS: `CanonicalBusinessEngine.overtimeGenerateReady`.
+ * `overtimeGenerateReady({ lines, hasLineManager, choices, reports, reportsState })`: `{ ready, message, retry? }` for Generate
+ * overtime report. [reports]: the saved reports of exactly this range; [reportsState] (1.198.0): how far they have come,
+ * [OvertimeReadState.Read] only when the server answered, never for the phone's own copy. `retry` true: "Try again" goes beside the
+ * message. iOS: `CanonicalBusinessEngine.overtimeGenerateReady`.
  */
-suspend fun RulebookEngine.overtimeGenerateReady(lines: List<JsonObject>, hasLineManager: Boolean, choices: JsonObject, reports: List<JsonObject>): JsonObject? =
-    call(
-        "overtimeGenerateReady",
-        args(obj("lines" to JsonArray(lines), "hasLineManager" to JsonPrimitive(hasLineManager), "choices" to choices, "reports" to JsonArray(reports))),
-    ).valueOrNull() as? JsonObject
+suspend fun RulebookEngine.overtimeGenerateReady(
+    lines: List<JsonObject>, hasLineManager: Boolean, choices: JsonObject, reports: List<JsonObject>, reportsState: OvertimeReadState,
+): JsonObject? = call(
+    "overtimeGenerateReady",
+    args(obj(
+        "lines" to JsonArray(lines), "hasLineManager" to JsonPrimitive(hasLineManager), "choices" to choices, "reports" to JsonArray(reports),
+        "reportsState" to JsonPrimitive(reportsState.id),
+    )),
+).valueOrNull() as? JsonObject
 
 /**
  * `overtimeReportSnapshot({ userId, userName, companyName, rangeStart, rangeEnd, lines, generatedBy })`: the saved
@@ -504,6 +510,8 @@ suspend fun RulebookEngine.overtimeDirectWrites(booking: JsonObject, action: Jso
 suspend fun RulebookEngine.bookingHoursChangedNotice(owner: JsonObject, booking: JsonObject, removed: Boolean): JsonObject? =
     call("bookingHoursChangedNotice", args(obj("owner" to owner, "booking" to booking, "removed" to JsonPrimitive(removed)))).valueOrNull() as? JsonObject
 
-/** `OVERTIME_LINE_STATE_LABELS.reopened`: "Booking changed — check it again". iOS: the line's `stateLabel`. */
-suspend fun RulebookEngine.overtimeBookingChangedLabel(): String? =
-    (constant("OVERTIME_LINE_STATE_LABELS").valueOrNull() as? JsonObject)?.text("reopened")
+/**
+ * `OVERTIME_BOOKING_CHANGED_MEANWHILE_MESSAGE` (1.198.0): the booking under a direct ✓ ✕ ⚙ is no longer the one on screen (changed, deleted
+ * or given to somebody else), so nothing was saved. iOS: none yet.
+ */
+suspend fun RulebookEngine.overtimeBookingChangedMeanwhileMessage(): String? = textConstant("OVERTIME_BOOKING_CHANGED_MEANWHILE_MESSAGE")

@@ -943,6 +943,22 @@ class VariationEditorControllerTest {
         assertEquals("the next form is another variation", "NEW-2", saving.added.last().id)
     }
 
+    /** The first save went in, its answer was lost, and somebody removed it. Failed before: every press was refused. */
+    @Test fun whatWasSavedAndRemovedMeanwhileIsAddedAsANewOne() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        for (answer in listOf(VariationSave.Failed("The network connection was lost."), VariationSave.Refused("It is gone.", removed = true))) {
+            saving.answer = answer
+            c.save()
+        }
+        assertEquals("said once, with what was typed", VariationEditorError.Words("It is gone.") to "Extra lighting", c.ui.error to c.ui.heading)
+        saving.answer = VariationSave.Saved("NEW-2")
+        c.save()
+        assertEquals("a new id only after that answer", listOf("NEW-1", "NEW-1", "NEW-2"), saving.added.map { it.id })
+        assertNull(c.editor.value)
+    }
+
     @Test fun cancelWhileSavingClosesTheFormAndAFailureIsStillSaid() = test {
         val hold = CompletableDeferred<Unit>()
         saving.hold = hold
@@ -1118,6 +1134,24 @@ class VariationEditorControllerTest {
         assertNull(c.editor.value)
         assertEquals(1 to 1, saving.added.size to saving.edited.size)
         assertEquals("NEW-1" to listOf("up/roof.jpg"), files.linked.last())
+    }
+
+    /** While its file did not go up somebody else gave the variation a line and a heading: Save again takes neither off, and keeps what this form saved as its own. */
+    @Test fun whatSomebodyElseSavedWhileTheFileWaitedIsNotTakenOff() = test {
+        val c = controller()
+        c.openNew()
+        c.setHeading("Extra lighting")
+        c.pickEvidence(photo("roof.jpg"))
+        saving.answer = VariationSave.Saved("NEW-1")
+        saving.opens = VariationOpened.Ready(json("""{"id":"NEW-1","voNumber":"VO-002","heading":"Theirs","labour":[{"id":"L9","trade":"Painter"}]}"""))
+        files.goesUp = { AttachmentOutcome.Failed() }
+        c.save()
+        files.goesUp = { AttachmentOutcome.Stored(StoredUpload("up/$it", "u")) }
+        c.save()
+        val (base, form) = saving.edited.single()
+        assertEquals("as this form saved it", "Extra lighting" to JsonArray(emptyList()), base.text("heading") to base["labour"])
+        assertEquals("the same: nothing to save", form.heading to form.labour, base.text("heading") to emptyList<JsonObject>())
+        assertEquals("VO-002", base.text("voNumber"))
     }
 
     @Test fun whyAFileIsNotOnTheSavedVariation() = test {

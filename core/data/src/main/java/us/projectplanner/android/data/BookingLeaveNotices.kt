@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.annualLeaveAdjustedNotices
 import us.projectplanner.android.rulebook.annualLeaveAdjustmentAuthorName
 import us.projectplanner.android.rulebook.SyncWriteTrigger
+import us.projectplanner.android.rulebook.BookedDays
 import us.projectplanner.android.rulebook.bookingBookedByText
 import us.projectplanner.android.rulebook.bookingCreatedNoticeType
 import us.projectplanner.android.rulebook.bookingCreatedNotices
@@ -37,8 +38,11 @@ import us.projectplanner.android.rulebook.notificationCreateDocument
 import us.projectplanner.android.rulebook.personIdSet
 import us.projectplanner.android.rulebook.text
 
-/** One booked id in one save: the id the bookings are filed under and the organisation days booked under it. */
-data class BookedPerson(val bookedPersonId: String, val dayKeys: List<String>)
+/**
+ * One booked id in one save: the id the bookings are filed under, the organisation days booked under it, and the ids those
+ * bookings are STORED under ([bookingIds]), which tell a second booking on the same day and job from a repeat (P954).
+ */
+data class BookedPerson(val bookedPersonId: String, val dayKeys: List<String>, val bookingIds: List<String>)
 
 /**
  * One booking save's "You've Been Booked" notices ([BookingLeaveNotices.bookingCreated]).
@@ -169,7 +173,8 @@ interface LeaveRequestNotices {
 
 /**
  * Where a booking save hands its "You've Been Booked" notices ([BookingLeaveNotices.bookingCreated]; a fake in tests).
- * [BookingSaver] calls it once per save, with every kept booking grouped per person.
+ * [BookingSaver] calls it once per save, with every kept booking grouped per person, and once for each Replace the server
+ * confirmed only after the save had ended.
  */
 fun interface BookingCreatedNotices {
     suspend fun bookingCreated(save: BookingNoticeSave): NoticeReport
@@ -264,7 +269,7 @@ class BookingLeaveNotices(
         val bookedBy = engine.bookingBookedByText(save.booker) ?: return NoticeReport(rulesUnavailable = true)
         val type = engine.bookingCreatedNoticeType() ?: return NoticeReport(rulesUnavailable = true)
         val rows = engine.bookingCreatedNotices(
-            booked = save.people.map { it.bookedPersonId to it.dayKeys },
+            booked = save.people.map { BookedDays(it.bookedPersonId, it.dayKeys, it.bookingIds) },
             booker = save.booker,
             roster = save.roster,
             operatives = save.catalogue,

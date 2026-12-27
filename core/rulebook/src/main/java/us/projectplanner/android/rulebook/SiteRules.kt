@@ -120,7 +120,8 @@ suspend fun RulebookEngine.healthSafetyIssueStatuses(issues: List<JsonObject>, s
 /**
  * One person's signature on one toolbox talk or RAMS issue, as `healthSafetySignatureWriteFields` answers it (RULEBOOK
  * 1.8.0 §1, §13): [value] goes at the field path [fieldPath] (`signatureRecords.{issue}__{user}`, so two signers never
- * overwrite each other) and [arrayRow] is unioned onto the `signatures` array older builds read.
+ * overwrite each other) and [arrayRow] is unioned onto the `signatures` array older builds read. Since 1.198.0 the picture is
+ * in [value] alone: [arrayRow] is the same row without it.
  */
 data class HealthSafetySignatureWrite(val fieldPath: List<String>, val value: JsonObject, val arrayRow: JsonObject)
 
@@ -156,9 +157,10 @@ suspend fun RulebookEngine.healthSafetyDocumentWriteFields(stored: JsonObject?, 
 /**
  * `healthSafetySignatureRemovalWrites`'s answer (RULEBOOK 1.9.0): the `signatureRecords.{key}` field paths to delete
  * ([removeFieldPaths], each `["signatureRecords", key]` with the key as stored) and the `signatures` array without the
- * removed rows ([signatures]; null: no array row matched, do not write it). Both empty / null: nothing matched.
+ * removed rows ([signatures]; null: no array row matched, do not write it). [deletePaths] (1.198.0): the pictures kept as
+ * documents of their own, under the organisation (`settings/{id}`), to delete in the same save. All empty / null: nothing matched.
  */
-data class HealthSafetySignatureRemoval(val removeFieldPaths: List<List<String>>, val signatures: JsonArray?)
+data class HealthSafetySignatureRemoval(val removeFieldPaths: List<List<String>>, val signatures: JsonArray?, val deletePaths: List<String> = emptyList())
 
 /**
  * `healthSafetySignatureRemovalWrites(stored, removals)`: removing an issue ([removals] `issueId` to null) or one
@@ -184,8 +186,58 @@ suspend fun RulebookEngine.healthSafetySignatureRemovalWrites(stored: JsonObject
         is JsonArray -> rows
         else -> return null
     }
-    return HealthSafetySignatureRemoval(paths, signatures)
+    val pictures = (obj["deletePaths"] as? JsonArray)?.map { it.textOrNull()?.takeIf(String::isNotEmpty) ?: return null } ?: return null
+    return HealthSafetySignatureRemoval(paths, signatures, pictures)
 }
+
+/**
+ * How a signature is drawn to be stored on a toolbox talk or RAMS (RULEBOOK §1, 1.198.0): the ink alone, at most [maxWidth]
+ * by [maxHeight] pixels and never made larger, each pixel's strength one of [levels] even steps, at most [maxBase64Length]
+ * characters of base64. A timesheet's signature is not one of these.
+ */
+data class HealthSafetySignatureImageSpec(val maxWidth: Int, val maxHeight: Int, val levels: Int, val maxBase64Length: Int)
+
+/** `healthSafetySignatureImageSpec()` (1.198.0). iOS has no wrapper yet. */
+suspend fun RulebookEngine.healthSafetySignatureImageSpec(): HealthSafetySignatureImageSpec? {
+    val answer = call("healthSafetySignatureImageSpec", args()).valueOrNull() as? JsonObject ?: return null
+    fun number(name: String) = (answer[name] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull?.takeIf { it > 0 }
+    return HealthSafetySignatureImageSpec(
+        number("maxWidth") ?: return null, number("maxHeight") ?: return null,
+        number("levels")?.takeIf { it in 2..256 } ?: return null, number("maxBase64Length") ?: return null,
+    )
+}
+
+/**
+ * Where one signature's picture is (`healthSafetySignaturePicture`, 1.198.0): [base64] when it is on the row, [path] when it is
+ * a document of its own under the organisation (its `signatureImageBase64`), neither when there is none.
+ */
+data class HealthSafetySignaturePicture(val base64: String? = null, val path: String? = null)
+
+/**
+ * `healthSafetySignaturePicture(row)` for each of [signatures] (`parseHealthSafetyDocument`'s rows). Only for showing or
+ * printing one: whether somebody has signed is the row's `status`. iOS has no wrapper yet.
+ */
+suspend fun RulebookEngine.healthSafetySignaturePictures(signatures: List<JsonObject>): List<HealthSafetySignaturePicture>? {
+    if (signatures.isEmpty()) return emptyList()
+    return batchInTrips(signatures.map { row -> RuleCall("healthSafetySignaturePicture", args(JsonObject(row.filterKeys { it in SIGNATURE_PICTURE_FIELDS }))) }).map { answer ->
+        val picture = answer.valueOrNull() as? JsonObject ?: return null
+        when (picture["state"].textOrNull()) {
+            "here" -> HealthSafetySignaturePicture(base64 = picture["base64"].textOrNull() ?: return null)
+            "elsewhere" -> HealthSafetySignaturePicture(path = picture["path"].textOrNull() ?: return null)
+            "none" -> HealthSafetySignaturePicture()
+            else -> return null
+        }
+    }
+}
+
+/** What `healthSafetySignaturePicture` reads of a row. */
+private val SIGNATURE_PICTURE_FIELDS = setOf("status", "issueId", "signatureImageBase64", "signatureImageId")
+
+/**
+ * `HEALTH_SAFETY_PAGE_FULL_MESSAGE` (1.198.0): said alone, in place of Firestore's words, when a save is refused because the
+ * job's Health & Safety document would be over Firestore's limit. iOS has no wrapper yet.
+ */
+suspend fun RulebookEngine.healthSafetyPageFullMessage(): String? = constant("HEALTH_SAFETY_PAGE_FULL_MESSAGE").valueOrNull().textOrNull()
 
 /** `HEALTH_SAFETY_SIGNED_OFFLINE_LABEL`: "Signed — will sync when online". iOS: `ProjectHealthSafetyViewModel.pendingSyncLabel`. */
 suspend fun RulebookEngine.healthSafetySignedOfflineLabel(): String? =

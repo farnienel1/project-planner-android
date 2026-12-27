@@ -36,6 +36,11 @@ internal object OvertimeCanned {
         if (function in silent) return RuleAnswer.NoAnswer("silent: $function")
         given[function]?.let { return RuleAnswer.Value(it(args)) }
         figureDateAnswers[function]?.let { return RuleAnswer.Value(it(args)) }
+        if (function == "overtimeGenerateReady") {
+            val asked = JsonObject(args[0].jsonObject - "reportsState")
+            val before = calls[key(function, constant, JsonArray(listOf(asked)))]?.get("answer")?.jsonObject ?: return RuleAnswer.NoAnswer("not canned: $function $args")
+            return RuleAnswer.Value(if (before["ready"] == JsonPrimitive(true)) generateReady(args) else before)
+        }
         if (function == "overtimePendingRequests") return RuleAnswer.Value(waiting(args))
         words(function, args)?.let { return RuleAnswer.Value(JsonPrimitive(it)) }
         val hit = calls[key(function, constant, args)] ?: return RuleAnswer.NoAnswer("not canned: $function $args")
@@ -55,6 +60,21 @@ internal object OvertimeCanned {
     fun howFarRead(args: JsonArray): JsonElement {
         val reads = args[0].jsonObject.getValue("reads").jsonObject.values.map { it.jsonPrimitive.content }
         return JsonPrimitive(if ("failed" in reads) "unread" else if ("reading" in reads) "checking" else "upToDate")
+    }
+
+    /**
+     * `overtimeGenerateReady` (`reportsState`: 1.198.0, after the recording) of lines that are all finished: a stand-in that says whether
+     * there is a saved report, and how far that list had come. The rule itself is asked in `OvertimeSendReturnReportWrappersTest`.
+     */
+    fun generateReady(args: JsonArray): JsonElement {
+        val asked = args[0].jsonObject
+        val message = when {
+            asked.getValue("reports").jsonArray.isNotEmpty() -> "already saved"
+            asked["reportsState"] == JsonPrimitive("reading") -> "checking"
+            asked["reportsState"] != JsonPrimitive("read") -> "not loaded"
+            else -> null
+        }
+        return JsonObject(mapOf("ready" to JsonPrimitive(message == null), "message" to JsonPrimitive(message)) + if (message == "not loaded") mapOf("retry" to JsonPrimitive(true)) else emptyMap())
     }
 
     /**

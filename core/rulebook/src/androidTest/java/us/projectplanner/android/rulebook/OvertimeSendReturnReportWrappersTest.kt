@@ -352,30 +352,42 @@ class OvertimeSendReturnReportWrappersTest {
 
     @Test fun generateIsReadyOnceEveryLineIsBackAndNoCurrentReportIsSaved() = runTest {
         val none = emptyList<JsonObject>()
-        assertEquals(objOf("""{"ready":true,"message":null}"""), engine.overtimeGenerateReady(done, true, objOf("{}"), none))
+        assertEquals(objOf("""{"ready":true,"message":null}"""), engine.overtimeGenerateReady(done, true, objOf("{}"), none, OvertimeReadState.Read))
         assertEquals(
             objOf("""{"ready":false,"message":"Every line must be returned by your line manager first."}"""),
-            engine.overtimeGenerateReady(lines, true, objOf("{}"), none),
+            engine.overtimeGenerateReady(lines, true, objOf("{}"), none, OvertimeReadState.Read),
         )
         assertEquals(
             objOf("""{"ready":false,"message":"Tick, cross or change every line first."}"""),
-            engine.overtimeGenerateReady(lines, false, objOf("{}"), none),
+            engine.overtimeGenerateReady(lines, false, objOf("{}"), none, OvertimeReadState.Read),
         )
         assertEquals(
             objOf("""{"ready":false,"message":"Send your changes for approval first."}"""),
-            engine.overtimeGenerateReady(done, true, objOf("""{"b1":{"mark":"cross","edit":null}}"""), none),
+            engine.overtimeGenerateReady(done, true, objOf("""{"b1":{"mark":"cross","edit":null}}"""), none, OvertimeReadState.Read),
         )
-        assertEquals(objOf("""{"ready":false,"message":"There is no overtime in this range."}"""), engine.overtimeGenerateReady(none, false, objOf("{}"), none))
+        assertEquals(objOf("""{"ready":false,"message":"There is no overtime in this range."}"""), engine.overtimeGenerateReady(none, false, objOf("{}"), none, OvertimeReadState.Read))
         assertEquals(
             objOf("""{"ready":true,"message":null}"""),
-            engine.overtimeGenerateReady(lines.map { it.with("state" to "confirmed") }, false, objOf("{}"), none),
+            engine.overtimeGenerateReady(lines.map { it.with("state" to "confirmed") }, false, objOf("{}"), none, OvertimeReadState.Read),
         )
         val (current, outOfDate) = savedReports()
         assertEquals(
             objOf("""{"ready":false,"message":"A report for this range is already saved. It is marked out of date if a line changes."}"""),
-            engine.overtimeGenerateReady(done, true, objOf("{}"), listOf(current)),
+            engine.overtimeGenerateReady(done, true, objOf("{}"), listOf(current), OvertimeReadState.Read),
         )
-        assertEquals(objOf("""{"ready":true,"message":null}"""), engine.overtimeGenerateReady(done, true, objOf("{}"), listOf(outOfDate)))
+        assertEquals(objOf("""{"ready":true,"message":null}"""), engine.overtimeGenerateReady(done, true, objOf("{}"), listOf(outOfDate), OvertimeReadState.Read))
+    }
+
+    /** 1.198.0: whether the range has its report already is the server's to say; until then grey, with the reason, and Try again once it was not read. */
+    @Test fun generateWaitsForTheListOfSavedReports() = runTest {
+        val none = emptyList<JsonObject>()
+        suspend fun ready(state: OvertimeReadState, of: List<JsonObject> = done, reports: List<JsonObject> = none) = engine.overtimeGenerateReady(of, true, objOf("{}"), reports, state)
+        assertEquals(objOf("""{"ready":false,"message":"Checking for saved reports…"}"""), ready(OvertimeReadState.Reading))
+        assertEquals(objOf("""{"ready":false,"message":"Saved reports could not be loaded, so a new one cannot be made yet.","retry":true}"""), ready(OvertimeReadState.Failed))
+        for (state in OvertimeReadState.entries) {
+            assertEquals(objOf("""{"ready":false,"message":"Every line must be returned by your line manager first."}"""), ready(state, of = lines))
+            assertEquals("already saved, wherever that was read", "A report for this range is already saved. It is marked out of date if a line changes.", ready(state, reports = savedReports().take(1))?.text("message"))
+        }
     }
 
     @Test fun aSavedReportIsOutOfDateWhenMarkedOrALineChanged() = runTest {

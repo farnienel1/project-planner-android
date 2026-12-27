@@ -32,7 +32,7 @@ import us.projectplanner.android.data.write.cannedWriteRules
 class ToolboxSignerTest {
     private var availability = "allowedOffline"
 
-    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+    private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedTakeBack + mapOf(
         "offlineAvailability" to { _ -> JsonPrimitive(availability) },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("Connect to the internet to change this") },
         "HEALTH_SAFETY_SIGNED_OFFLINE_LABEL" to { _ -> JsonPrimitive("Signed — will sync when online") },
@@ -53,7 +53,8 @@ class ToolboxSignerTest {
             JsonObject(mapOf(
                 "fieldPath" to JsonArray(listOf(JsonPrimitive("signatureRecords"), JsonPrimitive(key))),
                 "value" to value,
-                "arrayRow" to value,
+                // 1.198.0: the row of the array is without the picture.
+                "arrayRow" to JsonObject(value - "signatureImageBase64"),
             ))
         },
     )
@@ -133,7 +134,7 @@ class ToolboxSignerTest {
         assertTrue(kept.rows.isEmpty())
     }
 
-    private fun TestScope.told(signer: ToolboxSigner) = mutableListOf<ToolboxSignOutcome.LateFailed>().also { list ->
+    private fun TestScope.told(signer: ToolboxSigner) = mutableListOf<ToolboxSignOutcome>().also { list ->
         val page = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures("u1", "p1").collect { list += it } }
         testScheduler.runCurrent()
         page.cancel()
@@ -154,9 +155,42 @@ class ToolboxSignerTest {
         assertEquals("iVBORw0KGgo=", entry["signatureImageBase64"])
         assertEquals("TIMESTAMP(1797811200000)", entry["signedAt"])
         val union = fields["signatures"] as ArrayUnionMarker
-        assertEquals(listOf(entry), union.values)
+        assertEquals("the picture is in the person's own entry alone", listOf(entry - "signatureImageBase64"), union.values)
         assertEquals("u1", fields["updatedBy"])
         assertEquals("android", fields["updatedFrom"])
+    }
+
+    /** Known issue #1595: sent to somebody under an old and a new login, one signature signs both rows, or the talk never finishes. */
+    @Test fun everyRowOfTheirsIsSignedInOneSave() = runTest {
+        val signer = signer()
+        online.value = false
+        sink.answerAtOnce = null
+        signer.sign(session, request.copy(others = listOf(OwnSignatureRow("S2", "Old1"), OwnSignatureRow("S1", "U1"), OwnSignatureRow("S9", ""))))
+        val fields = sink.written.single().second
+        assertEquals(setOf("signatureRecords.i1__u1", "signatureRecords.i1__old1", "signatures", "updatedBy", "updatedFrom", "updatedAt"), fields.keys)
+        @Suppress("UNCHECKED_CAST")
+        val entries = listOf("u1", "old1").map { fields["signatureRecords.i1__$it"] as Map<String, Any?> }
+        assertEquals(listOf("S1" to "U1", "S2" to "Old1"), entries.map { it["id"] to it["userId"] })
+        assertTrue(entries.all { it["signatureImageBase64"] == "iVBORw0KGgo=" && it["signedAt"] == "TIMESTAMP(1797811200000)" })
+        assertEquals(entries.map { it - "signatureImageBase64" }, (fields["signatures"] as ArrayUnionMarker).values)
+        assertEquals("one save, one mark", setOf(PendingSignature("I1", "S1")), signer.unconfirmed.value)
+        sink.finish!!(null)
+        assertTrue(signer.unconfirmed.value.isEmpty() && kept.rows.isEmpty())
+    }
+
+    /** RULEBOOK §1 (1.198.0): the job's page is full, now or when a signature kept to sync is sent. Never Firestore's words. */
+    @Test fun aFullPageIsSaidInTheRulebooksWords() = runTest {
+        sink.answerAtOnce = Result.failure(Refusal("invalid-argument", OVER_THE_LIMIT))
+        assertEquals(ToolboxSignOutcome.PageFull("PAGE FULL"), signer().sign(session, request))
+        sink.answerAtOnce = Result.failure(Refusal("invalid-argument", "Unsupported field value"))
+        assertEquals("the code alone does not say it", ToolboxSignOutcome.Failed("Unsupported field value"), signer().sign(session, request))
+        online.value = false
+        sink.answerAtOnce = null
+        val signer = signer()
+        signer.sign(session, request)
+        sink.finish!!(Refusal("invalid-argument", OVER_THE_LIMIT))
+        testScheduler.runCurrent()
+        assertEquals(listOf(ToolboxSignOutcome.PageFull("PAGE FULL")), told(signer))
     }
 
     @Test fun offlineItIsKeptToSyncWhenTheRulebookAllowsIt() = runTest {
@@ -184,7 +218,7 @@ class ToolboxSignerTest {
         signer.sign(session, request)
         sink.finish!!(Refusal("permission-denied"))
         testScheduler.runCurrent()
-        fun told(uid: String, jobId: String = request.jobId) = mutableListOf<ToolboxSignOutcome.LateFailed>().also { list ->
+        fun told(uid: String, jobId: String = request.jobId) = mutableListOf<ToolboxSignOutcome>().also { list ->
             val page = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures(uid, jobId).collect { list += it } }
             testScheduler.runCurrent()
             page.cancel()
@@ -277,7 +311,7 @@ class ToolboxSignerTest {
     @Test fun aSignatureHeldOfflineThatTheServerRefusesLaterIsTold() = runTest {
         sink.answerAtOnce = null
         val signer = signer()
-        val told = mutableListOf<ToolboxSignOutcome.LateFailed>()
+        val told = mutableListOf<ToolboxSignOutcome>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures("u1", request.jobId).collect { told += it } }
         val save = async { signer.sign(session, request) }
         advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)
@@ -293,7 +327,7 @@ class ToolboxSignerTest {
     @Test fun aLateConfirmationClearsTheMarkAndTellsNothing() = runTest {
         sink.answerAtOnce = null
         val signer = signer()
-        val told = mutableListOf<ToolboxSignOutcome.LateFailed>()
+        val told = mutableListOf<ToolboxSignOutcome>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { signer.lateFailures("u1", request.jobId).collect { told += it } }
         val save = async { signer.sign(session, request) }
         advanceTimeBy(FirestoreWriter.SERVER_ANSWER_LIMIT_MILLIS + 1)

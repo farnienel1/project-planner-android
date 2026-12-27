@@ -131,15 +131,25 @@ suspend fun RulebookEngine.canManageSubcontractors(user: JsonObject): Boolean? =
     call("canManageSubcontractors", args(user)).valueOrNull().bool()
 
 /**
- * `canViewPersonPay(viewer, subject, roster, { context })`. [context] is "profile" (people pages) or "timesheetReview".
- * iOS: `UserStore.canViewPay(of:context:)`.
+ * `canViewPersonPay(viewer, subject, roster, { context, organizationId, viewerHomeOrganizationId })`. [context] is "profile" (people
+ * pages) or "timesheetReview". [organizationId] is the open company and [viewerHomeOrganizationId] the one the viewer's own account
+ * names (null: none stored): the Operatives toggle of somebody whose own company is another one gives no pay here (1.198.0, RULEBOOK
+ * §8, §11), while an admin and the person's line manager see it as before. iOS: `UserStore.canViewPay(of:context:)`.
  */
-suspend fun RulebookEngine.canViewPersonPay(viewer: JsonObject, subject: JsonObject, roster: List<JsonObject>, context: String): Boolean? =
-    call("canViewPersonPay", args(viewer, subject, JsonArray(roster), JsonObject(mapOf("context" to JsonPrimitive(context))))).valueOrNull().bool()
+suspend fun RulebookEngine.canViewPersonPay(
+    viewer: JsonObject, subject: JsonObject, roster: List<JsonObject>, context: String, organizationId: String, viewerHomeOrganizationId: JsonElement?,
+): Boolean? =
+    call("canViewPersonPay", args(viewer, subject, JsonArray(roster), payViewOptions(context, organizationId, viewerHomeOrganizationId))).valueOrNull().bool()
+
+private fun payViewOptions(context: String, organizationId: String, viewerHomeOrganizationId: JsonElement?) = JsonObject(mapOf(
+    "context" to JsonPrimitive(context), "organizationId" to JsonPrimitive(organizationId), "viewerHomeOrganizationId" to (viewerHomeOrganizationId ?: JsonNull),
+))
 
 /** [canViewPersonPay] for each of [subjects], in order, in trips ([batchInTrips]); null when any had no answer. */
-suspend fun RulebookEngine.canViewPeoplePay(viewer: JsonObject, subjects: List<JsonObject>, roster: List<JsonObject>, context: String): List<Boolean>? {
-    val options = JsonObject(mapOf("context" to JsonPrimitive(context)))
+suspend fun RulebookEngine.canViewPeoplePay(
+    viewer: JsonObject, subjects: List<JsonObject>, roster: List<JsonObject>, context: String, organizationId: String, viewerHomeOrganizationId: JsonElement?,
+): List<Boolean>? {
+    val options = payViewOptions(context, organizationId, viewerHomeOrganizationId)
     val all = JsonArray(roster)
     return batchInTrips(subjects.map { RuleCall("canViewPersonPay", args(viewer, it, all, options)) }).map { it.valueOrNull().bool() ?: return null }
 }

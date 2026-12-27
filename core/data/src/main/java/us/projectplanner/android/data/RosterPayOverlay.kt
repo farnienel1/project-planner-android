@@ -17,6 +17,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.canViewPeoplePay
+import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.parsePayProfiles
 import us.projectplanner.android.rulebook.payProfileReadPlan
 import us.projectplanner.android.rulebook.securitySwitchOn
@@ -86,6 +88,9 @@ class RosterPayOverlay(
     private val visitorsToo: Boolean = false,
 ) {
     private val orgId = session.organizationId
+
+    /** The company the viewer's own account names. */
+    private val home = homeOrganizationOf(session.userDocument)
     private val builder = PayrunSnapshotBuilder(engine, session.timeZone)
 
     private fun waited(): Flow<Boolean> = flow { emit(false); delay(waitMs); emit(true) }
@@ -135,7 +140,13 @@ class RosterPayOverlay(
     /** The profiles collection, and the ids the viewer's plan names there: null for the whole collection. */
     private class ProfilePlan(val collection: String, val ids: List<String>?)
 
-    /** `payProfileReadPlan` of the viewer for [only] of [users] (null: everybody), with this company's line managers on the rows. Null: no answer. */
+    /**
+     * `payProfileReadPlan` of the viewer for [only] of [users] (null: everybody), with this company's line managers on the rows. Null: no answer.
+     *
+     * The plan is not told which company is open, so for a viewer whose own company is another one it would also name the operatives an
+     * Operatives manager sees at home. `canViewPersonPay` is told, and leaves them out here (1.198.0): the server refuses those
+     * profiles, and their pay would read as not loaded.
+     */
     private suspend fun plan(users: List<JsonObject>, organization: JsonObject, only: Set<String>?): ProfilePlan? {
         val creator = organization.text("creatorUserId")
         // The users reader takes the organisation's leave defaults, as iOS (known issue #119).
@@ -144,7 +155,12 @@ class RosterPayOverlay(
         val viewer = people.firstOrNull { it.text("id") == session.uid }
             ?: builder.people(listOf(session.user), null, orgId, creator, leaveDefaults)?.singleOrNull()
             ?: return null
-        val plan = engine.payProfileReadPlan(viewer, if (only == null) people else people.filter { it.text("id") in only }, people) ?: return null
+        val wanted = if (only == null) people else people.filter { it.text("id") in only }
+        var plan = engine.payProfileReadPlan(viewer, wanted, people) ?: return null
+        if (plan.text("kind") == "documents" && wanted.isNotEmpty() && (engine.ownCompanyIsAnother(orgId, home) ?: return null)) {
+            val shown = engine.canViewPeoplePay(viewer, wanted, people, "timesheetReview", orgId, home) ?: return null
+            if (false in shown) plan = engine.payProfileReadPlan(viewer, wanted.filterIndexed { i, _ -> shown[i] }, people) ?: return null
+        }
         val collection = engine.textConstant("PAY_PROFILES_COLLECTION") ?: return null
         return when (plan.text("kind")) {
             "all" -> ProfilePlan(collection, null)

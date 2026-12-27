@@ -409,6 +409,15 @@ class SiteDataTest {
         assertEquals(listOf("https://files.test/crack.jpg", "http://elsewhere.test/x.jpg"), audit.items.map { it.photoRef })
     }
 
+    /** Rulebook 1.198.0: by the audit's day; "Last submitted" is the one made last, here for an older day. */
+    @Test fun aBackdatedAuditStandsUnderItsDayAndIsTheLastSubmitted() = runTest(timeout = 120.seconds) {
+        val late = doc("a-late", "projectId" to "p-now", "type" to "General", "authorName" to "Kim Reed", "date" to at("2026-11-20T09:00:00Z"), "createdAt" to at("2026-12-09T09:00:00Z"), "items" to emptyList<Any>())
+        val w = world(mapOf("siteAudits" to audits.getValue("siteAudits") + late))
+        val page = ready(SiteAuditData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        assertEquals(listOf("a-new", "a-late", "a-old", "a-hidden", "a-own"), page.audits.map { it.id })
+        assertEquals("Kim Reed" to "2026-12-09", page.stats!!.last!!.authorName to page.lastSubmitted!!.dayKey)
+    }
+
     /** An older iPhone build stored the job's id in capitals: `jobIdQueryValues` asks for both, so those audits are listed too. */
     @Test fun anAuditStoredWithTheJobsIdInCapitalsIsListed() = runTest(timeout = 120.seconds) {
         val old = doc("a-capitals", "projectId" to "P-NOW", "type" to "Snags", "createdByUserId" to "op-uid", "createdAt" to at("2026-08-01T09:00:00Z"))
@@ -581,6 +590,57 @@ class SiteDataTest {
         ))
         val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
         assertEquals(mapOf("op-uid" to "Ola Op", "left-us" to "Someone"), page.issues.single().signers.associate { it.userId to it.name })
+        assertEquals("nobody has signed it: it may be taken back", true, page.issues.single().mayTakeBack)
+    }
+
+    /** Rulebook 1.198.0: a picture that is a document of its own is named, never read here; signed is the status alone. */
+    @Test fun aSignatureWhosePictureIsElsewhereIsSigned() = runTest(timeout = 120.seconds) {
+        val picture = "healthSafety_projects_P-NOW_signature_i1__admin-uid"
+        val w = world(mapOf(
+            "organizations/orgA/settings/healthSafety_projects_P-NOW" to listOf(doc("healthSafety_projects_P-NOW",
+                "talks" to listOf(mapOf("id" to "T1", "title" to "Ladders")),
+                "issues" to listOf(
+                    mapOf("id" to "I1", "talkId" to "T1", "weekCommencing" to "2026-12-07", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("admin-uid")),
+                    mapOf("id" to "I2", "ramsDocumentId" to "R1", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("admin-uid")),
+                ),
+                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS")),
+                "signatures" to listOf(
+                    mapOf("id" to "S1", "issueId" to "I1", "userId" to "admin-uid", "status" to "signed", "signedAt" to "2026-12-08T14:05:00Z", "signatureImageId" to picture),
+                    mapOf("id" to "S2", "issueId" to "I2", "userId" to "ADMIN-UID", "status" to "signed"),
+                ),
+            )),
+        ))
+        val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        val (talk, rams) = listOf("I1", "I2").map { id -> page.issues.single { it.id == id } }
+        assertEquals(listOf(true, "settings/$picture", null), talk.mine!!.let { listOf(it.signed, it.imagePath, it.imageBase64) })
+        assertEquals(listOf("settings/$picture"), talk.signers.map { it.imagePath })
+        assertEquals(listOf("settings/$picture"), talk.talkPdf!!.signatures.map { it.imagePath })
+        assertEquals("signed without a picture", listOf(true, null, null), rams.signers.single().let { listOf(it.signed, it.imagePath, it.imageBase64) })
+        assertEquals("a signed talk stays; the rulebook has no rule for a RAMS", listOf(false, true), listOf(talk.mayTakeBack, rams.mayTakeBack))
+        assertEquals(280, page.signatureImage!!.maxWidth)
+        assertEquals("Remove this toolbox talk?", page.takeBack.removeQuestion)
+    }
+
+    /** Known issue #1595: somebody with an old and a new login has every row of theirs on a talk or RAMS named, to sign them all. */
+    @Test fun somebodyUnderTwoIdsHasEveryRowOfTheirs() = runTest(timeout = 120.seconds) {
+        fun row(id: String, issue: String, user: String) = mapOf("id" to id, "issueId" to issue, "userId" to user, "status" to "pending")
+        val w = world(mapOf(
+            "users" to base.getValue("users") + doc("boss-old", "organizationId" to "orgA", "email" to "boss@example.test", "role" to "admin", "firstName" to "Bo", "surname" to "Boss"),
+            "organizations/orgA/settings/healthSafety_projects_P-NOW" to listOf(doc("healthSafety_projects_P-NOW",
+                "talks" to listOf(mapOf("id" to "T1", "title" to "Ladders")),
+                "issues" to listOf(
+                    mapOf("id" to "I1", "talkId" to "T1", "weekCommencing" to "2026-12-07", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("admin-uid", "boss-old", "op-uid")),
+                    mapOf("id" to "I2", "ramsDocumentId" to "R1", "issuedAt" to "2026-12-07T09:00:00Z", "recipientUserIds" to listOf("BOSS-OLD")),
+                ),
+                "ramsDocuments" to listOf(mapOf("id" to "R1", "title" to "Roof RAMS")),
+                "signatures" to listOf(row("S1", "I1", "admin-uid"), row("S2", "I1", "boss-old"), row("S3", "I1", "op-uid"), row("S4", "I2", "BOSS-OLD")),
+            )),
+        ))
+        val page = ready(HealthSafetyData(engine, w.org, w.listener, w.session, "p-now", "projects", w.scope).page)
+        val (talk, rams) = listOf("I1", "I2").map { id -> page.issues.single { it.id == id }.mine!! }
+        assertEquals("S1", talk.id)
+        assertEquals("nobody else's, and none of another talk's", listOf(OwnSignatureRow("S2", "boss-old")), talk.others)
+        assertEquals(OwnSignatureRow("S4", "BOSS-OLD") to emptyList<OwnSignatureRow>(), OwnSignatureRow(rams.id, rams.userId) to rams.others)
     }
 
     @Test fun healthAndSafetyFromBothCopies() = runTest(timeout = 120.seconds) {

@@ -41,12 +41,40 @@ internal suspend fun RulebookEngine.companyStaff(
     users: List<StoredDocument>,
     claims: List<StoredDocument>?,
 ): CompanyStaff? {
-    val owners = claims?.let { parseUserEmailClaims(it.map(StoredDocument::data)) ?: return null }
+    val claimed = claims?.let { emailClaimsOf(it) ?: return null }
     return CompanyStaff(
         rows = operatives.map { StaffRow(STAFF_OPERATIVES, it) } + managers.map { StaffRow(STAFF_MANAGERS, it) },
         users = users,
-        emailClaims = claims?.let { read -> read.zip(owners.orEmpty()) { claim, owner -> claim.id.trim().lowercase() to owner.value.orEmpty() }.toMap() },
+        emailClaims = claimed,
     )
+}
+
+/** The `userEmails` documents as email (trimmed, lower case) to the users id each names (`parseUserEmailClaim`). Null: no answer. */
+internal suspend fun RulebookEngine.emailClaimsOf(claims: List<StoredDocument>): Map<String, String>? {
+    val owners = parseUserEmailClaims(claims.map(StoredDocument::data)) ?: return null
+    return claims.zip(owners) { claim, owner -> claim.id.trim().lowercase() to owner.value.orEmpty() }.toMap()
+}
+
+/**
+ * Whose each email is in the open company, for whose an Operatives entry is (RULEBOOK §11, 1.199.0; web `emailClaimsHere`):
+ * somebody of another company can have an entry on an email this company gave them, not on the one of their account.
+ */
+sealed interface CompanyClaims {
+    /** What the rules take as `emailClaims`. Null: not read, and their answer is the one without them. */
+    val byEmail: Map<String, String>? get() = null
+
+    /**
+     * The server has not said yet, or the read failed and is tried again. No page waits for it, but nobody gets a new entry before
+     * it has ([qualificationsOf]).
+     */
+    data object Loading : CompanyClaims
+
+    /** They are not asked for: an operative makes no entry, and is sent to an admin. */
+    data object Unread : CompanyClaims
+
+    /** The rulebook could not say whose they are. */
+    data object RulesUnavailable : CompanyClaims
+    data class Read(override val byEmail: Map<String, String>) : CompanyClaims
 }
 
 /** Those of [people] whose own company is not another one than [organizationId]: this company's own. [own]: the company an account names. Null: no answer. */

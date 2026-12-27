@@ -69,6 +69,8 @@ class ComplianceEditorTest {
     private val session = Session("u1", "admin@example.test", "org1", "Acme", "Europe/London", "admin", obj("id" to "u1"), obj())
     private val docPath = "organizations/org1/orgCompliance/documents"
     private val details = OrgComplianceDetails("public_liability", "PL 2026", "Aviva", "P-1", "10,000,000", "2027-03-31")
+    /** The document as the form opened it: another title. */
+    private val opened = details.copy(title = "PL 2025")
 
     // What the canned rulebook says; each test changes what it needs.
     private var validation: String? = null
@@ -182,8 +184,8 @@ class ComplianceEditorTest {
         val r = rig(online = false)
         val expected = ComplianceOutcome.Offline("Connect to the internet to change this")
         assertEquals(expected, r.editor.add(session, "insurance", details, pdf()))
-        assertEquals(expected, r.editor.replace(session, "insurance", "e1", details, pdf()))
-        assertEquals(expected, r.editor.update(session, "insurance", "e1", details))
+        assertEquals(expected, r.editor.replace(session, "insurance", "e1", details, opened, pdf()))
+        assertEquals(expected, r.editor.update(session, "insurance", "e1", details, opened))
         assertEquals(expected, r.editor.remove(session, "insurance", "e1"))
         assertTrue(r.store.puts.isEmpty())
         assertEquals(0, r.sink.transactionRuns)
@@ -241,7 +243,7 @@ class ComplianceEditorTest {
         val r = rig()
         validation = "Enter a name."
         assertEquals(ComplianceOutcome.Refused("Enter a name."), r.editor.add(session, "insurance", details, pdf()))
-        assertEquals(ComplianceOutcome.Refused("Enter a name."), r.editor.update(session, "insurance", "e1", details))
+        assertEquals(ComplianceOutcome.Refused("Enter a name."), r.editor.update(session, "insurance", "e1", details, opened))
         assertTrue(r.store.puts.isEmpty())
         assertEquals(0, r.sink.transactionRuns)
     }
@@ -323,14 +325,14 @@ class ComplianceEditorTest {
     fun replaceWritesTheNewFileAndDeletesTheOldOneOnlyWhenNoEntryNamesIt() = runTest {
         val r = rig()
         linked = false
-        assertEquals(ComplianceOutcome.Saved, r.editor.replace(session, "insurance", "e1", details, pdf()))
+        assertEquals(ComplianceOutcome.Saved, r.editor.replace(session, "insurance", "e1", details, opened, pdf()))
         assertEquals("e1", builderInputs.single { it.first == "replace" }.second.jsonObject["entryId"]!!.jsonPrimitive.content)
         assertEquals(1, r.sink.committedMerges.size)
         assertEquals(listOf("organizations/org1/compliance/u9_1.pdf"), r.store.deletes)
 
         val still = rig()
         linked = true
-        still.editor.replace(session, "insurance", "e1", details, pdf())
+        still.editor.replace(session, "insurance", "e1", details, opened, pdf())
         assertTrue(still.store.deletes.isEmpty())
     }
 
@@ -338,7 +340,7 @@ class ComplianceEditorTest {
     fun replacingADocumentRemovedElsewhereSaysSoAndDeletesTheNewFile() = runTest {
         val r = rig()
         replaceOutcome = "missing"
-        assertEquals(ComplianceOutcome.Refused("This document was removed on another device."), r.editor.replace(session, "insurance", "e1", details, pdf()))
+        assertEquals(ComplianceOutcome.Refused("This document was removed on another device."), r.editor.replace(session, "insurance", "e1", details, opened, pdf()))
         assertTrue(r.sink.committedMerges.isEmpty())
         assertEquals(listOf(newPath), r.store.deletes)
     }
@@ -346,7 +348,7 @@ class ComplianceEditorTest {
     @Test
     fun editDetailsWritesTheBuildersListWithTheEditorAndItsTime() = runTest {
         val r = rig()
-        assertEquals(ComplianceOutcome.Saved, r.editor.update(session, "insurance", "e1", details))
+        assertEquals(ComplianceOutcome.Saved, r.editor.update(session, "insurance", "e1", details, opened))
         val input = builderInputs.single { it.first == "update" }.second.jsonObject
         assertEquals("5000", input["updatedAtMs"]!!.jsonPrimitive.content)
         assertEquals("u1", input["updatedBy"]!!.jsonPrimitive.content)
@@ -354,15 +356,29 @@ class ComplianceEditorTest {
         assertTrue(r.store.puts.isEmpty())
     }
 
+    /** Known issue #1593: with the document as the form opened it, the rulebook saves only what this person changed (1.198.0). */
+    @Test
+    fun editAndReplaceSayHowTheFormOpenedTheDocument() = runTest {
+        val r = rig()
+        r.editor.update(session, "insurance", "e1", details, opened)
+        r.editor.replace(session, "insurance", "e1", details, opened, pdf())
+        val asOpened = obj("docType" to opened.docType, "title" to opened.title, "issuer" to opened.issuer, "reference" to opened.reference, "coverAmount" to opened.coverAmount, "expiresOn" to opened.expiresOn)
+        for (change in listOf("update", "replace")) {
+            val input = builderInputs.single { it.first == change }.second.jsonObject
+            assertEquals(change, asOpened, input["opened"])
+            assertEquals(change, details.title, input["details"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+        }
+    }
+
     @Test
     fun editWithNothingChangedWritesNothingAndAMissingDocumentSaysSo() = runTest {
         val r = rig()
         updateOutcome = "unchanged"
-        assertEquals(ComplianceOutcome.Saved, r.editor.update(session, "insurance", "e1", details))
+        assertEquals(ComplianceOutcome.Saved, r.editor.update(session, "insurance", "e1", details, opened))
         assertTrue(r.sink.committedMerges.isEmpty())
         updateOutcome = "missing"
         updateError = "This document was removed on another device."
-        assertEquals(ComplianceOutcome.Refused("This document was removed on another device."), r.editor.update(session, "insurance", "e1", details))
+        assertEquals(ComplianceOutcome.Refused("This document was removed on another device."), r.editor.update(session, "insurance", "e1", details, opened))
     }
 
     @Test

@@ -183,7 +183,7 @@ object FeedbackOutcomes {
     fun toolboxSign(result: ToolboxSignOutcome): SaveFeedback? = when (result) {
         ToolboxSignOutcome.Saved -> saved
         is ToolboxSignOutcome.PendingSync -> offline
-        is ToolboxSignOutcome.Offline, ToolboxSignOutcome.RulesUnavailable, ToolboxSignOutcome.Invalid, is ToolboxSignOutcome.Failed,
+        is ToolboxSignOutcome.Offline, ToolboxSignOutcome.RulesUnavailable, ToolboxSignOutcome.Invalid, is ToolboxSignOutcome.Failed, is ToolboxSignOutcome.PageFull,
         is ToolboxSignOutcome.LateFailed -> refused
         ToolboxSignOutcome.AlreadySigning -> null
     }
@@ -203,14 +203,14 @@ object FeedbackOutcomes {
         // Nobody's notification was written: no reminder went out.
         is ToolboxRemindOutcome.Sent -> if (result.notTold < result.people) saved else refused
         ToolboxRemindOutcome.NobodyPending -> null
-        ToolboxRemindOutcome.Gone, is ToolboxRemindOutcome.Offline, ToolboxRemindOutcome.RulesUnavailable, is ToolboxRemindOutcome.Failed -> refused
+        ToolboxRemindOutcome.Gone, is ToolboxRemindOutcome.Offline, ToolboxRemindOutcome.RulesUnavailable, is ToolboxRemindOutcome.PageFull, is ToolboxRemindOutcome.Failed -> refused
     }
 
     /** Removing an issued toolbox talk or RAMS (parity A54): iOS `Feedback.saved(removed)` after `removeIssue`. */
     fun issueRemove(result: IssueRemoveOutcome): SaveFeedback? = when (result) {
         IssueRemoveOutcome.Saved -> saved
         IssueRemoveOutcome.NothingToRemove -> null
-        IssueRemoveOutcome.TooLate, IssueRemoveOutcome.RulesUnavailable, is IssueRemoveOutcome.Failed -> refused
+        is IssueRemoveOutcome.Refused, IssueRemoveOutcome.RulesUnavailable, is IssueRemoveOutcome.Failed -> refused
     }
 
     /** A new RAMS, H&S document or company talk (parity A54): iOS `Feedback.saved(saved)` after `addRams` and the others. */

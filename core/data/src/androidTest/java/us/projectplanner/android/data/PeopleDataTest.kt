@@ -865,6 +865,14 @@ class PeopleDataTest {
         assertEquals(null, quals.first { it.id == "ipaf" }.expiryDayKey)
     }
 
+    /** 1.199.0 (§11): Vi's own company is another one, and her entry is on the email this company gave her, by its own claim. */
+    @Test fun aVisitorsProfileShowsTheEntryOnTheEmailUsedHere() = runTest(timeout = 120.seconds) {
+        val entry = doc("op-vi", "firstName" to "V.", "lastName" to "Visitor", "email" to "vi@acme.test", "isActive" to true, "qualifications" to listOf(mapOf("id" to "cscs", "name" to "CSCS")))
+        val docs = withVisitor() + ("operatives" to stored().getValue("operatives") + entry) + ("userEmails" to listOf(doc("vi@acme.test", "userId" to "vi")))
+        val shown = pages("ada", docs).first.person("vi").first { it is PersonState.Ready && !it.qualifications.isNullOrEmpty() } as PersonState.Ready
+        assertEquals(listOf("cscs"), shown.qualifications!!.map { it.id })
+    }
+
     @Test fun theProfilePhotoIsTheRulebooksSafeLink() = runTest(timeout = 120.seconds) {
         assertEquals(null, (person("ada", "ollie") as PersonState.Ready).photoUrl)
         val withPhoto = stored().let { base ->

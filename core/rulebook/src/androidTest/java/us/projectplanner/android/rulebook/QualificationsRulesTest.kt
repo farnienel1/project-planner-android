@@ -64,6 +64,59 @@ class QualificationsRulesTest {
         )
     }
 
+    // 1.199.0 (§11): Ann's own company is another one; her entry here is on the email this company gave her.
+    private val visitors = objsOf(
+        """[{"id":"u-ann","email":"ann@home.test","firstName":"Ann","surname":"Lee","organizationId":"org-2","passwordSet":true},
+            {"id":"u-sam","email":"sam@x.test","firstName":"Sam","surname":"Reed","organizationId":"org-1","passwordSet":true}]""",
+    )
+    private val ann = objOf("""{"id":"u-ann","email":"ann@home.test"}""")
+    private val entries = objsOf("""[{"id":"OP-1","email":" Ann@x.test"},{"id":"OP-7","email":"sam@x.test"}]""")
+    private val claims = mapOf("ann@x.test" to "U-ANN", "sam@x.test" to "u-sam")
+
+    /** An old claim that gives Ann the email of Sam's own account. */
+    private val oldClaim = mapOf("sam@x.test" to "u-ann")
+
+    @Test fun theRowsOnAnEmailThisCompanyGaveThemAreTheirs() = runTest {
+        suspend fun ids(claims: Map<String, String>?, roster: List<JsonObject> = visitors) = answered(engine.operativeRowsForPerson(ann, entries, roster, claims)).map { it.text("id") }
+        assertEquals("not read: as before", emptyList<String>(), ids(null))
+        assertEquals(listOf("OP-1"), ids(claims))
+        assertEquals("a colleague's own entry", emptyList<String>(), ids(oldClaim))
+        fun with(account: String) = visitors + objOf(account)
+        // Another account on the email keeps it, but not an invitation nobody accepted.
+        assertEquals(listOf("OP-1"), ids(claims, with("""{"id":"u-inv","email":"ann@x.test","passwordSet":false}""")))
+        assertEquals(listOf("OP-1"), ids(claims, with("""{"id":"u-inv","email":"ann@x.test","status":"pending"}""")))
+        assertEquals(emptyList<String>(), ids(claims, with("""{"id":"u-inv","email":"ann@x.test","passwordSet":true}""")))
+        val people = visitors.map { JsonObject(it.filterKeys { key -> key == "id" || key == "email" }) }
+        assertEquals(listOf(listOf("OP-1"), listOf("OP-7")), answered(engine.operativeRowsForPeople(people, entries, visitors, claims)).map { rows -> rows.map { it.text("id") } })
+        val samples = contract("operativeRowsForPerson").filter { "emailClaims" in it.getValue("input").jsonObject }
+        assertTrue("${samples.size}", samples.size >= 2)
+        for (sample in samples) {
+            val input = sample.getValue("input").jsonObject
+            assertEquals(sample.text("name"), sample.getValue("expected"), JsonArray(engine.operativeRowsForPerson(input.getValue("person").jsonObject, input.rows("operatives"), input.rows("roster"), input.claims())!!))
+        }
+    }
+
+    /** The row plan and the check before a new row find the same entry. */
+    @Test fun nobodyGetsASecondRowBesideTheOneOnTheEmailUsedHere() = runTest {
+        suspend fun plan(claims: Map<String, String>?, level: String = "manager") = engine.qualificationRowPlan(ann, level, entries, visitors, listLoaded = true, emailClaims = claims)
+        assertEquals(QualificationRowPlan("create", "u-ann", true, null), plan(null))
+        assertEquals(QualificationRowPlan("existing", "OP-1", true, null), plan(claims))
+        assertEquals("a colleague's own entry", QualificationRowPlan("create", "u-ann", true, null), plan(oldClaim))
+        assertEquals("an admin saves it for them", engine.textConstant("QUALIFICATION_ROW_ASK_ADMIN_MESSAGE")!!, plan(claims, "operative")?.message)
+        fun documents(rows: List<JsonObject>) = JsonArray(rows.map { JsonObject(mapOf("id" to it.getValue("id"), "data" to JsonObject(it - "id"))) })
+        val context = JsonObject(mapOf(
+            "organizationId" to JsonPrimitive("org-1"), "matchUsersByEmail" to JsonPrimitive(true), "users" to documents(visitors),
+            "operatives" to documents(entries.map { JsonObject(it + ("isActive" to JsonPrimitive(true))) }),
+        ))
+        assertEquals(Answered<String>(null), engine.operativeRowDuplicateOf(context, "u-ann", "ann@home.test"))
+        assertEquals(Answered("OP-1"), engine.operativeRowDuplicateOf(context, "u-ann", "ann@home.test", claims))
+        assertEquals(Answered<String>(null), engine.operativeRowDuplicateOf(context, "u-ann", "ann@home.test", oldClaim))
+        assertEquals(Answered("OP-7"), engine.operativeRowDuplicateOf(context, "u-sam", "sam@x.test", claims))
+        assertEquals(Answered<String>(null), engine.operativeRowDuplicateOf(context, "u-new", "new@x.test", claims))
+    }
+
+    private fun JsonObject.claims(): Map<String, String>? = (this["emailClaims"] as? JsonObject)?.mapValues { it.value.jsonPrimitive.content }
+
     @Test fun qualificationsMergeAcrossRowsWithThePreferredRowFirst() = runTest {
         // String? picks this file's wrapper; a plain String would pick AccountRules' twin (known issue #110). "op2" (not
         // the active-first default) proves the id is passed: its Q1 wins over u1's q1 and names op2.
@@ -295,7 +348,7 @@ class QualificationsRulesTest {
             val input = sample.getValue("input").jsonObject
             val plan = engine.qualificationRowPlan(
                 input.getValue("person").jsonObject, input.text("viewerLevel")!!, input.rows("operatives"), input.rows("users"),
-                listLoaded = input.getValue("listLoaded").jsonPrimitive.content == "true",
+                listLoaded = input.getValue("listLoaded").jsonPrimitive.content == "true", emailClaims = input.claims(),
             )
             val expected = sample.getValue("expected").jsonObject
             assertEquals(

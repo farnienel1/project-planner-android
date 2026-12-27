@@ -59,7 +59,7 @@ class PersonBalanceAccessTest {
     private val engine = Canned(payFor = mapOf("mia" to false, "ada" to true), adjustFor = mapOf("mia" to true, "ada" to true, "ned" to false))
 
     private suspend fun access(viewer: String, person: JsonObject = ollie, account: JsonObject? = ollie, rulebook: RulebookEngine = engine) =
-        PersonBalanceAccess.of(rulebook, obj("id" to viewer), obj("id" to viewer), person, account, users)
+        PersonBalanceAccess.of(rulebook, obj("id" to viewer), obj("id" to viewer), "org-1", JsonPrimitive("org-2"), person, account, users)
 
     private val ownerIds = listOf("ollie", "ollie-invite", "ollie-same-email")
 
@@ -84,11 +84,11 @@ class PersonBalanceAccessTest {
         assertEquals(JsonArray(users), args[1])
     }
 
-    /** `canViewPersonPay` is asked with the profile context (not the timesheet review's). */
+    /** `canViewPersonPay` is asked with the profile context (not the timesheet review's), the open company and the viewer's own (1.198.0). */
     @Test fun payIsAskedForTheProfile() = runTest {
         access("mia")
         val args = engine.asked.first { it.first == "canViewPersonPay" }.second
-        assertEquals(JsonObject(mapOf("context" to JsonPrimitive("profile"))), args[3])
+        assertEquals(obj("context" to "profile", "organizationId" to "org-1", "viewerHomeOrganizationId" to "org-2"), args[3])
     }
 
     /** Adjustments the rule does not let the viewer see are never read. */

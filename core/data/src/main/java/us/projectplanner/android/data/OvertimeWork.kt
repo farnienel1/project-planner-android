@@ -4,7 +4,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -23,6 +25,7 @@ import us.projectplanner.android.rulebook.overtimeLinesStale
 import us.projectplanner.android.rulebook.overtimeLinesTotal
 import us.projectplanner.android.rulebook.overtimePendingRequests
 import us.projectplanner.android.rulebook.overtimePersonIds
+import us.projectplanner.android.rulebook.OvertimeReadState
 import us.projectplanner.android.rulebook.OvertimeReportCheck
 import us.projectplanner.android.rulebook.PayePagesCopy
 import us.projectplanner.android.rulebook.overtimePartLines
@@ -147,6 +150,8 @@ data class OvertimePage(
     val reportsUnchecked: String = "",
     /** A list behind [lines] has not been answered on this visit, for up to 10 seconds: the lines may be an earlier visit's, so no report is made of them yet. */
     val stillReading: Boolean = false,
+    /** How far the list of saved reports has come on this visit ([SavedReportsWait]), so whether nothing in [reports] means there is none. */
+    val reportsState: OvertimeReadState = OvertimeReadState.Reading,
     /** What [reports] were checked against, and a report made here is. */
     val evidence: ReportEvidence = ReportEvidence.NOTHING_READ,
     /** Some of the rows could not be read, so lines may be missing (iOS `loadError`). */
@@ -183,24 +188,31 @@ class OvertimeWork(
      */
     fun page(personId: String, start: String, end: String): Flow<PayLoad<OvertimePage>> = with(pay) {
         val kept = PayData.KeptPage<Unchecked>()
-        visitWithReports { visit ->
-            kept.change { it.copy(page = it.page.copy(evidence = it.page.evidence.ofAnEarlierVisit())) }
+        visitWithReports(listener.askRounds()) { visit ->
+            kept.change { it.copy(page = it.page.copy(evidence = it.page.evidence.ofAnEarlierVisit()), reportsRead = null) }
             base.then { b ->
                 val person = personOf(b, personId)
                 val title = rangeTitle(start, end) ?: return@then flowOf(PayLoad.RulesUnavailable)
                 val hidden = OvertimePage(personId, name(person, personId), false, isMe(personId), start, end, title)
                 overtimeOf(b, personId, hidden, hidden.copy(payFailed = true)) {
-                    lines(b, hidden, person, kept).after(kept).checkedOn(visit, { it.page.evidence }) { unchecked, evidence -> unchecked.copy(page = unchecked.page.copy(evidence = evidence)) }
+                    lines(b, hidden, person, visit, kept).after(kept).checkedOn(visit, { it.page.evidence }) { unchecked, evidence -> unchecked.copy(page = unchecked.page.copy(evidence = evidence)) }
+                        .combine(visit.savedReports) { load, wait ->
+                            if (load !is PayLoad.Ready) load
+                            else load.copy(value = load.value.let { it.copy(page = it.page.copy(reportsState = visit.reportsState(it.reportsRead, wait))) })
+                        }
+                        .distinctUntilChanged()
                         .mapLatest(::checked)
                 }
             }
         }.distinctUntilChanged()
     }
 
-    /** The page before its saved [reports] (of exactly its range) are checked ([checked]). */
-    internal data class Unchecked(val page: OvertimePage, val reports: List<StoredReport>, val copy: PayePagesCopy)
+    /** The page before its saved [reports] (of exactly its range) are checked ([checked]). [reportsRead] null: not asked for on this visit yet. */
+    internal data class Unchecked(val page: OvertimePage, val reports: List<StoredReport>, val copy: PayePagesCopy, val reportsRead: SavedReportsRead? = null)
 
-    private suspend fun lines(b: PayData.Base, hidden: OvertimePage, person: JsonObject, kept: PayData.KeptPage<Unchecked>): Flow<PayLoad<Unchecked>> = with(pay) {
+    private suspend fun lines(
+        b: PayData.Base, hidden: OvertimePage, person: JsonObject, visit: ReportVisit, kept: PayData.KeptPage<Unchecked>,
+    ): Flow<PayLoad<Unchecked>> = with(pay) {
         if (!b.organizationLoaded) return flowOf(PayLoad.RulesUnavailable)
         val ids = engine.overtimePersonIds(person, b.users, b.operatives)
         val totalLabel = engine.textConstant("OVERTIME_REPORT_TOTAL_LABEL")
@@ -208,17 +220,22 @@ class OvertimeWork(
         val labourRows = labourBookings(b, hidden.personId, ids.orEmpty())
         val siteRows = siteBookings(b, hidden.personId, ids.orEmpty())
         if (ids == null || totalLabel == null || empty == null || labourRows == null || siteRows == null) return flowOf(PayLoad.RulesUnavailable)
+        // Asked for anew on each Try again, so that what is said of it is this round's answer.
+        val savedReports = visit.savedReports.map { it.round }.distinctUntilChanged().flatMapLatest { round ->
+            listener.listen(orgId, live("overtimeReports", "userId", listOf(hidden.personId))).map { round to it }
+        }
         val rows = combine(
             labourRows,
             siteRows,
             listener.listen(orgId, live("overtimeRequests", "userId", listOf(hidden.personId))),
             listener.listen(orgId, live("overtimeReviews", "userId", listOf(hidden.personId))),
-            listener.listen(orgId, live("overtimeReports", "userId", listOf(hidden.personId))),
-        ) { a, s, r, v, p -> listOf(a, s, r, v, p) }
+            savedReports,
+        ) { a, s, r, v, (round, p) -> listOf(a, s, r, v, p) to SavedReportsRead(round, p.readState) }
         val context = combine(org.jobs, org.managers, org.viewer) { jobs, managers, viewer -> Triple(jobs, managers, viewer) }
         return combine(rows, context, reportBasis(b), ::Triple)
             .distinctUntilChanged()
-            .settled({ (r) -> r }, kept) { (r, c, basis), offline ->
+            .settled({ (r) -> r.first }, kept) { (read, c, basis), offline ->
+                val (r, reportsRead) = read
                 val (jobs, managers, viewer) = c
                 when {
                     jobs == null || viewer is ViewerState.Loading -> PayLoad.Loading
@@ -226,7 +243,7 @@ class OvertimeWork(
                     else -> build(
                         b, hidden.copy(visible = true), person, ids, r, basis, (jobs as Live.Rows).items, (managers as Live.Rows).items,
                         (viewer as ViewerState.Ready).viewer.viewer, totalLabel, empty, offline,
-                    )
+                    ).let { load -> if (load is PayLoad.Ready) load.copy(value = load.value.copy(reportsRead = reportsRead)) else load }
                 }
             }
     }

@@ -72,8 +72,8 @@ class OfflineSyncControl(
         results?.visible(records, userId).orEmpty()
 
     /** The "Not synced" rows from the rulebook (`offlineSyncResultRows`); null without its answer. */
-    suspend fun notSyncedRows(records: List<OfflineSyncResultRecord>, userId: String?, timeZone: String): List<OfflineSyncResultRow>? =
-        results?.rows(records, userId, timeZone) ?: emptyList<OfflineSyncResultRow>().takeIf { results == null }
+    suspend fun notSyncedRows(records: List<OfflineSyncResultRecord>, userId: String?, timeZone: String, openOrganizationId: String): List<OfflineSyncResultRow>? =
+        results?.rows(records, userId, timeZone, openOrganizationId) ?: emptyList<OfflineSyncResultRow>().takeIf { results == null }
 
     /** "Got it" on a "Not synced" row. */
     fun dismissNotSynced(id: String) {

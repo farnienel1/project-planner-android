@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -73,19 +74,19 @@ class OrgComplianceWriteRulesTest {
         val stored = engine.orgComplianceAddWriteFields(null, "insurance", org, today, details, file)!!.payload!!
         val id = list(stored).single().jsonObject["id"]!!.jsonPrimitive.content
 
-        val unchanged = engine.orgComplianceUpdateWriteFields(stored, "insurance", org, id, today, details, 2_000, "u2")!!
+        val unchanged = engine.orgComplianceUpdateWriteFields(stored, "insurance", org, id, today, details, details, 2_000, "u2")!!
         assertEquals("unchanged", unchanged.outcome)
         assertNull(unchanged.payload)
-        val changed = engine.orgComplianceUpdateWriteFields(stored, "insurance", org, id, today, details.copy(title = "PL 2027"), 2_000, "u2")!!
+        val changed = engine.orgComplianceUpdateWriteFields(stored, "insurance", org, id, today, details.copy(title = "PL 2027"), details, 2_000, "u2")!!
         assertEquals("changed", changed.outcome)
         assertEquals("PL 2027", list(changed.payload).single().jsonObject["title"]!!.jsonPrimitive.content)
         assertEquals("u2", list(changed.payload).single().jsonObject["updatedBy"]!!.jsonPrimitive.content)
-        val missing = engine.orgComplianceUpdateWriteFields(stored, "insurance", org, "nope", today, details, 2_000, "u2")!!
+        val missing = engine.orgComplianceUpdateWriteFields(stored, "insurance", org, "nope", today, details, details, 2_000, "u2")!!
         assertEquals("missing", missing.outcome)
         assertEquals("This document was removed on another device.", missing.error)
 
         val newFile = file.copy(path = "organizations/org1/compliance/u1_3000.jpg", fileName = "PL.jpg", contentType = "image/jpeg")
-        val replaced = engine.orgComplianceReplaceWriteFields(stored, "insurance", org, id, today, details, newFile)!!
+        val replaced = engine.orgComplianceReplaceWriteFields(stored, "insurance", org, id, today, details, details, newFile)!!
         assertEquals("replaced", replaced.outcome)
         assertEquals(docPath, replaced.oldPath)
         assertEquals(newFile.path, list(replaced.payload).single().jsonObject["path"]!!.jsonPrimitive.content)
@@ -97,6 +98,22 @@ class OrgComplianceWriteRulesTest {
         val gone = engine.orgComplianceRemoveWriteFields(stored, "insurance", org, "nope")!!
         assertNull(gone.payload)
         assertNull(gone.oldPath)
+    }
+
+    /** 1.198.0: another admin gave the document a new policy number while the form was open; a new expiry date leaves it. */
+    @Test fun anotherAdminsChangeOfTheSameDocumentStays() = runTest {
+        val first = engine.orgComplianceAddWriteFields(null, "insurance", org, today, details, file)!!.payload!!
+        val entry = list(first).single().jsonObject
+        val id = entry["id"]!!.jsonPrimitive.content
+        val theirs = JsonObject(entry + ("reference" to JsonPrimitive("P-2")))
+        val stored = JsonObject(mapOf("documents" to JsonObject(mapOf("insurance" to JsonArray(listOf(theirs))))))
+        val mine = details.copy(expiresOn = "2028-03-31")
+        fun kept(plan: OrgComplianceWritePlan?) = list(plan!!.payload).single().jsonObject.let { it["reference"]!!.jsonPrimitive.content to it["expiresOn"]!!.jsonPrimitive.content }
+
+        assertEquals("P-2" to "2028-03-31", kept(engine.orgComplianceUpdateWriteFields(stored, "insurance", org, id, today, mine, details, 2_000, "u2")))
+        val newFile = file.copy(path = "organizations/org1/compliance/u1_3000.jpg")
+        assertEquals("P-2" to "2028-03-31", kept(engine.orgComplianceReplaceWriteFields(stored, "insurance", org, id, today, mine, details, newFile)))
+        assertEquals("nothing changed in the form", "unchanged", engine.orgComplianceUpdateWriteFields(stored, "insurance", org, id, today, details, details, 2_000, "u2")!!.outcome)
     }
 
     @Test fun linkedCheck() = runTest {

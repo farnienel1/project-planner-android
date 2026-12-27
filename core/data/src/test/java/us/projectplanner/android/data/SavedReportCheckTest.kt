@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
@@ -26,6 +27,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.write.CannedEngine
+import us.projectplanner.android.rulebook.OvertimeReadState
 import us.projectplanner.android.rulebook.OvertimeReportCheck
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.StoredDocument
@@ -63,6 +65,10 @@ class SavedReportCheckTest {
         val organization = MutableStateFlow<PlannedRows?>(server("orgA" to """{"name":"Acme"}"""))
         val users = MutableStateFlow<PlannedRows?>(server(*listOf("mia", "pia", "sam").map { it to """{"email":"$it@example.test","employmentType":"paye"}""" }.toTypedArray()))
 
+        /** Try again pressed. */
+        val again = MutableSharedFlow<Unit>()
+        override val retryAsks: Flow<Unit> = again
+
         init { list("overtimeReports").value = server("r1" to report) }
 
         override fun listen(organizationId: String, queries: List<PlannedQuery>, dateFromMs: Long?): Flow<PlannedRows> {
@@ -87,6 +93,8 @@ class SavedReportCheckTest {
         val pastChecks get() = (past as? PayLoad.Ready)?.value?.items?.map { it.check }
         /** The range's page makes no report yet ([OvertimePage.stillReading]). */
         val held get() = (range as? PayLoad.Ready)?.value?.stillReading
+        /** How far the list of saved reports itself had come, for Generate overtime report. */
+        val reports get() = (range as? PayLoad.Ready)?.value?.reportsState
         val rangeChecks get() = (range as? PayLoad.Ready)?.value?.reports?.map { it.check }
         val both get() = listOf(pastChecks, rangeChecks)
     }
@@ -125,6 +133,19 @@ class SavedReportCheckTest {
     private fun both(check: OvertimeReportCheck) = listOf(listOf(check), listOf(check))
 
     // MARK: - How far each list has come
+
+    /** The page's lists are asked for again after its first 10 seconds: the phone's own copy, which comes first, never undoes what the server said. */
+    @Test fun theServersAnswerStandsWhileTheListsAreReadAgain() {
+        val visit = ReportVisit(MutableStateFlow(true))
+        val over = SavedReportsWait(round = 0, over = true)
+        fun state(round: Int, state: OvertimeReadState, wait: SavedReportsWait) = visit.reportsState(SavedReportsRead(round, state), wait)
+        assertEquals("never answered", OvertimeReadState.Failed, state(0, OvertimeReadState.Reading, over))
+        assertEquals(OvertimeReadState.Read, state(0, OvertimeReadState.Read, over))
+        assertEquals("read again, from the phone first", OvertimeReadState.Read, state(0, OvertimeReadState.Reading, over))
+        assertEquals("a refusal is an answer too", OvertimeReadState.Failed, state(0, OvertimeReadState.Failed, over))
+        assertEquals("Try again asks anew", OvertimeReadState.Reading, state(0, OvertimeReadState.Reading, SavedReportsWait(round = 1)))
+        assertEquals(OvertimeReadState.Read, state(1, OvertimeReadState.Read, SavedReportsWait(round = 1)))
+    }
 
     /** Every list the check is made of: nothing is said until the server has answered, the phone's own copy is no answer, and a list that fails leaves it unread. */
     @Test fun nothingIsSaidUntilTheServerHasAnsweredEveryList() = test {
@@ -231,6 +252,42 @@ class SavedReportCheckTest {
             }
             last.cancel()
         }
+    }
+
+    /**
+     * 1.198.0: whether the range has a report already is the server's to say. The phone's own copy is "still reading" for ten seconds and
+     * then "not read"; Try again reads the list anew, with ten seconds of its own. What was read on an earlier visit is no answer on the next.
+     */
+    @Test fun whetherAReportIsSavedIsTheServersAnswer() = test {
+        val lists = Lists().apply { list("overtimeReports").value = phonesCopy() }
+        val pages = pages("pia", "pia", lists)
+        val (seen, visit) = visit(pages, past = false)
+        fun asks() = lists.queries.count { it.collection == "overtimeReports" }
+        advanceTimeBy(9_900)
+        assertEquals("9.9 seconds", OvertimeReadState.Reading, seen.reports)
+        advanceTimeBy(200)
+        assertEquals("10.1 seconds", OvertimeReadState.Failed, seen.reports)
+        assertEquals(1, asks())
+        lists.again.emit(Unit)
+        advanceTimeBy(9_800)
+        assertEquals("Try again", OvertimeReadState.Reading to 2, seen.reports to asks())
+        advanceTimeBy(300)
+        assertEquals(OvertimeReadState.Failed, seen.reports)
+        lists.list("overtimeReports").value = server()
+        advanceTimeBy(100)
+        assertEquals("a late answer counts", OvertimeReadState.Read, seen.reports)
+        lists.list("overtimeReports").value = refused
+        advanceTimeBy(100)
+        assertEquals("refused", OvertimeReadState.Failed, seen.reports)
+        lists.list("overtimeReports").value = server()
+        advanceTimeBy(100)
+        assertEquals(OvertimeReadState.Read, seen.reports)
+        visit.cancel()
+
+        lists.list("overtimeReports").value = null
+        val (next, _) = visit(pages, past = false)
+        advanceTimeBy(1_000)
+        assertEquals("the visit before", OvertimeReadState.Reading, next.reports)
     }
 
     /** 1.190.0: a booking on a day no calendar has may belong to the report or not. */

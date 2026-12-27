@@ -183,7 +183,7 @@ class FeedbackDecisionTest {
     @Test fun issueRemovals() {
         assertEquals(savedHaptic, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.Saved))
         assertNull(FeedbackOutcomes.issueRemove(IssueRemoveOutcome.NothingToRemove))
-        assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.TooLate))
+        assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.Refused("SIGNED")))
         assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.RulesUnavailable))
         assertEquals(refused, FeedbackOutcomes.issueRemove(IssueRemoveOutcome.Failed("x")))
         for (it in listOf(HsUploadOutcome.Saved, HsUploadOutcome.AlreadySaved)) assertEquals(savedHaptic, FeedbackOutcomes.healthSafetyUpload(it))

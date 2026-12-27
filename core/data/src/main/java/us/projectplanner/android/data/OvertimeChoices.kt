@@ -83,15 +83,15 @@ data class OvertimeCardView(
     val decisions: JsonObject,
 )
 
-/** A button's readiness: `overtimeSubmitReady` / `overtimeGenerateReady`. */
-data class OvertimeReadiness(val ready: Boolean, val message: String?, val bookingIds: List<String> = emptyList())
+/** A button's readiness: `overtimeSubmitReady` / `overtimeGenerateReady`. [retry]: "Try again" stands beside [message]. */
+data class OvertimeReadiness(val ready: Boolean, val message: String?, val bookingIds: List<String> = emptyList(), val retry: Boolean = false)
 
 /** The whole page as drawn for the current choices. */
 data class OvertimeView(
     val lines: List<OvertimeLineView>,
     /** Send for approval: only on the person's own page when a line is theirs to request (iOS `requestLines`). */
     val submit: OvertimeReadiness?,
-    /** Generate overtime report: only on the person's own page. Not ready, without words, while [OvertimePage.stillReading]. */
+    /** Generate overtime report: only on the person's own page. Never ready while [OvertimePage.stillReading]; the rule's reason stands meanwhile. */
     val generate: OvertimeReadiness?,
     val cards: List<OvertimeCardView>,
 )
@@ -159,9 +159,11 @@ class OvertimeChoices(private val engine: RulebookEngine) {
             val requestLines = page.lines.filter { it.mode == OvertimeWork.REQUEST }.map { it.line }
             if (requestLines.isNotEmpty()) submit = readiness(engine.overtimeSubmitReady(requestLines, choices) ?: return null)
             val ready = readiness(
-                engine.overtimeGenerateReady(page.lines.map { it.line }, page.hasLineManager, choices, page.reports.map { it.report }) ?: return null,
+                engine.overtimeGenerateReady(page.lines.map { it.line }, page.hasLineManager, choices, page.reports.map { it.report }, page.reportsState)
+                    ?: return null,
             )
-            generate = if (page.stillReading) OvertimeReadiness(ready = false, message = null) else ready
+            // Never green while a list is still read; what the rule already says of it (its reason, Try again) is said at once, as on the website.
+            generate = if (page.stillReading) ready.copy(ready = false) else ready
         }
         val pendingSend = submit?.bookingIds.orEmpty().map { it.lowercase() }.toSet()
         val returnedStates = engine.constantStrings("OVERTIME_RETURNED_LINE_STATES")?.toSet() ?: return null
@@ -362,6 +364,7 @@ class OvertimeChoices(private val engine: RulebookEngine) {
         ready = row.bool("ready"),
         message = row.text("message"),
         bookingIds = (row["bookingIds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
+        retry = row.bool("retry"),
     )
 
     private fun JsonObject.bool(name: String) = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull == true

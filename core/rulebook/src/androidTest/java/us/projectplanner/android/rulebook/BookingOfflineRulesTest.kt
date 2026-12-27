@@ -273,7 +273,7 @@ class BookingOfflineRulesTest {
             "attempted" to JsonObject(mapOf("dayKey" to JsonPrimitive("2026-11-24"))),
             "live" to JsonNull,
         ))
-        val rows = engine.offlineSyncResultRows(listOf(changed, missing, gone), zone)!!
+        val rows = engine.offlineSyncResultRows(listOf(changed, missing, gone), zone, openOrganizationId = "o1")!!
         assertEquals(listOf("x2", "x1", "x4"), rows.map { it.id })
         assertEquals(
             OfflineSyncResultRow(
@@ -286,6 +286,38 @@ class BookingOfflineRulesTest {
         assertEquals("Now Wed 25 Nov, now AM", rows[1].detail)
         assertEquals("2026-11-25", rows[1].dayKey)
         assertEquals("Deleted on another device", rows[2].detail)
+    }
+
+    /** 1.198.0 (P953): a new booking the server refused, in its own company's words and zone. */
+    @Test fun aRefusedNewBookingIsARowOfItsOwnCompany() = runTest {
+        fun created(id: String, reason: String, organizationId: String, timeZone: String) = JsonObject(mapOf(
+            "id" to JsonPrimitive(id), "kind" to JsonPrimitive(OfflineSyncResultKind.CREATE), "reason" to JsonPrimitive(reason),
+            "organizationId" to JsonPrimitive(organizationId), "timeZone" to JsonPrimitive(timeZone), "atMs" to JsonPrimitive(1795511640000L),
+            "attempted" to JsonObject(mapOf(
+                "dayKey" to JsonPrimitive("2026-12-14"), "place" to JsonPrimitive("C1 Yard"),
+                "startTime" to JsonPrimitive("08:00"), "endTime" to JsonPrimitive("16:30"),
+            )),
+        ))
+        val results = listOf(
+            created("c1", OfflineSyncResultReason.PERMISSION, "o1", zone),
+            created("c2", OfflineSyncResultReason.LEFT_COMPANY, "o2", "Australia/Sydney"),
+            created("c3", OfflineSyncResultReason.MISSING, "o1", zone),
+        )
+        val rows = engine.offlineSyncResultRows(results, zone, openOrganizationId = "o1")!!.associateBy { it.id }
+        assertEquals(setOf("You tried to book Mon 14 Dec · C1 Yard · 08:00–16:30"), rows.values.map { it.title }.toSet())
+        assertEquals("You no longer have permission", rows.getValue("c1").detail)
+        assertEquals("You are no longer in that company", rows.getValue("c2").detail)
+        assertEquals("Deleted on another device", rows.getValue("c3").detail)
+        assertEquals("only the open company's day can be opened", listOf("2026-12-14", null, "2026-12-14"), listOf("c1", "c2", "c3").map { rows.getValue(it).dayKey })
+        assertEquals("24 Nov, 09:14" to "24 Nov, 20:14", rows.getValue("c1").whenText to rows.getValue("c2").whenText)
+        assertEquals("no company open", listOf(null, null, null), engine.offlineSyncResultRows(results, zone, openOrganizationId = null)!!.map { it.dayKey })
+    }
+
+    @Test fun whyANewBookingWasRefusedIsTheRulebooks() = runTest {
+        assertEquals(OfflineSyncResultReason.LEFT_COMPANY, engine.offlineBookingRefusedReason(member = false, tombstoned = true))
+        assertEquals(OfflineSyncResultReason.MISSING, engine.offlineBookingRefusedReason(member = true, tombstoned = true))
+        assertEquals(OfflineSyncResultReason.PERMISSION, engine.offlineBookingRefusedReason(member = true, tombstoned = false))
+        assertEquals("what could not be read", OfflineSyncResultReason.PERMISSION, engine.offlineBookingRefusedReason(member = null, tombstoned = null))
     }
 
     @Test fun notSyncedTextsAndNotification() = runTest {

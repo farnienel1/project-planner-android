@@ -173,8 +173,9 @@ suspend fun RulebookEngine.orgComplianceAddWriteFields(
 }
 
 /**
- * `orgComplianceUpdateWriteFields(stored, { section, organizationId, entryId, todayKey, details, updatedAtMs, updatedBy })`.
- * iOS: same name ([updatedAtMs] the phone's clock in Unix milliseconds, as iOS passes it).
+ * `orgComplianceUpdateWriteFields(stored, { section, organizationId, entryId, todayKey, details, opened, updatedAtMs, updatedBy })`.
+ * [opened] (1.198.0): the document as the form opened it, so only what was changed in the form is stored and what another
+ * admin changed meanwhile stays. iOS: same name ([updatedAtMs] the phone's clock in Unix milliseconds, as iOS passes it).
  */
 suspend fun RulebookEngine.orgComplianceUpdateWriteFields(
     stored: JsonObject?,
@@ -183,6 +184,7 @@ suspend fun RulebookEngine.orgComplianceUpdateWriteFields(
     entryId: String,
     todayKey: String,
     details: OrgComplianceDetails,
+    opened: OrgComplianceDetails,
     updatedAtMs: Long,
     updatedBy: String,
 ): OrgComplianceWritePlan? {
@@ -193,6 +195,7 @@ suspend fun RulebookEngine.orgComplianceUpdateWriteFields(
             "entryId" to JsonPrimitive(entryId),
             "todayKey" to JsonPrimitive(todayKey),
             "details" to details.json(),
+            "opened" to opened.json(),
             "updatedAtMs" to JsonPrimitive(updatedAtMs),
             "updatedBy" to JsonPrimitive(updatedBy),
         ),
@@ -200,7 +203,10 @@ suspend fun RulebookEngine.orgComplianceUpdateWriteFields(
     return plan(answer("orgComplianceUpdateWriteFields", stored ?: JsonNull, input), oldPathKey = null)
 }
 
-/** `orgComplianceReplaceWriteFields(stored, { section, organizationId, entryId, todayKey, details, file })`; [OrgComplianceWritePlan.oldPath] is `replacedPath`. iOS: same name. */
+/**
+ * `orgComplianceReplaceWriteFields(stored, { section, organizationId, entryId, todayKey, details, opened, file })`, with
+ * [opened] as in [orgComplianceUpdateWriteFields]; [OrgComplianceWritePlan.oldPath] is `replacedPath`. iOS: same name.
+ */
 suspend fun RulebookEngine.orgComplianceReplaceWriteFields(
     stored: JsonObject?,
     section: String,
@@ -208,6 +214,7 @@ suspend fun RulebookEngine.orgComplianceReplaceWriteFields(
     entryId: String,
     todayKey: String,
     details: OrgComplianceDetails,
+    opened: OrgComplianceDetails,
     file: OrgComplianceFile,
 ): OrgComplianceWritePlan? {
     val input = JsonObject(
@@ -217,6 +224,7 @@ suspend fun RulebookEngine.orgComplianceReplaceWriteFields(
             "entryId" to JsonPrimitive(entryId),
             "todayKey" to JsonPrimitive(todayKey),
             "details" to details.json(),
+            "opened" to opened.json(),
             "file" to file.json(),
         ),
     )

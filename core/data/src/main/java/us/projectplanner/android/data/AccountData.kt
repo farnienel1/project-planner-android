@@ -37,6 +37,7 @@ import us.projectplanner.android.rulebook.maskSensitiveValue
 import us.projectplanner.android.rulebook.notificationDestination
 import us.projectplanner.android.rulebook.notificationInboxQueryPlan
 import us.projectplanner.android.rulebook.notificationPreferenceCopy
+import us.projectplanner.android.rulebook.operativeRowsForPerson
 import us.projectplanner.android.rulebook.overlayPayProfile
 import us.projectplanner.android.rulebook.ownCompanyIsAnother
 import us.projectplanner.android.rulebook.parseNotifications
@@ -314,7 +315,7 @@ class AccountData(
     private val billingDocument: Flow<TaxIdsRead> = taxIdsRead(engine, listener, session.uid)
 
     val profile: Flow<AccountLoad<MyProfile>> = combine(
-        listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument, own, org.users, config),
+        listOf(organizationDocument, org.viewer, org.operatives, payProfile, billingDocument, own, org.users, config, org.emailClaims),
     ) { it.toList() }
         .mapLatest { values -> buildProfile(values) }
         .startedAgain(org.asked) { it == AccountLoad.RulesUnavailable }
@@ -330,7 +331,8 @@ class AccountData(
         val (live, details) = values[5] as OwnDocument
         val roster = values[6] as Live
         val cfg = values[7] as JsonObject?
-        if (viewer is ViewerState.RulesUnavailable || operatives is Live.RulesUnavailable || pay is PayProfileRead.RulesUnavailable) return unavailable
+        val claims = values[8] as CompanyClaims
+        if (claims == CompanyClaims.RulesUnavailable || viewer is ViewerState.RulesUnavailable || operatives is Live.RulesUnavailable || pay is PayProfileRead.RulesUnavailable) return unavailable
         if (viewer !is ViewerState.Ready || operatives !is Live.Rows) return AccountLoad.Loading
         if (billing is TaxIdsRead.RulesUnavailable) return unavailable
         val orgDoc = doc.items.firstOrNull()
@@ -340,8 +342,9 @@ class AccountData(
 
         val rows = payRows(live, pay, orgDoc, leaveDefaults) ?: return unavailable
 
-        // The person's own catalogue rows: the `operatives` rows whose id is one of their booking ids (`bookingIdsForAccount`).
-        val own = viewer.viewer.allOwnBookingIds.toSet()
+        // The person's own catalogue rows: the `operatives` rows whose id is one of their booking ids (`bookingIdsForAccount`),
+        // and those their profile on Manage Users shows ([PeopleData]), one on an email this company gave them included.
+        val own = viewer.viewer.allOwnBookingIds.toSet() + (ownRowIds(user, roster, operatives.items, claims.byEmail) ?: return unavailable)
         val ownRows = operatives.items.filter { it.text("id") in own }
         val qualifications = engine.personQualifications(ownRows, session.uid)?.mapNotNull { it.text("name")?.takeIf(String::isNotBlank) } ?: return unavailable
 
@@ -391,6 +394,13 @@ class AccountData(
             ),
             offline = doc.failedSources > 0 || (billing as? TaxIdsRead.NotRead)?.failed == true || (pay as? PayProfileRead.NotLoaded)?.offline == true,
         )
+    }
+
+    /** `operativeRowsForPerson`: [user]'s rows by the company's people and its email claims ([claims]). None while those are not read: the booking ids' rows are shown as before. Null: no answer. */
+    private suspend fun ownRowIds(user: JsonObject, roster: Live, operatives: List<JsonObject>, claims: Map<String, String>?): Set<String>? {
+        if (claims == null || operatives.isEmpty() || roster !is Live.Rows) return emptySet()
+        val input = StaffRecordInput.of(engine, roster.items, operatives) ?: return null
+        return engine.operativeRowsForPerson(StaffRecordInput.person(user), input.operatives, input.roster, claims)?.mapNotNull { it.text("id") }?.toSet()
     }
 
     /** What the page says of the person's pay in the open company: [MyProfile]'s fields of the same names. */

@@ -5,6 +5,7 @@ import com.google.firebase.Timestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -158,7 +159,7 @@ class BookingReplayEngineTest {
         val record = results.records.value.single()
         // The live booking as the rulebook's reader reads it, its day in the organisation's zone.
         assertEquals(SyncSummaryBooking(dayKey = "2026-11-25", startTime = "08:00", endTime = "12:00", timeSlot = "AM"), record.live)
-        val row = results.rows(results.records.value, "u1", zone)!!.single()
+        val row = results.rows(results.records.value, "u1", zone, "o1")!!.single()
         assertEquals("You tried to delete Tue 24 Nov · Full day", row.title)
         assertEquals("Now Wed 25 Nov, now 08:00–12:00", row.detail)
         assertEquals("24 Nov, 09:14", row.whenText)
@@ -175,7 +176,7 @@ class BookingReplayEngineTest {
             "Not deleted — you can no longer delete this booking, so it is back on the schedule",
             r.refused.value.single().message,
         )
-        assertEquals("You no longer have permission", results.rows(results.records.value, "u1", zone)!!.single().detail)
+        assertEquals("You no longer have permission", results.rows(results.records.value, "u1", zone, "o1")!!.single().detail)
     }
 
     @Test fun deletingABookingCreatedOfflineSendsNothing() = runTest {
@@ -192,9 +193,38 @@ class BookingReplayEngineTest {
         val r = replayer()
         assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
         assertEquals("This booking was cancelled or deleted on another device.", r.refused.value.single().message)
-        val row = results.rows(results.records.value, "u1", zone)!!.single()
+        val row = results.rows(results.records.value, "u1", zone, "o1")!!.single()
         assertEquals("You tried to change Tue 24 Nov · AM", row.title)
         assertEquals("Deleted on another device", row.detail)
+    }
+
+    /**
+     * After a refusal the writer asks the real rulebook before it answers, on another thread: the test's own clock would run past the
+     * wait for the server meanwhile, and the refusal would be a late one.
+     */
+    private suspend fun <T> onARealClock(replay: suspend () -> T): T = withContext(Dispatchers.Default) { replay() }
+
+    /** 1.198.0 (P953): a new booking the server refuses is a "Not synced" row with its real reason, and the alert says the same. */
+    @Test fun aRefusedNewBookingSaysItsRealReason() = runTest {
+        sink.setError = "permission-denied"
+        store.enqueueBookingSave(saveEntry(created("n1"), "c1"))
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 1), onARealClock { r.replay("u1") })
+        val row = results.rows(results.records.value, "u1", zone, "o1")!!.single()
+        assertEquals("You tried to book Tue 24 Nov · Full day" to "You no longer have permission", row.title to row.detail)
+        assertEquals("You no longer have permission", r.refused.value.single().message)
+        assertEquals("another company is open", null, results.rows(results.records.value, "u1", zone, "o2")!!.single().dayKey)
+    }
+
+    /** The same for an edit: with no tombstone it is not told as deleted, and the alert and the row say the same. */
+    @Test fun aRefusedEditSaysItsRealReason() = runTest {
+        sink.updateError = "permission-denied"
+        store.enqueueBookingSave(saveEntry(save("b1", isCreate = false), "e1"))
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 1), onARealClock { r.replay("u1") })
+        val row = results.rows(results.records.value, "u1", zone, "o1")!!.single()
+        assertEquals("You tried to change Tue 24 Nov · AM" to "You no longer have permission", row.title to row.detail)
+        assertEquals("You no longer have permission", r.refused.value.single().message)
     }
 
     /** Rulebook 1.123.0: a queued new booking is written whole, `date` and `createdAt` as Timestamps, never numbers. */
@@ -245,7 +275,7 @@ class BookingReplayEngineTest {
         val r = replayer()
         assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
         assertEquals("Changed on another device — not replaced", r.refused.value.single().message)
-        val row = results.rows(results.records.value, "u1", zone)!!.single()
+        val row = results.rows(results.records.value, "u1", zone, "o1")!!.single()
         assertEquals("You tried to replace Tue 24 Nov · Full day with Tue 24 Nov · Full day", row.title)
         assertEquals("Now AM", row.detail)
         assertTrue(sink.committed.single().isEmpty())
@@ -302,6 +332,7 @@ private class MemorySink : WriteSink {
     /** Codes the next transactions fail with, in order. */
     val errors = ArrayDeque<String>()
     var updateError: String? = null
+    var setError: String? = null
     override val serverTimestamp: Any = SERVER_TIME
     override val deleteField: Any = "DELETE"
     override fun timestamp(epochMs: Long): Any = "TIMESTAMP($epochMs)"
@@ -313,7 +344,7 @@ private class MemorySink : WriteSink {
 
     override fun set(path: String, fields: Map<String, Any?>, merge: Boolean, onComplete: (Throwable?) -> Unit) {
         sets += path to fields
-        onComplete(null)
+        onComplete(setError?.let(::Refused))
     }
 
     override fun runTransaction(body: (TransactionScope) -> Unit, onComplete: (Throwable?) -> Unit) {

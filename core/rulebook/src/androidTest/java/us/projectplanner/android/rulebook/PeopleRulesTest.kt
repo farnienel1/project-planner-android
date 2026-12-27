@@ -161,16 +161,28 @@ class PeopleRulesTest {
         val (boss, mgr, lead, op1) = people
         val op1Old = people[4]
         val op2 = people[5]
-        assertEquals(true, engine.canViewPersonPay(boss, mgr, people, "profile"))
-        assertEquals(true, engine.canViewPersonPay(mgr, op2, people, "profile"))
-        assertEquals(false, engine.canViewPersonPay(mgr, boss, people, "profile"))
+        // The viewer's own company is the open one.
+        val home = JsonPrimitive("org-1")
+        assertEquals(true, engine.canViewPersonPay(boss, mgr, people, "profile", "org-1", home))
+        assertEquals(true, engine.canViewPersonPay(mgr, op2, people, "profile", "org-1", home))
+        assertEquals(false, engine.canViewPersonPay(mgr, boss, people, "profile", "org-1", home))
         // A line manager without the operatives permission sees pay only when reviewing timesheets.
-        assertEquals(false, engine.canViewPersonPay(lead, op1, people, "profile"))
-        assertEquals(true, engine.canViewPersonPay(lead, op1, people, "timesheetReview"))
-        assertEquals(false, engine.canViewPersonPay(lead, op2, people, "timesheetReview"))
+        assertEquals(false, engine.canViewPersonPay(lead, op1, people, "profile", "org-1", home))
+        assertEquals(true, engine.canViewPersonPay(lead, op1, people, "timesheetReview", "org-1", home))
+        assertEquals(false, engine.canViewPersonPay(lead, op2, people, "timesheetReview", "org-1", home))
         // The same person under an older id (same email) sees their own pay; an operative never sees another's.
-        assertEquals(true, engine.canViewPersonPay(op1, op1Old, people, "profile"))
-        assertEquals(false, engine.canViewPersonPay(op1, op2, people, "profile"))
+        assertEquals(true, engine.canViewPersonPay(op1, op1Old, people, "profile", "org-1", home))
+        assertEquals(false, engine.canViewPersonPay(op1, op2, people, "profile", "org-1", home))
+        // 1.198.0: with a company of their own elsewhere, the operatives permission shows no pay here.
+        val away = JsonPrimitive("org-2")
+        for (context in listOf("profile", "timesheetReview")) {
+            assertEquals(context, true, engine.canViewPersonPay(mgr, op2, people, context, "org-1", home))
+            assertEquals(context, false, engine.canViewPersonPay(mgr, op2, people, context, "org-1", away))
+        }
+        assertEquals("an admin here", true, engine.canViewPersonPay(boss, mgr, people, "profile", "org-1", away))
+        assertEquals("a line manager here", true, engine.canViewPersonPay(lead, op1, people, "timesheetReview", "org-1", away))
+        assertEquals("their own", true, engine.canViewPersonPay(mgr, mgr, people, "profile", "org-1", away))
+        assertEquals("an account that names no company", true, engine.canViewPersonPay(mgr, op2, people, "profile", "org-1", null))
     }
 
     @Test fun thePayShownIsTheProfilesOnlyWhenPayIsPrivate() = runTest {
@@ -357,7 +369,9 @@ class PeopleRulesTest {
     @Test fun theListFormsAnswerAsTheSingleOnes() = runTest {
         val viewers = listOf(roster[0], roster[1], roster[2])
         viewers.forEach { viewer ->
-            assertEquals(roster.map { engine.canViewPersonPay(viewer, it, roster, "profile") }, engine.canViewPeoplePay(viewer, roster, roster, "profile"))
+            for (home in listOf("org-1", "org-2").map(::JsonPrimitive)) {
+                assertEquals(roster.map { engine.canViewPersonPay(viewer, it, roster, "profile", "org-1", home) }, engine.canViewPeoplePay(viewer, roster, roster, "profile", "org-1", home))
+            }
         }
         assertEquals(searched.map { engine.readStoredRates(it) }, engine.readPeoplesStoredRates(searched))
         val rows = objsOf(

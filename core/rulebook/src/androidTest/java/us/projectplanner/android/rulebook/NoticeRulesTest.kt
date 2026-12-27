@@ -158,7 +158,11 @@ class NoticeRulesTest {
             val input = c.getValue("input").jsonObject
             val rows = engine.bookingCreatedNotices(
                 booked = input.getValue("booked").jsonArray.map { b ->
-                    b.jsonObject.getValue("personId").jsonPrimitive.content to b.jsonObject.getValue("dayKeys").jsonArray.map { it.jsonPrimitive.content }
+                    BookedDays(
+                        b.jsonObject.getValue("personId").jsonPrimitive.content,
+                        b.jsonObject.getValue("dayKeys").jsonArray.map { it.jsonPrimitive.content },
+                        b.jsonObject["bookingIds"]?.jsonArray?.map { it.jsonPrimitive.content },
+                    )
                 },
                 booker = input.getValue("booker").jsonObject,
                 roster = input.getValue("roster").jsonArray.map { it.jsonObject },
@@ -174,10 +178,22 @@ class NoticeRulesTest {
         }
     }
 
+    /** 1.198.0 (P954): the ids the bookings are stored under are in the key, so a second booking is a second notice. */
+    @Test fun aSecondBookingOnTheSameDayAndJobIsANoticeOfItsOwn() = runTest {
+        val roster = listOf(objOf("""{"id":"uid-ann","email":"a@x.test"}"""), objOf("""{"id":"uid-boss","email":"b@x.test"}"""))
+        val job = objOf("""{"id":"job-1","jobNumber":"C1","siteName":"Yard"}""")
+        suspend fun id(vararg stored: String) = engine.bookingCreatedNotices(
+            listOf(BookedDays("uid-ann", listOf("2026-12-14"), stored.toList())), objOf("""{"id":"uid-boss"}"""), roster, null, "Sam Lee", job,
+        )!!.single().notice.id
+        assertEquals("DB18F54A-AA06-428C-9E9A-6E281C1BF39A", id("B-AM"))
+        assertEquals("542F4286-967D-412A-986A-15D41C2C5EB0", id("B-PM"))
+        assertEquals("the same booking, however its id is written", id("B-AM"), id("b-am"))
+    }
+
     @Test fun withNoRosterNobodyIsTold() = runTest {
         assertEquals(
             emptyList<BookingCreatedNoticeRow>(),
-            engine.bookingCreatedNotices(listOf("uid-ann" to listOf("2026-12-14")), objOf("""{"id":"uid-boss"}"""), emptyList(), null, "Sam Lee", null),
+            engine.bookingCreatedNotices(listOf(BookedDays("uid-ann", listOf("2026-12-14"), listOf("B-1"))), objOf("""{"id":"uid-boss"}"""), emptyList(), null, "Sam Lee", null),
         )
     }
 

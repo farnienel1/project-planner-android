@@ -180,8 +180,7 @@ class OvertimeCogControllerTest {
         )
 
         val allowing = Engine(mapOf(
-            "offlineAvailability" to JsonPrimitive("onlineOnly"), "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to JsonPrimitive("Gone"),
-            "OVERTIME_LINE_STATE_LABELS" to obj("""{"reopened":"Changed"}"""), "overtimeDirectWrites" to JsonNull,
+            "offlineAvailability" to JsonPrimitive("onlineOnly"), "OVERTIME_BOOKING_CHANGED_MEANWHILE_MESSAGE" to JsonPrimitive("Changed"), "overtimeDirectWrites" to JsonNull,
         ))
         val asked = page(allowing)
         asked.openCog(direct)
@@ -282,8 +281,7 @@ class OvertimeCogControllerTest {
     /** What was tapped just before the page closed: a mark goes with the page, a change that saves at once is still saved. */
     @Test fun afterThePageClosedAMarkIsDroppedAndAChangeAtOnceIsSaved() = runTest {
         val engine = Engine(mapOf(
-            "offlineAvailability" to JsonPrimitive("onlineOnly"), "EDIT_OF_MISSING_DOCUMENT_MESSAGE" to JsonPrimitive("Gone"),
-            "OVERTIME_LINE_STATE_LABELS" to obj("""{"reopened":"Changed"}"""), "overtimeDirectWrites" to JsonNull,
+            "offlineAvailability" to JsonPrimitive("onlineOnly"), "OVERTIME_BOOKING_CHANGED_MEANWHILE_MESSAGE" to JsonPrimitive("Changed"), "overtimeDirectWrites" to JsonNull,
         ))
         val page = page(engine)
         fun closedBeforeTheAnswer(function: String, tap: () -> Unit) {

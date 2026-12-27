@@ -21,11 +21,9 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import us.projectplanner.android.rulebook.memberDetailText
-import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.canManageOperatives
-import us.projectplanner.android.rulebook.canViewPersonPay
 import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.employmentTypeNotChosen
 import us.projectplanner.android.rulebook.employmentTypeNotSetLabel
@@ -264,7 +262,7 @@ class PeopleData(
      * `listedRosterUsers` then keeps a pending invite with an email, as the rulebook says. This phone's own copy does not have
      * somebody just invited.
      */
-    private val claimedEmails: Flow<Claims> = listener.listen(session.organizationId, listOf(PlannedQuery.All(CLAIMS_COLLECTION)))
+    private val claimedEmails: Flow<Claims> = org.emailClaimRows
         .map { rows -> Claims(rows.claimedEmails(), rows.fromCache) }
         .distinctUntilChanged()
         .shareIn(scope, sharing, 1)
@@ -299,7 +297,7 @@ class PeopleData(
      */
     val rosterLists: Flow<PeopleState> = lists
 
-    private val finder = PeopleFinder(engine, session.organizationId, session.user)
+    private val finder = PeopleFinder(engine, session.organizationId, session.user, homeOrganizationOf(session.userDocument))
 
     /** What the Operatives or Managers page shows for the newest of [asks]: the search box, then the filter sheet ([PeopleFinder]). */
     fun roster(asks: Flow<PeopleAsk>): Flow<PeopleAnswer> = find(rosterLists, asks, manageUsers = false)
@@ -334,8 +332,10 @@ class PeopleData(
 
     private fun factsFor(needed: FactsNeeded): Flow<FilterFacts> = when (needed.kind) {
         FactsNeeded.Kind.None -> flowOf(FilterFacts.NotNeeded)
-        FactsNeeded.Kind.StaffRecords -> combine(org.users, org.operatives) { users, operatives -> users to operatives }
-            .mapLatestAgain(org.asked, { it == FilterFacts.RulesUnavailable }) { (users, operatives) -> finder.staffRecords(needed.people, users, operatives) }
+        FactsNeeded.Kind.StaffRecords -> combine(org.users, org.operatives, org.emailClaims) { users, operatives, claims -> Triple(users, operatives, claims) }
+            .mapLatestAgain(org.asked, { it == FilterFacts.RulesUnavailable }) { (users, operatives, claims) ->
+                if (claims == CompanyClaims.RulesUnavailable) FilterFacts.RulesUnavailable else finder.staffRecords(needed.people, users, operatives, claims.byEmail)
+            }
             .onStart { emit(FilterFacts.Loading) }
             .distinctUntilChanged()
         // Of the roster the people alone, so that nobody's pay is read again only because somebody visiting has been asked for.
@@ -531,7 +531,7 @@ class PeopleData(
                 is PayKey.Read -> payProfileRead(engine, listener, session.organizationId, key.ids, key.visitor, waitMs)
             }
         }
-        val sources: List<Flow<Any?>> = listOf(org.users, org.operatives, organizationDocument, privatePay, profile, waited())
+        val sources: List<Flow<Any?>> = listOf(org.users, org.operatives, organizationDocument, privatePay, profile, waited(), org.emailClaims)
         return combine(sources) { it.toList() }
             .mapLatest { values -> buildPerson(id, values) }
             .startedAgain(org.asked) { it == PersonState.RulesUnavailable }
@@ -555,7 +555,7 @@ class PeopleData(
         val own = ownCompanyOf(session, subject)
         // Their pay is on this company's profile with the switch off too when their own company is another one (1.189.0).
         val kept = engine.payKeptInCompanyProfile(session.organizationId, own, switch as? Boolean ?: return PayKey.RulesUnavailable)
-        return when (if (kept == true) engine.canViewPersonPay(session.user, subject, rows.items, "profile") else kept) {
+        return when (if (kept == true) engine.maySeePayOf(session, subject, rows.items, "profile") else kept) {
             null -> PayKey.RulesUnavailable
             false -> PayKey.None
             true -> PayKey.Read(
@@ -571,6 +571,7 @@ class PeopleData(
         val privatePay = values[3]
         val profileRead = values[4] as PayProfileRead
         val waited = values[5] as Boolean
+        val claims = values[6] as CompanyClaims
         if (lists.any { it is Live.RulesUnavailable } || profileRead is PayProfileRead.RulesUnavailable) return PersonState.RulesUnavailable
         if (lists.any { it == null }) return PersonState.Loading
         val (users, operatives, orgDoc) = lists.map { it as Live.Rows }
@@ -589,7 +590,7 @@ class PeopleData(
         val own = ownCompanyOf(session, person)
         val visitor = engine.ownCompanyIsAnother(session.organizationId, own) ?: return unavailable
         val pay: ProfilePay = when {
-            engine.canViewPersonPay(session.user, person, users.items, "profile") ?: return unavailable -> {
+            engine.maySeePayOf(session, person, users.items, "profile") ?: return unavailable -> {
                 val switch = if (privatePay == Waiting) null else privatePay as? Boolean ?: return unavailable
                 val kept = engine.payKeptInCompanyProfile(session.organizationId, own, switch == true) ?: return unavailable
                 if (switch == null || profileRead is PayProfileRead.Loading) ProfilePay.Loading
@@ -628,7 +629,7 @@ class PeopleData(
             mobileText = person.detailsHere?.let { engine.memberDetailText(person["mobileNumber"], it) ?: return unavailable },
             lineManager = engine.lineManagerSummaryLabel(person, users.items) ?: return unavailable,
             pay = pay,
-            qualifications = qualifications(person, users.items, operatives.items, zone),
+            qualifications = qualifications(person, users.items, operatives.items, claims, zone),
             fromCache = lists.any { (it as Live.Rows).fromCache },
             failedSources = lists.sumOf { (it as Live.Rows).failedSources },
             offline = lists.any { (it as Live.Rows).failedSources > 0 } ||
@@ -653,10 +654,14 @@ class PeopleData(
         return engine.memberDetailText(if (preset.isNullOrBlank() && custom.isNullOrBlank()) null else JsonPrimitive(trade), read)
     }
 
-    /** iOS `PersonQualifications.rows`: the person's rows, their qualifications, and the Warnings expiry rule's tone. */
-    private suspend fun qualifications(person: JsonObject, users: List<JsonObject>, operatives: List<JsonObject>, zone: String): List<ProfileQualification>? {
+    /**
+     * iOS `PersonQualifications.rows`: the person's rows, one on an email this company gave them ([claims]) included, their
+     * qualifications, and the Warnings expiry rule's tone.
+     */
+    private suspend fun qualifications(person: JsonObject, users: List<JsonObject>, operatives: List<JsonObject>, claims: CompanyClaims, zone: String): List<ProfileQualification>? {
+        if (claims == CompanyClaims.RulesUnavailable) return null
         val input = StaffRecordInput.of(engine, users, operatives) ?: return null
-        val ids = engine.operativeRowsForPerson(StaffRecordInput.person(person), input.operatives, input.roster)?.mapNotNull { it.text("id") }?.toSet() ?: return null
+        val ids = engine.operativeRowsForPerson(StaffRecordInput.person(person), input.operatives, input.roster, claims.byEmail)?.mapNotNull { it.text("id") }?.toSet() ?: return null
         val own = operatives.filter { it.text("id") in ids }
         if (own.isEmpty()) return emptyList()
         val chosen = engine.personQualifications(own, null) ?: return null
@@ -705,8 +710,5 @@ class PeopleData(
         /** The `permissionLevelOf` answer for an admin (the session's `permissionLevel`). */
         const val ADMIN_LEVEL = "admin"
         const val PROFILE_ROW_ID = "profile"
-
-        /** iOS `FirebaseBackend` organisation claim set: `organizations/{org}/userEmails` (document ids are the claimed addresses). */
-        const val CLAIMS_COLLECTION = "userEmails"
     }
 }

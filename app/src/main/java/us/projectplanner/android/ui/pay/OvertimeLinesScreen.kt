@@ -90,6 +90,8 @@ import us.projectplanner.android.ui.components.EmptyCard
 import us.projectplanner.android.ui.components.GroupTitle
 import us.projectplanner.android.ui.components.IconTile
 import us.projectplanner.android.ui.components.LoadingRow
+import us.projectplanner.android.ui.components.LocalAskAgain
+import us.projectplanner.android.ui.components.LocalAskingAgain
 import us.projectplanner.android.ui.components.NotReadCard
 import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
@@ -221,6 +223,12 @@ private fun LazyListScope.body(page: OvertimePage, unread: NotRead?, ui: Overtim
             item {
                 Primary(labels.generate, generate.ready && ui.enabled(OvertimeOfflineAction.REPORT), "overtime.generateReport", c::generate)
                 if (!generate.ready && page.lines.isNotEmpty()) generate.message?.let { Note(it, "overtime.generateReport.note", PPInk.Ink2) }
+                if (generate.retry) LocalAskAgain.current?.let { askAgain ->
+                    val asking by LocalAskingAgain.current.collectAsStateWithLifecycle()
+                    TextButton(onClick = askAgain, enabled = !asking, modifier = Modifier.padding(horizontal = 8.dp).testTag("overtime.generateReport.retry")) {
+                        Text(stringResource(R.string.try_again))
+                    }
+                }
             }
         }
         items(page.pending.size) { i ->

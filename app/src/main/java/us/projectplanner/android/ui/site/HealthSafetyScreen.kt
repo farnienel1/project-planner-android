@@ -91,6 +91,8 @@ import us.projectplanner.android.data.IssueRemoveOutcome
 import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.PendingSignature
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.data.SignaturePictureRead
+import us.projectplanner.android.data.SignaturePictures
 import us.projectplanner.android.data.SiteState
 import us.projectplanner.android.data.StoredFileFetcher
 import us.projectplanner.android.data.ToolboxIssueData
@@ -168,17 +170,14 @@ class HealthSafetyViewModel @Inject constructor(
     val signOutcome: StateFlow<ToolboxSignOutcome?> = _signOutcome
 
     /**
-     * iOS `signTalk` from `HSSignTalkView`'s Submit: the person's own row on [issue] signed with [imageBase64]. The sign
+     * iOS `signTalk` from `HSSignTalkView`'s Submit: the person's own rows on [issue] signed with [imageBase64]. The sign
      * page has already closed (iOS dismisses on Submit); the outcome plays its feedback and, when it was not saved, is
      * shown in the page's alert. Saved and kept-for-sync show nothing more: the live page shows the signature.
      */
     fun sign(session: Session, jobId: String, kind: String, issue: HsIssueView, imageBase64: String) {
-        val own = issue.mine ?: return
+        val request = signRequest(jobId, kind, issue, imageBase64) ?: return
         viewModelScope.launch {
-            val outcome = signer.sign(
-                session,
-                ToolboxSignRequest(jobId, kind == "smallWorks", issue.id, own.id, own.userId, imageBase64),
-            )
+            val outcome = signer.sign(session, request)
             if (outcome == ToolboxSignOutcome.AlreadySigning) return@launch
             Feedback.saved(FeedbackOutcomes.toolboxSign(outcome))
             if (outcome !is ToolboxSignOutcome.Saved && outcome !is ToolboxSignOutcome.PendingSync) _signOutcome.value = outcome
@@ -191,8 +190,8 @@ class HealthSafetyViewModel @Inject constructor(
 
     /**
      * iOS `HSTrackIssueView`'s Remove → `removeIssue`: [issue] and its signatures leave the job's H&S document
-     * ([ToolboxSigner.removeIssue], which runs to the end once started). The page has already closed (iOS dismisses on
-     * Remove); the outcome plays its feedback and, when it was not saved or removed nothing, is shown in the page's
+     * ([ToolboxSigner.removeIssue], which runs to the end once started), once the page has asked. It has already closed (iOS
+     * dismisses on Remove); the outcome plays its feedback and, when it was not saved or removed nothing, is shown in the page's
      * alert ([removeOutcomeToWord]).
      */
     fun removeIssue(session: Session, jobId: String, kind: String, issue: HsIssueView) {
@@ -214,7 +213,7 @@ class HealthSafetyViewModel @Inject constructor(
 
     /**
      * iOS `HSScheduledTalkDetailView`'s red cross → `removeRecipient`: [userId] leaves the talk still waiting for its
-     * time ([ToolboxRecipientRemover]), at once and with no question, as iOS. The page stays open; a change that was not
+     * time ([ToolboxRecipientRemover]), once the page has asked. The page stays open; a change that was not
      * saved is shown in the same alert as Remove ([removeOutcomeToWord]).
      */
     fun takeOff(session: Session, jobId: String, kind: String, issue: HsIssueView, userId: String) {
@@ -324,8 +323,10 @@ class HealthSafetyViewModel @Inject constructor(
             addPeople = { issuer.addPeople(session, it) },
             askToSign = { issuer.askToSign(session, it) },
         )
+        val pictures = SignaturePictures(reader, session.organizationId)
+        _pictures.value = pictures
         val temporary = { File(context.cacheDir, StoredFileFetcher.VIEWER_FOLDER) }
-        _pdfs.value = ToolboxTalkPdfs(viewModelScope, shared.engine::fileNameSafeText, ToolboxTalkPdfFiles(context.resources, shared.engine, session.timeZone, folder = temporary)::write)
+        _pdfs.value = ToolboxTalkPdfs(viewModelScope, shared.engine::fileNameSafeText, ToolboxTalkPdfFiles(context.resources, shared.engine, session.timeZone, picture = pictures::read, folder = temporary)::write)
         _shares.value = FileShares(viewModelScope, files::fetch, shared.engine::fileNameSafeText, temporary)
         val smallWorks = kind == "smallWorks"
         _uploading.value = HealthSafetyUploadController(
@@ -346,6 +347,11 @@ class HealthSafetyViewModel @Inject constructor(
 
     /** "Upload RAMS", "Add H&S Document" and "Upload Toolbox Talk"; kept here so the open form survives the phone turning. */
     val uploading: StateFlow<HealthSafetyUploadController?> = _uploading
+
+    private val _pictures = MutableStateFlow<SignaturePictures?>(null)
+
+    /** Reads the signatures' pictures that are documents of their own, in the open company. */
+    suspend fun signaturePicture(path: String): SignaturePictureRead = _pictures.value?.read(path) ?: SignaturePictureRead.NotLoaded
 
     private val _pdfs = MutableStateFlow<ToolboxTalkPdfs?>(null)
 
@@ -466,7 +472,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
     val takingOff by viewModel.takingOff.collectAsStateWithLifecycle()
     val uploading by viewModel.uploading.collectAsStateWithLifecycle()
     val page = (state as? SiteState.Ready)?.value?.let { ready -> withUnconfirmed(ready, unconfirmed) }
-    CompositionLocalProvider(LocalFileReports provides reports, LocalTalkPdfs provides { document, title -> pdfs?.make(document, title) }) {
+    CompositionLocalProvider(LocalFileReports provides reports, LocalTalkPdfs provides { document, title -> pdfs?.make(document, title) }, LocalSignaturePictures provides viewModel::signaturePicture) {
         HealthSafetyContent(
             state.asPage(), kind, tab, onTab = { tab = it }, onBack = onBack, onOpenFile = { viewing = it }, onReportFile = { reporting = it },
             onSign = { signingId = it.id },
@@ -503,6 +509,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
                 scheduled, onClose = close, onCancelTalk = remove, onAddRecipients = sendFurther,
                 onTakeOff = { signer -> viewModel.takeOff(session, jobId, kind, issue, signer.userId) },
                 takingOff = takingOff.filter { it.first == issue.id }.map { it.second }.toSet(),
+                words = page.takeBack,
             ) else TrackIssueDialog(
                 issue,
                 onClose = close,
@@ -517,6 +524,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
                         if (document.custom) signaturesId = issue.id else pdfs?.make(document)
                     }
                 },
+                words = page.takeBack,
             )
         }
         page?.let { it.issues + it.scheduled.talks.map { talk -> talk.issue } }?.firstOrNull { it.id == signaturesId }?.let { issue ->
@@ -542,6 +550,7 @@ fun HealthSafetyScreen(viewModel: HealthSafetyViewModel, session: Session, share
         page?.issues?.firstOrNull { it.id == signingId && it.mine != null }?.let { issue ->
             SignTalkDialog(
                 issue = issue,
+                spec = page.signatureImage ?: return@let,
                 onOpenFile = { viewing = it },
                 onReportFile = { reporting = it },
                 onSubmit = { image ->
@@ -1052,3 +1061,8 @@ private fun DocumentRow(
 
 /** iOS `FileReportTarget(surface: "health_safety", …)`: the rulebook's `FILE_REPORT_SURFACES` code for H&S files. */
 private const val HEALTH_SAFETY_SURFACE = "health_safety"
+
+/** The person's own signature on [issue], on every row of theirs: one sent to them under an old login too would stay unsigned. */
+internal fun signRequest(jobId: String, kind: String, issue: HsIssueView, imageBase64: String): ToolboxSignRequest? = issue.mine?.let { own ->
+    ToolboxSignRequest(jobId, kind == "smallWorks", issue.id, own.id, own.userId, imageBase64, own.others)
+}

@@ -55,7 +55,7 @@ class ToolboxReminderSenderTest {
 
     private val builtIn = obj("""{"id":"TBT-GEN-001","title":"Ladders"}""")
 
-    private fun rules(reminder: JsonObject): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
+    private fun rules(reminder: JsonObject): Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + cannedTakeBack + mapOf(
         "healthSafetyDocumentIds" to { _ -> JsonArray(listOf("healthSafety_projects_JOB-1", "healthSafety_JOB-1").map(::JsonPrimitive)) },
         "offlineAvailability" to { _ -> JsonPrimitive("onlineOnly") },
         "OFFLINE_ONLINE_ONLY_MESSAGE" to { _ -> JsonPrimitive("You need a connection.") },
@@ -180,6 +180,8 @@ class ToolboxReminderSenderTest {
 
     @Test fun aRefusedSaveTellsNobody() = runTest {
         sink.docs[path] = stored
+        sink.transactionErrors += Refusal("invalid-argument", OVER_THE_LIMIT)
+        assertEquals("the job's page is full: the rulebook's words", ToolboxRemindOutcome.PageFull("PAGE FULL"), sender().remind(session, request))
         sink.transactionErrors += Refusal("permission-denied")
         assertTrue(sender().remind(session, request) is ToolboxRemindOutcome.Failed)
         assertTrue(rowsWritten.isEmpty())

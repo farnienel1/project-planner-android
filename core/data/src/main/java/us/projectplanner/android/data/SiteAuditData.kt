@@ -45,6 +45,7 @@ import us.projectplanner.android.rulebook.personalSiteAuditsFor
 import us.projectplanner.android.rulebook.safeExternalUrls
 import us.projectplanner.android.rulebook.siteAuditAuthoredJobIds
 import us.projectplanner.android.rulebook.siteAuditItemTakenMsEach
+import us.projectplanner.android.rulebook.siteAuditListOrder
 import us.projectplanner.android.rulebook.siteAuditListStats
 import us.projectplanner.android.rulebook.siteAuditReferenceCodes
 import us.projectplanner.android.rulebook.siteAuditTypeChips
@@ -107,7 +108,7 @@ data class SiteAuditsPage(
     val reportJob: JsonObject? = null,
     /** `siteAuditListStats` of [audits]: the figures and the type chips above the list. */
     val stats: SiteAuditListStats? = null,
-    /** When the newest of [audits] was submitted (its author is the first audit's), as [SentMoment] counts the days. */
+    /** When the audit made last was submitted ([SiteAuditListStats.last] says by whom), as [SentMoment] counts the days. */
     val lastSubmitted: SentMoment? = null,
 )
 
@@ -157,7 +158,7 @@ data class PersonalAuditsPage(val label: String, val note: String, val audits: L
 
 /**
  * A job's submitted site audits, read as iOS `SiteAuditProjectHubView` reads them (`siteAudits` where `projectId` is the
- * job, `parseSiteAuditDocument`), newest first as `loadSiteAudits` sorts them. Which of them this person sees is
+ * job, `parseSiteAuditDocument`), in `siteAuditListOrder`'s order. Which of them this person sees is
  * `siteAuditsVisibleToViewer` with every id they go by (iOS `siteAuditsForCurrentUser`): an operative the ones marked
  * visible to operatives and their own. The job is asked for under every spelling of its id ([jobSiteAudits]).
  */
@@ -178,21 +179,21 @@ class SiteAuditData(
         .distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(5_000), 1)
 
-    private suspend fun build(viewer: ViewerState, jobs: Live?, rows: Live): SiteState<SiteAuditsPage> {
+    internal suspend fun build(viewer: ViewerState, jobs: Live?, rows: Live): SiteState<SiteAuditsPage> {
         if (viewer is ViewerState.RulesUnavailable || jobs is Live.RulesUnavailable || rows is Live.RulesUnavailable) return SiteState.RulesUnavailable
         if (viewer !is ViewerState.Ready || jobs !is Live.Rows || rows !is Live.Rows) return SiteState.Loading
         val operative = viewer.operativeMode() ?: return SiteState.RulesUnavailable
-        val visible = engine.siteAuditsVisibleToViewer(rows.items, operative, viewer.personIds()) ?: return SiteState.RulesUnavailable
+        val theirs = engine.siteAuditsVisibleToViewer(rows.items, operative, viewer.personIds()) ?: return SiteState.RulesUnavailable
+        val visible = engine.siteAuditListOrder(theirs, session.timeZone) ?: return SiteState.RulesUnavailable
         val job = (engine.jobWithId(jobs.jobsKindFirst(kind), jobId) ?: return SiteState.RulesUnavailable).value
         val mayChange = engine.mayChangeSiteAudits(session, visible) ?: return SiteState.RulesUnavailable
         val views = siteAuditViews(engine, visible, session.timeZone)?.mapIndexed { at, view -> view.copy(mayChange = mayChange[at]) } ?: return SiteState.RulesUnavailable
         val stats = engine.siteAuditListStats(visible) ?: return SiteState.RulesUnavailable
-        val newestFirst = views.sortedByDescending { it.createdAtMs ?: Long.MIN_VALUE }
-        val lastSubmitted = newestFirst.firstOrNull()?.createdAtMs?.let { submitted(it) ?: return SiteState.RulesUnavailable }
+        val lastSubmitted = stats.last?.createdAtMs?.let { submitted(it) ?: return SiteState.RulesUnavailable }
         return SiteState.Ready(
             SiteAuditsPage(
                 SiteJob(jobId, kind, job?.text("jobNumber").orEmpty(), job?.text("siteName").orEmpty()),
-                newestFirst,
+                views,
                 siteAuditReportJob(job),
                 stats,
                 lastSubmitted,

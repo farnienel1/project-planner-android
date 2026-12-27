@@ -111,10 +111,11 @@ class BookLabourDataTest {
         focused: List<String> = emptyList(),
         waiting: List<OutboxEntry> = emptyList(),
         unanswered: Set<String> = emptySet(),
+        at: String = "2026-12-07T21:00:00Z",
     ): Pair<BookLabourData, BookLabourSnapshot> {
         val listener = Listener(stored - unanswered, unanswered)
         val scope = CoroutineScope(Dispatchers.Default)
-        val now = { Instant.parse("2026-12-07T21:00:00Z").toEpochMilli() }
+        val now = { Instant.parse(at).toEpochMilli() }
         val org = OrganizationData(engine, listener, session, MutableStateFlow(null), flowOf(listOf("2026-12-07", day, "2026-12-09")), scope)
         val sources = ScheduleSources(engine, org, listener, session, scope, now, queue = MutableStateFlow(waiting))
         val overview = DailyOverviewData(engine, org, listener, session, BankHolidays(engine, FakeNagerDate(emptyList())), scope, nowMs = now)
@@ -259,6 +260,18 @@ class BookLabourDataTest {
         }
         assertEquals(listOf("managerSiteBookings" to "n-bo"), asked)
         assertEquals(listOf("n-bo"), input!!.existing.map { it.id })
+    }
+
+    /** RULEBOOK §37, 1.199.0: the page books the day it was opened for, also once that day is over (here at ten the next morning). */
+    @Test fun thePageKeepsItsDayAfterMidnight() = runTest(timeout = 120.seconds) {
+        val session = adminSession()
+        val (data, snap) = ready(session, at = "2026-12-08T21:00:00Z")
+        assertEquals(day, snap.dayKey)
+        val mia = snap.candidates.single { it.userId == "mia-uid" }
+        val input = withContext(Dispatchers.Default) {
+            data.input(snap, session, listOf(mia), BookLabourPlace("office", "Office"), ScheduleHoursChoice("FULL DAY"), emptyMap(), NoSaver)
+        }
+        assertEquals(listOf(day), input!!.requests.map { it.dayKey })
     }
 
     /** From a warning ("Book labour for this day", iOS `focusedUserIds`): the people it names come first, under any id. */

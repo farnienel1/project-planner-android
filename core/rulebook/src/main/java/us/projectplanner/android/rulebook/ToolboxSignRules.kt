@@ -275,3 +275,64 @@ suspend fun RulebookEngine.toolboxTalkReminder(
         notices = answer["notices"].asObjects() ?: return null,
     )
 }
+
+// MARK: - Taking a talk back
+
+/** The words of taking a talk back, or one person off it (`TOOLBOX_TAKE_BACK_COPY`, 1.198.0). [personText] follows the person's name. */
+data class ToolboxTakeBackCopy(
+    val remove: String = "",
+    val cancelTalk: String = "",
+    val removeQuestion: String = "",
+    val removeText: String = "",
+    val cancelQuestion: String = "",
+    val cancelText: String = "",
+    val personQuestion: String = "",
+    val personText: String = "",
+    val keep: String = "",
+    /** Said for each answer of [toolboxTalkTakeBackRefusals], by its word. */
+    val refusals: Map<String, String> = emptyMap(),
+    /** Without a connection: nothing was removed. */
+    val notSaved: String = "",
+)
+
+/** `TOOLBOX_TAKE_BACK_COPY`. iOS has no wrapper yet: it removes at once, with no question. */
+suspend fun RulebookEngine.toolboxTakeBackCopy(): ToolboxTakeBackCopy? {
+    val copy = constant("TOOLBOX_TAKE_BACK_COPY").valueOrNull() as? JsonObject ?: return null
+    return ToolboxTakeBackCopy(
+        remove = copy.text("remove") ?: return null,
+        cancelTalk = copy.text("cancelTalk") ?: return null,
+        removeQuestion = copy.text("removeQuestion") ?: return null,
+        removeText = copy.text("removeText") ?: return null,
+        cancelQuestion = copy.text("cancelQuestion") ?: return null,
+        cancelText = copy.text("cancelText") ?: return null,
+        personQuestion = copy.text("personQuestion") ?: return null,
+        personText = copy.text("personText") ?: return null,
+        keep = copy.text("keep") ?: return null,
+        refusals = listOf("signed", "sent").associateWith { copy.text(it) ?: return null },
+        notSaved = copy.text("notSaved") ?: return null,
+    )
+}
+
+/**
+ * `toolboxTalkTakeBackRefusal({ issue, signatures, nowMs, userId })` (1.198.0) for each of [issues]: why the talk may not be
+ * taken back, or [userId] taken off it (`signed`, `sent`: a key of [ToolboxTakeBackCopy.refusals]); null inside the list when it
+ * may. Toolbox talks only: the rulebook has no answer for a RAMS. [signatures] are the reader's rows; no picture is sent.
+ */
+suspend fun RulebookEngine.toolboxTalkTakeBackRefusals(issues: List<JsonObject>, signatures: List<JsonObject>, nowMs: Long, userId: String? = null): List<String?>? {
+    if (issues.isEmpty()) return emptyList()
+    val rows = JsonArray(signatures.map { row -> JsonObject(row.filterKeys { it in TAKE_BACK_SIGNATURE_FIELDS }) })
+    val calls = issues.map { issue ->
+        RuleCall("toolboxTalkTakeBackRefusal", args(JsonObject(mapOf(
+            "issue" to JsonObject(mapOf("id" to (issue["id"] ?: JsonNull), "publishAtMs" to (issue["publishAtMs"] ?: JsonNull))),
+            "signatures" to rows, "nowMs" to JsonPrimitive(nowMs), "userId" to JsonPrimitive(userId),
+        ))))
+    }
+    return batchInTrips(calls, tripSizeCarrying(rows)).map { answer ->
+        when (val refusal = answer.valueOrNull()) {
+            JsonNull -> null
+            else -> refusal.asText() ?: return null
+        }
+    }
+}
+
+private val TAKE_BACK_SIGNATURE_FIELDS = setOf("id", "issueId", "userId", "status")

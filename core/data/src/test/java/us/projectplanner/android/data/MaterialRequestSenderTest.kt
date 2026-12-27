@@ -78,7 +78,7 @@ class MaterialRequestSenderTest {
         }
     }
 
-    private fun engine(silent: Set<String> = emptySet(), more: List<JsonObject> = emptyList()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + more, silent)
+    private fun engine(silent: Set<String> = emptySet(), more: List<JsonObject> = emptyList()) = Canned(canned["calls"]!!.jsonArray.map { it.jsonObject } + recipientKeys + more, silent)
 
     private val unconfirmedWords = JsonObject(mapOf(
         "function" to JsonPrimitive("MATERIAL_SEND_UNCONFIRMED_SAFE_MESSAGE"), "args" to JsonArray(emptyList()), "answer" to JsonPrimitive("It may already have been sent."),
@@ -130,7 +130,7 @@ class MaterialRequestSenderTest {
         assertEquals(
             setOf(
                 "requestType", "jobId", "jobNumber", "siteName", "siteAddress", "materials", "sendAsPlainText", "fromCaller", "ccCaller",
-                "deliveryRequiredAt", "senderPhone",
+                "deliveryRequiredAt", "senderPhone", "recipientNames",
             ),
             data.keys,
         )
@@ -138,12 +138,78 @@ class MaterialRequestSenderTest {
         assertEquals("j1", data["jobId"]!!.jsonPrimitive.content)
         assertEquals(delivery, data["deliveryRequiredAt"]!!.jsonPrimitive.content)
         assertEquals("07700 900999", data["senderPhone"]!!.jsonPrimitive.content)
+        // Known issue #1596: everybody in `to`, a saved contact and a typed address alike, by their own name.
+        assertEquals(mapOf("sam@supplies.test" to "Sam", "one@other.test" to "One Off"), data["recipientNames"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content })
         val (pipe, box) = data["materials"]!!.jsonArray.map { it.jsonObject }
         // The reader's own fields, as iOS `materialLines` sends them; no key for a missing brand, code or notes.
         assertEquals(setOf("material", "quantity", "unit", "brand", "productCode", "orderUnit"), pipe.keys)
         assertEquals("N/A", pipe["brand"]!!.jsonPrimitive.content)
         assertEquals(setOf("material", "quantity", "unit", "notes", "orderUnit"), box.keys)
         assertEquals("Grey", box["notes"]!!.jsonPrimitive.content)
+    }
+
+    /** The typed address's name put right. */
+    private fun renamed() = input().let { it.copy(recipients = it.recipients.map { to -> if (to.name == "One Off") to.copy(name = "Ana") else to }) }
+
+    /** Each email that left: its request id and whom the typed address's greets. */
+    private fun greeted(sent: List<MaterialEmailRequest>) = sent.map { it.requestId to it.names["one@other.test"] }
+
+    /**
+     * An order that may have gone goes again word for word, whatever name was put right since: with other names the supplier
+     * could get it twice. Once it is confirmed, the next order has the new name.
+     */
+    @Test fun aNamePutRightAfterAnUnconfirmedSendIsStillTheSameEmail() = runTest {
+        val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, MaterialEmailAnswer.StillSending, sentAnswer)
+        val s = sender(engine(more = listOf(unconfirmedWords)), FakeSink(), transport)
+        assertTrue(s.send(session, input()) is MaterialSendResult.Unconfirmed)
+        repeat(2) { assertTrue(s.send(session, renamed()) is MaterialSendResult.Sent) }
+        val (again, next) = greeted(transport.sent).let { it.dropLast(1) to it.last() }
+        assertEquals(List(3) { "r1" to "One Off" }, again)
+        assertEquals("a new order, with its own request id", "Ana" to true, next.second to (next.first != "r1"))
+    }
+
+    /** The same while the first press is still on its way. One that was refused has not gone, so the next takes the new name. */
+    @Test fun onlyAnEmailThatMayHaveGoneKeepsItsNames() = runTest {
+        val held = HeldTransport(presses = 2)
+        val s = sender(engine(), FakeSink(), held)
+        listOf(input(), renamed()).map { pressed -> async { s.send(session, pressed) } }.awaitAll()
+        assertEquals(List(2) { "r1" to "One Off" }, greeted(held.sent))
+
+        val refused = FakeTransport(MaterialEmailAnswer.Refused(503, "busy"), sentAnswer)
+        ids = 0
+        val t = sender(engine(), FakeSink(), refused)
+        for (pressed in listOf(input(), renamed())) t.send(session, pressed)
+        assertEquals(listOf("r1" to "One Off", "r1" to "Ana"), greeted(refused.sent))
+    }
+
+    /** Pressed again while the first order's records are still being written: the same email, so with the same names. */
+    @Test fun aNamePutRightWhileTheOrderIsRecordedIsStillTheSameEmail() = runTest {
+        val transport = FakeTransport(sentAnswer)
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val s = sender(engine(), sink, transport)
+        val first = async { s.send(session, input()) }
+        testScheduler.runCurrent()
+        assertFalse("its records are not written yet", first.isCompleted)
+        val second = async { s.send(session, renamed()) }
+        testScheduler.runCurrent()
+        assertEquals(List(2) { "r1" to "One Off" }, greeted(transport.sent))
+        listOf(first, second).awaitAll()
+    }
+
+    /** Two contacts with one address get one email: greeted by the first one's name, as on web. An address nobody is sent to is not named. */
+    @Test fun oneAddressIsGreetedByItsFirstName() = runTest {
+        val twice = input().let { it.copy(recipients = it.recipients + MaterialSendRecipient("Sam's twin", "SAM@supplies.test", null)) }
+        val check = Json.parseToJsonElement("""{"ok":true,"saved":["sam@supplies.test"],"typed":[],"self":true}""")
+        val rules = canned["calls"]!!.jsonArray.map { it.jsonObject }.filter { it["function"]!!.jsonPrimitive.content != "materialOrderRecipientCheck" } + JsonObject(mapOf(
+            "function" to JsonPrimitive("materialOrderRecipientCheck"), "answer" to check,
+            "args" to JsonArray(listOf(JsonObject(mapOf(
+                "recipients" to JsonArray(twice.recipients.map { JsonPrimitive(it.email) }), "savedContactEmails" to JsonArray(saved.map(::JsonPrimitive)), "senderEmail" to JsonPrimitive(session.email),
+            )))),
+        )) + key("SAM@supplies.test")
+        val transport = FakeTransport(sentAnswer)
+        val engine = Canned(rules + recipientKeys)
+        sender(engine, FakeSink(), transport).send(session, twice)
+        assertEquals(engine.missed.toString(), mapOf("sam@supplies.test" to "Sam"), transport.sent.singleOrNull()?.names)
     }
 
     private val oneRefused = MaterialEmailAnswer.Sent(sentCount = 1, failed = listOf("one@other.test"), deduped = false)
@@ -153,10 +219,14 @@ class MaterialRequestSenderTest {
     private fun statusesOf(sink: FakeSink) = sink.written.filter { "/materials/" in it.first }.map { it.second["status"] }
 
     /** `materialRecipientEmailKey` of each address: trimmed, lower case (`MaterialRequestRulesTest` asks the real one). */
-    private val keys = mapOf("sam@supplies.test" to "sam@supplies.test", "One@Other.test" to "one@other.test", "one@other.test" to "one@other.test")
-        .map { (email, key) ->
-            JsonObject(mapOf("function" to JsonPrimitive("materialRecipientEmailKey"), "args" to JsonArray(listOf(JsonPrimitive(email))), "answer" to JsonPrimitive(key)))
-        }
+    private fun key(email: String) =
+        JsonObject(mapOf("function" to JsonPrimitive("materialRecipientEmailKey"), "args" to JsonArray(listOf(JsonPrimitive(email))), "answer" to JsonPrimitive(email.lowercase())))
+
+    /** The two people an order goes to, as they were typed. */
+    private val recipientKeys = listOf("sam@supplies.test", "One@Other.test").map(::key)
+
+    /** And the address the service names as refused. */
+    private val keys = listOf(key("one@other.test"))
 
     /** The canned record of this order without its second recipient, in what is asked and in the answer; every other field as canned. */
     private fun recordWithoutTheSecond(): JsonObject {
@@ -287,7 +357,7 @@ class MaterialRequestSenderTest {
             JsonObject(call + ("answer" to JsonObject(answer + ("timestampFields" to JsonArray(listOf(JsonPrimitive("materialsDate")))))))
         }
         val sink = FakeSink()
-        sender(Canned(calls), sink, FakeTransport(sentAnswer)).send(session, input())
+        sender(Canned(calls + recipientKeys), sink, FakeTransport(sentAnswer)).send(session, input())
         val line = sink.written.first { (path, _) -> path.contains("/materials/") }.second
         assertFalse("$line", "TIMESTAMP" in line["lastSentAt"].toString())
         val record = sink.sets.single().second
@@ -350,7 +420,7 @@ class MaterialRequestSenderTest {
     }
 
     @Test fun noRulebookAnswerSendsNothing() = runTest {
-        for (fn in listOf("canSendMaterialOrders", "offlineAvailability", "materialOrderRecipientCheck", "materialOrderIncludesDeliveryRequired", "materialSendLineQuantityFields", "personSignatureName")) {
+        for (fn in listOf("canSendMaterialOrders", "offlineAvailability", "materialOrderRecipientCheck", "materialOrderIncludesDeliveryRequired", "materialSendLineQuantityFields", "personSignatureName", "materialRecipientEmailKey")) {
             val transport = FakeTransport(sentAnswer)
             val sink = FakeSink()
             assertEquals(fn, MaterialSendResult.RulesUnavailable, sender(engine(setOf(fn)), sink, transport).send(session, input()))
@@ -606,6 +676,18 @@ class MaterialRequestSenderTest {
             assertEquals("$second", 2, transport.sent.size)
             assertTrue("$second", sink.written.isEmpty())
         }
+    }
+
+    /**
+     * Send again a moment after a press that was not confirmed: the function still answers "already being sent", with nobody sending
+     * it. Failed before: "It will be checked again shortly". The same email, until it is sent.
+     */
+    @Test fun sendAgainAfterAnUnconfirmedPressIsStillNotConfirmed() = runTest {
+        val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, MaterialEmailAnswer.StillSending, MaterialEmailAnswer.StillSending, sentAnswer)
+        val s = sender(engine(more = listOf(unconfirmedWords)), FakeSink(), transport)
+        repeat(2) { assertTrue("press ${it + 1}", s.send(session, input()) is MaterialSendResult.Unconfirmed) }
+        assertEquals(MaterialSendResult.Sent(2, 2), s.send(session, input()))
+        assertEquals(List(4) { "r1" }, transport.sent.map { it.requestId })
     }
 
     /** `materialSendLineQuantityFields`: "50 m" goes in the email and the record, for m and mm only. */

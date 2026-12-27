@@ -161,16 +161,16 @@ class MyQualificationsData(
     /** Of this data, not of one reading of [state]: a page that comes back after a while in the background keeps the form it had. */
     private val wait = AccountsWait()
 
-    private class Lists(val users: Live, val operatives: Live, val accounts: PlannedRows, val waits: Boolean)
+    private class Lists(val users: Live, val operatives: Live, val accounts: PlannedRows, val waits: Boolean, val claims: CompanyClaims)
 
     val state: Flow<ReadState<MyQualifications>> =
-        combine(org.users, org.operatives, org.storedRoster, wait.mayWait(online)) { users, operatives, roster, waits -> Lists(users, operatives, roster.rows, waits) }
+        combine(org.users, org.operatives, org.storedRoster, wait.mayWait(online), org.emailClaims) { users, operatives, roster, waits, claims -> Lists(users, operatives, roster.rows, waits, claims) }
             .mapLatest { lists ->
                 val (users, operatives) = lists.users to lists.operatives
                 if (users is Live.RulesUnavailable || operatives is Live.RulesUnavailable) return@mapLatest ReadState.RulesUnavailable
                 users as Live.Rows
                 operatives as Live.Rows
-                val mine = engine.qualificationsOf(session, personId, users.items, operatives, lists.accounts) ?: return@mapLatest ReadState.RulesUnavailable
+                val mine = engine.qualificationsOf(session, personId, users.items, operatives, lists.accounts, lists.claims) ?: return@mapLatest ReadState.RulesUnavailable
                 if (wait.holds(mine, lists.accounts, lists.waits)) ReadState.Loading
                 else ReadState.Ready(mine, users.fromCache || operatives.fromCache, users.failedSources + operatives.failedSources)
             }
@@ -204,13 +204,17 @@ internal class AccountsWait(private val waitMs: Long = ComplianceData.OFFLINE_WA
     }
 }
 
-/** [personId]'s qualifications over the company's [users], [operatives] and stored users documents. Null: the rules gave no answer. */
+/**
+ * [personId]'s qualifications over the company's [users], [operatives], stored users documents and email claims ([claims]).
+ * Until the claims are read the answer is the one without them, and no new entry is offered. Null: the rules gave no answer.
+ */
 internal suspend fun RulebookEngine.qualificationsOf(
     session: Session,
     personId: String,
     users: List<JsonObject>,
     operatives: Live.Rows,
     storedUsers: PlannedRows,
+    claims: CompanyClaims,
 ): MyQualifications? {
     val person = users.firstOrNull { it.text("id") == personId } ?: session.user.takeIf { personId == session.uid }
     val email = person?.text("email").orEmpty()
@@ -221,6 +225,7 @@ internal suspend fun RulebookEngine.qualificationsOf(
     val accounts = storedUsers.documents.map { JsonObject(it.data + ("id" to JsonPrimitive(it.id))) }
     val plan = qualificationRowPlan(
         asked, session.permissionLevel, operatives.items, accounts, listLoaded = operatives.serverAnswered && operatives.failedSources == 0,
+        emailClaims = claims.byEmail,
     ) ?: return null
     val rowId = plan.rowId
     if (rowId == null) return MyQualifications.NotLinked(plan.message ?: return null, loading = plan.decision == QualificationRowPlan.WAIT)
@@ -233,9 +238,11 @@ internal suspend fun RulebookEngine.qualificationsOf(
             "organizationId" to JsonPrimitive(session.organizationId), "operatives" to documents(operatives.stored),
             "users" to documents(storedUsers.documents), "matchUsersByEmail" to JsonPrimitive(true),
         ))
-        // Never a second row for somebody who is on the list under another email or an old login: that needs the accounts too.
-        if (!storedUsers.serverAnswered || storedUsers.failedSources > 0) return MyQualifications.NotLinked(textConstant("OPERATIVE_ROWS_NOT_LOADED_MESSAGE") ?: return null, loading = true)
-        val duplicate = operativeRowDuplicateOf(context, rowId, email) ?: return null
+        if (claims == CompanyClaims.RulesUnavailable) return null
+        // Never a second row for somebody who is on the list under another email or an old login: that needs the accounts too, and
+        // the company's email claims (1.199.0).
+        if (!storedUsers.serverAnswered || storedUsers.failedSources > 0 || claims == CompanyClaims.Loading) return MyQualifications.NotLinked(textConstant("OPERATIVE_ROWS_NOT_LOADED_MESSAGE") ?: return null, loading = true)
+        val duplicate = operativeRowDuplicateOf(context, rowId, email, claims.byEmail) ?: return null
         if (duplicate.value != null) return MyQualifications.NotLinked(textConstant("OPERATIVE_ROW_DUPLICATE_MESSAGE") ?: return null)
         // The company their account names, as it is stored: the reader's person has the open one for somebody signed in to a
         // second company. Of another company's person the row takes neither the pay nor the status of their account (P796).

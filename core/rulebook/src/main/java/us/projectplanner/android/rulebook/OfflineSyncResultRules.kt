@@ -18,6 +18,8 @@ private fun JsonElement?.asText(): String? = (this as? JsonPrimitive)?.takeIf { 
 
 /** The kinds and reasons a record carries (`OFFLINE_SYNC_RESULT_KINDS`, `OFFLINE_SYNC_RESULT_REASONS`). Names only. */
 object OfflineSyncResultKind {
+    /** A new booking (1.198.0, P953). */
+    const val CREATE = "create"
     const val REPLACE = "replace"
     const val DELETE = "delete"
     const val EDIT = "edit"
@@ -48,12 +50,21 @@ data class OfflineSyncResultRow(
 )
 
 /**
- * `offlineSyncResultRows(results, timeZone)`: one row per refused queued action, newest first. Each of [results] is
- * an `OfflineSyncResult` (`{ id, kind, reason, attempted, replaced, live, before, atMs }`); [timeZone] the
- * organisation's IANA zone. Null without an answer.
+ * `offlineBookingRefusedReason({ member, tombstoned })` (1.198.0, P953; RULEBOOK §2): why the server refused a new booking
+ * made offline, one of [OfflineSyncResultReason]. [member]: the company's own document could be read (false: refused or
+ * gone); [tombstoned]: `deletedBookings/{bookingId}` is there. Null for what could not be read. Null without an answer.
  */
-suspend fun RulebookEngine.offlineSyncResultRows(results: List<JsonObject>, timeZone: String): List<OfflineSyncResultRow>? {
-    val rows = call("offlineSyncResultRows", args(JsonArray(results), JsonPrimitive(timeZone))).valueOrNull() as? JsonArray
+suspend fun RulebookEngine.offlineBookingRefusedReason(member: Boolean?, tombstoned: Boolean?): String? =
+    call("offlineBookingRefusedReason", args(JsonObject(mapOf("member" to JsonPrimitive(member), "tombstoned" to JsonPrimitive(tombstoned))))).valueOrNull().asText()
+
+/**
+ * `offlineSyncResultRows(results, timeZone, openOrganizationId)`: one row per refused queued action, newest first. Each of
+ * [results] is an `OfflineSyncResult` (`{ id, kind, reason, attempted, replaced, live, before, atMs, organizationId,
+ * timeZone }`); [timeZone] the open organisation's IANA zone, for a result without its own. [openOrganizationId] (1.198.0):
+ * a row of another company has no [OfflineSyncResultRow.dayKey], so no "Open day". Null without an answer.
+ */
+suspend fun RulebookEngine.offlineSyncResultRows(results: List<JsonObject>, timeZone: String, openOrganizationId: String?): List<OfflineSyncResultRow>? {
+    val rows = call("offlineSyncResultRows", args(JsonArray(results), JsonPrimitive(timeZone), JsonPrimitive(openOrganizationId))).valueOrNull() as? JsonArray
         ?: return null
     return rows.map { item ->
         val row = item as? JsonObject ?: return null

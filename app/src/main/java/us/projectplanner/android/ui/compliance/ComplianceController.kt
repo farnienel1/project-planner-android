@@ -263,6 +263,7 @@ class ComplianceController(
 
     fun openReplace(section: ComplianceSectionView, entry: ComplianceEntryView, today: String) = open(stored(ComplianceFormMode.Replace(section, entry), entry, today))
 
+    /** The form as it opens on [entry]; a save counts what was changed from this ([ComplianceEditor.update]). */
     private fun stored(mode: ComplianceFormMode, entry: ComplianceEntryView, today: String) = ComplianceForm(
         mode, entry.docType, mode.section.documentTypes.firstOrNull { it.key == entry.docType }?.label ?: entry.docType,
         entry.title, titleTouched = true, issuer = entry.issuer, reference = entry.reference, cover = entry.coverAmount,
@@ -434,8 +435,8 @@ class ComplianceController(
         if (form.mode.needsFile && file == null) return ComplianceProblem.ChooseFile
         val outcome = when (val mode = form.mode) {
             is ComplianceFormMode.Add -> editor.add(session, section, details, file!!.source, file.name)
-            is ComplianceFormMode.Replace -> editor.replace(session, section, mode.entry.id, details, file!!.source, file.name)
-            is ComplianceFormMode.Edit -> editor.update(session, section, mode.entry.id, details)
+            is ComplianceFormMode.Replace -> editor.replace(session, section, mode.entry.id, details, stored(mode, mode.entry, today).details(), file!!.source, file.name)
+            is ComplianceFormMode.Edit -> editor.update(session, section, mode.entry.id, details, stored(mode, mode.entry, today).details())
         }
         Feedback.saved(FeedbackOutcomes.compliance(outcome))
         return problemOf(outcome)

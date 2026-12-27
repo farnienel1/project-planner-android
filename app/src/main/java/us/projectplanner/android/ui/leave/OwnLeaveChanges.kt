@@ -124,6 +124,8 @@ internal data class LeaveChangeActions(
 class OwnLeaveChanges(
     private val changer: OwnLeaveChanger,
     private val scope: CoroutineScope,
+    /** Says "Already booked", as a tap on a half day that may not be changed does ([DayTooltip.AlreadyBooked]). */
+    private val alreadyBooked: () -> Unit,
     private val ready: () -> AnnualLeaveState.Ready?,
 ) {
     private val editor = MutableStateFlow<SlotEditorUi?>(null)
@@ -183,9 +185,18 @@ class OwnLeaveChanges(
         message.update { it?.forNextVisit() }
     }
 
-    /** The editor's Save: the slot change; the editor closes once it is saved (iOS keeps it open on an error). */
+    /**
+     * The editor's Save: the slot change; the editor closes once it is saved (iOS keeps it open on an error). One approved
+     * while its editor was open may not be changed any more ([AnnualLeaveState.Ready.fixedSlotRecordIds]): nothing is sent,
+     * and it answers as a tap on that day does now.
+     */
     fun saveSlot() {
         val open = editor.value ?: return
+        if (!busy.value && ready()?.fixedSlotRecordIds.orEmpty().contains(open.recordId)) {
+            closeEditor()
+            alreadyBooked()
+            return
+        }
         start(open.recordId, fromEditor = true) { basis, record -> changer.changeSlot(basis, record, open.slot) }
     }
 

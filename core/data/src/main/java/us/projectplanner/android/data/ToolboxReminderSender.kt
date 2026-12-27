@@ -57,6 +57,9 @@ sealed interface ToolboxRemindOutcome {
     /** No rulebook answer: "Couldn't load the rules — try again". Nothing was sent. */
     data object RulesUnavailable : ToolboxRemindOutcome
 
+    /** The job's Health & Safety page is full, so nobody was notified: [message] is the rulebook's, said alone. */
+    data class PageFull(val message: String) : ToolboxRemindOutcome
+
     /** The save was not confirmed, so nobody was notified; [message] is the reason ("" when there is none). */
     data class Failed(val message: String) : ToolboxRemindOutcome
 }
@@ -130,7 +133,7 @@ class ToolboxReminderSender(
                 TransactionResult.NotAllowed -> ToolboxRemindOutcome.Failed("")
                 is TransactionResult.Failed ->
                     if (result.code == UNAVAILABLE) engine.offlineOnlineOnlyMessage()?.let(ToolboxRemindOutcome::Offline) ?: ToolboxRemindOutcome.RulesUnavailable
-                    else ToolboxRemindOutcome.Failed(result.message)
+                    else healthSafetyPageFull(engine, result.code, result.message)?.let(ToolboxRemindOutcome::PageFull) ?: ToolboxRemindOutcome.Failed(result.message)
             }
         } catch (e: CancellationException) {
             throw e

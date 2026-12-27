@@ -1,6 +1,7 @@
 package us.projectplanner.android.data
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -93,7 +94,14 @@ private const val PENDING = "pending"
  * lists", 1.178.0): `peopleSearch`, `peopleFilter`, `peopleFilterLine`. iOS: `ManageOperativesSearch`,
  * `operativeUserPassesTextFilter`, `ManagersView.filteredManagers`. Kotlin gathers what they look at and decides nothing.
  */
-internal class PeopleFinder(private val engine: RulebookEngine, private val organizationId: String, private val viewer: JsonObject) {
+internal class PeopleFinder(
+    private val engine: RulebookEngine,
+    /** The open company. */
+    private val organizationId: String,
+    private val viewer: JsonObject,
+    /** The company the viewer's own account names ([homeOrganizationOf]). */
+    private val viewerCompany: JsonElement?,
+) {
     /** The people of [rows] (one tab of one list) that [ask] finds: the search first, then the filter over what it found. */
     suspend fun find(rows: List<RosterRow>, ask: PeopleAsk, sheet: PeopleFilterSheet?, facts: FilterFacts): FoundPeople {
         val searched = ask.search?.let { query -> pick(rows, FilterFacts.NotNeeded) { engine.peopleSearch(it, query) } ?: return FoundPeople.RulesUnavailable } ?: rows
@@ -119,13 +127,14 @@ internal class PeopleFinder(private val engine: RulebookEngine, private val orga
 
     /**
      * `startDateText` and `qualificationNames` of each of [people], from their own `operatives` rows (`operativeRowsForPerson`,
-     * `personQualifications`). Of several rows the start date is `preferredOperativeRow`'s, an active one first.
+     * `personQualifications`). Of several rows the start date is `preferredOperativeRow`'s, an active one first. [claims]: the
+     * company's email claims ([CompanyClaims.byEmail]), null while they are not read.
      */
-    suspend fun staffRecords(people: List<JsonObject>, users: Live, operatives: Live): FilterFacts {
+    suspend fun staffRecords(people: List<JsonObject>, users: Live, operatives: Live, claims: Map<String, String>?): FilterFacts {
         if (users !is Live.Rows || operatives !is Live.Rows) return FilterFacts.RulesUnavailable
         val input = StaffRecordInput.of(engine, users.items, operatives.items) ?: return FilterFacts.RulesUnavailable
         val byId = operatives.items.associateBy { it.text("id") }
-        val own = (engine.operativeRowsForPeople(people.map { StaffRecordInput.person(it) }, input.operatives, input.roster) ?: return FilterFacts.RulesUnavailable)
+        val own = (engine.operativeRowsForPeople(people.map { StaffRecordInput.person(it) }, input.operatives, input.roster, claims) ?: return FilterFacts.RulesUnavailable)
             .map { rows -> rows.mapNotNull { byId[it.text("id")] } }
         val dated = own.map { rows -> if (rows.size < 2) rows else listOf(engine.preferredOperativeRow(rows) ?: return FilterFacts.RulesUnavailable) + rows }
         val qualifications = engine.peoplesQualifications(own) ?: return FilterFacts.RulesUnavailable
@@ -146,7 +155,7 @@ internal class PeopleFinder(private val engine: RulebookEngine, private val orga
      */
     suspend fun payShown(people: List<JsonObject>, users: List<JsonObject>): List<JsonObject>? {
         val roster = users.map { row -> JsonObject(ROSTER.mapNotNull { key -> row[key]?.let { key to it } }.toMap()) }
-        val shown = engine.canViewPeoplePay(viewer, people, roster, "profile") ?: return null
+        val shown = engine.canViewPeoplePay(viewer, people, roster, "profile", organizationId, viewerCompany) ?: return null
         return people.filterIndexed { i, _ -> shown[i] }
     }
 
@@ -228,6 +237,9 @@ internal class StaffRecordInput private constructor(val operatives: List<JsonObj
                         "formerUserIds" to (row["formerUserIds"] ?: JsonArray(emptyList())),
                         "sameEmailUserIds" to (sameEmail[row.text("id")] ?: JsonArray(emptyList())),
                         "ghost" to (row["ghost"] ?: JsonPrimitive(false)),
+                        // An invitation nobody accepted does not keep an email this company gave somebody else (1.199.0).
+                        "passwordSet" to (row["passwordSet"] ?: JsonNull),
+                        "status" to (row["status"] ?: JsonNull),
                     ))
                 },
             )

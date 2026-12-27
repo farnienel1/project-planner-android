@@ -36,7 +36,7 @@ class PeopleFinderTest {
         JsonArray(places.map { input.getValue("people").jsonArray[it] })
     }
 
-    private fun finder(answers: Map<String, (JsonArray) -> JsonElement>) = PeopleFinder(CannedEngine(answers), "orgA", JsonObject(mapOf("id" to s("ada"))))
+    private fun finder(answers: Map<String, (JsonArray) -> JsonElement>) = PeopleFinder(CannedEngine(answers), "orgA", JsonObject(mapOf("id" to s("ada"))), s("orgB"))
     private fun ids(found: FoundPeople) = (found as FoundPeople.Ready).rows.map { it.person.text("id") }
     private val search = PeopleAsk("operatives", "active", search = "an")
 
@@ -103,6 +103,7 @@ class PeopleFinderTest {
         val finder = finder(mapOf("canViewPersonPay" to { args -> contexts += args[3]; JsonPrimitive(args[1].jsonObject.text("id") == "ann") }))
         assertEquals(listOf("ann"), finder.payShown(rows.map { it.person }, emptyList())?.map { it.text("id") })
         assertEquals("never a line manager's timesheet view", listOf("profile"), contexts.map { it.jsonObject.text("context") }.distinct())
+        assertEquals("1.198.0: the open company, and the viewer's own", listOf("orgA" to "orgB"), contexts.map { it.jsonObject.text("organizationId") to it.jsonObject.text("viewerHomeOrganizationId") }.distinct())
         assertEquals(null, finder(emptyMap()).payShown(rows.map { it.person }, emptyList()))
     }
 
@@ -164,7 +165,7 @@ class PeopleFinderTest {
         )
         val ann = rows.take(1).map { it.person }
         suspend fun facts(answers: Map<String, (JsonArray) -> JsonElement>, vararg staff: JsonObject) =
-            finder(answers).staffRecords(ann, Live.Rows(ann, fromCache = false, failedSources = 0), Live.Rows(staff.toList(), fromCache = false, failedSources = 0))
+            finder(answers).staffRecords(ann, Live.Rows(ann, fromCache = false, failedSources = 0), Live.Rows(staff.toList(), fromCache = false, failedSources = 0), claims = null)
         fun FilterFacts.day() = (this as FilterFacts.Read).byPerson.getValue("ann")["startDateText"]
         val gone = staff("gone", "2020-01-12")
         assertEquals(s("3 Feb 2025"), facts(rules, gone, staff("now", "2025-02-03")).day())

@@ -184,7 +184,8 @@ class BookingSaveSheetsContentTest {
         rule.onNodeWithText("Couldn't load the rules — try again").assertExists()
         rule.onNodeWithTag("bookingSaveAlert.ok").performClick()
         rule.waitForIdle()
-        assertEquals(listOf(true, false, true, true, false), closes)
+        // Somebody refused: the page stays open with what was chosen (RULEBOOK §37, 1.199.0).
+        assertEquals(listOf(true, false, true, false, false), closes)
     }
 
     /** A Replace refused before it is queued (1.175.0, P60): the whole reason can be read, and OK can be tapped. */

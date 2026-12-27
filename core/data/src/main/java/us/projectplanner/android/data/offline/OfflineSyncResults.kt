@@ -24,10 +24,12 @@ import us.projectplanner.android.rulebook.offlineSyncResultRows
  * One queued action the server refused when the phone came back online (RULEBOOK §2 "Not synced" summary), as kept
  * on this phone: the input of `offlineSyncResultRows`. The twin of iOS `OfflineSyncResultRecord`.
  *
- * @property kind `replace`, `delete` or `edit` (`OFFLINE_SYNC_RESULT_KINDS`).
- * @property reason `changed`, `permission` or `missing` (`OFFLINE_SYNC_RESULT_REASONS`).
+ * @property organizationId the change's own company, which may not be the open one.
+ * @property kind `create`, `replace`, `delete` or `edit` (`OFFLINE_SYNC_RESULT_KINDS`).
+ * @property reason one of `OFFLINE_SYNC_RESULT_REASONS`.
  * @property live the changed booking as the server has it now; with [liveRead] true and [live] null it is gone; with
  *   [liveRead] false it was not read (the rule then says "Changed on another device").
+ * @property timeZone that company's IANA zone; null when the change did not carry it (then the open company's is used).
  */
 @Serializable
 data class OfflineSyncResultRecord(
@@ -42,6 +44,7 @@ data class OfflineSyncResultRecord(
     val liveRead: Boolean = false,
     val atMs: Long,
     val announced: Boolean = false,
+    val timeZone: String? = null,
 ) {
     /** As `offlineSyncResultRows` reads one result (iOS `ruleInput`): `live` only when it was read, null when gone. */
     fun ruleInput(): JsonObject {
@@ -50,6 +53,8 @@ data class OfflineSyncResultRecord(
         out["kind"] = JsonPrimitive(kind)
         out["reason"] = JsonPrimitive(reason)
         out["atMs"] = JsonPrimitive(atMs)
+        out["organizationId"] = JsonPrimitive(organizationId)
+        timeZone?.let { out["timeZone"] = JsonPrimitive(it) }
         attempted?.let { out["attempted"] = it.json() }
         if (replaced.isNotEmpty()) out["replaced"] = JsonArray(replaced.map { it.json() })
         if (liveRead) out["live"] = live?.json() ?: JsonNull
@@ -100,9 +105,12 @@ class OfflineSyncResultStore(
         return records.filter { it.userId.isEmpty() || it.userId == uid }
     }
 
-    /** The page's rows from the rulebook; null without an answer. [timeZone] is the organisation's IANA zone. */
-    suspend fun rows(records: List<OfflineSyncResultRecord>, userId: String?, timeZone: String): List<OfflineSyncResultRow>? =
-        engine.offlineSyncResultRows(visible(records, userId).map { it.ruleInput() }, timeZone)
+    /**
+     * The page's rows from the rulebook, every company's; null without an answer. [timeZone] and [openOrganizationId] are the
+     * open organisation's.
+     */
+    suspend fun rows(records: List<OfflineSyncResultRecord>, userId: String?, timeZone: String, openOrganizationId: String): List<OfflineSyncResultRow>? =
+        engine.offlineSyncResultRows(visible(records, userId).map { it.ruleInput() }, timeZone, openOrganizationId)
 
     suspend fun record(record: OfflineSyncResultRecord) = lock.withLock {
         loadLocked()

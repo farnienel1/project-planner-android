@@ -2,14 +2,14 @@
 
 Read this first in every new chat. Update it before a chat gets long.
 
-## START HERE: 26 Dec 2026, evening
+## START HERE: 27 Dec 2026, night
 
 The coordinator runs the Android work: it has every pull request (PR) reviewed by somebody else, fixes what fails and merges what is green and
 reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "Still in force from 23 Dec 2026" below still counts; everything after
 it is history.
 
 **Where it stands.** **81 of the 82 screens** are ✅ in the checklist. The last one, A78 (error reports), waits for the owner to switch Crashlytics
-on. Rulebook **1.197.0** is the newest taken (branch `sync-1.197.0`). **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
+on. Rulebook **1.199.0** is the newest taken, with 1.198.0 (#466, branch `sync-1.198.0`); 1.197.0 went in with #465. **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
 are until after launch. **The owner has tried none of it on a real phone yet**, so what is left on the launch
 checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 108 of 134 lines (81%). Launch stays 1 January; Google reviews an app
 only from a verified Play Console account (`OWNER_FIRST_30_MINUTES.md`). The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
@@ -21,8 +21,8 @@ four for the owner, a few need words nobody has written yet. On the owner's list
 #1040, #1050, #1460 and #150.
 
 **The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android. The owner agreed the points on 26 Dec; rulebooks
-1.186.0 to 1.197.0 brought the functions and each is built, last why a job type is not deleted, the exported timesheet its person signs alone, and the Super Admin lists.
-**A check of every kind of record on all three apps** (the owner asked for it on 26 Dec) is running with the web chat: Android's own faults from it are cured on `audit-cures`. Nothing is built on a version before it is on web's main.
+1.186.0 to 1.199.0 brought the functions and each is built, last small signature pictures, an offline booking refused with its real reason, two people changing one record, and a refused booking that keeps its page open.
+**A check of every kind of record on all three apps** (the owner asked for it on 26 Dec) is done: Android's own faults from it are cured (rows 1570 to 1599 and 1618 to 1636). Six questions about people in several companies wait for the owner in the web chat; nothing of them is built. Nothing is built on a version before it is on web's main.
 
 **What to do next, in this order:** (1) faults the owner or the whole-app walk (`whole-app-walk.yml`) finds; (2) a new rulebook version once it is on web's main, with what waits for it; (3) after launch, what
 the known issues list says "after the launch".
