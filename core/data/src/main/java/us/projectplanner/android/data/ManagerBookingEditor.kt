@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
@@ -87,6 +88,8 @@ data class BookingHours(
     val start: String,
     val end: String,
     val breakRemoved: Boolean,
+    /** False for a stored Evening or Overtime: with no times of its own the sheet opens it on the Full day's. */
+    val slotKnown: Boolean,
     /** The booking's own overtime rate; null: the organisation's. */
     val rate: Double?,
     /** The `BOOKING_TIME_SLOTS` word custom hours are stored as. */
@@ -106,6 +109,12 @@ data class BookingHours(
     /** `timesheetPayrollLines`' input of the sheet, for [ManagerBookingEditor.preview]. */
     val linesInput: JsonObject,
 )
+
+/**
+ * The booking as the Edit Hours sheet would leave it: "Revised amount (this booking)", and its [hours] (`timeSlot`,
+ * `workStartTime`, `workEndTime`, `isBreakRemoved`) for the sheet's figures: a slot kept without times has the ones on the sheet.
+ */
+data class RevisedBooking(val amount: String, val hours: JsonObject)
 
 /** The hours on the Edit Hours sheet. [rate] null: the organisation's. */
 data class HoursTyped(val start: String, val end: String, val breakRemoved: Boolean, val rate: Double?)
@@ -214,6 +223,7 @@ class ManagerBookingEditor(
             start = opened.openedStart ?: return unavailable,
             end = opened.openedEnd ?: return unavailable,
             breakRemoved = now.flag("isBreakRemoved") == true,
+            slotKnown = opened.storedSlotKnown,
             rate = now.number("otMultiplierOverride"),
             customSlot = engine.constantStrings("BOOKING_TIME_SLOTS")?.firstOrNull { engine.namedSlotKind(it) == "CUSTOM" } ?: return unavailable,
             organizationRate = control.number("organizationMultiplier") ?: return unavailable,
@@ -243,7 +253,7 @@ class ManagerBookingEditor(
      * (`timesheetPayrollLines` over it alone, then `timesheetTotals`), the figure iOS's `revisedPayrollLineAmounts` gives.
      * [Answered.value] null while the times cannot be saved. Null: no rulebook answer.
      */
-    suspend fun preview(session: Session, hours: BookingHours, typed: HoursTyped): Answered<String>? {
+    suspend fun preview(session: Session, hours: BookingHours, typed: HoursTyped): Answered<RevisedBooking>? {
         val write = when (val edit = writes(session, hours, typed) ?: return null) {
             is ReviewBookingEdit.Refused -> return Answered(null)
             is ReviewBookingEdit.Write -> edit
@@ -260,7 +270,14 @@ class ManagerBookingEditor(
             "extrasMode" to JsonPrimitive("raw"),
             "timeZone" to JsonPrimitive(session.timeZone),
         ))) ?: return null
-        return Answered(engine.formatMoneyEach(listOf(totals.number("labour") ?: return null), hours.currency)?.single() ?: return null)
+        return Answered(RevisedBooking(
+            engine.formatMoneyEach(listOf(totals.number("labour") ?: return null), hours.currency)?.single() ?: return null,
+            JsonObject(HOURS_FIELDS.associateWith { row[it] ?: JsonNull } + (
+                if (hours.slotKnown && row.text("workStartTime").isNullOrBlank() && row.text("workEndTime").isNullOrBlank())
+                    mapOf("workStartTime" to JsonPrimitive(typed.start), "workEndTime" to JsonPrimitive(typed.end))
+                else emptyMap()
+            )),
+        ))
     }
 
     /** Saves [typed] to the booking of [hours]. [ManagerSaveOutcome.Saved]: the hours are as they were, and nothing was written. */
@@ -436,6 +453,7 @@ class ManagerBookingEditor(
 
     private companion object {
         const val MISSING = "TIMESHEET_REVIEW_BOOKING_MISSING_MESSAGE"
+        val HOURS_FIELDS = listOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved")
         const val EDITED_AT = "\u0000pp-review-edited-at"
     }
 }

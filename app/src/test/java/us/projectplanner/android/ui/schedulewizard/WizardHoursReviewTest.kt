@@ -19,6 +19,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import us.projectplanner.android.data.RevisedBooking
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.EngineState
@@ -51,6 +52,7 @@ class WizardHoursReviewTest {
         sameTimes("bookingHoursBreakdownDays") to "null",
         // `customHoursTimesError(…, { allowOvernight: true })` (node, rulebook 1.167.0).
         """customHoursTimesError ["07:30","16:00",{"allowOvernight":true}]""" to "null",
+        """bookingWheelTimes ["07:30","12:00"]""" to """{"start":"07:30","end":"12:00","startMoved":false,"endMoved":false,"midnightFinish":false}""",
         """bookingWheelTimes ["07:40","18:10"]""" to """{"start":"07:45","end":"18:15","startMoved":true,"endMoved":true,"midnightFinish":false}""",
         """customHoursTimesError ["07:40","18:10",{"allowOvernight":true}]""" to "null",
         """customHoursTimesError ["16:00","16:00",{"allowOvernight":true}]""" to "\"Enter a start and a finish time that are different.\"",
@@ -71,14 +73,18 @@ class WizardHoursReviewTest {
     private val saved = mutableListOf<ScheduleHoursChoice>()
     private val closed = mutableListOf<ScheduleHoursChoice?>()
 
+    /** The booking with these times as custom hours, as a save with changed times leaves it. */
+    private fun custom(typed: ScheduleHoursChoice): JsonObject =
+        Json.parseToJsonElement("""{"timeSlot":"CUSTOM_HOURS","workStartTime":"${typed.start}","workEndTime":"${typed.end}","isBreakRemoved":${typed.breakRemoved}}""").jsonObject
+
     private fun CoroutineScope.sheet(
-        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), times: Pair<String, String> = "07:30" to "16:00", save: suspend (ScheduleHoursChoice) -> String? = { null },
+        overtimeLine: Boolean = false, breakRemoved: Boolean = true, amount: Answered<String>? = Answered("£255.00"), times: Pair<String, String> = "07:30" to "16:00", hours: (ScheduleHoursChoice) -> JsonObject = ::custom, save: suspend (ScheduleHoursChoice) -> String? = { null },
     ) = WizardHoursSheet(
         Recorded(), "Europe/London", this,
         WizardHoursSheetInput(
             listOf(day), mapOf(day to policy), policy, JsonObject(emptyMap()), emptyList(), "CUSTOM_HOURS", "07:30" to "16:00",
             initial = ScheduleHoursChoice("CUSTOM_HOURS", times.first, times.second, breakRemoved = breakRemoved, rate = null), personName = null,
-            review = HoursReview("Mon 14 Dec · J-1", "Saving changes the booking itself.", overtimeLine, amount = { priced += it; amount }, save = { saved += it; save(it) }),
+            review = HoursReview("Mon 14 Dec · J-1", "Saving changes the booking itself.", overtimeLine, revised = { priced += it; amount?.let { a -> Answered(a.value?.let { text -> RevisedBooking(text, hours(it)) }) } }, save = { saved += it; save(it) }),
         ),
     ) { closed += it }
 
@@ -111,6 +117,18 @@ class WizardHoursReviewTest {
         sheet.save()
         advanceUntilIdle()
         assertEquals("07:40" to "18:10", saved.single().let { it.start to it.end })
+    }
+
+    /** A Morning nobody changed stays one, so its figures are the Morning's (4h), not 07:30 to 12:00 as custom hours (4.5h). */
+    @Test fun aHalfDayIsCountedByItsSlotUntilItsTimesChange() = runTest(UnconfinedTestDispatcher()) {
+        val morning = Json.parseToJsonElement("""{"timeSlot":"AM","workStartTime":null,"workEndTime":null,"isBreakRemoved":false}""").jsonObject
+        val sheet = backgroundScope.sheet(times = "07:30" to "12:00", breakRemoved = false, hours = { if (it.end == "12:00") morning else custom(it) })
+        sheet.shown()
+        assertTrue("$figuresAsked", figuresAsked.isNotEmpty() && figuresAsked.all { """"timeSlot":"AM","workStartTime":null,"workEndTime":null,"isBreakRemoved":false""" in it })
+        figuresAsked.clear()
+        sheet.setEnd(13 * 60)
+        advanceUntilIdle()
+        assertTrue("$figuresAsked", figuresAsked.isNotEmpty() && figuresAsked.all { """"timeSlot":"CUSTOM_HOURS","workStartTime":"07:30","workEndTime":"13:00"""" in it })
     }
 
     @Test fun hoursThatCannotBeSavedShowNoAmount() = runTest(UnconfinedTestDispatcher()) {

@@ -153,9 +153,14 @@ class PeopleDataTest {
         return result as PeopleState.Ready
     }
 
+    /**
+     * On a real clock, as the lists are read: the test's own clock skips the page's wait for the server, and a list that is
+     * still being completed then reads as one that could not be read ([NotRead.after]).
+     */
     private suspend fun person(viewer: String, id: String, docs: Map<String, List<StoredDocument>> = stored(), config: JsonObject? = null): PersonState {
         val pay = { s: PersonState -> s is PersonState.Ready && s.pay is ProfilePay.Loading }
-        return data(viewer, docs, config).person(id).first { it !is PersonState.Loading && !pay(it) }
+        val page = data(viewer, docs, config).person(id)
+        return withContext(Dispatchers.Default) { page.first { it !is PersonState.Loading && !pay(it) } }
     }
 
     private fun PeopleState.Ready.ids(kind: String) = lists.getValue(kind).map { it.person.text("id") }

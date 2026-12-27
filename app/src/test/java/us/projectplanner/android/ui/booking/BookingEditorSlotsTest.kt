@@ -80,7 +80,11 @@ class BookingEditorSlotsTest {
                 "weekendBookingNotes" -> byKey("notes", day(args, 1))
                 "bookingWheelTimes" -> byKey("wheel", "${text(args[0])}|${text(args[1])}")
                 "bookingOnSiteHours" -> byKey("onSite", "${text(args[0])}|${text(args[1])}")
-                "payrollHoursResult" -> base["result"]!!
+                // The packed script's answer for 07:00 to 18:00 as custom hours; the same times as a Full day answer `show` false.
+                "overtimeRateControl" -> Json.parseToJsonElement(
+                    """{"show":${text(args[0].jsonObject["booking"]!!.jsonObject["timeSlot"]) == "CUSTOM_HOURS"},"organizationMultiplier":1.5,"organizationLabel":"Organisation (×1.5)","customMultiplier":null,"steps":[1,1.25,1.5,1.75,2,2.25,2.5,2.75,3]}""",
+                )
+                "payrollHoursResult" -> base["result"]!!.also { counted += times(args[0].jsonObject["booking"]!!.jsonObject.let { b -> JsonObject(b + ("isBreakRemoved" to b["timeSlot"]!!)) }) }
                 "payrollMultipliedHours" -> base["multiplied"]!!
                 "bookingHoursCountText" -> base["count"]!!
                 "saveHoursLabel" -> base["save"]!!
@@ -108,6 +112,9 @@ class BookingEditorSlotsTest {
         "bookingOnSiteHours" -> mapOf("""["07:20","16:00"]""" to """{"hours":8.67,"text":"8.67h on site"}""", """["07:20","17:00"]""" to """{"hours":9.67,"text":"9.67h on site"}""")[args.toString()]?.let(Json::parseToJsonElement)
         else -> null
     }
+
+    /** The hours every figure was asked for: start, end and slot word. */
+    private val counted = mutableListOf<String>()
 
     private val requests = mutableListOf<BookingEditRequest?>()
 
@@ -389,6 +396,30 @@ class BookingEditorSlotsTest {
         assertEquals("9.67h on site", c.ui.value.glance?.onSiteHours)
     }
 
+    /** A Morning is paid 4h by its slot; 07:30 to 12:00 as custom hours is 4.5h (the page showed that before). */
+    @Test fun aHalfDaysFiguresAreItsSlots() = runTest {
+        val c = editor("am")
+        assertEquals(setOf("07:30-12:00-AM"), counted.toSet())
+        counted.clear()
+        c.setEnd(13 * 60)
+        advanceUntilIdle()
+        assertEquals("$counted", setOf("CUSTOM_HOURS"), counted.map { it.substringAfterLast('-') }.toSet())
+    }
+
+    /** A Full day whose own times run into overtime keeps its rate card, as on the iPhone: the card is asked for the times on the wheels. */
+    @Test fun aFullDayWithOvertimeKeepsItsRateCard() = runTest {
+        val c = editor("fullDayTimes", options = BookingEditOptions(showsRate = true))
+        assertEquals("FULL DAY", c.ui.value.selectedSlot)
+        assertNotNull(c.ui.value.rateCard)
+    }
+
+    /** An Evening stored without times shows the Full day's on the wheels and is counted as the Evening it is and stays. */
+    @Test fun anOvertimeWithoutTimesIsCountedAsItIsStored() = runTest {
+        val c = editor("overtime")
+        assertEquals("07:30" to "16:00", c.ui.value.times)
+        assertEquals(setOf("null-null-OVERTIME"), counted.map { it.uppercase() }.map { it.replace("NULL", "null") }.toSet())
+    }
+
     // MARK: - Midnight as a finish (1.166.0, owner 24 Dec)
 
     /** A stored finish of 24:00 opens the finish wheel on 24:00, not 23:45, and stays 24:00 when only the start moves. */
@@ -572,6 +603,9 @@ class BookingEditorSlotsTest {
         assertEquals(EditorMessage.RulesUnavailable, c.ui.value.error)
         assertEquals(emptyList<BookingEditRequest?>(), requests)
         assertNull(c.ui.value.breakWarning)
+        assertTrue("a Full day's figures are for what it would save", c.ui.value.rulesUnavailable)
+        c.selectSlot("CUSTOM")
+        advanceUntilIdle()
         assertNotNull(c.ui.value.timeline)
     }
 

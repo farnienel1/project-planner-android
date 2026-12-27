@@ -129,4 +129,21 @@ class BookingEditSlotRulesTest {
             assertEquals(name, CanonicalJson.write(e["expected"]), CanonicalJson.write(write(got!!)))
         }
     }
+
+    /** What the two hours pages count: a Morning by its slot (4h), the same times as custom hours by the clock (4.5h). */
+    @Test fun aHalfDayNobodyChangedIsPaidByItsSlot() = runTest {
+        val policy = contract("editSlotChoices").first().getValue("input").jsonObject.getValue("policyState")
+        val opened = engine.editSlotChoices("AM", null, null, "2026-12-09", "Europe/London", policy)!!
+        val (start, end) = opened.openedStart!! to opened.openedEnd!!
+        val saved = engine.editSlotSave("AM", "bookings", start, end, false, false, start, end, EditSlotFields("AM", null, null, false))!!
+        assertEquals(EditSlotFields("AM", null, null, false), saved.fields)
+        fun asked(h: EditSlotFields) = JsonObject(mapOf(
+            "timeSlot" to json(h.timeSlot), "workStartTime" to json(h.workStartTime), "workEndTime" to json(h.workEndTime),
+            "isBreakRemoved" to JsonPrimitive(h.isBreakRemoved), "otMultiplierOverride" to JsonNull,
+        ))
+        val (slot, custom) = engine.payrollHoursResultEach(
+            listOf(asked(saved.fields), asked(EditSlotFields("CUSTOM_HOURS", start, end, false))), "2026-12-09", policy, "Europe/London",
+        )!!.map { it.getValue("totalPaidHours").jsonPrimitive.content.toDouble() }
+        assertEquals("$start to $end", listOf(4.0, 4.5), listOf(slot, custom))
+    }
 }

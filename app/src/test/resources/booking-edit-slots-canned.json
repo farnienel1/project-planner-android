@@ -43,6 +43,7 @@
     "CUSTOM_HOURS|16:00|24:00|2026-12-09": {"chips":[{"value":"FULL DAY","label":"Full day"},{"value":"CUSTOM","label":"Custom hours"}],"selected":"CUSTOM","storedSlotKnown":true,"openedTimes":{"start":"16:00","end":"24:00"}}
   },
   "save": {
+    "bookings|FULL DAY|-|-|false|FULL DAY|07:30|13:00|false|-|07:30|13:00": {"timeSlot": "FULL DAY", "workStartTime": null, "workEndTime": null, "isBreakRemoved": false, "hoursChanged": false},
     "bookings|CUSTOM_HOURS|09:10|17:20|false|FULL DAY|09:10|17:20|false|false|09:10|17:20": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":true},
     "bookings|CUSTOM_HOURS|09:10|17:20|false|FULL DAY|09:10|17:20|true|true|09:10|17:20": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":true,"hoursChanged":true},
     "bookings|CUSTOM_HOURS|09:10|17:20|false|FULL DAY|07:30|17:20|false|false|09:10|17:20": {"timeSlot":"FULL DAY","workStartTime":null,"workEndTime":null,"isBreakRemoved":false,"hoursChanged":true},

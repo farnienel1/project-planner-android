@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import us.projectplanner.android.data.RevisedBooking
 import us.projectplanner.android.data.ScheduleHoursChoice
 import us.projectplanner.android.rulebook.Answered
 import us.projectplanner.android.rulebook.BookingCollection
@@ -105,8 +106,8 @@ class HoursReview(
     val note: String,
     /** An overtime line shows its rate and no break; a standard line the break and no rate. */
     val overtimeLine: Boolean,
-    /** What the booking would pay with these hours; [Answered.value] null while they cannot be saved. Null: no rulebook answer. */
-    val amount: suspend (ScheduleHoursChoice) -> Answered<String>?,
+    /** The booking with these hours and what it would pay; [Answered.value] null while they cannot be saved. Null: no rulebook answer. */
+    val revised: suspend (ScheduleHoursChoice) -> Answered<RevisedBooking>?,
     /** Saves them to the booking: null once saved, else why not (the sheet stays open and says it). */
     val save: suspend (ScheduleHoursChoice) -> String?,
 )
@@ -258,12 +259,15 @@ class WizardHoursSheet(
 
     // MARK: - Figures
 
-    private fun probe(i: Inputs, rate: Double? = i.rate, breakRemoved: Boolean = !i.breakOn) = JsonObject(mapOf(
+    /** [hours] at [rate]. */
+    private fun probe(hours: JsonObject, rate: Double?) = JsonObject(hours + ("otMultiplierOverride" to (rate?.let(::JsonPrimitive) ?: JsonNull)))
+
+    /** The times on screen as custom hours. */
+    private fun custom(i: Inputs, breakRemoved: Boolean = !i.breakOn) = JsonObject(mapOf(
         "timeSlot" to JsonPrimitive(input.customWord),
         "workStartTime" to JsonPrimitive(i.startTime),
         "workEndTime" to JsonPrimitive(i.endTime),
         "isBreakRemoved" to JsonPrimitive(breakRemoved),
-        "otMultiplierOverride" to (rate?.let(::JsonPrimitive) ?: JsonNull),
     ))
 
     /** `OvertimeBookingInput` as the iOS sheet passes it (`overtimeRateControl`). */
@@ -272,10 +276,7 @@ class WizardHoursSheet(
         "collection" to JsonPrimitive(BookingCollection.LABOUR),
         "personId" to JsonPrimitive(""),
         "dayKey" to JsonPrimitive(f.day),
-        "timeSlot" to JsonPrimitive(input.customWord),
-        "workStartTime" to JsonPrimitive(i.startTime),
-        "workEndTime" to JsonPrimitive(i.endTime),
-        "isBreakRemoved" to JsonPrimitive(!i.breakOn),
+    ) + custom(i) + mapOf(
         "otMultiplierOverride" to (i.rate?.let(::JsonPrimitive) ?: JsonNull),
         "status" to JsonNull,
         "jobId" to JsonNull,
@@ -289,7 +290,11 @@ class WizardHoursSheet(
     private suspend fun build(f: Fixed, i: Inputs): BookingEditorUi? {
         val day = f.day
         val policy = f.policy
-        val probe = probe(i)
+        // ⚙ on a timesheet: the booking as the save would leave it, so a Morning or an Afternoon is counted by its slot (4h,
+        // where 07:30 to 12:00 as custom hours is 4.5h) until its times are changed.
+        val revised = if (review == null) null else review.revised(ScheduleHoursChoice(input.customWord, i.startTime, i.endTime, !i.breakOn, i.rate)) ?: return null
+        val hours = revised?.value?.hours ?: custom(i)
+        val probe = probe(hours, i.rate)
         // iOS `showsGlance`: a selection with a Saturday or Sunday keeps its figures in the per-day cards.
         val showsGlance = !f.weekend && (review == null || i.endsAfterStart)
 
@@ -301,7 +306,7 @@ class WizardHoursSheet(
             list
         }
         val rates: List<Double?> = if (choices != null) listOf<Double?>(null) + choices else emptyList()
-        val results = engine.payrollHoursResultEach(listOf(probe) + rates.map { probe(i, rate = it) }, day, policy, timeZone) ?: return null
+        val results = engine.payrollHoursResultEach(listOf(probe) + rates.map { probe(hours, rate = it) }, day, policy, timeZone) ?: return null
         val result = results[0]
         val total = result.dbl("totalPaidHours") ?: return null
         val multipliedEach = engine.payrollMultipliedHoursEach(results) ?: return null
@@ -325,7 +330,7 @@ class WizardHoursSheet(
             clockNow?.let { add(it) }
         }.distinct()
         val hoursTexts = hoursAsked.zip(engine.formatOverviewHoursEach(hoursAsked) ?: return null).toMap()
-        fun hours(value: Double): String = hoursTexts.getValue(value)
+        fun hoursText(value: Double): String = hoursTexts.getValue(value)
 
         val glance = if (showsGlance) {
             val count = engine.bookingHoursCountText(total) ?: return null
@@ -364,12 +369,12 @@ class WizardHoursSheet(
         var rateSheet: RateSheet? = null
         if (review?.overtimeLine != false && control != null && choices != null) {
             val titles = HashMap<Double?, String>()
-            for (v in titleValues) titles[v] = (v ?: orgMultiplier)?.let(::hours).orEmpty()
+            for (v in titleValues) titles[v] = (v ?: orgMultiplier)?.let(::hoursText).orEmpty()
             fun title(value: Double?) = titles[value].orEmpty()
             fun offered(v: Double) = choices.any { abs(it - v) < 0.0001 }
             fun same(a: Double?, b: Double?) = if (a == null || b == null) a == b else abs(a - b) < 0.0001
-            fun paid(v: Double?) = figures[v]?.paidHours?.let(::hours)
-            fun clockOf(v: Double?) = figures[v]?.clockHours?.takeIf { it > 0.005 }?.let(::hours)
+            fun paid(v: Double?) = figures[v]?.paidHours?.let(::hoursText)
+            fun clockOf(v: Double?) = figures[v]?.clockHours?.takeIf { it > 0.005 }?.let(::hoursText)
             // ×1, Org, ×2, ×3 (owner decision 5), plus the rate on screen when it is none of those (iOS `quickRateOptions`).
             val quick = mutableListOf<Double?>()
             if (offered(1.0)) quick.add(1.0)
@@ -392,7 +397,7 @@ class WizardHoursSheet(
                 val pickedKey = choices.firstOrNull { same(it, pick) }.takeIf { pick != null }
                 rateSheet = RateSheet(
                     organizationLabel = control.text("organizationLabel"),
-                    overtimeClockHours = clockNow?.let(::hours),
+                    overtimeClockHours = clockNow?.let(::hoursText),
                     overtimeSpans = spans,
                     organization = option(null),
                     custom = choices.map(::option),
@@ -424,8 +429,6 @@ class WizardHoursSheet(
             )
         }
 
-        val revised = if (review == null) null else review.amount(ScheduleHoursChoice(input.customWord, i.startTime, i.endTime, !i.breakOn, i.rate)) ?: return null
-
         return BookingEditorUi(
             personName = "",
             initials = "",
@@ -452,7 +455,7 @@ class WizardHoursSheet(
             error = i.error,
             create = heading,
             perDay = input.dayKeys.size > 1,
-            review = review?.let { HoursReviewUi(it.subtitle, it.note, amount = revised?.value, saving = i.busy, refusal = i.refusal) },
+            review = review?.let { HoursReviewUi(it.subtitle, it.note, amount = revised?.value?.amount, saving = i.busy, refusal = i.refusal) },
         )
     }
 
@@ -619,7 +622,7 @@ class WizardHoursSheet(
     }
 
     private suspend fun breakWarning(f: Fixed, i: Inputs, message: String): BreakWarning? {
-        val (keep, pay) = engine.payrollHoursResultEach(listOf(probe(i), probe(i, breakRemoved = true)), f.day, f.policy, timeZone) ?: return null
+        val (keep, pay) = engine.payrollHoursResultEach(listOf(probe(custom(i), i.rate), probe(custom(i, breakRemoved = true), i.rate)), f.day, f.policy, timeZone) ?: return null
         val totals = listOf(keep.dbl("totalPaidHours") ?: return null, pay.dbl("totalPaidHours") ?: return null)
         val (keepHours, payHours) = engine.formatOverviewHoursEach(totals) ?: return null
         return BreakWarning(

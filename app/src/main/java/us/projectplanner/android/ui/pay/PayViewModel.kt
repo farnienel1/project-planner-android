@@ -597,7 +597,7 @@ class PayViewModel @Inject constructor(
                 subtitle = hours.subtitle,
                 note = hours.note,
                 overtimeLine = hours.overtimeLine,
-                amount = { bookingEditor.preview(session, hours, typed(it)) },
+                revised = { bookingEditor.preview(session, hours, typed(it)) },
                 save = { choice ->
                     val outcome = bookingEditor.saveHours(session, request, hours, typed(choice))
                     Feedback.saved(FeedbackOutcomes.reviewBookings(outcome))

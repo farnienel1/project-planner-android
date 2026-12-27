@@ -318,9 +318,11 @@ class ManagerBookingEditorTest {
         val r = rig()
         val hours = r.opens(standard)
         val typed = HoursTyped("07:00", "18:00", breakRemoved = false, rate = null)
-        assertEquals("£200.0", r.remover.preview(session, hours, typed)!!.value)
+        val revised = r.remover.preview(session, hours, typed)!!.value!!
+        assertEquals("£200.0", revised.amount)
         val alone = input("timesheetPayrollLines")["bookings"]!!.jsonArray.single().jsonObject
         assertEquals("the hours as they would be saved", JsonPrimitive("18:00"), alone["workEndTime"])
+        assertEquals("the sheet's figures are for the same hours", listOf("timeSlot", "workStartTime", "workEndTime", "isBreakRemoved").associateWith { alone[it] ?: JsonNull }, revised.hours)
         assertEquals("the lines' own amounts, before any decision", JsonPrimitive("raw"), input("timesheetTotals")["extrasMode"])
         r.nothingHappened()
         val refused = rig(answers("timesheetReviewBookingEditWrites" to json("""{"ok":false,"error":"Choose times that differ."}""")))
@@ -329,6 +331,20 @@ class ManagerBookingEditorTest {
         val open = none.opens(standard)
         val noRules = rig(answers() - "timesheetTotals")
         assertEquals(null, noRules.remover.preview(session, open, typed))
+    }
+
+    /** A Morning nobody changed is counted as a Morning, with the times on the sheet; an Evening without times as it is stored. */
+    @Test fun aSlotKeptWithoutTimesIsCountedByItsSlot() = runTest {
+        suspend fun hours(slot: String, known: Boolean): JsonObject {
+            val stored = JsonObject(booking - "workStartTime" - "workEndTime" + ("timeSlot" to JsonPrimitive(slot)))
+            val r = rig(answers(
+                "editSlotChoices" to json("""{"chips":[],"selected":"AM","storedSlotKnown":$known,"openedTimes":{"start":"07:30","end":"12:00"}}"""),
+                "timesheetReviewBookingEditWrites" to json("""{"ok":true,"changed":false,"set":{},"remove":[]}"""),
+            ), stored = stored)
+            return r.remover.preview(session, r.opens(standard), HoursTyped("07:30", "12:00", breakRemoved = false, rate = null))!!.value!!.hours
+        }
+        assertEquals(json("""{"timeSlot":"AM","workStartTime":"07:30","workEndTime":"12:00","isBreakRemoved":null}"""), hours("AM", known = true))
+        assertEquals(json("""{"timeSlot":"Evening","workStartTime":null,"workEndTime":null,"isBreakRemoved":null}"""), hours("Evening", known = false))
     }
 
     @Test fun hoursThatCannotBeChangedSayWhyAndWriteNothing() = runTest {
