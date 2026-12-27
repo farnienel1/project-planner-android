@@ -27,6 +27,8 @@ class LateInviteWords(
                 result.notLinked?.let { refusals.refusedFor(session, reason(it.why, person)) }
                 result.unsent?.let { invitations.failed(session, person, words.emailNotSent(result.emailProblem.orEmpty()), it) }
             }
+            // May well be added: not under "Change not saved".
+            is AddUserResult.Failed if result.message == UserAdder.NOT_CONFIRMED_MESSAGE -> invitations.failed(session, person, result.message, null)
             is AddUserResult.Failed -> refusals.refusedFor(session, LateReason.Words(result.message, person))
             else -> refusals.refusedFor(session, LateReason.NoRules(person))
         }

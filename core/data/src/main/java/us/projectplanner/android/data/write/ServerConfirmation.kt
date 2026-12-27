@@ -70,12 +70,16 @@ class LateServerAnswer {
 /**
  * Whether a held batch is on the server, as told by its new document of [fields] at [path] (its writes are applied together or
  * not at all). [error] null: confirmed. Refused, it is looked for ([by]): Firestore sends a write again when its answer was lost,
- * and the second one can be refused although the first was stored (RULEBOOK §1, `newRecordSaveOutcome`).
+ * and the second one can be refused although the first was stored (RULEBOOK §1, `newRecordSaveOutcome`). Null: nobody can say (it
+ * could not be looked for, or the rulebook gave no answer), which is never told as a refusal.
  */
-suspend fun FirestoreWriter.storedAfterAll(engine: RulebookEngine, error: Throwable?, path: String, fields: JsonObject, by: LookBy? = null): Boolean {
+suspend fun FirestoreWriter.storedAfterAll(engine: RulebookEngine, error: Throwable?, path: String, fields: JsonObject, by: LookBy? = null): Boolean? {
     if (error == null) return true
-    val outcome = engine.newRecordSaveOutcome(fields, serverCopy(path, by))
-    return outcome == NewRecordOutcome.SAVED || outcome == NewRecordOutcome.OTHER_SAVED
+    return when (engine.newRecordSaveOutcome(fields, serverCopy(path, by))) {
+        NewRecordOutcome.SAVED, NewRecordOutcome.OTHER_SAVED -> true
+        NewRecordOutcome.NOT_SAVED -> false
+        NewRecordOutcome.UNKNOWN, null -> null
+    }
 }
 
 /**

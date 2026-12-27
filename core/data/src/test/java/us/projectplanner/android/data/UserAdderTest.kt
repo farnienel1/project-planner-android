@@ -1128,8 +1128,8 @@ class UserAdderTest {
         return answer
     }
 
-    private suspend fun Setup.addWithVat() {
-        val result = adder.invite(session(), context(privatePay = true), invite(vat = "GB1"), nameConfirmed = false)
+    private suspend fun Setup.addWithVat(rate: Double = 150.0) {
+        val result = adder.invite(session(), context(privatePay = true), invite(dayRate = rate, vat = "GB1"), nameConfirmed = false)
         assertEquals(engine.missed.toString(), AddUserResult.Failed(UserAdder.NOT_CONFIRMED_MESSAGE), result)
     }
 
@@ -1148,6 +1148,43 @@ class UserAdderTest {
             assertEquals(listOf(json("""{"userId":"a2"}""")), s.notices.rows)
             assertEquals(listOf<Pair<String, Any>>("Nia New" to AddUserResult.Created(null)), s.heard.all)
         }
+    }
+
+    /** A rate put right at the second press is not saved: that is said. */
+    @Test
+    fun aRateChangedBeforeTheLateAnswerIsToldAsNotSaved() = runTest {
+        val rateRule = json("""{"function":"payRateRequiredError","args":[{"employmentType":"self_employed","payBasis":"day","dayRate":120.0}],"answer":null}""")
+        // The rate at each press: changed; changed and put back.
+        for ((presses, note) in listOf(listOf(150.0, 120.0) to UserAdder.SAVED_AS_FIRST_TYPED_NOTE, listOf(150.0, 120.0, 150.0) to null)) {
+            val s = setup(first = lateRules() + rateRule)
+            val rates = presses.iterator()
+            val answer = s.pressWithoutAnAnswer { s.addWithVat(rates.next()) }
+            while (rates.hasNext()) s.addWithVat(rates.next())
+            answer(null)
+            val pay = s.sink.batches.drop(1).flatten().single() as SinkOp.SetDoc
+            assertEquals("the first press's", "organizations/org1/payProfiles/id1", pay.path)
+            assertEquals("the first press's", 150.0, (pay.fields["dayRate"] as Number).toDouble(), 0.0)
+            assertEquals(listOf<Pair<String, Any>>("Nia New" to AddUserResult.Created(null, note)), s.heard.all)
+        }
+    }
+
+    /** Refused late, and the server cannot be asked whether it has them all the same: not known, so never told as refused. */
+    @Test
+    fun aLateAnswerThatCannotBeCheckedIsToldAsNotConfirmed() = runTest {
+        val refusal = Refusal("permission-denied", "NOT ALLOWED")
+        val s = setup(first = lateRules())
+        val answer = s.pressWithoutAnAnswer { s.addWithVat() }
+        s.sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
+        answer(refusal)
+        assertEquals(listOf<Pair<String, Any>>("Nia New" to AddUserResult.Failed(UserAdder.NOT_CONFIRMED_MESSAGE)), s.heard.all)
+        assertTrue(s.sink.batches.size == 1 && s.sink.sets.isEmpty() && s.emails.sent.isEmpty() && s.notices.rows.isEmpty())
+
+        val ghost = setup(first = upgradeAnswers() + lateRules())
+        val given = ghost.pressWithoutAnAnswer { ghost.adder.giveAppAccess(session(), storedGhost, "nia@x.test") }
+        ghost.sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
+        given(refusal)
+        assertEquals(listOf<Pair<String, Any>>("Gus Ghost" to AppAccessResult.Refused(UserAdder.NOT_CONFIRMED_MESSAGE)), ghost.heard.all)
+        assertTrue(ghost.emails.sent.isEmpty())
     }
 
     @Test
