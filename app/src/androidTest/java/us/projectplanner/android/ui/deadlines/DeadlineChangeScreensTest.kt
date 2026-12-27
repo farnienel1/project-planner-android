@@ -380,6 +380,9 @@ class DeadlineChangeScreensTest {
         ui = DeadlineSample.form()
         rule.waitForIdle()
         rule.onNodeWithTag("deadlineForm.due.clear").assertDoesNotExist()
+        // A day whose words the rules have not given yet is never an empty line.
+        ui = DeadlineSample.form().copy(dueText = "")
+        rule.onNodeWithTag("deadlineForm.due.value", useUnmergedTree = true).assertTextEquals("Choose a day")
     }
 
     /** `deadlineFormKept` (1.190.0, points 39 and 40): somebody the list no longer offers stays ticked, says why, and can be taken off. */

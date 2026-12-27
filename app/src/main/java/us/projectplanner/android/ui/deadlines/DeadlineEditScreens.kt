@@ -213,7 +213,7 @@ internal fun DeadlineFormContent(
                 RowDivider(start = 62.dp)
                 val due = RowTile(Icons.Rounded.SportsScore, PPInk.Blue, PPInk.BlueTint)
                 if (f.dueDayKey == null) FieldLine(due, stringResource(R.string.deadline_form_due), stringResource(R.string.deadline_form_no_due), "deadlineForm.due", chosen = false, spokenClick = stringResource(R.string.deadline_form_add_due), onClick = onAddDue)
-                else FieldLine(due, stringResource(R.string.deadline_form_due), ui.dueText, "deadlineForm.due", end = { if (ui.mayClearDue) ClearDue(onClearDue) }) { picking = PickingDay.Due }
+                else FieldLine(due, stringResource(R.string.deadline_form_due), ui.dueText.ifEmpty { stringResource(R.string.deadline_form_choose_day) }, "deadlineForm.due", chosen = ui.dueText.isNotEmpty(), end = { if (ui.mayClearDue) ClearDue(onClearDue) }) { picking = PickingDay.Due }
             }
         }
         // iOS `whoSection`: the people on this job, then everybody else with their search.

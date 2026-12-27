@@ -39,6 +39,7 @@ import us.projectplanner.android.data.Live
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -112,10 +113,12 @@ class ClientEditContentTest {
             when (page) {
                 0 -> ClientsPage(PageState.Ready(listOf(acme)), c, onBack = {}, onClient = {})
                 1 -> ClientsPage(PageState.Ready(emptyList()), c, onBack = {}, onClient = {})
-                else -> ClientDetailPage(PageState.Ready(ClientDetailUi(acme, emptyList())), c, PageGate.Open, onBack = {}, onJob = {})
+                2 -> ClientDetailPage(PageState.Ready(ClientDetailUi(acme, emptyList())), c, PageGate.Open, onBack = {}, onJob = {})
+                // Clients that were not read: New is grey there too, so the page says why.
+                else -> ClientsPage(PageState.Ready(emptyList(), offline = true, unread = NotRead.WAITING), c, onBack = {}, onClient = {})
             }
         }
-        val grey = listOf(listOf("clients.new"), listOf("clients.new", "clients.createFirst"), listOf("clientDetails.edit"))
+        val grey = listOf(listOf("clients.new"), listOf("clients.new", "clients.createFirst"), listOf("clientDetails.edit"), listOf("clients.new"))
         grey.forEachIndexed { index, buttons ->
             rule.runOnIdle { page = index }
             rule.onNodeWithText(offline).assertIsDisplayed()
