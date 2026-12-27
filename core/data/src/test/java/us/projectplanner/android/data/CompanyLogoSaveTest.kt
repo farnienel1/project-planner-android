@@ -211,12 +211,24 @@ class CompanyLogoSaveTest {
             editor().saveCompanyLogo(session(), upload()),
         )
         assertTrue(linksAsked.isEmpty())
+        // Known issue #1749: it may have landed all the same, its answer lost.
+        val path = "organizations/o1/branding/company_logo/u1_1700000000000.png"
+        assertEquals(listOf(path), store.deletes)
         store.fail = null
         linkFails = true
         assertEquals(SettingsSave.Failed("Object does not exist", LOGO_UPLOAD_FAILED_CODE), editor().saveCompanyLogo(session(), upload()))
         assertEquals(1, store.puts.size)
-        assertTrue(store.deletes.isEmpty())
+        assertEquals("a link that failed keeps its file, as on the iPhone", listOf(path), store.deletes)
         assertTrue(sink.written.isEmpty())
+    }
+
+    /** Known issue #1748: the signal drops once the file is up; Storage itself would go on trying for minutes. */
+    @Test fun aLinkThatNeverComesIsGivenUp() = runTest {
+        linkHold = CompletableDeferred()
+        val outcome = withTimeoutOrNull(10 * 60_000L) { editor().saveCompanyLogo(session(), upload()) }
+        assertEquals(SettingsSave.Failed("Logo.PNG stopped uploading. Check your connection and retry.", LOGO_UPLOAD_FAILED_CODE), outcome)
+        assertEquals(15_000L, testScheduler.currentTime)
+        assertTrue(sink.written.isEmpty() && store.deletes.isEmpty())
     }
 
     @Test fun noPathOrNoBuilderAnswerWritesNothing() = runTest {

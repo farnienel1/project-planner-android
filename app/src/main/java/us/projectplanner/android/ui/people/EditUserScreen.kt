@@ -446,7 +446,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.editUserItems(
         item { SectionTitle(stringResource(R.string.edit_user_account_actions)) }
         accountActionRows(account, accountActions, tag, onLeaveReport, held = ui.payLoading)
         if (changeType) item {
-            ActionButton(Icons.Rounded.SwapHoriz, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_change_type), stringResource(R.string.edit_user_change_type_subtitle), enabled = ui.online && !ui.payLoading, chevron = true, tag = "$tag.changeUserType", onClick = actions::openTypeSheet)
+            ActionButton(Icons.Rounded.SwapHoriz, PPInk.Violet, PPInk.VioletTint, stringResource(R.string.edit_user_change_type), stringResource(R.string.edit_user_change_type_subtitle), enabled = ui.online && ui.takesChanges, chevron = true, tag = "$tag.changeUserType", onClick = actions::openTypeSheet)
         }
         if (activeAction) item {
             ActionButton(

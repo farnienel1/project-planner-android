@@ -3,6 +3,7 @@ package us.projectplanner.android.data
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.projectplanner.android.data.offline.OfflineGate
@@ -287,6 +289,20 @@ class HealthSafetyUploadsTest {
         assertEquals(listOf(3, listOf(ramsFile), 0), listOf(asked, store.deletes, sink.transactionRuns))
         links = { asked++; if (asked < 6) throw IOException("no signal") else link }
         assertEquals("the third answer is used", HsUploadOutcome.Saved, save())
+    }
+
+    /** Known issue #1748: the signal drops once the file is up; Storage itself would go on trying for minutes, each of the three times. */
+    @Test fun aLinkThatNeverComesIsGivenUp() = runTest {
+        var asked = 0
+        links = { asked++; awaitCancellation() }
+        // Beside the test: the save cannot be stopped by then, so a link without a limit would hold the test up for ever.
+        val saving = backgroundScope.async { save() }
+        testScheduler.advanceTimeBy(45_000)
+        assertFalse("three times 15 seconds", saving.isCompleted)
+        testScheduler.runCurrent()
+        assertTrue("and no longer", saving.isCompleted)
+        assertEquals(HsUploadOutcome.LinkFailed, saving.await())
+        assertEquals(listOf(3, listOf(ramsFile), 0), listOf(asked, store.deletes, sink.transactionRuns))
     }
 
     @Test fun cancellingTheUploadDeletesWhatLanded() = runTest {

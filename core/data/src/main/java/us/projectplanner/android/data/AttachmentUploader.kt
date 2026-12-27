@@ -222,8 +222,8 @@ internal suspend fun StorageUploader.uploadUnlessStalled(
 internal suspend fun RulebookEngine.uploadStalledWords(fileName: String): String? = if (fileName.isBlank()) null else taskCopy("errors", "uploadStalled", mapOf("name" to fileName))
 
 /**
- * Deletes what an upload that stood still may have left ([discard]), waited for only [STALLED_DISCARD_MS]: there is no signal, and
- * Storage goes on trying by itself after that.
+ * Deletes what an upload that stood still, or ended in an error, may have left ([discard]), waited for only [STALLED_DISCARD_MS]:
+ * there may be no signal, and Storage goes on trying by itself after that.
  */
 internal suspend fun discardStalled(started: String?, discard: suspend (path: String) -> Unit) {
     if (started != null) withContext(NonCancellable) { withTimeoutOrNull(STALLED_DISCARD_MS) { discard(started) } }

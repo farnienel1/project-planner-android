@@ -1206,7 +1206,7 @@ class OrganisationSettingsEditor(
                         engine.companyLogoStoragePath(session.organizationId, session.uid, change.source.fileName, now)
                     }
                 } catch (e: CancellationException) {
-                    started?.let { withContext(NonCancellable) { up.deleteEach(listOf(it)) } }
+                    discardStalled(started) { up.deleteEach(listOf(it)) }
                     throw e
                 }
                 val path = when (uploaded) {
@@ -1217,12 +1217,16 @@ class OrganisationSettingsEditor(
                     }
                     is UploadOutcome.Refused -> return SettingsSave.Invalid(uploaded.message)
                     UploadOutcome.RulesUnavailable -> return SettingsSave.RulesUnavailable
-                    is UploadOutcome.Failed -> return SettingsSave.Failed(uploaded.message.orEmpty(), LOGO_UPLOAD_FAILED_CODE)
+                    is UploadOutcome.Failed -> {
+                        // It may still have landed (a lost answer).
+                        discardStalled(started) { up.deleteEach(listOf(it)) }
+                        return SettingsSave.Failed(uploaded.message.orEmpty(), LOGO_UPLOAD_FAILED_CODE)
+                    }
                 }
                 var sent = false
                 try {
                     val link = try {
-                        l.downloadUrl(path)
+                        l.ofSentFile(path) ?: return SettingsSave.Failed(engine.uploadStalledWords(change.source.fileName).orEmpty(), LOGO_UPLOAD_FAILED_CODE)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
