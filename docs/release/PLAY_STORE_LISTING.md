@@ -4,7 +4,7 @@
 on branch `finish-batch-10` (rulebook 1.167.0). It names only what the app does today; the table at the end says where
 each claim comes from. Prices and the free trial are left out, because the app sells nothing and has no billing link
 (your decision of 8 Dec). The word counts and pictures were checked on 25 Dec 2026 against Google's help pages, and the claims
-against [NOT_FINISHED_25DEC.md](../reports/NOT_FINISHED_25DEC.md): one was too wide ("When the signal drops") and is put right.
+on 27 Dec against [NOT_FINISHED_27DEC.md](../reports/NOT_FINISHED_27DEC.md): none is contradicted by it.
 
 The icon and the banner are in `docs/release/play/`. Phone screenshots: `docs/release/play/screenshots/` (six). They are
 the app's own pages, drawn by our test tool with a made-up company and people, not taken on a phone. You may replace them
@@ -203,7 +203,7 @@ If Play Console refuses them, stop and tell me: I draw them again at 1080 x 1920
 
 ## Where each claim comes from
 
-Rows of `docs/ANDROID_PARITY_CHECKLIST.md`, with the newest text in `docs/rows/`. "Built" means in the app and tested
+Rows of `docs/ANDROID_PARITY_CHECKLIST.md`. "Built" means in the app and tested
 by its own tests. Most rows have not been tried on a real phone yet, so check this page again after that trial.
 
 | Section | Rows |

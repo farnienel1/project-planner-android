@@ -84,10 +84,11 @@ class JobFormViewModelTest {
     /** Known issue #1410: the managers sheet said there is nobody to choose of a people list this phone never read. */
     @Test fun peopleThatWereNotReadAreToldToTheManagersSheet() {
         val ui = JobFormViewModel.present(
-            JobFormState.Ready(context().copy(candidates = emptyList(), candidatesUnread = NotRead.WAITING)), full, 14, "0 months, 14 days", incomplete, null,
+            JobFormState.Ready(context().copy(candidates = emptyList(), candidatesUnread = NotRead.WAITING, clientsUnread = NotRead.FAILED, jobTypesUnread = NotRead.WAITING)), full, 14, "0 months, 14 days", incomplete, null,
             busy = false, refusals = JobFormRefusals(), baseline = null,
         ) as JobFormUi.Ready
         assertEquals(NotRead.WAITING, ui.candidatesUnread)
+        assertEquals("the menus say it too", NotRead.FAILED to NotRead.WAITING, ui.clientsUnread to ui.jobTypesUnread)
     }
 
     @Test fun theCountAndMessageAreTheRulebooks() {

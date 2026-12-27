@@ -100,6 +100,9 @@ data class JobFormContext(
     val userRows: List<JsonObject> = emptyList(),
     /** No [candidates] because the people list was not read ([NotRead]). */
     val candidatesUnread: NotRead? = null,
+    /** [clients] is empty, or [jobTypes] is only the rulebook's own list, because the company's was not read. */
+    val clientsUnread: NotRead? = null,
+    val jobTypesUnread: NotRead? = null,
 ) {
     /**
      * This form as opened, with [latest]'s permissions and lookups (who may change managers, candidates, clients, job
@@ -274,6 +277,8 @@ class JobFormData(
                 managerRows = managers.items,
                 userRows = users.items,
                 candidatesUnread = users.notRead(),
+                clientsUnread = clients.notRead(),
+                jobTypesUnread = types.unread,
             ),
         )
     }

@@ -118,6 +118,9 @@ sealed interface JobFormUi {
         val noCandidatesMessage: String,
         /** [hasNoCandidates] because the people were not read: the pick sheet says so instead. */
         val candidatesUnread: NotRead? = null,
+        /** The menu's list was not read: it says so above what it does have. */
+        val clientsUnread: NotRead? = null,
+        val jobTypesUnread: NotRead? = null,
         /** `jobFormRequiredProgress`: how many of [requiredTotal] required fields are filled (0 of 0 while asked). */
         val requiredFilled: Int,
         val requiredTotal: Int,
@@ -466,6 +469,8 @@ class JobFormViewModel @Inject constructor(private val editor: JobEditor, privat
                     hasNoCandidates = context.candidates.isEmpty(),
                     noCandidatesMessage = context.noCandidatesMessage,
                     candidatesUnread = context.candidatesUnread,
+                    clientsUnread = context.clientsUnread,
+                    jobTypesUnread = context.jobTypesUnread,
                     requiredFilled = progress?.filled ?: 0,
                     requiredTotal = progress?.total ?: 0,
                     requiredMessage = progress?.firstError,

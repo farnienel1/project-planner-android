@@ -1,11 +1,11 @@
 # Android progress
 
-## Status, 25 Dec 2026, evening
+## Status, 27 Dec 2026, night
 
 **81 of the 82 screens in `docs/ANDROID_PARITY_CHECKLIST.md` match the iPhone (✅, 99%); the last one, error reports, waits for the owner to switch
 Crashlytics on.** [Certain, counted from the table] Nothing here has been tried on a real phone yet, so no screen has the owner's own tick.
 
-- What a user would miss: `docs/reports/NOT_FINISHED_25DEC.md`.
+- What a user would miss: `docs/reports/NOT_FINISHED_27DEC.md`.
 - What went in, what waits and what the owner must do: the top of `docs/HANDOVER.md`.
 
 Everything below is history.

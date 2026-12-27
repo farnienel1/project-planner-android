@@ -9,20 +9,19 @@ reviewed. Its tools are in `docs/coordinator/` (start with its `README.md`). "St
 it is history.
 
 **Where it stands.** **81 of the 82 screens** are ✅ in the checklist. The last one, A78 (error reports), waits for the owner to switch Crashlytics
-on. Rulebook **1.199.0** is the newest taken, with 1.198.0 (#466, branch `sync-1.198.0`); 1.197.0 went in with #465. **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
+on. Rulebook **1.199.0** is the newest taken (#466); 1.200.0 is built on the website and waits there for the owner's six answers about people in several companies. **When the iPhone's main moves again, compare from `970d14b8`**; its screens stay as they
 are until after launch. **The owner has tried none of it on a real phone yet**, so what is left on the launch
-checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 108 of 134 lines (81%). Launch stays 1 January; Google reviews an app
-only from a verified Play Console account (`OWNER_FIRST_30_MINUTES.md`). The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
-`docs/reports/NOT_FINISHED_25DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
+checklist is his: the walkthrough on a phone, Firebase and Google Play. The launch checklist stands at 108 of 134 lines (81%). Launch stays 1 January. The whole-app walk (`whole-app-walk.yml`) goes through the app on a phone emulator with test accounts. What a user would miss is
+`docs/reports/NOT_FINISHED_27DEC.md`; the owner's shortest page is `docs/release/OWNER_FIRST_30_MINUTES.md`.
 
 **Like for like (asked by the owner on 26 Dec), counted from the notes and not by a new look at both phones.** **64 of 82 screens** are settled: no visible difference
 noted, or kept on purpose because the rulebook or the website decides against the iPhone (61 at 18:28 on 26 Dec, then A1, A10 and A53). 18 still have a small one: some wait for the website's next versions,
-four for the owner, a few need words nobody has written yet. On the owner's list in the web/iPhone chat, Android stays as it is until answered: #690, #797, #843, #888,
-#1040, #1050, #1460 and #150.
+four for the owner, a few need words nobody has written yet. #690, #797, #843, #888,
+#1040, #1050, #1460 and #150 stay as they are (`docs/ANDROID_DECISIONS.md`, 26 Dec).
 
 **The web/iPhone chat's list of 189 smaller faults** (private to the owner) was checked number by number against Android. The owner agreed the points on 26 Dec; rulebooks
 1.186.0 to 1.199.0 brought the functions and each is built, last small signature pictures, an offline booking refused with its real reason, two people changing one record, and a refused booking that keeps its page open.
-**A check of every kind of record on all three apps** (the owner asked for it on 26 Dec) is done: Android's own faults from it are cured (rows 1570 to 1599 and 1618 to 1636). Six questions about people in several companies wait for the owner in the web chat; nothing of them is built. Nothing is built on a version before it is on web's main.
+**A check of every kind of record on all three apps** (the owner asked for it on 26 Dec) is done: Android's own faults from it are cured (rows 1570 to 1599 and 1618 to 1636), and so are the small ones only Android had (rows 1640 to 1670). Six questions about people in several companies wait for the owner in the web chat; nothing of them is built. Nothing is built on a version before it is on web's main.
 
 **What to do next, in this order:** (1) faults the owner or the whole-app walk (`whole-app-walk.yml`) finds; (2) a new rulebook version once it is on web's main, with what waits for it; (3) after launch, what
 the known issues list says "after the launch".
@@ -59,13 +58,16 @@ the time the allowance comes back. On 25 Dec seven hours were lost that way.
 | #447, #448, #450 to #452 | Rulebooks 1.186.0 to 1.189.0; the points the owner agreed; pay and employment type are each company's own |
 | #453 | Every photo is drawn again before it goes up: no location in it, HEIC too |
 | #454, #455, #456 | Rulebook 1.190.0; the 43 like-for-like cures; rulebook 1.191.0 (active, user type and Super Admin are each company's own) |
-| branch `sync-1.192.0` | Rulebook 1.192.0: a sub contractor booking is made once, a former person's records, the hint under the leave reasons |
+| #458 to #465 | Rulebooks 1.192.0 to 1.197.0: a sub contractor booking is made once, a former person's records, mobile, photo, trade, dates, leave and switches are each company's own; the walk through the whole app on a phone emulator; work kept when Android closes the app; the check of every kind of record |
+| #466 | Rulebooks 1.198.0 and 1.199.0: small signature pictures, two people changing one record, who sees pay, the real reason of a refused booking, a refused booking that keeps its page open |
+| #467 | Late refusals told to the right person and company; the booking sheet and the settings follow what a colleague saves |
+| #468 | The last small faults only Android had; a pale page's words no longer run through the phone's clock |
+| branch `sync-told-after-access` | A save that fails after somebody's access changed is told; the job form's menus say it when a list was not read; every row file applied to the two tables |
 
 ### Open with the website, none needed for launch
 
-P5 (icon number), P18, P131 (HEIC photos), P471, P498, P530, P661, P670, P721, P780, P783, P784, P795, P809, P812 (the rest), P817, P819 to P821,
-P824, P829, P831, P836. **P837** (the capital's name for "Map default: …" on Company details, #1492): `docs/reports/WEB_PROMPT_P837.md`. **#387** and the library
-updates #326 to #328: after launch.
+P5 (icon number), P18, P471, P498, P530, P670, P721, P780, P783, P784, P809, P812 (the rest), P817, P819 to P821, P829, P831. **#387** and the library updates #326 to
+#328: after launch.
 
 ### What the owner must do
 
@@ -78,12 +80,13 @@ updates #326 to #328: after launch.
 
 ### Numbers in use, and the lessons of the day
 
-- Known issues are used up to **#1492** and proposals up to **P837** (25 Dec, evening, open branches included). Builders are given blocks, so there are gaps:
+- Known issues are used up to **#1670** and proposals up to **P958** (27 Dec, open branches included). Builders are given blocks, so there are gaps:
   take numbers above these, and search first, open branches included.
 - **Join reviewed branches into one test run**, tested in the container first (`docs/coordinator/README.md`), and merge with a merge commit so
   each part shows as merged. After a join, look for lost rows and lost sections: a hand-settled conflict dropped some twice.
 - **A test that types and then taps** on a page that makes room for the keyboard calls `keepKeyboardDown()` before it starts
-  (`SystemBack.kt`), or the tap can land beside its button while the keyboard slides away.
+  (`SystemBack.kt`), or waits with `tapOnceStillAfter` or `stillAfter` (`KeyboardTaps.kt`), or the tap can land beside its button while
+  the keyboard comes or goes. **A test never mixes the real clock with the test's own**: a limit then runs out while it waits.
 - **A new rulebook function** goes into the stand-in rules of every test class whose screen now calls it, or those tests fail with no answer.
 
 ## Still in force from 23 Dec 2026

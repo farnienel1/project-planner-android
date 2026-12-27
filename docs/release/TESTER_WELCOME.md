@@ -4,7 +4,7 @@ Written 25 Dec 2026 for the app at batch 24. For you: send it only after your ye
 
 - **Before you send it:** add each tester's Google account email to the list (O6 step 1). Fill in the three places in [square brackets].
 - **Send each person's login on its own**, never in a group message. Use the test company's logins only.
-- The list of what isn't there yet comes from [NOT_FINISHED_25DEC.md](../reports/NOT_FINISHED_25DEC.md). If you send this after another update, ask me to check it again.
+- The list of what isn't there yet comes from [NOT_FINISHED_27DEC.md](../reports/NOT_FINISHED_27DEC.md). If you send this after another update, ask me to check it again.
 
 ```text
 Hello! Thank you for trying Project Planner on Android. This is an early test version, so some things will go wrong. Everything in it belongs to our test company, so you can't break any real work.
@@ -30,10 +30,7 @@ WE KNOW ABOUT THESE
 - My Timesheets shows no hours or total without a signal. Tasks need a signal too.
 - "Add this week to Calendar" may not offer Google Calendar.
 - Reminders can come a few minutes late.
-- A saved site audit can't be changed, and everybody booked on that job can see it.
-- A new task isn't yours until you pick your own name.
 - Files over 10 MB are refused, and so are Word files in H&S. Use a PDF.
-- Type a pay rate without a comma: 1250, not 1,250.
 - Home says "Maintenance: Soon". That isn't ready.
 
 PLEASE DON'T

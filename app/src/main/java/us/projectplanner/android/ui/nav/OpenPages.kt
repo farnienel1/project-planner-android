@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingCommand
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import us.projectplanner.android.data.LateReason
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -44,6 +46,9 @@ interface SaysWhatFailed {
      * is said over the app then. Null for what stays on the page (a line on a form), which has said it by then.
      */
     val unread: Flow<LateReason?> get() = flowOf(null)
+
+    /** What failed is kept for the whole app and not by this model: its page's next model, or the next sign-in, still says it. */
+    val keptByTheApp: Boolean get() = false
 }
 
 /**
@@ -51,7 +56,10 @@ interface SaysWhatFailed {
  * the page itself cannot tell them that it closed: a push tap closes a page that is covered, or closes one and opens the same
  * one again in one step.
  */
-class OpenPages {
+class OpenPages(
+    /** Outlives the session's view models: hears what one of them was still saving as it went. Null: nothing is heard after. */
+    private val afterwards: CoroutineScope? = null,
+) {
     /** A page and which visit of it ([Page.visit]): two visits to one list are the same page. */
     private data class Open(val page: Page, val visit: String)
 
@@ -113,34 +121,49 @@ class OpenPages {
 
     private fun sayUnless(isOpen: Flow<Boolean>, model: SaysWhatFailed, scope: CoroutineScope, late: (LateReason) -> Unit) {
         if (!saying.add(model)) return
-        scope.launch {
-            // What the page said itself, first to last: a line that stays on it comes back here once a later failure is over.
-            val onPage = mutableListOf<LateReason>()
-            model.failed.distinctUntilChanged().collect { why ->
-                when {
-                    why == null -> onPage.clear()
-                    // Back to that line: what came after it was read, so the same words again are a new failure.
-                    why in onPage -> onPage.subList(onPage.indexOf(why) + 1, onPage.size).clear()
-                    isOpen.first() -> onPage += why
-                    else -> {
-                        late(why)
-                        model.failedTold()
-                    }
-                }
-            }
-        }
+        // What the page said itself, first to last: a line that stays on it comes back here once a later failure is over.
+        val onPage = mutableListOf<LateReason>()
+        scope.launch { hear(model, onPage, isOpen, late) }
         scope.launch {
             isOpen.distinctUntilChanged().filter { !it }.collect {
                 late(model.unread.first() ?: return@collect)
                 model.failedTold()
             }
         }
+        // Somebody's access changed, or another company was opened: the page and its model go, the save does not.
+        if (!model.keptByTheApp) scope.coroutineContext[Job]?.invokeOnCompletion {
+            afterwards?.launch {
+                withTimeoutOrNull(STILL_SAVING) {
+                    model.unread.first()?.let { why -> late(why); model.failedTold() }
+                    hear(model, onPage, flowOf(false), late)
+                }
+            }
+        }
     }
+
+    private suspend fun hear(model: SaysWhatFailed, onPage: MutableList<LateReason>, isOpen: Flow<Boolean>, late: (LateReason) -> Unit) =
+        model.failed.distinctUntilChanged().collect { why ->
+            when {
+                why == null -> onPage.clear()
+                // Back to that line: what came after it was read, so the same words again are a new failure.
+                why in onPage -> onPage.subList(onPage.indexOf(why) + 1, onPage.size).clear()
+                isOpen.first() -> onPage += why
+                else -> {
+                    late(why)
+                    model.failedTold()
+                }
+            }
+        }
 
     /** [startAgainAfter] for a tab's own list, which is not a page: [visit] changes each time the iPhone would build the tab anew. */
     fun tabVisit(model: StartsAgain, visit: String) {
         val last = tabVisits.put(model, visit)
         if (last != null && last != visit) model.startAgain()
+    }
+
+    private companion object {
+        /** Longer than a save waits for its answer. An upload that goes on for longer is not heard any more. */
+        const val STILL_SAVING = 5 * 60_000L
     }
 }
 

@@ -172,7 +172,7 @@ internal class WriterRulesRig(private val tag: String) {
             firestoreSettings = FirebaseFirestoreSettings.Builder().setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
         }
         open += db
-        auth.signInWithEmailAndPassword(email, password).await()
+        EmulatorSignIn.answered { auth.signInWithEmailAndPassword(email, password) }
         return Person(key, uid, email, organizationId, document, db).also { people += it }
     }
 

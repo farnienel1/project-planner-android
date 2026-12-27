@@ -2,6 +2,7 @@ package us.projectplanner.android.data
 
 import android.os.Handler
 import android.os.Looper
+import com.google.firebase.FirebaseException
 import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuth
 import com.google.android.gms.tasks.Task
@@ -61,6 +62,17 @@ internal object EmulatorSignIn {
         }
     }
 
+    /**
+     * [signIn], asked once more when nothing answered it: the Auth emulator closes a connection that has been idle for some
+     * seconds, and a request sent on it at that moment ends in "unexpected end of stream". An answer, a refusal too, stands.
+     */
+    suspend fun answered(signIn: suspend () -> Task<AuthResult>): AuthResult = try {
+        signIn().await()
+    } catch (e: FirebaseException) {
+        if ("unexpected end of stream" !in e.message.orEmpty()) throw e
+        signIn().await()
+    }
+
     /** Waits until the main thread has run everything posted to it before this call. */
     private suspend fun mainThreadPass() =
         suspendCancellableCoroutine<Unit> { done -> Handler(Looper.getMainLooper()).post { done.resume(Unit) } }
@@ -77,7 +89,7 @@ internal object EmulatorSignIn {
         try {
             step("Auth's first call to a new listener") { mainThreadPass() }
             asked.set(true)
-            step("signing $uid in") { signIn(auth).await() }
+            step("signing $uid in") { answered { signIn(auth) } }
             step("Auth telling its listeners that $uid signed in") { heard.await() }
         } finally {
             auth.removeIdTokenListener(listener)

@@ -201,7 +201,7 @@ class DataParityEmulatorTest {
             "memberships" to JsonObject(emptyMap()),
         ))
         val answer = engine.call("authClaimsForPerson", JsonArray(listOf(input))).valueOrNull() as JsonObject
-        step("signing the admin in") { auth.signInWithCustomToken(unsignedToken(uid, answer["claims"] as JsonObject)).await() }
+        step("signing the admin in") { EmulatorSignIn.answered { auth.signInWithCustomToken(unsignedToken(uid, answer["claims"] as JsonObject)) } }
     }
 
     /** The Auth emulator accepts an unsigned custom token (`alg: none`); a real project never does. */

@@ -3,6 +3,8 @@ package us.projectplanner.android.ui.session
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -83,7 +85,7 @@ class SessionDataViewModel @Inject constructor(
         .flatMapLatest { path -> if (path.isNullOrBlank()) flowOf(PlatformConfigSnapshot(null, fromCache = false, failed = false)) else config.configSnapshots(path) }
 
     /** The pages open now: which forms read, and which lists start again ([OpenPages]). */
-    val openPages = OpenPages()
+    val openPages = OpenPages(afterwards = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
 
     private val requests = MutableStateFlow<Map<String, List<String>>>(emptyMap())
 
