@@ -587,7 +587,8 @@ class PayViewModel @Inject constructor(
         }
     }
 
-    private fun hoursSheet(engine: RulebookEngine, session: Session, request: ManagerSheetRequest, hours: BookingHours): WizardHoursSheet {
+    /** The Edit Hours sheet itself, listening to the pay pages' Try again ([PayData.asked]). */
+    internal fun hoursSheet(engine: RulebookEngine, session: Session, request: ManagerSheetRequest, hours: BookingHours): WizardHoursSheet {
         fun typed(choice: ScheduleHoursChoice) = HoursTyped(choice.start.orEmpty(), choice.end.orEmpty(), choice.breakRemoved, choice.rate)
         val input = WizardHoursSheetInput(
             dayKeys = listOf(hours.dayKey),
@@ -616,7 +617,7 @@ class PayViewModel @Inject constructor(
                 },
             ),
         )
-        return WizardHoursSheet(engine, session.timeZone, viewModelScope, input) { hoursState.value = null }
+        return WizardHoursSheet(engine, session.timeZone, viewModelScope, input, data?.asked) { hoursState.value = null }
     }
 
     private fun removalWords(outcome: ManagerSaveOutcome): String? =
