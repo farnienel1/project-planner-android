@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -220,11 +221,14 @@ class QuickAddController(
     @Volatile private var closed = false
     private val zone = session.timeZone
 
-    val ui: StateFlow<QuickAddUi> = combine(source.state(), draft, online) { state, d, on -> Triple(state, d, on) }
+    /** The sheet is worked out from everything but the notes, which change none of its answers: a letter typed there asks for nothing and is only laid over it. */
+    val ui: StateFlow<QuickAddUi> = combine(source.state(), draft.map { it.copy(notes = "") }.distinctUntilChanged(), online) { state, d, on -> Triple(state, d, on) }
         .mapLatest { (state, d, on) -> build(state, d, on) ?: QuickAddUi.RulesUnavailable }
         .startedAgain(asked) { it == QuickAddUi.RulesUnavailable || (it is QuickAddUi.Ready && it.planUnavailable) }
+        .combine(draft.map { it.notes }.distinctUntilChanged()) { built, notes -> if (built is QuickAddUi.Ready) built.copy(notes = notes) else built }
         .stateIn(scope, SharingStarted.Eagerly, QuickAddUi.Loading)
 
+    /** The sheet for [d], whose notes are left out: [ui] adds them, and [save] takes those typed last. */
     private suspend fun build(state: ScheduleBookingState, d: Draft, online: Boolean): QuickAddUi? {
         val snap = when (state) {
             ScheduleBookingState.Loading -> return QuickAddUi.Loading
@@ -312,7 +316,7 @@ class QuickAddController(
                 null -> planUnavailable = true
                 false -> waiting = true
                 true -> {
-                    input = source.input(snap, session, person, dayKey, choice, d.notes, d.decisions, saver)
+                    input = source.input(snap, session, person, dayKey, choice, notes = null, d.decisions, saver)
                     plan = input?.let { saver.plan(it, zone) }
                     planUnavailable = plan == null
                 }
@@ -350,7 +354,6 @@ class QuickAddController(
             lines = dayHours.lines,
             shortfall = shortfall,
             showNotes = person.target.showNotes,
-            notes = d.notes,
             check = check,
             loadingBookings = waiting,
             message = message,

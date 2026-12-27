@@ -51,10 +51,12 @@ import us.projectplanner.android.data.AccountLoad
 import us.projectplanner.android.data.InboxRow
 import us.projectplanner.android.data.PlatformConfigRepository
 import us.projectplanner.android.data.Session
+import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.bookingCreatedNoticeType
 import us.projectplanner.android.ui.applock.LocalAppLockCovering
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.spokenWhenItAppears
+import us.projectplanner.android.ui.schedule.askUntilAnswered
 import us.projectplanner.android.ui.session.SessionDataViewModel
 import us.projectplanner.android.ui.settings.accountData
 import javax.inject.Inject
@@ -100,13 +102,12 @@ class BookingToastViewModel @Inject constructor(
         val data = accountData(session, shared, config, viewModelScope)
         val tracker = BookingToastTracker(if (prefs.contains(KEY)) prefs.getLong(KEY, 0L) else null)
         viewModelScope.launch {
-            // No answer: no toast is ever raised (the stored type is never guessed).
-            val bookingType = shared.engine.bookingCreatedNoticeType() ?: return@launch
-            collectBookingToasts(
+            raiseBookingToasts(
+                engine = shared.engine,
+                asked = shared.listener.retryAsks,
                 inbox = data.inbox,
                 operativeMode = { operativeMode },
                 tracker = tracker,
-                bookingType = bookingType,
                 onCutoff = { at -> prefs.edit { putLong(KEY, at) } },
                 onToast = ::show,
             )
@@ -128,6 +129,24 @@ class BookingToastViewModel @Inject constructor(
         const val OPERATIVE_LEVEL = "operative"
         const val SHOWN_MS = 3_000L
     }
+}
+
+/**
+ * [collectBookingToasts], once the rulebook has said which stored type a booking's notice has (never guessed). Asked until it
+ * answers, as the pages ask ([askUntilAnswered]; [asked]: a Try again asks at once): with one answer missed at the start no
+ * booking was said until the app was opened again. A booking that comes meanwhile is in the first list read after the answer.
+ */
+internal suspend fun raiseBookingToasts(
+    engine: RulebookEngine,
+    asked: Flow<Unit>?,
+    inbox: Flow<AccountLoad<List<InboxRow>>>,
+    operativeMode: () -> Boolean,
+    tracker: BookingToastTracker,
+    onCutoff: (Long) -> Unit,
+    onToast: (String) -> Unit,
+) {
+    val bookingType = askUntilAnswered({}, asked) { engine.bookingCreatedNoticeType() }
+    collectBookingToasts(inbox, operativeMode, tracker, bookingType, onCutoff, onToast)
 }
 
 /**

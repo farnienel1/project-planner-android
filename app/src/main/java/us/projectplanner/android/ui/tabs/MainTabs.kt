@@ -83,7 +83,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -324,14 +327,26 @@ private fun TabBar(
     val bar = layout.bar.mapNotNull(MainTab::ofPage)
     val more = layout.more.mapNotNull(MainTab::ofPage)
     // iOS `tabRow`: every tab, More and Done an equal share (`frame(maxWidth: .infinity)`).
+    val swap by rememberUpdatedState(onSwap)
+    // The tabs that can be moved, the bar's and then those under More: a move without dragging swaps a tab with its neighbour here.
+    val movable = (bar + more).filter { it != MainTab.Home }
     val button: @Composable (MainTab, Modifier) -> Unit = { tab, modifier ->
         key(tab) {
-            TabButton(tab, words[tab.page] ?: stringResource(tab.label), selected == tab, editing, angle, frames, onSelect, modifier)
+            val place = movable.indexOf(tab)
+            // TalkBack's way to do it, as Home's quick actions have (known issue #1723), with the same words. iOS's bar has none.
+            val moves = if (!editing || place < 0) emptyList() else listOfNotNull(
+                movable.getOrNull(place - 1)?.let { before ->
+                    CustomAccessibilityAction(stringResource(R.string.home_quick_move_earlier)) { swap(tab.page, before.page); true }
+                },
+                movable.getOrNull(place + 1)?.let { after ->
+                    CustomAccessibilityAction(stringResource(R.string.home_quick_move_later)) { swap(tab.page, after.page); true }
+                },
+            )
+            TabButton(tab, words[tab.page] ?: stringResource(tab.label), selected == tab, editing, moves, angle, frames, onSelect, modifier)
         }
     }
     // Where the bar is on screen, to turn a drag's place in the bar into the tabs' [frames].
     var origin by remember { mutableStateOf(Offset.Zero) }
-    val swap by rememberUpdatedState(onSwap)
     // iOS: in edit mode the first two tabs under More, then the rest with Done (`ContentView.swift:759–787`).
     val firstEdit = if (editing) more.take(2) else emptyList()
     val restEdit = if (editing) more.drop(2) else emptyList()
@@ -482,13 +497,14 @@ private fun Modifier.tabDrag(editing: Boolean, frames: Map<String, Rect>, origin
         }
     }
 
-/** iOS `tabButton(for:)`: Home never moves; in edit mode the others jiggle and ignore taps ([tabDrag] moves them). */
+/** iOS `tabButton(for:)`: Home never moves; in edit mode the others jiggle and ignore taps ([tabDrag] moves them, or TalkBack's [moves]). */
 @Composable
 private fun TabButton(
     tab: MainTab,
     name: String,
     selected: Boolean,
     editing: Boolean,
+    moves: List<CustomAccessibilityAction>,
     angle: () -> Float,
     frames: MutableMap<String, Rect>,
     onSelect: (MainTab) -> Unit,
@@ -505,6 +521,7 @@ private fun TabButton(
         onClick = { if (!(editing && movable)) onSelect(tab) },
         modifier = modifier
             .onGloballyPositioned { frames[tab.page] = it.boundsInRoot() }
+            .then(if (moves.isEmpty()) Modifier else Modifier.semantics { customActions = moves })
             .graphicsLayer { rotationZ = if (editing && movable) angle() else 0f },
     )
 }

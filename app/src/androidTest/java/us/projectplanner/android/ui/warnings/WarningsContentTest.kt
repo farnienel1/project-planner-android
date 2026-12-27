@@ -37,6 +37,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -679,6 +680,16 @@ class WarningsContentTest {
         scrollTo("warnings.notice.${material.key}")
         rule.onNodeWithTag("warnings.notice.${material.key}.noRules", useUnmergedTree = true).assertTextEquals("Couldn't load the rules — try again")
         rule.onNodeWithText("Dismiss").assertDoesNotExist()
+    }
+
+    /** Known issue #1725: a notice that comes twice without its card is drawn once (one key twice stops the app), with what is under it. */
+    @Test fun aRowTwiceWithoutItsCardIsDrawnOnce() {
+        val row = material.copy(rule = JsonObject(emptyMap()))
+        show(WarningsUi.Ready(listOf(row, row, qualification), emptyList(), "oldest", null, false, cards = cards()))
+        scrollTo("warnings.notice.${material.key}")
+        rule.onAllNodesWithTag("warnings.notice.${material.key}").assertCountEquals(1)
+        scrollTo("warnings.notice.${qualification.key}")
+        rule.onNodeWithTag("warnings.notice.${qualification.key}").assertIsDisplayed()
     }
 
     /** Without the rulebook's words for its button a clash cannot be approved here, and the card says so. */
