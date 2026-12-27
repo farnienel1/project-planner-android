@@ -436,7 +436,7 @@ class AnnualLeaveViewModel @Inject constructor(
     /** The last save's outcome, until [messageShown]. */
     val message: StateFlow<BookMessage?> = messageState.asStateFlow()
 
-    /** The sheet a day tap opened instead of picking the day, until [tooltipShown]. */
+    /** The sheet a day tap opened instead of picking the day (or the half day editor's Save instead of saving), until [tooltipShown]. */
     val tooltip: StateFlow<DayTooltip?> = tooltipState.asStateFlow()
 
     /** Try again, for the answers this screen asks for itself. */
@@ -449,7 +449,7 @@ class AnnualLeaveViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AnnualLeaveState.Loading)
 
     /** Request cancellation and the half-day slot editor (web P57; [OwnLeaveChanges]). */
-    val changes = OwnLeaveChanges(changer, viewModelScope) { state.value as? AnnualLeaveState.Ready }
+    val changes = OwnLeaveChanges(changer, viewModelScope, alreadyBooked = { tooltipState.value = DayTooltip.AlreadyBooked }) { state.value as? AnnualLeaveState.Ready }
 
     /** Said over the app when it comes once another tab is open ([SaysWhatFailed]): a request that was not sent, else a change of one's own leave. */
     override val failed: Flow<LateReason?>

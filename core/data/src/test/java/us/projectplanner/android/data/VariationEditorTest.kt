@@ -617,6 +617,36 @@ class VariationEditorTest {
         assertEquals("told once", 1, told.size)
     }
 
+    /** And when Android closed the app in between, so what was sent is not known: a line that is not on the form is left alone. */
+    @Test fun aLineSomebodyAddedStaysAfterTheAppWasClosedToo() = runTest {
+        val engine = Canned()
+        val sink = FakeSink().apply {
+            docs["$base/settings/variations_j1"] = ref("log").jsonObject
+            for (path in listOf("variations/NEW-1", "settings/variationItem_NEW-1")) docs["$base/$path"] = ref("newTheirs").jsonObject
+        }
+        assertEquals(VariationSave.Saved("NEW-1"), editor(engine, sink).addTo(f = form.copy(heading = "Extra lighting, hall"), others = shownToo))
+        assertEquals(emptyList<String>(), engine.missed)
+        assertEquals(mapOf("heading" to "Extra lighting, hall") + stamped, sink.committedUpdates.toMap()["$base/variations/NEW-1"])
+    }
+
+    /** Deleted on the website while it was open here. Failed before: "saved", on a record nobody sees any more. */
+    @Test fun aVariationDeletedMeanwhileIsNotSaved() = runTest {
+        val gone = VariationSave.Refused(canned["calls"]!!.jsonArray.map { it.jsonObject }.first { it["function"] == JsonPrimitive("EDIT_OF_MISSING_DOCUMENT_MESSAGE") }["answer"]!!.jsonPrimitive.content)
+        fun deleted(name: String) = JsonObject(ref(name).jsonObject + ("isDeleted" to JsonPrimitive(true)))
+        val sink = storedSink()
+        val editor = editor(Canned(), sink)
+        val opened = editor.opened()
+        for (path in listOf("variations/v1", "settings/variationItem_v1")) sink.docs["$base/$path"] = deleted("stored")
+        assertEquals(gone, editor.edit(session, opened, opened.form().copy(heading = "Extra double socket")))
+        assertEquals("its status", gone, editor.setStatus(session, "v1", "submitted", "j1"))
+        assertEquals("a file", gone, editor.removeEvidence(session, "v1", "E1", "j1"))
+        // A new one that went in, its reply lost: Save again is not told that it is there.
+        for (path in listOf("variations/NEW-1", "settings/variationItem_NEW-1")) sink.docs["$base/$path"] = deleted("savedNew")
+        assertEquals(gone, editor.addTo(others = shownToo))
+        assertEquals(emptyList<Any>(), sink.committed.flatten() + sink.committedUpdates)
+        assertTrue(told.isEmpty())
+    }
+
     @Test fun anUntouchedEditWritesNothing() = runTest {
         val sink = storedSink()
         val editor = editor(Canned(), sink)

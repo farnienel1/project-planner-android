@@ -317,6 +317,89 @@ class BookingReplayTest {
         }
     }
 
+    // MARK: - An edit refused for permission: the reason is looked up as a new booking's is
+
+    /** An edit made offline, sent and refused with the server holding [onServer]: the alert's words, and its record. */
+    private suspend fun TestScope.refusedEdit(vararg onServer: String): Pair<String?, OfflineSyncResultRecord> {
+        sink.onServer.clear()
+        onServer.forEach { sink.onServer[it] = JsonObject(mapOf("name" to JsonPrimitive("Acme"))) }
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        store.enqueueBookingSave(editWithCopy("e1"))
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        assertTrue(store.entries.value.isEmpty() && reopened.isEmpty())
+        return r.refused.value.single().message to results.records.value.single()
+    }
+
+    /** What the "Not synced" page says of the one record. */
+    private suspend fun rowDetail() = results.rows(results.records.value, "u1", "Europe/London", "o1")!!.single().detail
+
+    @Test fun anEditTheyMayNoLongerMakeSaysSoInTheAlertAndTheRow() = runTest {
+        val (alert, record) = refusedEdit(company)
+        assertEquals(listOf("e1", "edit", "permission", "Europe/London"), listOf(record.id, record.kind, record.reason, record.timeZone))
+        assertEquals("2026-11-24", record.attempted?.dayKey)
+        assertEquals("You no longer have permission", alert)
+        assertEquals(rowDetail(), alert)
+        assertEquals(listOf(company, "organizations/o1/deletedBookings/b1"), sink.looked.map { it.first })
+    }
+
+    @Test fun anEditInACompanyTheyLeftSaysSoInTheAlertAndTheRow() = runTest {
+        val (alert, record) = refusedEdit()
+        assertEquals("leftCompany" to "You are no longer in that company", record.reason to alert)
+        assertEquals(rowDetail(), alert)
+        sink.serverSays = ServerCopy(ServerCopyState.UNREACHED)
+        assertEquals("what cannot be read is not guessed", "permission", refusedEdit().second.reason)
+    }
+
+    @Test fun anEditRefusedBecauseTheBookingWasDeletedSaysAsBefore() = runTest {
+        val (alert, record) = refusedEdit(company, "organizations/o1/deletedBookings/b1")
+        assertEquals("missing" to "This booking was cancelled or deleted on another device.", record.reason to alert)
+    }
+
+    @Test fun aRefusedEditWaitsForTheRules() = runTest {
+        for (missing in listOf("offlineDeleteRefusalDecision", "offlineBookingRefusedReason", "offlineReplaceOrganizationReadDecision", "offlineSyncResultRows")) {
+            val rules = CannedEngine(cannedBookingRules - missing)
+            sink.onServer[company] = JsonObject(emptyMap())
+            sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+            val waiting = OutboxStore(rules, MemoryOutboxFile(), Dispatchers.Unconfined)
+            waiting.enqueueBookingSave(editWithCopy("e1"))
+            val r = OutboxReplayer(waiting, FirestoreWriter(rules, sink, PendingWrites(), waitMillis = 1_000), rules, backgroundScope, results = results) { 42L }
+            r.replay("u1")
+            assertEquals(missing, listOf("e1"), waiting.entries.value.map { it.id })
+            assertTrue(missing, results.records.value.isEmpty() && r.refused.value.isEmpty())
+        }
+    }
+
+    /**
+     * They sign out while the server is asked why a booking was refused: its reads come back refused for that alone, so
+     * nothing is said (to them, or to the next person on this phone) and the change waits for them. Heard late, and in a pass.
+     */
+    @Test fun aRefusalReadWhileTheySignedOutIsKeptForThemAndToldToNobody() = runTest {
+        val created = savePayload(documentId = "n1", isCreate = true, timestamps = mapOf("date" to 1_797_206_400_000L))
+        for ((id, payload) in listOf("new" to created, "edit" to savePayload())) for (late in listOf(true, false)) {
+            val case = "$id, late $late"
+            val r = replayer(allowAll)
+            sink.serverSays = ServerCopy(ServerCopyState.REFUSED)
+            sink.onLook = { if (it == company) r.signedIn("u2") }
+            sink.answerAtOnce = if (late) null else Result.failure(Refusal("permission-denied"))
+            store.enqueueBookingSave(saveEntry(payload, id = id))
+            r.replay("u1")
+            if (late) {
+                assertTrue(case, store.everyEntry.value.isEmpty())
+                sink.finish!!(Refusal("permission-denied"))
+                testScheduler.runCurrent()
+            }
+            assertEquals(case, "u2", r.signedInNow)
+            assertTrue(case, r.refused.value.isEmpty() && results.records.value.isEmpty() && notified.isEmpty())
+            assertEquals("$case: nobody else sees it", emptyList<String>(), store.entries.value.map { it.id })
+            val kept = store.everyEntry.value.single()
+            assertEquals(case, listOf(id, "u1", 0), listOf(kept.id, kept.userId, kept.attemptCount))
+            // Checked again before it is sent when they are back, as anything put aside.
+            if (late) assertEquals(case, 42L to true, kept.keptSinceMs to kept.kept)
+            store.removeAll(listOf(id))
+        }
+    }
+
     /** A create a guard holds back (as manager schedule bookings were until web P52) stays queued, not counted as a try. */
     @Test fun aQueuedCreateTheGuardHoldsWaitsAndIsNotCounted() = runTest {
         store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, collection = "managerSiteBookings")))

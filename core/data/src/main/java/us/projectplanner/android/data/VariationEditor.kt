@@ -95,6 +95,14 @@ data class VariationFormInput(
         ),
     )
 
+    /** [row] with only the lines the form holds too, by their ids: one it never had is not one it took off. */
+    internal fun linesOf(row: JsonObject): JsonObject = JsonObject(
+        row + mapOf("labour" to labour, "materials" to materials, "customLines" to customLines, "subcontractorLines" to subcontractorLines).mapValues { (kind, mine) ->
+            val ids = mine.map { it.text("id") }.toSet()
+            JsonArray((row[kind] as? JsonArray).orEmpty().filter { (it as? JsonObject)?.text("id") in ids })
+        },
+    )
+
     internal companion object {
         val TEXTS = listOf("heading", "description")
         val LINES = listOf("labour", "materials", "customLines", "subcontractorLines")
@@ -396,8 +404,9 @@ class VariationEditor(
         val result = saving(session) { full ->
             // The item copy first: web's rules refuse a read of a `variations` document that is not there, and allow one
             // of a missing settings document. The copy is created with the variation, so it is there only after a save.
-            earlier = if (read(paths.item) != null) read(paths.variation) else null
-            if (earlier != null) return@saving saved(id, id in notInLog)
+            val before = if (read(paths.item) != null) read(paths.variation) else null
+            earlier = before
+            if (before != null) return@saving if (before.flag("isDeleted") == true) VariationSave.Refused(engine.textConstant(GONE) ?: noAnswer()) else saved(id, id in notInLog)
             val log = read(paths.log)
             // Asked again with what the job has now: a number someone else was given since the page loaded is refused,
             // never issued twice, and the place comes after theirs. Every save writes the log, so the transaction runs
@@ -430,9 +439,10 @@ class VariationEditor(
         val saved = outcome(result)
         if (saved !is VariationSave.Saved) return saved
         val stored = earlier?.let { engine.variationSaveRow(id, it, nowMs()) ?: return VariationSave.RulesUnavailable }
-        // Saved by the earlier press: what was typed since goes in as an edit.
+        // Saved by the earlier press: what was typed since goes in as an edit. What was sent is not known once Android has closed
+        // the app: then a stored line that is not on the form stays, for it can be somebody else's.
         val sent = made[id]
-        val since = stored?.let { edit(session, if (sent == null) it else JsonObject(it + sent.filterKeys(VariationFormInput.TYPED::contains)), form) }
+        val since = stored?.let { edit(session, if (sent == null) form.linesOf(it) else JsonObject(it + sent.filterKeys(VariationFormInput.TYPED::contains)), form) }
         if (sent != null && (since is VariationSave.Saved || since == VariationSave.Unchanged)) made[id] = form.over(sent)
         if (since != null && since !is VariationSave.Saved && since != VariationSave.Unchanged) return since
         if (told.add(id)) notices.added(session, job, stored?.let { JsonObject(row + ("voNumber" to (it["voNumber"] ?: JsonNull))) } ?: row)
@@ -583,16 +593,16 @@ class VariationEditor(
 
     /**
      * One change of a stored variation on its three documents. [work] gets the variation as stored now; null: nothing to
-     * change. An item copy that was never written is written whole. When there is no `variations/{id}` (web's rules then
-     * refuse the read) and [jobId] is given, [changeCopies].
+     * change. One that was deleted meanwhile is gone: nothing is written on it. An item copy that was never written is
+     * written whole. When there is no `variations/{id}` (web's rules then refuse the read) and [jobId] is given, [changeCopies].
      */
     private suspend fun change(session: Session, id: String, jobId: String?, work: suspend TransactionWriter.(JsonObject) -> Change?): VariationSave {
         val org = session.organizationId
-        val gone = engine.textConstant("EDIT_OF_MISSING_DOCUMENT_MESSAGE") ?: return VariationSave.RulesUnavailable
+        val gone = engine.textConstant(GONE) ?: return VariationSave.RulesUnavailable
         var there = false
         val result = saving(session) { full ->
             there = false
-            val stored = read(variation(org, id)) ?: return@saving VariationSave.Refused(gone)
+            val stored = read(variation(org, id))?.takeUnless { it.flag("isDeleted") == true } ?: return@saving VariationSave.Refused(gone)
             there = true
             val change = work(stored) ?: return@saving VariationSave.Unchanged
             val parentId = change.next.text("parentId") ?: noAnswer()
@@ -767,6 +777,7 @@ class VariationEditor(
         private const val LINK_PAUSE_MS = 1_000L
 
         private const val PERMISSION_DENIED = "permission-denied"
+        private const val GONE = "EDIT_OF_MISSING_DOCUMENT_MESSAGE"
         private const val REMOVED_EVIDENCE = "removedEvidence"
     }
 }

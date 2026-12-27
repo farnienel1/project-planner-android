@@ -148,14 +148,52 @@ class MaterialRequestSenderTest {
         assertEquals("Grey", box["notes"]!!.jsonPrimitive.content)
     }
 
-    /** The function leaves the names out of what makes an email the same one, and so does this: a name put right is no second order. */
+    /** The typed address's name put right. */
+    private fun renamed() = input().let { it.copy(recipients = it.recipients.map { to -> if (to.name == "One Off") to.copy(name = "Ana") else to }) }
+
+    /** Each email that left: its request id and whom the typed address's greets. */
+    private fun greeted(sent: List<MaterialEmailRequest>) = sent.map { it.requestId to it.names["one@other.test"] }
+
+    /**
+     * An order that may have gone goes again word for word, whatever name was put right since: with other names the supplier
+     * could get it twice. Once it is confirmed, the next order has the new name.
+     */
     @Test fun aNamePutRightAfterAnUnconfirmedSendIsStillTheSameEmail() = runTest {
         val transport = FakeTransport(MaterialEmailAnswer.Unconfirmed, MaterialEmailAnswer.StillSending, sentAnswer)
         val s = sender(engine(more = listOf(unconfirmedWords)), FakeSink(), transport)
         assertTrue(s.send(session, input()) is MaterialSendResult.Unconfirmed)
-        s.send(session, input().let { it.copy(recipients = it.recipients.map { to -> if (to.name == "One Off") to.copy(name = "Ana") else to }) })
-        assertEquals(listOf("One Off", "One Off", "Ana"), transport.sent.map { it.names["one@other.test"] })
-        assertEquals("one request id", listOf("r1", "r1", "r1"), transport.sent.map { it.requestId })
+        repeat(2) { assertTrue(s.send(session, renamed()) is MaterialSendResult.Sent) }
+        val (again, next) = greeted(transport.sent).let { it.dropLast(1) to it.last() }
+        assertEquals(List(3) { "r1" to "One Off" }, again)
+        assertEquals("a new order, with its own request id", "Ana" to true, next.second to (next.first != "r1"))
+    }
+
+    /** The same while the first press is still on its way. One that was refused has not gone, so the next takes the new name. */
+    @Test fun onlyAnEmailThatMayHaveGoneKeepsItsNames() = runTest {
+        val held = HeldTransport(presses = 2)
+        val s = sender(engine(), FakeSink(), held)
+        listOf(input(), renamed()).map { pressed -> async { s.send(session, pressed) } }.awaitAll()
+        assertEquals(List(2) { "r1" to "One Off" }, greeted(held.sent))
+
+        val refused = FakeTransport(MaterialEmailAnswer.Refused(503, "busy"), sentAnswer)
+        ids = 0
+        val t = sender(engine(), FakeSink(), refused)
+        for (pressed in listOf(input(), renamed())) t.send(session, pressed)
+        assertEquals(listOf("r1" to "One Off", "r1" to "Ana"), greeted(refused.sent))
+    }
+
+    /** Pressed again while the first order's records are still being written: the same email, so with the same names. */
+    @Test fun aNamePutRightWhileTheOrderIsRecordedIsStillTheSameEmail() = runTest {
+        val transport = FakeTransport(sentAnswer)
+        val sink = FakeSink().apply { answerAtOnce = null }
+        val s = sender(engine(), sink, transport)
+        val first = async { s.send(session, input()) }
+        testScheduler.runCurrent()
+        assertFalse("its records are not written yet", first.isCompleted)
+        val second = async { s.send(session, renamed()) }
+        testScheduler.runCurrent()
+        assertEquals(List(2) { "r1" to "One Off" }, greeted(transport.sent))
+        listOf(first, second).awaitAll()
     }
 
     /** Two contacts with one address get one email: greeted by the first one's name, as on web. An address nobody is sent to is not named. */

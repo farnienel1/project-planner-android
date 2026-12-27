@@ -209,6 +209,17 @@ class BookingReplayEngineTest {
         assertEquals("another company is open", null, results.rows(results.records.value, "u1", zone, "o2")!!.single().dayKey)
     }
 
+    /** The same for an edit: with no tombstone it is not told as deleted, and the alert and the row say the same. */
+    @Test fun aRefusedEditSaysItsRealReason() = runTest {
+        sink.updateError = "permission-denied"
+        store.enqueueBookingSave(saveEntry(save("b1", isCreate = false), "e1"))
+        val r = replayer()
+        assertEquals(ReplayReport(0, 0, 1), r.replay("u1"))
+        val row = results.rows(results.records.value, "u1", zone, "o1")!!.single()
+        assertEquals("You tried to change Tue 24 Nov · AM" to "You no longer have permission", row.title to row.detail)
+        assertEquals("You no longer have permission", r.refused.value.single().message)
+    }
+
     /** Rulebook 1.123.0: a queued new booking is written whole, `date` and `createdAt` as Timestamps, never numbers. */
     @Test fun aNewBookingIsWrittenWholeWithTimestamps() = runTest {
         store.enqueueBookingSave(saveEntry(created("n1"), "c1"))

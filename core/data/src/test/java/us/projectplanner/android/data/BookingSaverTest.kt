@@ -459,6 +459,30 @@ class BookingSaverTest {
         assertEquals(listOf(listOf("B-9")), followedUp)
     }
 
+    /** The save had said "not confirmed" and told nobody, and saving it again is a repeat: the late confirmation is what tells them. */
+    @Test fun aReplaceThatCommitsLateTellsThePersonBookedOnce() = runTest {
+        suspend fun late(copy: String = "fp-B-9", then: () -> Unit = {}): List<BookedPerson> {
+            told.clear()
+            sink.docs.clear()
+            stored("B-9", copy)
+            sink.holdTransactions = true
+            val (saver, _) = saver(engine())
+            assertOutcome(NOT_SAVED, saver.save(session, input("CLASH_REPLACE")).outcome, constant("BOOKING_REPLACE_NOT_CONFIRMED_MESSAGE"))
+            testScheduler.runCurrent()
+            assertTrue("not before it is saved", told.isEmpty())
+            then()
+            sink.heldTransaction!!.invoke()
+            testScheduler.runCurrent()
+            return told.flatMap { it.people }
+        }
+        val request = input("CLASH_REPLACE").requests.single()
+        assertEquals(listOf(BookedPerson(request.personId, listOf(request.dayKey), listOf("ID-2"))), late())
+        assertTrue("stored under the id the notice names", "organizations/o1/bookings/ID-2" in sink.docs)
+        assertEquals("o1" to "u1", told.single().organizationId to told.single().actorUid)
+        assertEquals("not replaced in the end", emptyList<BookedPerson>(), late(copy = "fp-other"))
+        assertEquals("they signed out meanwhile", emptyList<BookedPerson>(), late { signedIn = null })
+    }
+
     @Test fun aReplaceOfABookingWithAnUnsentChangeIsQueuedBehindIt() = runTest {
         stored("B-9")
         val engine = engine()

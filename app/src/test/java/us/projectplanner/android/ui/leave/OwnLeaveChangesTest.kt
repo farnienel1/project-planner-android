@@ -62,7 +62,7 @@ class OwnLeaveChangesTest {
             override fun settled(entityId: String, organizationId: String, confirmed: Boolean) = error("nothing is saved here")
         }
         val changer = OwnLeaveChanger(engine, FirestoreWriter(engine, NoWrites, PendingWrites()), MutableStateFlow(true), notices, backgroundScope)
-        return OwnLeaveChanges(changer, backgroundScope) { ready }
+        return OwnLeaveChanges(changer, backgroundScope, alreadyBooked = { error("every half day may be changed here") }) { ready }
     }
 
     /**

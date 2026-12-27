@@ -225,7 +225,8 @@ class OutboxReplayer(
     /**
      * The person chose to sign out: what `waitingChangesPlan` removes goes (their own changes, in every company; they were
      * told how many), and nobody else's is touched. Without an answer nothing is removed, and theirs are put aside as at any
-     * other sign-out. A write still on its way for them is not reported or put back later ([lateFailure]).
+     * other sign-out. A write still on its way for them is not reported later ([lateFailure]); it is put back, for them, only
+     * when they left while the server was being asked why it was refused.
      */
     suspend fun signedOutByPerson() {
         val person = latestUid
@@ -800,6 +801,16 @@ class OutboxReplayer(
             throw e
         } catch (e: Exception) {
             ReplayOutcome.NoRules
+        }
+        // Signed out (or another account) while the server was asked why: as in a pass ([run]), what it answered is not theirs.
+        // Nothing is reported to the next account, and the change waits for the person who made it.
+        if (entry.userId.trim() != latestUid) {
+            runCatching { results?.dismiss(entry.id) }
+            runCatching {
+                store.putBack(entry)
+                store.putAside(latestUid, now())
+            }
+            return
         }
         when (outcome) {
             is ReplayOutcome.Refused -> {
