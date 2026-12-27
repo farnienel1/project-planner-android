@@ -199,7 +199,7 @@ sealed interface PayQuestion {
      */
     data object SelfBookOff : PayQuestion
 
-    /** "Day rate change": Today or Tomorrow. [employmentDay]: the day just chosen for a new employment type, saved with it. */
+    /** "Rate change": Today or Tomorrow. [employmentDay]: the day just chosen for a new employment type, saved with it. */
     data class RateStart(val days: StartDays, val employmentDay: String? = null) : PayQuestion
 
     /** "PAYE day rate": a rate was typed for someone who is PAYE. */
