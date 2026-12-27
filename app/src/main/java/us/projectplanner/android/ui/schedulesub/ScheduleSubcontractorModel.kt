@@ -549,7 +549,8 @@ class ScheduleSubcontractorModel(
      * What a save's outcome does: the rulebook's `bookingSaveOutcome` (RULEBOOK §37, 1.125.0 P187) through
      * [BookingSaveOutcome.clearsSelection] / [BookingSaveOutcome.closesScreen]. Its `confirmed` kind closes at once
      * (iOS's sound only); any other outcome shows its alert first. A save that kept nothing (not saved, online only, no
-     * rulebook answer) or had a day refused (1.200.0) keeps the screen and the picks.
+     * rulebook answer) or had a day refused (1.200.0) keeps the screen and the picks. So does a day without an answer
+     * ([SubAlert.NotKnown]).
      */
     private fun finished(report: SubcontractorSaveReport) {
         val outcome = report.outcome

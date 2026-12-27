@@ -297,6 +297,78 @@ class SubcontractorBookingSaverTest {
         assertEquals("the refused day is named", listOf(AskedBooking("Acme Roofing", "2026-12-17", label = "Acme Roofing — Thu 17 Dec")), report.notSaved)
     }
 
+    /**
+     * RULEBOOK §37, 1.200.0: three days, and one refused at each of three presses. The words name it and every day saved, also by an
+     * earlier press; offline and when the days cannot be read too. Once nothing is refused, only the press's own day is spoken of.
+     */
+    @Test fun everyPressThatRefusesADayNamesAllTheDaysSaved() = runTest {
+        val friday = SubcontractorBookingDay("2026-12-18", "FULL DAY")
+        val dates = mutableMapOf<String, String>()
+        var refused = setOf("2026-12-17", "2026-12-18")
+        val pack = engine()
+        var asked: List<JsonElement?> = emptyList()
+        val rules = engine(
+            pressed.last(),
+            "bookingSaveOutcome" to { a ->
+                asked = (a[0].jsonObject.getValue("results") as JsonArray).map { it.jsonObject["label"] }
+                pack.answers.getValue("bookingSaveOutcome")(a)
+            },
+            "subcontractorBookingSavePlan" to { a ->
+                (a[0].jsonObject.getValue("requests") as JsonArray).map { it.jsonObject }.forEach { dates[it.getValue("id").jsonPrimitive.content] = it.getValue("dayKey").jsonPrimitive.content }
+                pack.answers.getValue("subcontractorBookingSavePlan")(a)
+            },
+        )
+        sink.onUpdate = { path ->
+            sink.answerAtOnce = if (dates[path.substringAfterLast('/')] in refused) Result.failure(Refusal("permission-denied")) else Result.success(Unit)
+        }
+        val saver = saver(rules, newIds = List(20) { "ID-${it + 1}" })
+        fun onServer(vararg days: String) { onServer = ServerRead.Found(days.map { stored("S-$it", it) }) }
+        val three = request(fullDay, custom, friday, firm = acme)
+        val first = saver.save(session, three)
+        assertOutcome(
+            BookingSaveOutcomeText.SAVED_WITH_PROBLEM,
+            "Acme Roofing — Thu 17 Dec; Acme Roofing — Fri 18 Dec: The server refused it. Already saved: Acme Roofing — Wed 16 Dec. The rest were not saved.", first.outcome,
+        )
+        onServer("2026-12-16")
+        refused = setOf("2026-12-18")
+        val both = "Already saved: Acme Roofing — Wed 16 Dec; Acme Roofing — Thu 17 Dec. The rest were not saved."
+        val second = saver.save(session, three)
+        assertOutcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Acme Roofing — Fri 18 Dec: The server refused it. $both", second.outcome)
+        onServer("2026-12-16", "2026-12-17")
+        val third = saver.save(session, three)
+        assertOutcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Acme Roofing — Fri 18 Dec: The server refused it. $both", third.outcome)
+        assertFalse(third.outcome.closesScreen || third.outcome.clearsSelection)
+        assertEquals(listOf("2026-12-16", "2026-12-17") to listOf("2026-12-18"), third.keptDays to third.notSaved.map { it.dayKey })
+
+        val offline = Json.parseToJsonElement(SAVER_CONSTANTS.getValue("OFFLINE_ONLINE_ONLY_MESSAGE")).jsonPrimitive.content
+        online.value = false
+        assertOutcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "$offline. $both", saver.save(session, three).outcome)
+        online.value = true
+        onServer = ServerRead.Failed(null, "x")
+        assertOutcome(BookingSaveOutcomeText.SAVED_WITH_PROBLEM, "Acme Roofing — Fri 18 Dec: $offline. $both", saver.save(session, three).outcome)
+
+        onServer("2026-12-16", "2026-12-17")
+        refused = emptySet()
+        assertEquals(BookingSaveOutcomeText.CONFIRMED, saver.save(session, three).outcome.kind)
+        assertEquals("nothing was refused: nothing is said of the other days", listOf(JsonPrimitive("Acme Roofing — Fri 18 Dec")), asked)
+        assertEquals("a saved day is not written again: three, then two, one and one", 7, sink.sets.size)
+        // Nothing is left over now, so the same days once more are a press of their own.
+        online.value = false
+        assertOutcome(BookingSaveOutcomeText.NOT_SAVED, offline, saver.save(session, three).outcome)
+    }
+
+    /** The days an earlier press saved are named only in the company, and by the person, they were saved for. */
+    @Test fun whatWasSavedIsNamedInItsOwnCompanyAlone() = runTest {
+        val results = mutableListOf<Int>()
+        val engine = engine(*pressed, "bookingSaveOutcome" to { a -> results += (a[0].jsonObject.getValue("results") as JsonArray).size; wording(a) })
+        sink.onUpdate = { path -> sink.answerAtOnce = if (path.endsWith("ID-2")) Result.failure(Refusal("permission-denied")) else Result.success(Unit) }
+        val saver = saver(engine)
+        saver.save(session, request(fullDay, custom, firm = acme))
+        online.value = false
+        for (who in listOf(session, session.copy(organizationId = "o2"), session.copy(uid = "u2"))) saver.save(who, request(fullDay, custom, firm = acme))
+        assertEquals("both days; the offline refusal with the saved day; then the refusal alone", listOf(2, 2, 1, 1), results)
+    }
+
     /** Beside a refused day the outcome names what is saved: a day without an answer is given the rulebook's words for that, never called saved. */
     @Test fun aDayWithoutAnAnswerBesideARefusedOneIsNotCalledSaved() = runTest {
         sink.onUpdate = { path -> sink.answerAtOnce = if (path.endsWith("ID-2")) Result.failure(Refusal("permission-denied")) else null }
@@ -585,6 +657,7 @@ private val SUB_RULE_CALLS: List<Triple<String, String, String>> = listOf(
     Triple("bookingBookedByText", """[{"firstName":"Sam","surname":"Lee","email":"sam@x.test"}]""", """"Sam Lee""""),
     Triple("organizationDayStartMs", """["2026-12-16","Europe/London"]""", """1797379200000"""),
     Triple("organizationDayStartMs", """["2026-12-17","Europe/London"]""", """1797465600000"""),
+    Triple("organizationDayStartMs", """["2026-12-18","Europe/London"]""", """1797552000000"""),
     Triple(
         "subcontractorBookingCreateDocument",
         """[{"id":"ID-1","subcontractorId":"F1","projectId":"J1","dateMs":1797379200000,"timeSlot":"FULL DAY","isBreakRemoved":false,"bookedBy":"Sam Lee","bookedContactIds":[],"bookedOperativeNames":[],"jobCollection":"projects","createdAtMs":1765700000000}]""",

@@ -782,6 +782,27 @@ class ScheduleSubcontractorModelTest {
         assertEquals(listOf(listOf(MONDAY)), h.closed)
     }
 
+    /** Another day refused beside it: the outcome names both, so the refusal is said too, and everything picked stays. */
+    @Test
+    fun aRefusedDayIsSaidBesideOneNobodyKnowsAbout() = runTest(UnconfinedTestDispatcher()) {
+        val both = finished(
+            BookingSaveOutcomeText.NOT_SAVED, "Booking not saved",
+            "Acme Roofing — Mon 14 Dec: NOT KNOWN Acme Roofing — Tue 15 Dec: The server refused it.", clears = false,
+        )
+        val h = backgroundScope.harness(saver = { _, request ->
+            SubcontractorSaveReport(both, request.days.map { it.dayKey }, notKnown = "NOT KNOWN", notSaved = listOf(AskedBooking("Acme Roofing", "2026-12-15")))
+        })
+        h.model.ready()
+        h.model.selectFirm("F1")
+        advanceUntilIdle()
+        h.model.confirm()
+        advanceUntilIdle()
+        assertEquals(SubAlert.Outcome(both), h.model.alert.value)
+        h.model.alertDone()
+        assertTrue(h.closed.isEmpty())
+        assertEquals("Acme Roofing" to listOf(MONDAY), h.model.ready().let { it.firmName to it.selectedDays })
+    }
+
     @Test
     fun noRulebookAnswerKeepsTheScreenAndSaysSo() = runTest(UnconfinedTestDispatcher()) {
         val h = backgroundScope.harness(saver = Saver(BookingSaveOutcome.RulesUnavailable))
