@@ -69,7 +69,7 @@ jobs:
             adb shell settings put global hide_error_dialogs 1
             adb shell device_config put interaction_jank_monitor enabled false || true
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
-            ./gradlew --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.numShards=$SHARDS -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }} || touch app/build/app-tests-failed
+            ./gradlew --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.numShards=$SHARDS -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }} -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000 || touch app/build/app-tests-failed
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
             timeout 60 adb logcat -d -v time > app/build/app-logcat.txt || true
             test ! -f app/build/app-tests-failed

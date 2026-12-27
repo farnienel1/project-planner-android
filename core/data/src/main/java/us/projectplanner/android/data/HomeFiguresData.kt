@@ -233,17 +233,10 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
             "tasks" to JsonArray(inputs.tasks),
             "jobs" to JsonArray(inputs.jobs),
             "roster" to JsonArray(inputs.users),
-            "operatives" to JsonArray(operativeRows(inputs)),
-            "managers" to JsonArray(managerRows(inputs)),
+            "operatives" to JsonArray(inputs.operatives.map(::taskOperativeRow)),
+            "managers" to JsonArray(inputs.managers.map(::taskManagerRow)),
         )))
     }
-
-    private fun operativeRows(inputs: HomeFiguresInputs) = inputs.operatives.map { row ->
-        JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull), "isActive" to (row["isActive"] ?: JsonNull)))
-    }
-
-    private fun managerRows(inputs: HomeFiguresInputs) =
-        inputs.managers.map { row -> JsonObject(mapOf("id" to (row["id"] ?: JsonNull), "email" to (row["email"] ?: JsonNull))) }
 
     /**
      * `homePendingTasks` as iOS `HomeView.assignedTasksCount` counts: the viewer's own open tasks among those they see,
@@ -272,8 +265,8 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
             "user" to session.userDocument,
             "viewer" to JsonObject(mapOf("id" to JsonPrimitive(session.uid), "email" to emailJson)),
             "roster" to JsonArray(roster),
-            "operatives" to JsonArray(operativeRows(inputs)),
-            "managers" to JsonArray(managerRows(inputs)),
+            "operatives" to JsonArray(inputs.operatives.map(::taskOperativeRow)),
+            "managers" to JsonArray(inputs.managers.map(::taskManagerRow)),
             "tasks" to JsonArray(visible),
             "leave" to JsonObject(mapOf(
                 "viewer" to JsonObject(mapOf("id" to JsonPrimitive(session.uid), "role" to role)),
@@ -291,8 +284,6 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
         visible: List<JsonObject>,
         emailJson: kotlinx.serialization.json.JsonElement,
     ): JsonObject? {
-        val operativeRows = operativeRows(inputs)
-        val managerRows = managerRows(inputs)
         // Whose people count on site and on leave (iOS `DailyOverviewScopeSupport.scope`).
         val people = bookingPersonInputFromRoster(roster, inputs.operatives)
         val scope = engine.dailyOverviewScopeFor(scopeInputFor(inputs.viewer, inputs.users, people, emptyList(), emptyList())) ?: return null
@@ -301,8 +292,8 @@ class HomeFiguresBuilder(private val engine: RulebookEngine, private val session
             "timeZone" to JsonPrimitive(session.timeZone),
             "viewer" to JsonObject(mapOf("id" to JsonPrimitive(session.uid), "email" to emailJson)),
             "roster" to JsonArray(roster),
-            "operatives" to JsonArray(operativeRows),
-            "managers" to JsonArray(managerRows),
+            "operatives" to JsonArray(inputs.operatives.map(::taskOperativeRow)),
+            "managers" to JsonArray(inputs.managers.map(::taskManagerRow)),
             "tasks" to JsonArray(visible),
             "bookings" to JsonArray(inputs.bookings.map { b ->
                 bookingDay(b, "operativeId", mapOf("status" to (b["status"] ?: JsonNull)))

@@ -26,6 +26,7 @@ import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RuleAnswer
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.nameInitials
+import us.projectplanner.android.rulebook.taskPersonOf
 import us.projectplanner.android.rulebook.text
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
@@ -157,6 +158,25 @@ class TasksDataTest {
         assertEquals(1, late.checklistDone)
         assertEquals(listOf("Al Op"), hub.board.people.getValue("t-late").operatives)
         assertEquals(listOf("Mo Manager"), hub.board.people.getValue("t-soon").managers)
+    }
+
+    /**
+     * Known issue #1830: a person's Operatives row may be on an older email and tied to their account by its stored link alone
+     * (`linkedUserId`). They are one person on the task card and in the picker (`taskPersonKeys`), as with one email.
+     */
+    @Test fun aRowTiedByItsStoredLinkIsTheSamePerson() = runTest(timeout = 120.seconds) {
+        val docs = stored + mapOf(
+            "users" to stored.getValue("users") + doc("mo-uid", "organizationId" to "orgA", "email" to "mo@example.test", "role" to "manager", "firstName" to "Mo", "surname" to "Manager"),
+            "operatives" to stored.getValue("operatives") + doc("mo-op", "firstName" to "Mo", "lastName" to "Manager", "email" to "mo.old@example.test", "linkedUserId" to "mo-uid", "isActive" to true),
+            "tasks" to listOf(
+                doc("t-both", "title" to "Snag list", "projectId" to "p-booked", "status" to "To Do", "assignedManagerIds" to listOf("m-row"), "assignedOperativeIds" to listOf("mo-op", "op-row")),
+            ),
+        )
+        val board = (tasks(world("admin-uid", "admin", docs)).hub(flowOf(null)).first { it !is TaskHubState.Loading } as TaskHubState.Ready).board
+        assertEquals("account:mo-uid", board.personKeys.taskPersonOf("m-row"))
+        assertEquals("account:mo-uid", board.personKeys.taskPersonOf("mo-op"))
+        assertEquals("account:op-uid", board.personKeys.taskPersonOf("op-row"))
+        assertEquals(listOf("Mo Manager" to false, "Al Op" to false), board.people.getValue("t-both").assignees)
     }
 
     /** iOS `assigneeEntries`: managers first, everybody once, and whoever was removed still there and marked. */
