@@ -908,7 +908,7 @@ class HealthSafetyContentTest {
         val sent = mutableListOf<String>()
         var open by mutableStateOf(true)
         var refused by mutableStateOf<ToolboxSignOutcome?>(null)
-        val signing = TalkSigning(CoroutineScope(Dispatchers.Main), { _, request -> sent += request.signatureImageBase64; answers[sent.size - 1].await() }) { refused = it }
+        val signing = TalkSigning(CoroutineScope(Dispatchers.Main.immediate), { _, request -> sent += request.signatureImageBase64; answers[sent.size - 1].await() }) { refused = it }
         val session = Session("me", null, "o1", "TEST", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
         val talk = operativePage.issues.first()
         rule.setContent {

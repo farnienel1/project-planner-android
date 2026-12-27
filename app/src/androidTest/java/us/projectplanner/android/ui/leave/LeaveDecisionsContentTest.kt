@@ -194,7 +194,7 @@ class LeaveDecisionsContentTest {
             }
         }
         val nobody = JsonObject(emptyMap())
-        val controller = LeaveDecisionsController(deciding, CoroutineScope(Dispatchers.Main), Session("boss", null, "o1", "TEST", "Europe/London", "manager", nobody, nobody)) {
+        val controller = LeaveDecisionsController(deciding, CoroutineScope(Dispatchers.Main.immediate), Session("boss", null, "o1", "TEST", "Europe/London", "manager", nobody, nobody)) {
             LeaveDecisionBasis(nobody, emptyList())
         }
         controller.openDecline("h2", "Ollie Op", "Fri 18 Dec · AM")
