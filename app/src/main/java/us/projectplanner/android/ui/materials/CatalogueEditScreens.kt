@@ -89,7 +89,7 @@ internal fun CatalogueActions(manage: CatalogueManage, loaded: Boolean, onUpload
                     onClick = onAdd,
                     enabled = manage.blocked == null && loaded,
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill),
+                    colors = ButtonDefaults.buttonColors(containerColor = PPInk.BrandFill, contentColor = Color.White),
                     modifier = Modifier.weight(1f).testTag("catalogue.addItem"),
                 ) {
                     Icon(Icons.Rounded.AddCircle, contentDescription = null, modifier = Modifier.size(16.dp))

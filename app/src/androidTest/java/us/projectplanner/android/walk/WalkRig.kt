@@ -352,14 +352,32 @@ abstract class WalkRig {
         File(book.folder, "%03d-%s.jpg".format(book.pictures + 1, fileName(name))).outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 75, it) }
     }
 
-    /** Every word on the screen, against what is behind it in the picture ([hardToRead]), and every button's name ([badlyNamed]). */
+    /**
+     * Every word on the screen, against what is behind it in the picture ([hardToRead]), and every button's name ([badlyNamed]).
+     * A word is written down only when a second picture, taken once the page has come to rest, says the same: on 27 December 280
+     * words were "hard to read" because the first picture was of the page still moving, where the words no longer stood.
+     */
     private fun canBeRead(picture: Bitmap? = instrumentation.uiAutomation.takeScreenshot()) {
-        val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return
-        val all = nodes()
-        val top = all.lastOrNull { it.isRoot } ?: return
-        fun onTop(node: SemanticsNode) = node.andAbove().last().let { it.id == top.id && it.root === top.root }
-        hardToRead(plain, all.filter(::onTop), { it.positionOnScreen - it.positionInRoot }) { measured++ }.forEach { remark("hard to read: $it") }
-        badlyNamed(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false).filter(::onTop)).forEach { remark(it.take(240)) }
+        val first = faint(picture) { measured++ }
+        if (first.isNotEmpty()) {
+            pass(600)
+            rule.waitForIdle()
+            Thread.sleep(400)
+            val second = faint(instrumentation.uiAutomation.takeScreenshot()) {}.toSet()
+            first.filter { it in second }.forEach { remark("hard to read: $it") }
+        }
+        badlyNamed(onTop(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false))).forEach { remark(it.take(240)) }
+    }
+
+    private fun faint(picture: Bitmap?, onLooked: () -> Unit): List<String> {
+        val plain = picture?.let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return emptyList()
+        return hardToRead(plain, onTop(nodes()), { it.positionOnScreen - it.positionInRoot }, onLooked)
+    }
+
+    /** Those of [some] that stand in the window on top. */
+    private fun onTop(some: List<SemanticsNode>): List<SemanticsNode> {
+        val top = nodes().lastOrNull { it.isRoot } ?: return emptyList()
+        return some.filter { node -> node.andAbove().last().let { it.id == top.id && it.root === top.root } }
     }
 
     internal fun fileName(name: String) = name.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(80)
