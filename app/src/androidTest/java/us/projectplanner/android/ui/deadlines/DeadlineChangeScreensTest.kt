@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -601,7 +602,7 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.people.title").assertTextEquals("Add extra people")
         // The keyboard comes up a moment later and moves the page: "Clear live" below was tapped where it had been.
         rule.stillAfter("deadlineForm.page") { rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("no such name") }
-        rule.onNodeWithTag("deadlineForm.people").assertDoesNotExist()
+        assertNowhereOnThePage("deadlineForm.people")
         body.performScrollToNode(hasTestTag("deadlineForm.person.u-zed"))
         rule.onNodeWithTag("deadlineForm.person.u-zed").assertExists()
         body.performScrollToNode(hasTestTag("deadlineForm.live"))
@@ -613,7 +614,12 @@ class DeadlineChangeScreensTest {
         ui = DeadlineSample.form(live = emptyList())
         rule.waitForIdle()
         body.performScrollToNode(hasTestTag("deadlineForm.people.title"))
-        listOf("deadlineForm.live", "deadlineForm.livePeople").forEach { rule.onNodeWithTag(it).assertDoesNotExist() }
+        listOf("deadlineForm.live", "deadlineForm.livePeople").forEach { assertNowhereOnThePage(it) }
+    }
+
+    /** A row is drawn as it comes into sight: that it is not there is known when the page was gone through to its end. */
+    private fun assertNowhereOnThePage(tag: String) {
+        assertThrows("$tag is on the page", AssertionError::class.java) { rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag(tag)) }
     }
 
     /** Two people of one name are told apart by the line under it, and either is found by it. */
@@ -628,14 +634,14 @@ class DeadlineChangeScreensTest {
         rule.onNodeWithTag("deadlineForm.person.u-al2").assertTextEquals("Al Op", "al.op@example.test")
         show("deadlineForm.searchPeople")
         rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("al.op@")
+        assertNowhereOnThePage("deadlineForm.person.u-al")
         show("deadlineForm.person.u-al2")
-        rule.onNodeWithTag("deadlineForm.person.u-al").assertDoesNotExist()
         rule.onNodeWithTag("deadlineForm.person.u-al2").performClick()
         show("deadlineForm.searchPeople")
         rule.onNodeWithTag("deadlineForm.searchPeople").performTextReplacement("brick")
+        assertNowhereOnThePage("deadlineForm.person.u-al2")
         show("deadlineForm.person.u-bo")
         rule.onNodeWithTag("deadlineForm.person.u-bo").assertExists()
-        rule.onNodeWithTag("deadlineForm.person.u-al2").assertDoesNotExist()
         rule.waitForIdle()
         assertEquals(listOf("u-al", "u-al2"), ui.fields.people)
     }
