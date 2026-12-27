@@ -1219,7 +1219,7 @@ class VariationEditorControllerTest {
         rules.silent = setOf("nextVariationNumber")
         rules.hold = null
         hold.complete(Unit)
-        assertEquals("VO-002" to listOf("Cable"), saving.added.single().form.let { form -> form.number to form.materials.map { it.text("name") } })
+        assertEquals("VO-002" to listOf("Cable"), saving.added.single().form.let { form -> form.voNumber to form.materials.map { it.text("name") } })
     }
 
     /** iOS: "The variation was saved. One file did not upload.", and the form stays open on the saved variation. */
