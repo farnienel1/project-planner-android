@@ -1,9 +1,13 @@
 package us.projectplanner.android.rulebook
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -46,6 +50,64 @@ class EngineRecoveryTest {
         assertEquals("recovered once", before + 1, engine.recoveries)
         assertEquals("the whole sandbox was rebuilt", RecoveryPath.NEW_SANDBOX, engine.lastRecoveryPath)
         assertTrue(engine.state.value is EngineState.Ready)
+    }
+
+    /** The phone's WebView is being replaced: two connections fail. Before, the first one closed the whole open app. */
+    @Test fun aConnectionThatFailsTwiceIsTriedAThirdTimeAndTheCallStillAnswers() = runTest(timeout = 120.seconds) {
+        val before = engine.recoveries
+        engine.connectionsToFailForTest = 2
+        engine.killSandboxForTest()
+        assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
+        assertEquals("both failed", 0, engine.connectionsToFailForTest)
+        assertEquals("recovered once", before + 1, engine.recoveries)
+        assertEquals(RecoveryPath.NEW_SANDBOX, engine.lastRecoveryPath)
+        assertTrue(engine.state.value is EngineState.Ready)
+    }
+
+    /** It never comes back: three tries, then the engine says so, nobody tries again by themselves, and "Try again" loads it. */
+    @Test fun aConnectionThatAlwaysFailsEndsAndTryAgainLoadsTheRules() = runTest(timeout = 120.seconds) {
+        engine.connectionsToFailForTest = 100
+        engine.killSandboxForTest()
+        try {
+            assertTrue(engine.call("dayKeyInOrganizationZone", aucklandArgs) is RuleAnswer.NoAnswer)
+            assertTrue("${engine.state.value}", engine.state.value is EngineState.Failed)
+            assertTrue(engine.call("dayKeyInOrganizationZone", aucklandArgs) is RuleAnswer.NoAnswer)
+            assertEquals("three tries, and none for the second call", 97, engine.connectionsToFailForTest)
+            // A start has one try, and says so at once.
+            engine.start()
+            assertTrue("${engine.state.value}", engine.state.value is EngineState.Failed)
+            assertEquals(96, engine.connectionsToFailForTest)
+        } finally {
+            engine.connectionsToFailForTest = 0
+            engine.start()
+        }
+        assertTrue("${engine.state.value}", engine.state.value is EngineState.Ready)
+        assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
+    }
+
+    /**
+     * The time to connect ran out (a slow phone). The connection that comes in after all is closed, so "Try again" can have one: the phone
+     * gives an app one at a time, and a cancelled one would have stood in the way for as long as the app runs.
+     */
+    @Test fun aConnectionThatComesInTooLateDoesNotStopTheNextStart() = runTest(timeout = 120.seconds) {
+        engine.close()
+        try {
+            val impatient = SandboxRulebookEngine(TestEngine.context, EngineConfig(connectTimeout = 1.milliseconds))
+            impatient.start()
+            assertTrue("${impatient.state.value}", impatient.state.value is EngineState.Failed)
+        } finally {
+            // In real time: the late connection is on its way for a moment yet.
+            withContext(Dispatchers.Default) {
+                withTimeoutOrNull(60.seconds) {
+                    do {
+                        delay(200.milliseconds)
+                        engine.start()
+                    } while (engine.state.value !is EngineState.Ready)
+                }
+            }
+        }
+        assertTrue("${engine.state.value}", engine.state.value is EngineState.Ready)
+        assertEquals(auckland, engine.call("dayKeyInOrganizationZone", aucklandArgs))
     }
 
     @Test fun aCallThatHangsHasNoAnswerAndTheEngineIsRebuilt() = runTest(timeout = 120.seconds) {

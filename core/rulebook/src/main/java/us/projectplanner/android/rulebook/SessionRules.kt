@@ -280,7 +280,8 @@ data class OrganizationDeletion(val state: String, val locked: Boolean, val eras
 
 /**
  * `organizationDeletionState({ deletion }, now)`. iOS: `CanonicalBusinessEngine.organizationDeletionState`, which
- * passes only the `deletion` map.
+ * passes only the `deletion` map. The rulebook's `active` answer has no `locked` (there is nothing to lock); its others always
+ * say it, so any other state without it is no answer, never "not locked".
  */
 suspend fun RulebookEngine.organizationDeletionState(deletion: JsonObject?, nowMs: Long): OrganizationDeletion? {
     val org = JsonObject(if (deletion != null) mapOf("deletion" to deletion) else emptyMap())
@@ -288,7 +289,7 @@ suspend fun RulebookEngine.organizationDeletionState(deletion: JsonObject?, nowM
     val state = row["state"].asText() ?: return null
     return OrganizationDeletion(
         state = state,
-        locked = row["locked"].asBool() ?: false,
+        locked = row["locked"].asBool() ?: if (state == "active") false else return null,
         eraseAfterMs = (row["eraseAfterMs"] as? JsonPrimitive)?.doubleOrNull,
     )
 }

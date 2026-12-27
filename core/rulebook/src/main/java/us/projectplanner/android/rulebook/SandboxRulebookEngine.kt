@@ -37,6 +37,8 @@ data class EngineConfig(
     val loadTimeout: Duration = 60.seconds,
     /** For one trip of calls, from when its turn comes ([RuleTurns]): waiting for another page's trip never counts. */
     val callTimeout: Duration = 10.seconds,
+    /** Before the second and the third try to connect again after the engine died ([withMoreTries]). A first start has one try. */
+    val reconnectPauses: List<Duration> = listOf(1.seconds, 3.seconds),
     /** How many pure answers are kept ([AnswerMemo]). A week's page asks for more than 64: with so few, each pushed out the next. */
     val memoEntries: Int = 2_000,
     /** How much of the memory they may take, in characters of JSON (questions and answers): a few MB at the very most. */
@@ -52,7 +54,9 @@ enum class RecoveryPath { NONE, NEW_ISOLATE, NEW_SANDBOX }
  *
  * One sandbox, one long-lived isolate, the script loaded once. If the isolate or the whole sandbox dies (an
  * out-of-memory error can kill the sandbox process, seen in Phase 2), the engine rebuilds itself, reloads and retries
- * the call **once**; if that fails too, the call has no answer.
+ * the call **once**; if that fails too, the call has no answer. Rebuilding tries a new connection up to three times
+ * ([withMoreTries]) before the engine is [EngineState.Failed], which closes the pages. Callers wait meanwhile, each only
+ * for as long as it wants to.
  *
  * Starting and rebuilding run in the engine's own scope, so a screen that goes away mid-way (cancelling its call)
  * never leaves the engine half-built. Every time limit uses real time on the engine's own dispatcher.
@@ -96,6 +100,9 @@ class SandboxRulebookEngine(
     @Volatile internal var callTimeoutForTest: Duration? = null
     private val callTimeout get() = callTimeoutForTest ?: config.callTimeout
 
+    /** Tests only: so many of the next connections fail, as while the phone's WebView is being replaced. */
+    @Volatile internal var connectionsToFailForTest: Int = 0
+
     /**
      * Starts the engine, or tries again after a failure (the "Try again" button). Calls never retry a failed start
      * on their own: a pack mismatch is permanent, and re-checking it on every call would be slow.
@@ -119,14 +126,7 @@ class SandboxRulebookEngine(
             return
         }
         try {
-            val verified = withContext(Dispatchers.IO) {
-                PackVerifier.verify(
-                    script = readAsset(PackAssets.SCRIPT),
-                    shaFileText = String(readAsset(PackAssets.SHA_FILE), Charsets.UTF_8),
-                    manifestText = String(readAsset(PackAssets.MANIFEST), Charsets.UTF_8),
-                )
-            }
-            val box = connect()
+            val (verified, box) = checkedWhileConnecting(::verifiedPack, ::connect)
             sandbox = box
             if (!box.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_EVALUATE_WITHOUT_TRANSACTION_LIMIT)) {
                 closeLocked()
@@ -190,11 +190,15 @@ class SandboxRulebookEngine(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        closeQuietly(sandbox)
-                        sandbox = null
-                        val box = connect()
-                        sandbox = box
-                        newLoadedIsolate(box, verified).also { path = RecoveryPath.NEW_SANDBOX }
+                        path = RecoveryPath.NEW_SANDBOX
+                        withMoreTries(config.reconnectPauses, config.connectTimeout, SystemClock::elapsedRealtime) {
+                            // What the try before left: the phone gives an app one connection at a time.
+                            closeQuietly(sandbox)
+                            sandbox = null
+                            val box = connect()
+                            sandbox = box
+                            newLoadedIsolate(box, verified)
+                        }
                     }
                     generation++
                     recoveries++
@@ -237,10 +241,29 @@ class SandboxRulebookEngine(
         sandbox = null
     }
 
-    private suspend fun connect(): JavaScriptSandbox =
-        engineTimeout("connecting to the engine", config.connectTimeout) {
-            JavaScriptSandbox.createConnectedInstanceAsync(appContext).await()
+    private suspend fun verifiedPack(): VerifiedPack = withContext(Dispatchers.IO) {
+        PackVerifier.verify(
+            script = readAsset(PackAssets.SCRIPT),
+            shaFileText = String(readAsset(PackAssets.SHA_FILE), Charsets.UTF_8),
+            manifestText = String(readAsset(PackAssets.MANIFEST), Charsets.UTF_8),
+        )
+    }
+
+    private suspend fun connect(): JavaScriptSandbox {
+        if (connectionsToFailForTest > 0) {
+            connectionsToFailForTest--
+            error("a test's failed connection")
         }
+        var box: JavaScriptSandbox? = null
+        try {
+            return engineTimeout("connecting to the engine", config.connectTimeout) {
+                JavaScriptSandbox.createConnectedInstanceAsync(appContext).awaitOrClose().also { box = it }
+            }
+        } catch (e: Throwable) {
+            closeQuietly(box) // it came in, and the time was up before it could be handed over
+            throw e
+        }
+    }
 
     private suspend fun newLoadedIsolate(box: JavaScriptSandbox, verified: VerifiedPack): JavaScriptIsolate {
         val params = IsolateStartupParameters()
@@ -271,13 +294,4 @@ class SandboxRulebookEngine(
     }
 
     private fun readAsset(path: String): ByteArray = appContext.assets.open(path).use { it.readBytes() }
-}
-
-/** Closing a dead isolate or sandbox can itself throw; there is nothing more to do with it then. */
-private fun closeQuietly(target: AutoCloseable?) {
-    try {
-        target?.close()
-    } catch (_: Exception) {
-        // already dead
-    }
 }
