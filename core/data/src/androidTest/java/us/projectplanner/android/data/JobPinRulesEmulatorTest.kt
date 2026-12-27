@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.offline.OfflineGate
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.parseJobs
+import us.projectplanner.android.rulebook.serverErrorReason
 import us.projectplanner.android.rulebook.text
 import java.util.UUID
 
@@ -112,12 +113,13 @@ class JobPinRulesEmulatorTest {
 
     @Test fun anOperativeAndAnotherCompanyAreRefusedByTheServer() = runBlocking {
         rig()
+        // The rulebook's reason for the server's refusal: a write that failed for another reason is not one.
+        val refused = engine.serverErrorReason("permission-denied")!!.value!!
         for (who in listOf(operative, outsider)) {
             val id = job("projects")
             val before = stored("projects", id)
             val outcome = setPin(who, "projects", id)
-            // Firestore's own words, which name the refusal: a write that failed for another reason is not one.
-            assertTrue("${who.key}: $outcome", (outcome as? JobSaveOutcome.Failed)?.message.orEmpty().contains("PERMISSION_DENIED"))
+            assertTrue("${who.key}: $outcome", (outcome as? JobSaveOutcome.Failed)?.message.orEmpty().contains(refused))
             assertEquals(before, stored("projects", id))
         }
     }
