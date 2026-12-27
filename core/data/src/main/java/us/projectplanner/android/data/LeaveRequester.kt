@@ -10,8 +10,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
 import us.projectplanner.android.data.offline.DocumentCreatePayload
 import us.projectplanner.android.data.offline.OutboxEntry
 import us.projectplanner.android.data.offline.OutboxOperation
@@ -27,12 +25,12 @@ import us.projectplanner.android.rulebook.LeavePick
 import us.projectplanner.android.rulebook.OfflineAvailability
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.SyncWriteTrigger
-import us.projectplanner.android.rulebook.annualLeaveBalance
 import us.projectplanner.android.rulebook.canSelfBookAnnualLeave
 import us.projectplanner.android.rulebook.holidayRequestCreateDocument
 import us.projectplanner.android.rulebook.holidayRequestRanges
 import us.projectplanner.android.rulebook.lateRefusalMessage
 import us.projectplanner.android.rulebook.leaveDaysText
+import us.projectplanner.android.rulebook.leavePicksAfter
 import us.projectplanner.android.rulebook.leavePicksSummary
 import us.projectplanner.android.rulebook.leaveRequesterName
 import us.projectplanner.android.rulebook.leaveRecordDayKeys
@@ -168,8 +166,8 @@ data class LeaveRequestBasis(
 
 /**
  * The picks' summary under the chips (iOS `HolidayView.submitButton`; rulebook `leavePicksSummary`, 1.125.0 P199):
- * [total] the days picked ("1.5"), [oneDay] for "day" / "days", [remainingAfter] the days left after the picks (null
- * without an allowance or while the balance loads), [over] when the picks are more than the days left, and
+ * [total] the days picked ("1.5"), [oneDay] for "day" / "days", [remainingAfter] the days left after the picks (`leavePicksAfter`,
+ * by the leave year the days are in; null without an allowance or while the balance loads), [over] when the picks are more than the days left, and
  * `leaveRequestCheck`'s [warning] (P56: the allowance warning, sending is still allowed). A day already taken is said only after Submit
  * ([LeaveRequester.submit]'s [LeaveRequestResult.Refused]), as iOS.
  */
@@ -441,24 +439,14 @@ class LeaveRequester(
 }
 
 /**
- * [LeaveSelectionPreview] for [picks]: `annualLeaveBalance` over the person's stored records (the picks not yet among
- * them) for the days left, `leavePicksSummary` for the line under the chips (P199: "1.5 days selected", "Remaining after
- * -0.5", red when over), `leaveRequestCheck` for the warning. Null when the engine had no answer.
+ * [LeaveSelectionPreview] for [picks]: `leavePicksSummary` for the days picked ("1.5 days"), `leavePicksAfter` (1.201.0) for
+ * "Remaining after" and its red, by the leave year the days are in, and `leaveRequestCheck` for the warning, both with the
+ * same records and balance. Without an allowance, or while the balance loads, no figure after the picks is shown. Null
+ * when the engine had no answer.
  */
 suspend fun leaveSelectionPreview(engine: RulebookEngine, basis: LeaveRequestBasis, picks: List<LeavePick>): LeaveSelectionPreview? {
     val check = engine.leaveRequestCheck(picks, basis.records, basis.checkBalance) ?: return null
-    var remaining: Double? = null
-    basis.balance?.let { balance ->
-        val bookings = basis.records.map { record ->
-            JsonObject(listOf("startDayKey", "endDayKey", "timeSlot", "status").mapNotNull { key -> record[key]?.let { key to it } }.toMap())
-        }
-        val answer = engine.annualLeaveBalance(JsonObject(balance + mapOf(
-            "onDayKey" to JsonPrimitive(basis.todayKey),
-            "bookings" to JsonArray(bookings),
-        ))) ?: return null
-        val hasAllowance = (answer["hasAllowance"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: return null
-        if (hasAllowance) remaining = (answer["remaining"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: return null
-    }
-    val summary = engine.leavePicksSummary(picks, remaining) ?: return null
-    return LeaveSelectionPreview(summary.totalText, summary.oneDay, summary.remainingAfterText, summary.over, check.warning)
+    val after = basis.balance?.let { engine.leavePicksAfter(picks, basis.records, it, basis.todayKey) ?: return null }?.takeIf { it.hasAllowance }
+    val summary = engine.leavePicksSummary(picks, remaining = null) ?: return null
+    return LeaveSelectionPreview(summary.totalText, summary.oneDay, after?.text, after?.over == true, check.warning)
 }

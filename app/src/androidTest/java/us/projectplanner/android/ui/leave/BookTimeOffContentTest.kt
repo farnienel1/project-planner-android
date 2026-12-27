@@ -374,4 +374,31 @@ class BookTimeOffContentTest {
         rule.onNodeWithTag("leave.paperplaneFill").performClick()
         rule.runOnIdle { assertEquals(1, submits) }
     }
+    /**
+     * 1.201.0, point 7: picks of two leave years name each year. All of it is read, no word split, also at the largest text on
+     * a small phone, and the days picked beside it (or above it) as well.
+     */
+    @Test fun twoLeaveYearsWrapWholeUnderEachCondition() {
+        val both = shown.copy(total = "2", remainingAfter = "0.5 in Jan 2026 – Dec 2026, 23 in Jan 2027 – Dec 2027", over = false)
+        rule.showUnderEachCondition(content = { AnnualLeaveContent(ready(book(preview = both)), onPage = {}, onMonth = {}, book = actions) }) {
+            scrollTo("leave.book.total")
+            rule.onNodeWithTag("leave.book.total", useUnmergedTree = true).assertUsable()
+            rule.onNodeWithTag("leave.book.remainingAfter", useUnmergedTree = true).assertTextEquals(both.remainingAfter!!)
+            rule.assertTextsNotCut("leave.book.total")
+            // Neither lies over the other.
+            val days = rule.onNodeWithTag("leave.book.totalDays", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val after = rule.onNodeWithTag("leave.book.remainingAfter", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("$days and $after", days.right <= after.left || days.bottom <= after.top)
+        }
+    }
+
+    /** One leave year: the figure stands at the card's far end, beside the days picked, as before. */
+    @Test fun oneLeaveYearStaysBesideTheDaysPicked() {
+        show(ready())
+        scrollTo("leave.book.total")
+        val card = rule.onNodeWithTag("leave.book.total", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val days = rule.onNodeWithTag("leave.book.totalDays", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val after = rule.onNodeWithTag("leave.book.remainingAfter", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("$days, $after in $card", days.right <= after.left && after.right > card.center.x)
+    }
 }

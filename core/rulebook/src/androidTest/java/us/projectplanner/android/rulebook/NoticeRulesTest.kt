@@ -124,6 +124,10 @@ class NoticeRulesTest {
         val row = answered(engine.holidayRequestNotice("uid-mgr", "H-1", "Ann Lee", "2026-12-11", "2026-12-12", false)?.value)
         assertEquals("Ann Lee requested annual leave 11 Dec 2026 – 12 Dec 2026. Tap to review.", row.message)
         assertEquals("446C9135-A91D-49AE-BBDB-B7D9CDBA1CE3", row.id)
+        // One day is said once (1.201.0); the row's id is unchanged.
+        val oneDay = answered(engine.holidayRequestNotice("uid-mgr", "H-1", "Ann Lee", "2026-12-29", "2026-12-29", false)?.value)
+        assertEquals("Ann Lee requested annual leave for 29 Dec 2026. Tap to review.", oneDay.message)
+        assertEquals(row.id, oneDay.id)
         assertNull(row.dayKey)
         assertEquals("H-1", row.relatedId)
     }

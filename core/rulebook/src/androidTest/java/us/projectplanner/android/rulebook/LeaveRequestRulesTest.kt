@@ -148,4 +148,33 @@ class LeaveRequestRulesTest {
         // Node, same pack: one full day is "day".
         assertEquals(LeavePicksSummary("1", oneDay = true, remainingAfterText = null, over = false), engine.leavePicksSummary(listOf(LeavePick("2026-12-14", "FULL DAY")), null))
     }
+    // MARK: - 1.201.0, the figure after the picks by the leave year the days are in
+
+    @Test fun theFigureAfterThePicksGivesTheContractsAnswers() = runTest {
+        val calls = TestEngine.json("CrossPlatformContract.json").jsonObject.getValue("ruleCalls").jsonArray
+            .map { it.jsonObject }.filter { it.getValue("function").jsonPrimitive.content == "leavePicksAfter" }
+        assertTrue("ruleCalls for leavePicksAfter", calls.isNotEmpty())
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            val answer = engine.leavePicksAfter(
+                input.getValue("picks").jsonArray.map { LeavePick(it.jsonObject.getValue("dayKey").jsonPrimitive.content, it.jsonObject.getValue("timeSlot").jsonPrimitive.content) },
+                input.getValue("records").jsonArray.map { it.jsonObject },
+                input.getValue("balance").jsonObject,
+                input.getValue("todayKey").jsonPrimitive.content,
+            )
+            assertEquals(c["name"].toString(), readLeavePicksAfter(c.getValue("expected")), answer)
+        }
+        // Node, same pack: one day of next year is named and taken from that year, this year's days left stay out of it.
+        assertEquals(
+            LeavePicksAfter(hasAllowance = true, text = "24 in Jan 2027 – Dec 2027", over = false),
+            engine.leavePicksAfter(listOf(LeavePick("2027-02-01", "FULL DAY")), emptyList(), obj("""{"timeZone":"$zone","annualLeaveEnabled":true,"daysPerYear":25}"""), "2026-12-27"),
+        )
+    }
+
+    /** An answer of another shape is no answer: never a figure without its red, nor the other way round. */
+    @Test fun aHalfAnswerIsNoAnswer() {
+        assertNull(readLeavePicksAfter(obj("""{"hasAllowance":true,"text":"3"}""")))
+        assertNull(readLeavePicksAfter(obj("""{"hasAllowance":true,"over":false}""")))
+        assertEquals(LeavePicksAfter(false, null, false), readLeavePicksAfter(obj("""{"hasAllowance":false,"text":null,"over":false}""")))
+    }
 }

@@ -56,7 +56,10 @@ class LeaveRequesterTest {
     private val createdStatus = mutableListOf<String?>()
 
     private val rules: Map<String, (JsonArray) -> JsonElement> = cannedWriteRules + mapOf(
-        "leaveRequestCheck" to { _ -> JsonObject(mapOf("refusal" to (refusal?.let(::JsonPrimitive) ?: JsonNull), "warning" to (warning?.let(::JsonPrimitive) ?: JsonNull))) },
+        "leaveRequestCheck" to { a ->
+            checksAsked += a[0].jsonObject
+            JsonObject(mapOf("refusal" to (refusal?.let(::JsonPrimitive) ?: JsonNull), "warning" to (warning?.let(::JsonPrimitive) ?: JsonNull)))
+        },
         // As the rulebook for the cases here: consecutive picks of one slot make one range (14 + 15 Dec), the rest one each.
         "holidayRequestRanges" to { a ->
             if (!rangesAnswer) JsonPrimitive("not a list")
@@ -112,14 +115,13 @@ class LeaveRequesterTest {
         "canSelfBookAnnualLeave" to { _ -> JsonPrimitive(false) },
         "leaveSubmitLabel" to { _ -> JsonPrimitive("Submit request") },
         "lineManagerRequiredError" to { _ -> JsonNull },
-        // The pack's answers (1.125.0) for the picks used here: one full day and a half day with 1 day left; one full day
-        // with no allowance.
+        // The pack's answers (1.125.0) for the picks used here; the figure after them is `leavePicksAfter`'s.
         "leavePicksSummary" to { a ->
             val i = a[0].jsonObject
             val slots = i["picks"]!!.jsonArray.map { text(it.jsonObject["timeSlot"]) }
             when {
-                slots == listOf("FULL DAY", "AM") && i["remaining"]?.jsonPrimitive?.content == "1.0" -> Json.parseToJsonElement(
-                    """{"total":1.5,"totalText":"1.5","unit":"days","remainingAfter":-0.5,"remainingAfterText":"-0.5","over":true}""",
+                slots == listOf("FULL DAY", "AM") && i["remaining"] is JsonNull -> Json.parseToJsonElement(
+                    """{"total":1.5,"totalText":"1.5","unit":"days","remainingAfter":null,"remainingAfterText":null,"over":false}""",
                 )
                 slots == listOf("FULL DAY") && i["remaining"] is JsonNull -> Json.parseToJsonElement(
                     """{"total":1,"totalText":"1","unit":"day","remainingAfter":null,"remainingAfterText":null,"over":false}""",
@@ -132,12 +134,15 @@ class LeaveRequesterTest {
         },
         // The pack's words for those days.
         "leaveDaysText" to { a -> mapOf(0.5 to "0.5 days", 1.0 to "1 day")[a[0].jsonPrimitive.content.toDouble()]?.let(::JsonPrimitive) ?: error("no recorded answer for ${a[0]}") },
-        // 20 days a year, every pending or approved booking counted.
-        "annualLeaveBalance" to { a ->
-            val used = a[0].jsonObject["bookings"]!!.jsonArray.sumOf { if (text(it.jsonObject["timeSlot"]) == "FULL DAY") 1.0 else 0.5 }
-            JsonObject(mapOf("hasAllowance" to JsonPrimitive(true), "remaining" to JsonPrimitive(1.0 - used)))
+        "leavePicksAfter" to { a ->
+            picksAfterAsked += a[0].jsonObject
+            picksAfter?.let(Json::parseToJsonElement) ?: JsonPrimitive("not an answer")
         },
     )
+    /** `leavePicksAfter`'s answer, and what it was asked with. Null: none that can be read. */
+    private var picksAfter: String? = """{"hasAllowance":true,"text":"-0.5","over":true}"""
+    private val picksAfterAsked = mutableListOf<JsonObject>()
+    private val checksAsked = mutableListOf<JsonObject>()
     private val engine = CannedEngine(rules)
     private val sink = FakeSink()
     private val queueFile = MemoryOutboxFile()
@@ -417,6 +422,28 @@ class LeaveRequesterTest {
         assertEquals("-0.5", preview.remainingAfter)
         assertTrue(preview.over)
         assertEquals("Over", preview.warning)
+    }
+
+    /**
+     * 1.201.0, point 7: days of another leave year were taken off this year's days left. The figure is `leavePicksAfter`'s,
+     * asked with exactly what `leaveRequestCheck` is, and today.
+     */
+    @Test fun daysOfNextYearAreTakenFromThatYear() = runTest {
+        picksAfter = """{"hasAllowance":true,"text":"0.5 in Jan 2026 – Dec 2026, 24 in Jan 2027 – Dec 2027","over":false}"""
+        val taken = JsonObject(mapOf("startDayKey" to JsonPrimitive("2026-12-01"), "endDayKey" to JsonPrimitive("2026-12-01"), "timeSlot" to JsonPrimitive("FULL DAY"), "status" to JsonPrimitive("approved")))
+        val preview = requester().preview(basis().copy(records = listOf(taken)), listOf(LeavePick("2026-12-31", "FULL DAY"), LeavePick("2027-02-01", "AM")))!!
+        assertEquals("0.5 in Jan 2026 – Dec 2026, 24 in Jan 2027 – Dec 2027" to false, preview.remainingAfter to preview.over)
+        assertEquals(checksAsked.single() + ("todayKey" to JsonPrimitive("2026-12-14")), picksAfterAsked.single().toMap())
+    }
+
+    /** Without an allowance the rulebook's figure is the days taken, which this page does not show; no answer is no summary. */
+    @Test fun withoutAnAllowanceNothingIsLeftToSay() = runTest {
+        picksAfter = """{"hasAllowance":false,"text":"24.5","over":false}"""
+        val pick = listOf(LeavePick("2026-12-14", "FULL DAY"))
+        val preview = requester().preview(basis(), pick)!!
+        assertEquals(listOf("1", null, false), listOf(preview.total, preview.remainingAfter, preview.over))
+        picksAfter = null
+        assertNull(requester().preview(basis(), pick))
     }
 
     /** What the message after a request says: one morning is half a day, not "1 day". */

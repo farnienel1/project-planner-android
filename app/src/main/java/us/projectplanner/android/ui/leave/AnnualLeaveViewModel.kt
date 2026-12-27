@@ -113,9 +113,9 @@ sealed interface BookPreviewUi {
     data object Unavailable : BookPreviewUi
 
     /**
-     * [total] `leaveAllowanceDaysText` of the days picked, [oneDay] for "day" / "days"; [remainingAfter] null without an
-     * allowance; [warning] `leaveRequestCheck`'s allowance warning (P56). Its refusal is not shown here: as iOS, only the
-     * "Error" alert after Submit says a day is already taken.
+     * [total] `leaveAllowanceDaysText` of the days picked, [oneDay] for "day" / "days"; [remainingAfter] `leavePicksAfter`'s
+     * figure, by the leave year the days are in, null without an allowance; [warning] `leaveRequestCheck`'s allowance
+     * warning (P56). Its refusal is not shown here: as iOS, only the "Error" alert after Submit says a day is already taken.
      */
     data class Shown(
         val total: String,

@@ -215,8 +215,9 @@ internal fun readLeavePicksSummary(answer: JsonElement?): LeavePicksSummary? {
 /**
  * `leavePicksSummary({ picks, remaining })` (1.125.0, Android P199): the line under the picked days, "2.5 days
  * selected", "Remaining after 7.5". [remaining] is `annualLeaveBalance(...).remaining` before the picks, null when the
- * person has no allowance (or it is still loading). Null when the engine had no answer. iOS twin: not yet (iOS hand-off
- * v1.125.0; `HolidayView.submitButton` until it syncs).
+ * person has no allowance (or it is still loading). Book time off takes only the days picked from it: the figure after
+ * them is [leavePicksAfter] (1.201.0). Null when the engine had no answer. iOS twin: not yet (iOS hand-off v1.125.0;
+ * `HolidayView.submitButton` until it syncs).
  */
 suspend fun RulebookEngine.leavePicksSummary(picks: List<LeavePick>, remaining: Double?): LeavePicksSummary? =
     readLeavePicksSummary(
@@ -228,3 +229,34 @@ suspend fun RulebookEngine.leavePicksSummary(picks: List<LeavePick>, remaining: 
             ))),
         ).valueOrNull(),
     )
+
+/**
+ * `leavePicksAfter`'s answer (1.201.0): [text] the figure after the picked days, "7.5", or each leave year by name where a
+ * picked day is not in today's ("0.5 in Jan 2026 – Dec 2026, 23 in Jan 2027 – Dec 2027"); null while nothing is picked.
+ * With [hasAllowance] it is what is left, else what is taken; [over] when the picks are more than the days left.
+ */
+data class LeavePicksAfter(val hasAllowance: Boolean, val text: String?, val over: Boolean)
+
+/** Reads `{ hasAllowance, text, over }`; null when it is not that shape. */
+internal fun readLeavePicksAfter(answer: JsonElement?): LeavePicksAfter? {
+    val obj = answer as? JsonObject ?: return null
+    return LeavePicksAfter(
+        hasAllowance = obj["hasAllowance"].asBool() ?: return null,
+        text = if (obj["text"] == JsonNull) null else obj["text"].asText() ?: return null,
+        over = obj["over"].asBool() ?: return null,
+    )
+}
+
+/**
+ * `leavePicksAfter({ picks, records, balance, todayKey })` (RULEBOOK §9, 1.201.0): the figure after "Remaining after" under
+ * the days a person picks, by the leave year the days are in, as `leaveRequestCheck` warns. [picks], [records] and
+ * [balance] exactly as [leaveRequestCheck] takes them; [todayKey] the organisation's today. Null without an answer. iOS
+ * twin: not yet (hand-off v1.201.0, point 7; `HolidayView.submitButton`).
+ */
+suspend fun RulebookEngine.leavePicksAfter(picks: List<LeavePick>, records: List<JsonObject>, balance: JsonObject, todayKey: String): LeavePicksAfter? =
+    readLeavePicksAfter(call("leavePicksAfter", args(JsonObject(mapOf(
+        "picks" to JsonArray(picks.map(LeavePick::json)),
+        "records" to JsonArray(records),
+        "balance" to balance,
+        "todayKey" to JsonPrimitive(todayKey),
+    )))).valueOrNull())
