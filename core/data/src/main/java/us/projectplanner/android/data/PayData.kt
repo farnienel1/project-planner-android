@@ -106,6 +106,7 @@ import us.projectplanner.android.rulebook.lineManagerIds
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.selectableTimesheetPaymentRunPeriods
+import us.projectplanner.android.rulebook.paymentRunPeriodTexts
 import us.projectplanner.android.rulebook.timesheetDecisionsApply
 import us.projectplanner.android.rulebook.timesheetDocumentIds
 import us.projectplanner.android.rulebook.timesheetPersonMaySign
@@ -1638,7 +1639,8 @@ class PayData(
      * the organisation's runs, the ones of a schedule it had before, and those of the person's stored sheets, so a run
      * nobody opened yet can be opened, checked and signed. One without a sheet is listed as an empty one and opens under
      * the id the sheet will have, unless they were PAYE on every day of it: they have no timesheet for that run
-     * (`showsMyTimesheets`, RULEBOOK §8, 1.11.0). [profile]: their private pay, which holds the pay type.
+     * (`showsMyTimesheets`, RULEBOOK §8, 1.11.0). [profile]: their private pay, which holds the pay type. The card on top is
+     * the organisation's run now, or the listed one that holds today when a stored sheet took that run's first day (1.201.0).
      */
     private suspend fun buildMine(
         held: OwnSheets, b: Base, current: String, selfSigned: Boolean, profile: JsonObject?, live: (Sheet) -> SheetBookings?, offline: Boolean,
@@ -1667,16 +1669,22 @@ class PayData(
                 ?.let { sheet -> stored.firstOrNull { it.documentId == sheet.documentId } ?: storedRow(sheet, selfSigned) ?: return unavailable }
             ownRow(same?.documentId ?: ids.getValue(start), start, end, same?.bucket ?: empty, same?.revisionLabel ?: original).copy(change = same?.change)
         }
+        // RULEBOOK §4.5 (1.201.0): a stored sheet of another run took the first day of this one, which are one sheet. The stored run is
+        // listed, and the current one is the listed run that holds today (web `TimesheetsHub.openRun`).
+        val replaced = now !in listed && listed.any { it.first == now.first }
+        val open = if (replaced) listed.firstOrNull { (it in covered || it in others) && b.today in it.first..it.second } ?: now else now
+        val run = if (open == now) b.run else PayRun(open.first, open.second, engine.paymentRunPeriodTexts(listOf(open))?.single() ?: return unavailable)
+        val todays = if (open == now) current else engine.timesheetDocumentId(session.uid, open.first, zone) ?: return unavailable
         // This pay run's sheet as web and iOS open it: the one under the login they use now (its latest version, a revision once the
         // original was exported), the one kept under an older login when that is the only one of this run, theirs that starts on its first
         // day ([ownSheet]), or the original's id while nothing is stored. The rulebook says which one is listed (`ownTimesheetPerPeriod`), and that one opens (#819).
-        val thisRun = stored.filter { (it.startDayKey to it.endDayKey) == now }
-        val opened = held.opens[now] ?: thisRun.singleOrNull()?.documentId
-            ?: (ownSheet(now.first, current, held.all, held.own) ?: return unavailable).value?.documentId ?: current
+        val thisRun = stored.filter { (it.startDayKey to it.endDayKey) == open }
+        val opened = held.opens[open] ?: thisRun.singleOrNull()?.documentId
+            ?: (ownSheet(open.first, todays, held.all, held.own) ?: return unavailable).value?.documentId ?: todays
         val top = stored.firstOrNull { it.documentId == opened } ?: thisRun.singleOrNull()
             ?: held.all.firstOrNull { it.documentId == opened }?.let { storedRow(it, selfSigned) ?: return unavailable }
         // Display order only: newest first, as iOS. The run now is the card above.
-        val past = (stored.filterNot { it in thisRun } + untouched)
+        val past = (stored.filterNot { it in thisRun } + untouched.filterNot { (it.startDayKey to it.endDayKey) == open })
             .sortedWith(compareByDescending<SheetRow> { it.startDayKey }.thenByDescending { it.endDayKey })
         val pending = stored.filter { it.change != null || it.bucket == "awaiting" }.sortedByDescending { it.startDayKey }
         // iOS looks at the last six pay runs only, newest first, for the landing's button, which says that change's own words.
@@ -1686,7 +1694,7 @@ class PayData(
             if (own == null) row.change else row.change?.copy(message = own)
         }
         return PayLoad.Ready(
-            MyTimesheets(b.run, opened, pending.map(held::opening), past.map(held::opening), current = top?.copy(documentId = opened), newestChange = newest, noneThisRun = top == null && !theirs.last()),
+            MyTimesheets(run, opened, pending.map(held::opening), past.map(held::opening), current = top?.copy(documentId = opened), newestChange = newest, noneThisRun = open == now && top == null && !theirs.last()),
             b.offline || offline,
         )
     }
