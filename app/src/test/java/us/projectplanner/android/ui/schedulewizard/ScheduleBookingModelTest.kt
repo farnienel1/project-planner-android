@@ -1618,6 +1618,24 @@ open class ScheduleBookingModelTest {
         assertEquals("ann", h.model.picker.value!!.search)
     }
 
+    /** "Couldn't load the rules" is not kept: the next letter asks for the plan again. */
+    @Test
+    fun withNoAnswerTheNextLetterAsksForThePlanAgain() = runTest(UnconfinedTestDispatcher()) {
+        val source = Source().apply { answers = false }
+        val h = backgroundScope.harness(source, noClash())
+        h.model.ready()
+        h.model.toggleDay(MONDAY)
+        advanceUntilIdle()
+        h.model.openPicker()
+        advanceUntilIdle()
+        assertTrue(h.model.picker.value!!.planUnavailable)
+        source.answers = true
+        h.model.search("a")
+        advanceUntilIdle()
+        assertFalse(h.model.picker.value!!.planUnavailable)
+        assertTrue(h.model.picker.value!!.canSave)
+    }
+
     /** Opened again: the page waits for its own answer, never showing the last opening's. */
     @Test
     fun selectPeopleOpenedAgainStartsAfresh() = runTest(UnconfinedTestDispatcher()) {

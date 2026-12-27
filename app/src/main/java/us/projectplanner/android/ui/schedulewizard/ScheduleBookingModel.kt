@@ -353,6 +353,9 @@ class ScheduleBookingModel(
 
     private val draft = MutableStateFlow(Draft())
     private val picking = MutableStateFlow<Picking?>(null)
+
+    /** Goes up to have Select people's plan asked for again, after no answer. */
+    private val planAgain = MutableStateFlow(0)
     private val _ui = MutableStateFlow<ScheduleBookingUi>(ScheduleBookingUi.Loading)
     private val _picker = MutableStateFlow<PickerUi?>(null)
     private val _alert = MutableStateFlow<ScheduleAlert?>(null)
@@ -391,7 +394,7 @@ class ScheduleBookingModel(
         // Everybody's plan is asked for when Select people opens and when the bookings or the booking itself change; a tick, a
         // letter of the search and the filters are laid over it, so they show at once.
         var ticked: Ticked? = null
-        combine(source.state(), draft, picking.map { it?.opened }.distinctUntilChanged()) { state, d, opened -> Triple(state, d, opened) }
+        combine(source.state(), draft, picking.map { it?.opened }.distinctUntilChanged(), planAgain) { state, d, opened, _ -> Triple(state, d, opened) }
             .mapLatest { (state, d, opened) -> opened to if (opened == null) null else everybody(state, d, opened) }
             .combine(picking) { (opened, everybody), p -> Triple(opened, everybody, p) }
             .transformLatest<Triple<Any?, Everybody?, Picking?>, PickerUi?> { (opened, everybody, p) ->
@@ -842,16 +845,22 @@ class ScheduleBookingModel(
         picking.value = Picking(draft.value.people)
     }
 
-    fun search(text: String) = picking.update { it?.copy(search = text) }
+    /** A tick, a letter or a filter on Select people. While the plan has no answer each one asks for it again. */
+    private fun pick(change: (Picking) -> Picking) {
+        picking.update { it?.let(change) }
+        if (_picker.value?.planUnavailable == true) planAgain.update { it + 1 }
+    }
 
-    fun filter(filter: PeopleFilter) = picking.update { it?.copy(filter = filter) }
+    fun search(text: String) = pick { it.copy(search = text) }
+
+    fun filter(filter: PeopleFilter) = pick { it.copy(filter = filter) }
 
     /** A trade picked on Select people; "" for "All trades". */
-    fun trade(trade: String) = picking.update { it?.copy(trade = trade) }
+    fun trade(trade: String) = pick { it.copy(trade = trade) }
 
     /** A person ticked or unticked on Select people. */
-    fun togglePicked(key: String) = picking.update { p ->
-        p?.copy(selected = if (key in p.selected) p.selected - key else p.selected + key)
+    fun togglePicked(key: String) = pick { p ->
+        p.copy(selected = if (key in p.selected) p.selected - key else p.selected + key)
     }
 
     /**
