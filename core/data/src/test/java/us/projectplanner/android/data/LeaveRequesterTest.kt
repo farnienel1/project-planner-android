@@ -294,15 +294,9 @@ class LeaveRequesterTest {
         assertEquals(listOf("requested:ID-1:2026-12-17-2026-12-17:true", "settled:ID-1:o1:false"), told)
     }
 
-    /**
-     * The same with the real queue of held notices, on the same full phone: its own file is refused too, first when the notice is
-     * held, then when it is dropped. Nothing reaches the app, and with space again the same request is kept with its notice.
-     */
-    @Test fun aFullPhoneNeverClosesTheAppWithTheRealNotices() = runTest {
-        online.value = false
-        val noticeFile = MemoryOutboxFile()
+    /** [requester] with the real queue of held notices on [noticeFile], as the app makes it; what would close the app goes to [crashes]. */
+    private fun TestScope.withRealNotices(noticeFile: MemoryOutboxFile, crashes: MutableList<Throwable>): Pair<LeaveRequester, DeferredLeaveNoticeQueue> {
         val held = DeferredLeaveNoticeQueue(noticeFile, Dispatchers.Unconfined)
-        val crashes = mutableListOf<Throwable>()
         val appScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler) + CoroutineExceptionHandler { _, e -> crashes += e })
         val writer = FirestoreWriter(engine, sink, PendingWrites(), waitMillis = 1_000)
         val noReads = object : DocumentReader {
@@ -310,23 +304,50 @@ class LeaveRequesterTest {
             override suspend fun serverOnly(path: String): DocumentRead = error("nothing is sent here")
         }
         val real = BookingLeaveNotices(engine, writer, noReads, { error("nothing is sent here") }, held, appScope) { "uid-ann" }
-        val requester = LeaveRequester(engine, writer, store, online, real, appScope, now = { 42L }, newId = { "ID-${++ids}" })
-        // One held already, from a request that waits.
-        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = true), requester.submit(basis(), listOf(LeavePick("2026-12-18", "AM"))))
-        val before = noticeFile.text
+        return LeaveRequester(engine, writer, store, online, real, appScope, now = { 42L }, newId = { "ID-${++ids}" }) to held
+    }
+
+    private val keptOffline = LeaveRequestResult.Sent(selfBooked = false, pendingSync = true)
+
+    /**
+     * The same with the real queue of held notices, on the same phone: the notice is the last thing that fits, so both the request
+     * and the notice's own dropping are refused. Nothing reaches the app, and with space again the same request is kept.
+     */
+    @Test fun aFullPhoneNeverClosesTheAppWithTheRealNotices() = runTest {
+        online.value = false
+        val noticeFile = MemoryOutboxFile()
+        val crashes = mutableListOf<Throwable>()
+        val (requester, held) = withRealNotices(noticeFile, crashes)
+        noticeFile.onWrite = { noticeFile.full = true }
         queueFile.full = true
+        assertEquals(LeaveRequestResult.Failed(NOT_SAVED), requester.submit(basis(), listOf(LeavePick("2026-12-17", "AM"))))
+        testScheduler.runCurrent()
+        assertTrue(crashes.toString(), crashes.isEmpty())
+        assertTrue(store.entries.value.isEmpty())
+        assertEquals("the notices are what the file holds", DeferredLeaveNoticeQueue(MemoryOutboxFile(noticeFile.text)).all(), held.all())
+        noticeFile.onWrite = {}
+        noticeFile.full = false
+        queueFile.full = false
+        assertEquals(keptOffline, requester.submit(basis(), listOf(LeavePick("2026-12-17", "AM"))))
+        assertEquals(1, store.entries.value.size)
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** The approvers' notice cannot be held, though the request itself would fit: sent later nobody would be told, so it is not kept. */
+    @Test fun aRequestWhoseNoticeCannotBeHeldIsNotKept() = runTest {
+        online.value = false
+        val noticeFile = MemoryOutboxFile()
+        val crashes = mutableListOf<Throwable>()
+        val (requester, held) = withRealNotices(noticeFile, crashes)
+        assertEquals(keptOffline, requester.submit(basis(), listOf(LeavePick("2026-12-18", "AM"))))
         noticeFile.full = true
         assertEquals(LeaveRequestResult.Failed(NOT_SAVED), requester.submit(basis(), listOf(LeavePick("2026-12-17", "AM"))))
         testScheduler.runCurrent()
         assertTrue(crashes.toString(), crashes.isEmpty())
-        assertEquals(1, store.entries.value.size)
-        assertEquals("the notices are what the file holds", DeferredLeaveNoticeQueue(MemoryOutboxFile(before)).all(), held.all())
-        assertEquals(1, held.all().size)
-        queueFile.full = false
-        noticeFile.full = false
-        assertEquals(LeaveRequestResult.Sent(selfBooked = false, pendingSync = true), requester.submit(basis(), listOf(LeavePick("2026-12-17", "AM"))))
-        assertEquals(2, held.all().size)
-        assertTrue(sink.written.isEmpty())
+        assertEquals("only the first, with its notice", listOf(1, 1), listOf(store.entries.value.size, held.all().size))
+        // A person who books their own leave has no approvers: nothing to hold, so nothing stops it.
+        assertEquals(LeaveRequestResult.Sent(selfBooked = true, pendingSync = true), requester.submit(basis(selfBooks = true), listOf(LeavePick("2026-12-17", "AM"))))
+        assertEquals(2, store.entries.value.size)
     }
 
     /** The first part is kept and the phone is full for the second: what was kept is named, the rest is not told as kept. */

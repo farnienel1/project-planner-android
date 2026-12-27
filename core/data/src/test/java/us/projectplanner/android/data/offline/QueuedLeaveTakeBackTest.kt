@@ -193,7 +193,7 @@ class QueuedLeaveTakeBackTest {
         store.enqueue(partialEntry(id = "p1"))
         file.full = true
         val r = replayer()
-        assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
+        assertEquals("the request is counted as waiting", ReplayReport(1, 0, 0, waiting = 1), r.replay("u1"))
         assertEquals(listOf("users/u1"), sink.written.map { it.first })
         assertEquals(listOf("l1" to false), store.entries.value.map { it.id to it.handedOver })
         file.full = false

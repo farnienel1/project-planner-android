@@ -69,7 +69,10 @@ internal sealed interface ReplayOutcome {
 /** A queued change the server refused for good. Shown once to the person (slice 4: sync list and Not synced). */
 data class RefusedReplay(val entry: OutboxEntry, val message: String?, val atMs: Long)
 
-/** What one pass did. [waiting] counts entries left for another account or stopped at the try limit. */
+/**
+ * What one pass did. [waiting] counts entries left for another account, stopped at the try limit, or that a full phone could
+ * not mark as handed over.
+ */
 data class ReplayReport(val synced: Int, val failed: Int, val refused: Int, val waiting: Int = 0)
 
 /**
@@ -405,7 +408,15 @@ class OutboxReplayer(
                 waiting++
                 continue
             }
-            val entry = store.claim(queued.id) ?: continue
+            val entry = store.claim(queued.id)
+            if (entry == null) {
+                // Still queued: a leave request the phone could not mark as handed over ([OutboxStore.claim]) waits for the next pass.
+                if (store.everyEntry.value.any { it.id == queued.id }) {
+                    hold(queued)
+                    waiting++
+                }
+                continue
+            }
             try {
                 // latestUid, not uid: someone who signs out mid-pass has nothing more sent.
                 if (entry.userId.trim() != uid || uid != latestUid || entry.attemptCount >= MAX_ATTEMPTS) {
