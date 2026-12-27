@@ -609,10 +609,12 @@ class EditUserController(
     fun personName(): String? = (latest.value as? EditUserState.Ready)?.let { nameOf(it.person) }
 
     /** [failed] is said over the app instead: where the link went, the refusal, then the row left behind. */
-    fun failedTold() = when {
-        asking.value.question is PayQuestion.EmailSent -> asking.update { it.copy(question = null) }
-        refusal.value != null -> refusal.value = null
-        else -> rowFailed.value = null
+    fun failedTold() {
+        when {
+            asking.value.question is PayQuestion.EmailSent -> asking.update { it.copy(question = null) }
+            refusal.value != null -> refusal.value = null
+            else -> rowFailed.value = null
+        }
     }
 
     private data class DeleteChrome(val confirm: Boolean = false, val busy: Boolean = false, val question: DeleteUserQuestion? = null)
