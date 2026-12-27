@@ -9,6 +9,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import us.projectplanner.android.data.Session
 import us.projectplanner.android.data.SessionGate
+import us.projectplanner.android.data.SignedInUser
 
 /** The count [SessionViewModel] gives each gate, and the app's pages it keeps or closes ([sessionScopeKey]). */
 class SessionAccessTest {
@@ -31,6 +32,13 @@ class SessionAccessTest {
         )
         // Never back to an earlier count, whose pages were another access's.
         assertEquals(listOf(operative to 2), access.count(flowOf(operative)).toList())
+    }
+
+    /** A second press of Try again, while the first is opening the session, reads nothing again. */
+    @Test fun tryAgainOpensTheSessionAgainOnlyFromAGatesPage() {
+        fun at(gate: SessionGate) = SessionUi.SignedIn(SignedInUser("u1", null, emailVerified = false), gate).opensAgain()
+        assertEquals(listOf(true, true), listOf(at(SessionGate.Unreadable()), at(SessionGate.LegalTerms(manager.session, isSuperAdmin = false))))
+        assertEquals("on its way, open or signed out", listOf(false, false, false, false), listOf(SessionUi.Checking.opensAgain(), SessionUi.Switching.opensAgain(), at(manager), SessionUi.SignedOut.opensAgain()))
     }
 
     @Test fun otherAccessIsAnotherSetOfPages() {
