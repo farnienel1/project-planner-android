@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
@@ -57,9 +59,11 @@ class HardToReadTest {
                 Text("", Modifier.height(90.dp))
                 Text("On top", color = Color.Black)
                 Text("Hardly there", color = Color(0xFFEEEEEE))
+                // Read out elsewhere, and still to be seen.
+                Row(Modifier.clearAndSetSemantics {}) { Text("Nor this", color = Color(0xFFEEEEEE)) }
             }
         }
-        assertEquals(listOf("Hardly there"), faint().map { it.words })
+        assertEquals(listOf("Hardly there", "Nor this"), faint().map { it.words })
     }
 
     /** A long list keeps rows that have left the screen, and they still say where they last stood: here over a part without words. */

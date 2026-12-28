@@ -61,9 +61,13 @@ internal fun SemanticsNode.andAbove(): Sequence<SemanticsNode> = generateSequenc
 
 /**
  * Whether another page lies over this one in the same window ([us.projectplanner.android.ui.components.UnderAnotherPage]): the app takes
- * all of it from TalkBack, and only the tree of every node still has it.
+ * all of it from TalkBack, and only the tree of every node still has it. A small part that is taken from TalkBack, because it is read
+ * out elsewhere, is still seen: only what is as wide as its window and more than half as high is such a page.
  */
-private fun SemanticsNode.isOfACoveredPage() = andAbove().any { it.config.isClearingSemantics && it.config.none() }
+private fun SemanticsNode.isOfACoveredPage(): Boolean {
+    val window = andAbove().last().size
+    return andAbove().any { it.config.isClearingSemantics && it.config.none() && it.size.width >= window.width && it.size.height > window.height / 2 }
+}
 
 /** Where the text's lines are: the middle of the node, without the room around them. Null when not all of it is in sight. */
 private fun SemanticsNode.linesInRoot(): Rect? {
