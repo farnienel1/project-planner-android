@@ -312,12 +312,13 @@ class HandedOverBookingTest {
         ) { now }
         r.putAside("u1", null)
         now += KEPT_DAYS_MS + 1
+        r.signedIn("u1")
         store.enqueueBookingSave(edit())
         assertEquals(listOf("c1", "e1"), store.ids())
         sink.docs[path] = storedBooking("fp-n1")
         assertEquals(ReplayReport(synced = 1, failed = 0, refused = 1), r.replay("u1"))
         assertEquals(listOf("create"), results.records.value.map { it.kind })
-        assertEquals("the edit is sent", 1, wrote().count { it == path })
+        assertEquals("the edit is sent", listOf(path), sink.written.map { it.first })
         assertTrue(store.ids().isEmpty())
     }
 
