@@ -91,6 +91,27 @@ class BookingOutboxStoreTest {
         assertEquals("fp1", save.baselineFingerprint)
     }
 
+    /** Fails when an edit joins the first that waits: the second is sent after it, and the newest slot is lost. */
+    @Test fun anEditJoinsOnlyTheLastWaitingChangeOfItsBooking() = runTest {
+        store.enqueueBookingSave(saveEntry(savePayload(set = mapOf("timeSlot" to "AM")), id = "e1"))
+        store.claim("e1")
+        store.enqueueBookingSave(saveEntry(savePayload(set = mapOf("timeSlot" to "PM")), id = "e2"))
+        store.release("e1")
+        store.enqueueBookingSave(saveEntry(savePayload(set = mapOf("timeSlot" to "FULL DAY")), id = "e3"))
+        assertEquals(listOf("e1" to "AM", "e2" to "FULL DAY"), store.entries.value.map { it.id to (it.savePayload().set["timeSlot"] as JsonPrimitive).content })
+    }
+
+    /** The same for the new booking of a Replace. */
+    @Test fun anEditDoesNotGoIntoAReplaceWithALaterEditBehindIt() = runTest {
+        store.enqueueBookingReplace(replaceEntry(newId = "new1", id = "r1"))
+        store.claim("r1")
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "new1", set = mapOf("timeSlot" to "AM")), id = "e1"))
+        store.release("r1")
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "new1", set = mapOf("timeSlot" to "PM")), id = "e2"))
+        assertEquals(listOf("r1", "e1"), store.entries.value.map { it.id })
+        assertEquals(JsonPrimitive("PM"), store.entries.value.last().savePayload().set["timeSlot"])
+    }
+
     @Test fun anEditOfAQueuedCreateStaysACreate() = runTest {
         store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", isCreate = true, set = mapOf("timeSlot" to "AM"))))
         store.enqueueBookingSave(saveEntry(savePayload(documentId = "n1", set = mapOf("timeSlot" to "PM"))))
