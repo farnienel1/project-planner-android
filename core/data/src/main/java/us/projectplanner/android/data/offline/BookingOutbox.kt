@@ -154,6 +154,8 @@ data class BookingSavePayload(
  * @property summary the booking as it was, for "Not synced".
  * @property stored the document as the person saw it, to tell on "Not synced" that it was moved to another job or place
  *   meanwhile (iOS keeps the whole booking); null in an older entry, which then says nothing about the place.
+ * @property taken the booking's own create, when it had been handed to Firestore ([OutboxEntry.handedOver]) and its answer
+ *   was never heard, with the edits queued after it: they go back in the queue when the person undoes the delete.
  */
 @Serializable
 data class BookingDeletePayload(
@@ -163,6 +165,7 @@ data class BookingDeletePayload(
     val timeZone: String,
     val summary: SyncSummaryBooking? = null,
     val stored: JsonObject? = null,
+    val taken: List<OutboxEntry> = emptyList(),
 )
 
 /**
@@ -170,7 +173,8 @@ data class BookingDeletePayload(
  *
  * @property fingerprint `bookingDeleteFingerprint` as last synced from the server (a queued edit's baseline).
  * @property createdOffline its own create was still queued when Replace was chosen: it is never sent
- *   (`offlineReplaceReplayDecision` target `dropLocal`).
+ *   (`offlineReplaceReplayDecision` target `dropLocal`). False when that create had been handed to Firestore
+ *   ([OutboxEntry.handedOver]): it is then deleted as a stored booking.
  * @property taken the oldest queued create or edit of this booking that the Replace took out of the queue; it goes
  *   back in the queue if the Replace is undone, discarded or refused, so nothing the person did offline is lost.
  * @property alsoTaken the booking's later queued saves the Replace took too (edits that could not join the first, for

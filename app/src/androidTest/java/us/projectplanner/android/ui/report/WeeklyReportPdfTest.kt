@@ -3,8 +3,11 @@ package us.projectplanner.android.ui.report
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.text.TextPaint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
@@ -15,7 +18,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.WeeklyReport
 import us.projectplanner.android.rulebook.DocumentBrandBox
-import us.projectplanner.android.rulebook.DocumentBrandLine
 import us.projectplanner.android.rulebook.DocumentBrandRow
 import us.projectplanner.android.rulebook.WeeklyReportSection
 import us.projectplanner.android.rulebook.WeeklyReportSheetRow
@@ -105,37 +107,58 @@ class WeeklyReportPdfTest {
         assertTrue("…" !in words)
     }
 
-    /** A red logo in the row's shapes the rulebook gives (`documentBrandRow`, its top at 0), with [lines] of the name beside it. */
-    private fun brand(vararg lines: String): WeeklyReportBrand {
-        val left = if (lines.isEmpty()) 762f else 650f
+    /** A red logo [w] wide on its tile, in the shapes the rulebook gives for the logo alone (`documentBrandRow`, its top at 0). */
+    private fun brand(w: Float = 44f): WeeklyReportBrand {
+        val left = 814f - w - 8
         return WeeklyReportBrand(
-            Bitmap.createBitmap(44, 44, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.RED) },
+            Bitmap.createBitmap(w.toInt(), 44, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.RED) },
             DocumentBrandRow(
-                width = 814f - left, height = 52f, logo = DocumentBrandBox(left + 4, 4f, 44f, 44f), tile = DocumentBrandBox(left, 0f, 52f, 52f),
-                nameX = left + 64, nameSize = 14f, lines = lines.mapIndexed { i, text -> DocumentBrandLine(text, 31f + 17 * i) }, nameRest = emptyList(),
+                width = w + 8, height = 52f, logo = DocumentBrandBox(left + 4, 4f, w, 44f), tile = DocumentBrandBox(left, 0f, w + 8, 52f),
+                nameX = 814f, nameSize = 14f, lines = emptyList(), nameRest = emptyList(),
             ),
         )
     }
 
-    /** The logo stands at the top right on its white tile, with the company name beside it and nowhere else (§29.1). */
-    @Test fun theCompanyLogoHasTheNameBesideIt() {
-        val drawn = drawn(report(listOf(leave)), brand("Raccord"))
+    /** As the iPhone's: the company name at the left, over WEEKLY REPORT, and the logo alone at the top right on its white tile. */
+    @Test fun theCompanyNameIsAtTheLeftAndTheLogoAloneAtTheRight() {
+        val drawn = drawn(report(listOf(leave)), brand())
         val name = drawn.texts.single { it.text == "Raccord" }
-        assertEquals(714f, name.x)
-        assertTrue(name.x + name.width <= 814.5f)
-        assertEquals("the logo", Color.RED, drawn.pictures[0].getPixel(676, 39))
-        assertEquals("its white tile", Color.WHITE, drawn.pictures[0].getPixel(652, 39))
-        assertTrue(listOf("PROJECT PLANNER", "WEEKLY REPORT", "Period: 16 – 22 November 2026    Invoicing period: 16 – 30 November 2026").all { it in drawn.words() })
+        assertEquals(28f to 40f, name.x to name.baseline)
+        assertEquals(16f, name.size)
+        assertEquals(listOf(22f, 56f, 70f), listOf("PROJECT PLANNER", "WEEKLY REPORT", "Period: 16 – 22 November 2026    Invoicing period: 16 – 30 November 2026").map { t -> drawn.texts.single { it.text == t }.baseline })
+        assertEquals("the logo", Color.RED, drawn.pictures[0].getPixel(784, 39))
+        assertEquals("its white tile", Color.WHITE, drawn.pictures[0].getPixel(764, 39))
+        assertTrue("the heading's other words are where they are without a logo", drawn.texts == drawn(report(listOf(leave))).texts)
     }
 
-    /** A company name too long for the row beside the logo is printed whole at the left, clear of the logo. */
-    @Test fun aLongCompanyNameIsWholeNextToTheLogo() {
+    /** Without a logo the name has the whole line. */
+    @Test fun aNameThatOnlyFitsWithoutALogoIsSmallerBesideOne() {
+        val name = "Raccord Mechanical and Electrical Contractors of Greater Manchester and Lancashire Ltd"
+        fun size(brand: WeeklyReportBrand?) = drawn(report(listOf(leave), organization = name), brand).texts.single { it.text == name }.size
+        assertEquals(16f, size(null))
+        assertTrue(size(brand(150f)) < 16f)
+    }
+
+    @Test fun aCompanyWithoutANameHasTheReportsOwnThere() {
+        val name = drawn(report(listOf(leave), organization = " ")).texts.single { it.text == "Weekly report" }
+        assertEquals(28f to 40f, name.x to name.baseline)
+    }
+
+    /** RULEBOOK §29.1: a long company name is made smaller until it fits on its line, clear of the widest logo the rulebook draws (150). */
+    @Test fun aLongCompanyNameIsWholeOnOneLineAndClearOfTheWidestLogo() {
         val long = "The Very Long Company Name of Raccord Mechanical and Electrical Contractors ".repeat(3).trim()
-        val drawn = drawn(report(listOf(leave), organization = long), brand())
-        assertTrue(long in drawn.words())
-        val heading = drawn.texts.filter { it.baseline < 78f && it.page == 1 }
-        assertTrue(heading.all { it.x + it.width <= 762f - 15f })
-        assertTrue("…" !in drawn.words())
+        for (w in listOf(44f, 150f)) {
+            val drawn = drawn(report(listOf(leave), organization = long), brand(w))
+            val name = drawn.texts.single { it.text == long }
+            assertEquals(28f to 40f, name.x to name.baseline)
+            val room = 814f - 28f - w - 8 - 16
+            assertTrue("$w: ${name.width} is wider than $room", name.width <= room)
+            // Measured at the next size up, not worked out: a phone may round each letter's width.
+            val nextUp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = name.size + 0.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+            assertTrue("$w: ${name.size} is smaller than it has to be", nextUp.measureText(long) > room)
+            assertEquals("what stands under it stays where it is", 56f, drawn.texts.single { it.text == "WEEKLY REPORT" }.baseline)
+            for (line in drawn.texts.takeWhile { !it.text.startsWith("Generated") }) assertTrue("$w: ${line.text}", line.x + line.width <= 28f + room)
+        }
     }
 
     @Test fun totalsAndChecksThatNeedALookAreBold() {

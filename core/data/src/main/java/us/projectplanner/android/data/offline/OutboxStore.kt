@@ -257,14 +257,19 @@ class OutboxStore(
      * [remove]. Used for Discard, Undo, a refusal and a Replace the rulebook drops (`dropLocal`).
      *
      * [settled]: a pass has its answer for it, so it goes also while the file cannot be written ([settle]). Without that (the
-     * person's own Discard) such a file throws, and it stays: gone from the list, it would come back after a restart.
+     * person's own Discard) such a file throws, and it stays: gone from the list, it would come back after a restart. A delete
+     * the person discards gives back the create it had taken; one that has its answer does not (the server has the booking).
+     *
+     * [withEdits]: the edits waiting behind a new booking ([enqueueBookingSave]), a Replace's too, go with it: they change a
+     * booking that will not be there. Not for one that only went to "Not synced": the server may hold it.
      */
-    suspend fun removeAndRestore(id: String, settled: Boolean = false) = lock.withLock {
+    suspend fun removeAndRestore(id: String, settled: Boolean = false, withEdits: Boolean = true) = lock.withLock {
         loadLocked()
         // Taken for sent while Firestore held it, and refused since.
         sent.remove(id)
         val entry = state.value.firstOrNull { it.id == id } ?: return@withLock
-        val left = restoreTaken(state.value.filterNot { it.id == id }, entry)
+        val others = state.value.filterNot { it.id == id }.let { if (withEdits) withoutEditsOf(entry, it) else it }
+        val left = restoreTaken(others, entry, undone = !settled)
         if (settled) settle(left) else save(left)
     }
 
@@ -279,15 +284,31 @@ class OutboxStore(
         if (entry.operation != OutboxOperation.BOOKING_DELETE && entry.operation != OutboxOperation.BOOKING_REPLACE) {
             return@withLock false
         }
-        save(restoreTaken(state.value.filterNot { it.id == id }, entry))
+        save(restoreTaken(withoutEditsOf(entry, state.value.filterNot { it.id == id }), entry, undone = true))
         true
+    }
+
+    /** [removeAndRestore]'s edits of a new booking that had left the queue (Firestore was holding it) and was refused then. */
+    suspend fun dropEditsOf(entry: OutboxEntry) = lock.withLock {
+        loadLocked()
+        settle(withoutEditsOf(entry, state.value))
+    }
+
+    private fun withoutEditsOf(entry: OutboxEntry, list: List<OutboxEntry>): List<OutboxEntry> {
+        val new = bookingSave(entry)?.takeIf { it.isCreate } ?: replacePayload(entry)?.booking ?: return list
+        return list.filterNot { other ->
+            other.id !in claimed && sameAccount(other, entry) &&
+                bookingSave(other)?.let { !it.isCreate && sameBooking(it.collection, it.documentId, new) } == true
+        }
     }
 
     /**
      * Queues a booking create or edit ([OutboxOperation.BOOKING_SAVE], action `booking.create` / `booking.edit`) if
      * the rulebook allows it offline. Joins as RULEBOOK §2 and iOS `enqueueSaveBooking` do: an edit of the new booking
      * of a queued Replace goes into that item; a later edit of a queued create stays a create with the newer values;
-     * two edits become one (the later value of a field wins; the first edit's baseline and copy are kept).
+     * two edits become one (the later value of a field wins; the first edit's baseline and copy are kept). An edit of a
+     * create that was handed to Firestore ([OutboxEntry.handedOver]) waits behind it as an edit: a create the server turns
+     * out to hold already is not written again, and the edit inside it would be lost.
      */
     suspend fun enqueueBookingSave(entry: OutboxEntry): BookingEnqueueResult {
         allowedOffline(entry.actionId)?.let { return it }
@@ -302,7 +323,7 @@ class OutboxStore(
             }
             val last = list.getOrNull(lastIndex)?.takeIf { it.id !in claimed }
             val replace = last?.let(::replacePayload)
-            val save = last?.takeIf { it.attemptCount < OutboxReplayer.MAX_ATTEMPTS && !it.kept }?.let(::bookingSave)
+            val save = last?.takeIf { it.attemptCount < OutboxReplayer.MAX_ATTEMPTS && !it.kept && !it.handedOver }?.let(::bookingSave)
             val joined = replace?.let { joinedSave(it.booking, later) }?.let { encode(replace.copy(booking = it)) }
                 ?: save?.let { joinedSave(it, later) }?.let { encode(it) }
             if (joined != null) list[lastIndex] = last!!.copy(payload = joined) else list.add(entry)
@@ -319,7 +340,8 @@ class OutboxStore(
      * says so (`offlineReplaceReplayDecision` with `newBookingDeleted` → `dropLocal`); deleting a booking whose create
      * is still queued sends nothing (`offlineDeleteReplayDecision` with `createdOffline` → `dropLocal`; the create and
      * every edit queued after it go); every queued edit is replaced by the delete, which keeps the oldest edit's
-     * baseline fingerprint.
+     * baseline fingerprint ([baselineOf]). A create that was handed to Firestore ([OutboxEntry.handedOver]) is not "still
+     * queued" to the rule: Firestore may send it yet, so its delete waits as a stored booking's does ([BookingDeletePayload.taken]).
      */
     suspend fun enqueueBookingDelete(entry: OutboxEntry): BookingEnqueueResult {
         val payload = decode<BookingDeletePayload>(entry) ?: return BookingEnqueueResult.Unreadable
@@ -350,6 +372,7 @@ class OutboxStore(
                 }
             }
             var fingerprint = payload.fingerprint
+            var taken = emptyList<OutboxEntry>()
             // Every unsent save of this booking, oldest first: RULEBOOK §2 "A queued delete replaces any queued edit"
             // (two edits that could not join are both replaced, never one left to replay after the delete).
             val queuedSaves = list.filter { queued ->
@@ -359,7 +382,7 @@ class OutboxStore(
             if (queuedSaves.isNotEmpty()) {
                 val savedIds = queuedSaves.map { it.id }.toSet()
                 val payloads = queuedSaves.map { bookingSave(it)!! }
-                if (payloads.any { it.isCreate }) {
+                if (queuedSaves.any { isUnsentCreate(it) }) {
                     val decision = engine.offlineDeleteReplayDecision(
                         queued = QueuedBookingDelete(payload.documentId, payload.collection, payload.fingerprint, createdOffline = true),
                         live = null,
@@ -372,17 +395,19 @@ class OutboxStore(
                         return if (kept(list.filterNot { it.id in savedIds })) BookingEnqueueResult.DroppedLocal else BookingEnqueueResult.NotKept
                     }
                 } else {
-                    // The delete keeps the copy last synced as its baseline: the OLDEST edit's (RULEBOOK §2).
-                    fingerprint = payloads.first().baselineFingerprint ?: fingerprint
+                    fingerprint = baselineOf(queuedSaves) ?: fingerprint
+                    if (payloads.any { it.isCreate }) taken = queuedSaves
                 }
                 list.removeAll { it.id in savedIds }
             }
             // One queued delete per booking.
-            list.removeAll { queued ->
-                queued.id !in claimed && sameAccount(queued, entry) && queued.operation == OutboxOperation.BOOKING_DELETE &&
-                    decode<BookingDeletePayload>(queued)?.let { sameIds(it.collection, it.documentId, payload.collection, payload.documentId) } == true
+            val earlier = list.filter { queued ->
+                queued.id !in claimed && sameAccount(queued, entry) &&
+                    deletePayload(queued)?.let { sameIds(it.collection, it.documentId, payload.collection, payload.documentId) } == true
             }
-            list.add(entry.copy(actionId = actionId, payload = encode(payload.copy(fingerprint = fingerprint))))
+            list.removeAll(earlier)
+            taken = earlier.flatMap { deletePayload(it)!!.taken } + taken
+            list.add(entry.copy(actionId = actionId, payload = encode(payload.copy(fingerprint = fingerprint, taken = taken))))
             if (!kept(list)) return BookingEnqueueResult.NotKept
             changeCount.value++
         }
@@ -392,8 +417,8 @@ class OutboxStore(
     /**
      * Queues a Replace as one item ([OutboxOperation.BOOKING_REPLACE], action `booking.replace`). As RULEBOOK §2 and
      * iOS `enqueueReplaceBooking`: a replaced booking whose create is still queued is marked `createdOffline` and its
-     * create taken into the item; every queued edit of a replaced booking is taken into the item and the oldest one's
-     * baseline becomes the fingerprint kept.
+     * create taken into the item (one handed to Firestore is replaced as a stored booking is, see [enqueueBookingDelete]);
+     * every queued edit of a replaced booking is taken into the item and the oldest one's baseline becomes the fingerprint kept.
      *
      * Two are refused before anything is queued (RULEBOOK §2, 1.175.0, P60), each booking in turn and in this order, as
      * iOS: one that is the new booking of an earlier Replace not yet sent ([BookingEnqueueResult.Conflict]), then one
@@ -425,11 +450,10 @@ class OutboxStore(
                 }
                 if (queued.isEmpty()) return@map row
                 taken += queued.map { it.id }
-                val payloads = queued.map { bookingSave(it)!! }
                 val first = queued.first()
                 val later = queued.drop(1)
-                if (payloads.any { it.isCreate }) row.copy(createdOffline = true, taken = first, alsoTaken = later)
-                else row.copy(fingerprint = payloads.first().baselineFingerprint ?: row.fingerprint, taken = first, alsoTaken = later)
+                if (queued.any { isUnsentCreate(it) }) row.copy(createdOffline = true, taken = first, alsoTaken = later)
+                else row.copy(fingerprint = baselineOf(queued) ?: row.fingerprint, taken = first, alsoTaken = later)
             }
             val next = list.filterNot { it.id in taken } + entry.copy(payload = encode(payload.copy(replaced = rows)))
             if (!kept(next)) return BookingEnqueueResult.NotKept
@@ -454,6 +478,20 @@ class OutboxStore(
 
     private fun bookingSave(entry: OutboxEntry): BookingSavePayload? =
         if (entry.operation == OutboxOperation.BOOKING_SAVE) decode<BookingSavePayload>(entry) else null
+
+    /** A queued new booking nothing of which ever left the phone. */
+    private fun isUnsentCreate(entry: OutboxEntry) = !entry.handedOver && bookingSave(entry)?.isCreate == true
+
+    /**
+     * The fingerprint a delete or Replace of the booking keeps: of the copy before its OLDEST queued edit (RULEBOOK §2), so
+     * the copy last synced, or as last given to Firestore when that is newer: a create or edit handed to it
+     * ([OutboxEntry.handedOver]) will have landed. Null when there is no other edit: the booking as the person saw it.
+     */
+    private fun baselineOf(saves: List<OutboxEntry>): String? =
+        saves.firstOrNull { !it.handedOver && bookingSave(it)?.isCreate == false }?.let { bookingSave(it)!!.baselineFingerprint }
+
+    private fun deletePayload(entry: OutboxEntry): BookingDeletePayload? =
+        if (entry.operation == OutboxOperation.BOOKING_DELETE) decode<BookingDeletePayload>(entry) else null
 
     private fun replacePayload(entry: OutboxEntry): BookingReplacePayload? =
         if (entry.operation == OutboxOperation.BOOKING_REPLACE) decode<BookingReplacePayload>(entry) else null
@@ -494,9 +532,9 @@ class OutboxStore(
         )
     }
 
-    /** [list] with [removed]'s taken changes back in it (a Replace's; nothing for any other entry), oldest first. */
-    private fun restoreTaken(list: List<OutboxEntry>, removed: OutboxEntry): List<OutboxEntry> {
-        val back = replacePayload(removed)?.replaced?.flatMap { it.allTaken() }.orEmpty()
+    /** [list] with [removed]'s taken changes back in it (a Replace's, and an [undone] delete's; else nothing), oldest first. */
+    private fun restoreTaken(list: List<OutboxEntry>, removed: OutboxEntry, undone: Boolean = false): List<OutboxEntry> {
+        val back = (replacePayload(removed)?.replaced?.flatMap { it.allTaken() } ?: deletePayload(removed)?.taken?.takeIf { undone }).orEmpty()
             .filter { taken -> list.none { it.id == taken.id } }
             // What a kept Replace had taken in was put aside with it.
             .map { if (removed.kept) it.copy(keptSinceMs = removed.keptSinceMs, kept = true) else it }
@@ -550,6 +588,16 @@ class OutboxStore(
         claimed.add(id)
         claimedState.value = claimed.toSet()
         entry
+    }
+
+    /**
+     * The booking's create or edit [id] is about to be given to Firestore, whose own queue is kept when the app is closed: from
+     * here on it may be sent whatever this queue says. [with] false: it is not with Firestore after all. A full phone does not
+     * hold it back: the mark is then only in memory.
+     */
+    suspend fun handedOver(id: String, with: Boolean) = lock.withLock {
+        loadLocked()
+        settle(state.value.map { if (it.id == id) it.copy(handedOver = with) else it })
     }
 
     /** What [takeOutLeave] found. */

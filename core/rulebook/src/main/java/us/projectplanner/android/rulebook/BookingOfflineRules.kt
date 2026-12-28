@@ -138,9 +138,9 @@ suspend fun RulebookEngine.bookingReplayRefusedIsFinal(code: String?, isCreate: 
 data class QueuedBookingDelete(
     val bookingId: String,
     val collection: String,
-    /** `bookingDeleteFingerprint` of the booking as last synced from the server. */
+    /** `bookingDeleteFingerprint` of the booking as last synced from the server, or as last given to Firestore when that is newer. */
     val fingerprint: String,
-    /** True when the booking's own create is still queued on this phone. */
+    /** True only when the booking's own create was never given to Firestore (RULEBOOK §2, 1.203.3). */
     val createdOffline: Boolean = false,
 )
 
@@ -169,6 +169,21 @@ suspend fun RulebookEngine.offlineDeleteReplayDecision(
     input["timeZone"] = JsonPrimitive(timeZone)
     return answer("offlineDeleteReplayDecision", JsonObject(input)).asText()
 }
+
+/**
+ * `offlineLookIsFinal({ decision, missingWithoutTombstone, ownWritesLanded })` (RULEBOOK §2, 1.203.3, P971): may the phone
+ * act on what the replay of a queued delete or Replace read, or can one of its own writes still be on its way? Asked inside
+ * the transaction, on each run of it, before anything is written. [decision] is one of [OfflineDeleteDecision] or
+ * [OfflineReplaceDecision]; [missingWithoutTombstone] whether a booking the item takes out was read as missing without its
+ * tombstone; [ownWritesLanded] whether Firestore had answered every write of this phone before the look began. iOS takes it
+ * with its first update after the launch.
+ */
+suspend fun RulebookEngine.offlineLookIsFinal(decision: String, missingWithoutTombstone: Boolean, ownWritesLanded: Boolean): Boolean? =
+    call("offlineLookIsFinal", args(JsonObject(mapOf(
+        "decision" to JsonPrimitive(decision),
+        "missingWithoutTombstone" to JsonPrimitive(missingWithoutTombstone),
+        "ownWritesLanded" to JsonPrimitive(ownWritesLanded),
+    ))), memo = true).valueOrNull().asBool()
 
 /**
  * `offlineDeleteRefusalDecision(code)` → one of [OfflineRefusalDecision]. [code] is the Firestore error code text
@@ -300,8 +315,9 @@ suspend fun RulebookEngine.onlineReplaceDecision(
 data class QueuedReplaceTarget(
     val collection: String,
     val bookingId: String,
-    /** `bookingDeleteFingerprint` as last synced from the server. */
+    /** `bookingDeleteFingerprint` as last synced from the server, or as last given to Firestore when that is newer. */
     val fingerprint: String,
+    /** As [QueuedBookingDelete.createdOffline]. */
     val createdOffline: Boolean = false,
 )
 

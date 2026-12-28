@@ -127,6 +127,21 @@ class BookingOfflineRulesTest {
         assertEquals(OfflineDeleteDecision.DROP_LOCAL, decide(null, q = queued.copy(createdOffline = true)))
     }
 
+    /** RULEBOOK §2, 1.203.3 (P971): the phone's own writes may still be on their way. The contract file has every case. */
+    @Test fun whenALookIsFinal() = runTest {
+        suspend fun final(decision: String, missing: Boolean, landed: Boolean = false) = engine.offlineLookIsFinal(decision, missing, landed)
+        for (decision in listOf(OfflineDeleteDecision.ALREADY_GONE, OfflineReplaceDecision.CREATE_ONLY, OfflineReplaceDecision.APPLY)) {
+            assertEquals(decision, false, final(decision, missing = true))
+            assertEquals(decision, true, final(decision, missing = false))
+            assertEquals(decision, true, final(decision, missing = true, landed = true))
+        }
+        assertEquals(false, final(OfflineDeleteDecision.REFUSE_CHANGED, missing = false))
+        assertEquals(true, final(OfflineDeleteDecision.REFUSE_CHANGED, missing = false, landed = true))
+        for (decision in listOf(OfflineDeleteDecision.DROP_LOCAL, OfflineDeleteDecision.REFUSE_PERMISSION, OfflineReplaceDecision.ALREADY_APPLIED)) {
+            assertEquals(decision, true, final(decision, missing = true))
+        }
+    }
+
     @Test fun replaceWritesPlan() = runTest {
         val plan = engine.bookingReplaceWrites("o1", BookingRef("bookings", "new1"), listOf(BookingRef("bookings", "old1")), "u1")!!.value!!
         assertEquals("organizations/o1/bookings/new1", plan.bookingPath)
