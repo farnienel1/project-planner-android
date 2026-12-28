@@ -3,6 +3,9 @@ package us.projectplanner.android.walk
 import android.accessibilityservice.AccessibilityService
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
@@ -366,7 +369,8 @@ abstract class WalkRig {
      * Every word on the screen, against what is behind it in the picture ([hardToRead]), and every button's name ([badlyNamed]).
      * A word is written down only when a second picture, taken once the page has come to rest, says the same. That one is of the screen:
      * twice the window's own came from before the page was scrolled, and on 27 December the walk called two hundred words hard to
-     * read that its pictures show plainly. The two are never behind in the same way.
+     * read that its pictures show plainly. What is still written down keeps the picture it was measured in, with the words boxed: most
+     * are met on the way down a page, where no other picture is taken, and a hundred on 28 December could not be looked at.
      */
     private fun canBeRead() {
         val first = faint { measured++ }
@@ -376,21 +380,33 @@ abstract class WalkRig {
         if (!first.isNullOrEmpty()) {
             pass(600)
             Thread.sleep(1_000)
-            val second = faint(ofScreen = true) {}.orEmpty()
-            first.filter { one -> second.any(one::isAlso) }.forEach { remark("hard to read: $it") }
+            var measuredIn: Bitmap? = null
+            val second = faint(ofScreen = true, onPicture = { measuredIn = it }) {}.orEmpty()
+            val both = second.filter { two -> first.any(two::isAlso) }
+            both.forEach { remark("hard to read: $it") }
+            measuredIn?.takeIf { both.isNotEmpty() }?.let { keepBoxed(it, both) }
         }
         badlyNamed(onTop(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false))).forEach { remark(it.take(240)) }
+    }
+
+    private fun keepBoxed(picture: Bitmap, words: List<Faint>) {
+        val boxed = picture.copy(Bitmap.Config.ARGB_8888, true)
+        val pen = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.MAGENTA }
+        Canvas(boxed).run { words.forEach { drawRect(it.at.left - 6, it.at.top - 6, it.at.right + 6, it.at.bottom + 6, pen) } }
+        val name = "%03d-hard-to-read-%s.jpg".format(book.pictures + 1, fileName(words.first().tag ?: words.first().words))
+        File(book.folder, name).outputStream().use { boxed.compress(Bitmap.CompressFormat.JPEG, 80, it) }
     }
 
     /**
      * Null: there is no picture of the page as it is now. The picture is of the window on top as the app drew it; before Android 14,
      * which can't give that of every window, and with [ofScreen], of the screen.
      */
-    private fun faint(ofScreen: Boolean = false, onLooked: () -> Unit): List<Faint>? {
+    private fun faint(ofScreen: Boolean = false, onPicture: (Bitmap) -> Unit = {}, onLooked: () -> Unit): List<Faint>? {
         if (!drawnAgain()) return null
         val own = if (ofScreen) null else windowOnTop()
         val picture = own ?: screen() ?: return null
         val plain = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
+        onPicture(plain)
         return hardToRead(plain, onTop(nodes()), { (if (own != null) it.positionInWindow else it.positionOnScreen) - it.positionInRoot }, phonesBar(), onLooked)
     }
 
