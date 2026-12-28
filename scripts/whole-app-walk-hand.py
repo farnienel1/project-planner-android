@@ -417,7 +417,18 @@ def step_62(wrong, _blocked):
     # The form comes back where it was left, half way down: its photo first, then up to its title and what was typed.
     wait("Create task", 60)
     shot("the-app-again")
-    for _ in range(6):
+    # On the way up a swipe can count as a tap on the box for details: the keyboard opened on 28 December, the swipes down again
+    # typed "TT TT" and the photo, which had been on the screen, was not found. So it is looked for before the way up.
+    for _ in range(4):
+        shell("input swipe 540 1700 540 900 400")
+    time.sleep(1)
+    low = words(screen())
+    shot("the-app-again-its-photo")
+    # The photo's own line, by the name the form gives it. (Its help line, "Photos (JPG, PNG, WebP, HEIC) or PDF, up to 10 MB", is always there.)
+    photo = [w for w in low if re.fullmatch(r"(?i)photo\.jpe?g", w.strip())]
+    if not photo:
+        wrong.append(f"The photo is not on the form: {low[:20]}")
+    for _ in range(8):
         shell("input swipe 540 900 540 1900 300")
     nodes = wait("New task", 10)
     shot("the-app-again-its-top")
@@ -427,15 +438,6 @@ def step_62(wrong, _blocked):
     typed = [n.text for n in nodes if "EditText" in n.kind]
     if not any("Fit the handrail" in t for t in typed):
         wrong.append(f"What was typed is gone: {typed[:4]}")
-    for _ in range(8):
-        shell("input swipe 540 1700 540 900 400")
-    time.sleep(1)
-    low = words(screen())
-    shot("the-app-again-its-photo")
-    # The photo's own line, by the name the form gives it. (Its help line, "Photos (JPG, PNG, WebP, HEIC) or PDF, up to 10 MB", is always there.)
-    photo = [w for w in low if re.fullmatch(r"(?i)photo\.jpe?g", w.strip())]
-    if not photo:
-        wrong.append(f"The photo is not on the form: {low[:20]}")
     return f"Closed behind the camera (process {before}). Back on New task with {typed[:1]} and the photo {photo[:3]}"
 
 
