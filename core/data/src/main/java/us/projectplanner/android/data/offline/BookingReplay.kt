@@ -117,7 +117,7 @@ internal class BookingReplay(
 
     /**
      * A queued create or edit. [late] hears a write Firestore held past its wait (see [FirestoreWriter.update]). [handOver]
-     * hears true right before Firestore gets it ([OutboxStore.handedOver]), and false when an edit is not with it after all.
+     * hears true right before Firestore gets it ([OutboxStore.handedOver]), and false when it is not with it after all.
      */
     suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit, handOver: suspend (Boolean) -> Unit): ReplayOutcome {
         val path = bookingPath(entry, payload.collection, payload.documentId)
@@ -151,20 +151,20 @@ internal class BookingReplay(
                 onSettledAfterTimeout = late,
             )
         }
-        if (!payload.isCreate && !withFirestore(entry, result)) handOver(false)
+        if (!withFirestore(entry, payload, result)) handOver(false)
         // The edit reached the server now; one Firestore holds is told when the server confirms it ([confirmed]).
         if (result == WriteResult.Saved) confirmed(entry, payload)
         return saveOutcome(entry, payload, path, result)
     }
 
     /**
-     * Whether Firestore has, or had, the edit after [result]. Not one the server failed: it holds the booking as it was before
-     * it. One that was not given to it now still is with it when an earlier pass was cut off after doing so.
+     * Whether Firestore has, or had, the save after [result]. Not an edit the server failed: it holds the booking as it was
+     * before it. One that was not given to it now still is with it when an earlier pass was cut off after doing so.
      */
-    private fun withFirestore(entry: OutboxEntry, result: WriteResult): Boolean = when (result) {
+    private fun withFirestore(entry: OutboxEntry, payload: BookingSavePayload, result: WriteResult): Boolean = when (result) {
         WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> true
         WriteResult.RulesUnavailable, WriteResult.NotAllowed -> entry.handedOver
-        is WriteResult.Refused, is WriteResult.Failed -> false
+        is WriteResult.Refused, is WriteResult.Failed -> payload.isCreate
     }
 
     /**

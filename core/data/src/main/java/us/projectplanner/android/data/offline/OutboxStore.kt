@@ -215,7 +215,11 @@ class OutboxStore(
         val id = lock.withLock {
             if (!isLoaded()) return EnqueueResult.NotKept to null
             val list = state.value
-            val joinIndex = list.indexOfFirst { it.id !in claimed && joins(it, entry) }
+            // Only the last change of this document can take it in: one sent after that would be written over it.
+            val lastIndex = partial(entry)?.documentPath.let { document ->
+                list.indexOfLast { it.userId == entry.userId && document != null && partial(it)?.documentPath == document }
+            }
+            val joinIndex = if (lastIndex >= 0 && list[lastIndex].id !in claimed && joins(list[lastIndex], entry)) lastIndex else -1
             val next = if (joinIndex >= 0) {
                 list.toMutableList().also { it[joinIndex] = joined(it[joinIndex], entry) }
             } else list + entry
@@ -257,13 +261,18 @@ class OutboxStore(
      * [settled]: a pass has its answer for it, so it goes also while the file cannot be written ([settle]). Without that (the
      * person's own Discard) such a file throws, and it stays: gone from the list, it would come back after a restart. A delete
      * the person discards gives back the create it had taken; one that has its answer does not (the server has the booking).
+     * The edits waiting behind a new booking ([enqueueBookingSave]) go with it: they change a booking that will not be there.
      */
     suspend fun removeAndRestore(id: String, settled: Boolean = false) = lock.withLock {
         loadLocked()
         // Taken for sent while Firestore held it, and refused since.
         sent.remove(id)
         val entry = state.value.firstOrNull { it.id == id } ?: return@withLock
-        val left = restoreTaken(state.value.filterNot { it.id == id }, entry, undone = !settled)
+        val new = bookingSave(entry)?.takeIf { it.isCreate }
+        val others = state.value.filterNot { other ->
+            other.id == id || new != null && other.id !in claimed && sameAccount(other, entry) && bookingSave(other)?.let { sameBooking(it.collection, it.documentId, new) } == true
+        }
+        val left = restoreTaken(others, entry, undone = !settled)
         if (settled) settle(left) else save(left)
     }
 
@@ -296,30 +305,17 @@ class OutboxStore(
         lock.withLock {
             if (!isLoaded()) return BookingEnqueueResult.NotKept
             val list = state.value.toMutableList()
-            val replaceIndex = list.indexOfFirst { queued ->
-                queued.id !in claimed && sameAccount(queued, entry) &&
-                    replacePayload(queued)?.booking?.let { sameBooking(it.collection, it.documentId, later) } == true
+            // Only the last change of this booking can take it in: one sent after that would be written over it.
+            val lastIndex = list.indexOfLast { queued ->
+                sameAccount(queued, entry) &&
+                    (bookingSave(queued) ?: replacePayload(queued)?.booking)?.let { sameBooking(it.collection, it.documentId, later) } == true
             }
-            if (replaceIndex >= 0) {
-                val replace = replacePayload(list[replaceIndex])!!
-                val merged = joinedSave(replace.booking, later)
-                if (merged != null) {
-                    list[replaceIndex] = list[replaceIndex].copy(payload = encode(replace.copy(booking = merged)))
-                    if (!kept(list)) return BookingEnqueueResult.NotKept
-                    changeCount.value++
-                    return BookingEnqueueResult.Queued
-                }
-            }
-            val saveIndex = list.indexOfFirst { queued ->
-                queued.id !in claimed && queued.attemptCount < OutboxReplayer.MAX_ATTEMPTS && !queued.kept && !queued.handedOver && sameAccount(queued, entry) &&
-                    bookingSave(queued)?.let { sameBooking(it.collection, it.documentId, later) } == true
-            }
-            val merged = if (saveIndex >= 0) joinedSave(bookingSave(list[saveIndex])!!, later) else null
-            if (merged != null) {
-                list[saveIndex] = list[saveIndex].copy(payload = encode(merged))
-            } else {
-                list.add(entry)
-            }
+            val last = list.getOrNull(lastIndex)?.takeIf { it.id !in claimed }
+            val replace = last?.let(::replacePayload)
+            val save = last?.takeIf { it.attemptCount < OutboxReplayer.MAX_ATTEMPTS && !it.kept && !it.handedOver }?.let(::bookingSave)
+            val joined = replace?.let { joinedSave(it.booking, later) }?.let { encode(replace.copy(booking = it)) }
+                ?: save?.let { joinedSave(it, later) }?.let { encode(it) }
+            if (joined != null) list[lastIndex] = last!!.copy(payload = joined) else list.add(entry)
             if (!kept(list)) return BookingEnqueueResult.NotKept
             changeCount.value++
         }

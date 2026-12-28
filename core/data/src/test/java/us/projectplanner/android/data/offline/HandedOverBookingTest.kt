@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -231,6 +232,48 @@ class HandedOverBookingTest {
         assertEquals("fp-n1", store.entries.value.single().deletePayload().fingerprint)
         assertEquals(ReplayReport(1, 0, 0), replayer(store).replay("u1"))
         assertFalse(path in sink.docs)
+    }
+
+    /** The server's answer came after the wait: the edit goes back in the queue, and nothing of it is with Firestore. */
+    @Test fun anEditFailedAfterTheWaitIsNotWithFirestoreEither() = runTest {
+        val store = openedAgainAfterAnEdit()
+        assertTrue(store.entries.value.single().handedOver)
+        sink.answerAtOnce = null
+        replayer(store).replay("u1")
+        assertTrue("Firestore holds it", store.ids().isEmpty())
+        sink.finish!!(Refusal("unavailable"))
+        testScheduler.runCurrent()
+        assertEquals(listOf("e1" to false), store.entries.value.map { it.id to it.handedOver })
+    }
+
+    /** A pass that gives Firestore nothing says nothing of an earlier one that did. */
+    @Test fun aPassWithoutTheRulesLeavesTheMarkAsItWas() = runTest {
+        val rules = CannedEngine(cannedBookingRules + ("syncWriteAllowed" to { _ -> JsonPrimitive(false) }))
+        suspend fun marksAfter(store: OutboxStore) = OutboxReplayer(
+            store, FirestoreWriter(rules, sink, PendingWrites(), waitMillis = 1_000), engine, backgroundScope, results = results,
+        ) { 42L }.let { it.replay("u1"); store.entries.value.map { e -> e.handedOver } }
+        assertEquals(listOf(true), marksAfter(openedAgainAfterAnEdit()))
+        val never = storeOf(MemoryOutboxFile())
+        never.enqueueBookingSave(edit())
+        assertEquals(listOf(false), marksAfter(never))
+        assertTrue(sink.written.isEmpty())
+    }
+
+    /** Fails when they stay: the edit of a booking that never came would be refused as deleted on another device. */
+    @Test fun theEditsBehindABookingThatIsRefusedOrDiscardedGoWithIt() = runTest {
+        suspend fun withAnEditBehindIt() = openedAgain().also { it.enqueueBookingSave(edit()) }
+        val refused = withAnEditBehindIt()
+        assertEquals(listOf("c1", "e1"), refused.ids())
+        sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
+        val r = replayer(refused)
+        assertEquals("one booking, one message", ReplayReport(0, 0, 1), r.replay("u1"))
+        assertEquals(listOf("create"), results.records.value.map { it.kind })
+        assertTrue(refused.ids().isEmpty())
+        sink.answerAtOnce = Result.success(Unit)
+        val discarded = withAnEditBehindIt()
+        discarded.enqueueBookingSave(saveEntry(savePayload(documentId = "other"), id = "x1"))
+        replayer(discarded).discard("c1")
+        assertEquals("another booking's stays", listOf("x1"), discarded.ids())
     }
 
     // MARK: - Several at once
