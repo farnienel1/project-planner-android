@@ -36,7 +36,7 @@ internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (Sem
         val best = bestContrast(picture, at) ?: return@mapNotNull null
         onLooked()
         val tag = node.andAbove().firstNotNullOfOrNull { it.config.getOrNull(SemanticsProperties.TestTag) }
-        if (best >= 3.0) null else Faint(words.take(60), tag, best)
+        if (best >= 3.0) null else Faint(words.take(60), tag, best, at)
     }.distinct()
 }
 
@@ -47,8 +47,8 @@ internal fun wordsUnderThePhonesBar(nodes: List<SemanticsNode>, from: Float, shi
         node.andAbove().none { (it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f) > 0f }
 }.map { node -> node.config[SemanticsProperties.Text].joinToString(" ") { it.text }.take(60) }.distinct()
 
-/** [words] on what is tagged [tag] stand out from what is behind them by only [contrast] to 1. */
-internal data class Faint(val words: String, val tag: String?, val contrast: Double) {
+/** [words] on what is tagged [tag], measured [at] this place of the picture, stand out from what is behind them by only [contrast] to 1. */
+internal data class Faint(val words: String, val tag: String?, val contrast: Double, val at: Rect) {
     /** The same words in the same place, whatever was measured: over a picture that moves, it is never twice the same. */
     fun isAlso(other: Faint) = words == other.words && tag == other.tag
 
