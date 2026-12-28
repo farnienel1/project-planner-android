@@ -29,6 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import us.projectplanner.android.ui.components.UnderAnotherPage
 
 /** What the walk through the whole app calls hard to read ([hardToRead]). */
 @RunWith(AndroidJUnit4::class)
@@ -42,6 +43,19 @@ class HardToReadTest {
         rule.setContent {
             Column(Modifier.fillMaxSize().background(Color.White)) {
                 Text("Plain to see", color = Color.Black)
+                Text("Hardly there", color = Color(0xFFEEEEEE))
+            }
+        }
+        assertEquals(listOf("Hardly there"), faint().map { it.words })
+    }
+
+    /** The page under Edit booking stays drawn, and its words have a place on the screen: under the page on top. */
+    @Test fun thePageUnderAnotherIsNotLookedForInItsPicture() {
+        rule.setContent {
+            UnderAnotherPage(covered = true) { Column(Modifier.fillMaxSize().background(Color.White)) { Text("Underneath", color = Color.Black) } }
+            Column(Modifier.fillMaxSize().background(Color.White)) {
+                Text("", Modifier.height(90.dp))
+                Text("On top", color = Color.Black)
                 Text("Hardly there", color = Color(0xFFEEEEEE))
             }
         }
