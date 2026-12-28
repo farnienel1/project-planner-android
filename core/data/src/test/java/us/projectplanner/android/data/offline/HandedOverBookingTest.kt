@@ -298,12 +298,27 @@ class HandedOverBookingTest {
         assertTrue(store.ids().isEmpty())
     }
 
-    /** Fails when they always go: a booking that went to "Not synced" may be on the server, and its edit is asked about by itself. */
+    /**
+     * Fails when they always go: the new booking waited too long through a sign-out and went to "Not synced", but Firestore had
+     * sent it meanwhile. Its edit, made since, is asked about by itself.
+     */
     @Test fun theEditBehindOneThatIsOnlyLeftUnsentStays() = runTest {
         val store = openedAgain()
+        var now = 1_000L
+        val rules = CannedEngine(cannedWaitingRules + cannedBookingRules)
+        val r = OutboxReplayer(
+            store, FirestoreWriter(rules, sink, PendingWrites(), waitMillis = 1_000), rules, backgroundScope,
+            results = results, waiting = WaitingChanges(rules, { "o1" }, now = { now }),
+        ) { now }
+        r.putAside("u1", null)
+        now += KEPT_DAYS_MS + 1
         store.enqueueBookingSave(edit())
-        store.removeAndRestore("c1", settled = true, withEdits = false)
-        assertEquals(listOf("e1"), store.ids())
+        assertEquals(listOf("c1", "e1"), store.ids())
+        sink.docs[path] = storedBooking("fp-n1")
+        assertEquals(ReplayReport(synced = 1, failed = 0, refused = 1), r.replay("u1"))
+        assertEquals(listOf("create"), results.records.value.map { it.kind })
+        assertEquals("the edit is sent", 1, wrote().count { it == path })
+        assertTrue(store.ids().isEmpty())
     }
 
     @Test fun theEditBehindADiscardedBookingGoesWithItAndNoOtherBookings() = runTest {
