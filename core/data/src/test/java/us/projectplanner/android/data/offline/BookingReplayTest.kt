@@ -187,11 +187,14 @@ class BookingReplayTest {
     /** Whether the look is final is the rulebook's too: no answer writes nothing, also when the booking may be deleted. */
     @Test fun withoutAnAnswerOnWhetherTheLookIsFinalNothingIsWrittenOrCounted() = nothingWithout("offlineLookIsFinal")
 
-    private fun nothingWithout(function: String) = runTest {
+    /** A Replace asks for itself. */
+    @Test fun aReplaceWithoutThatAnswerWritesNothingEither() = nothingWithout("offlineLookIsFinal") { enqueueBookingReplace(replaceEntry()) }
+
+    private fun nothingWithout(function: String, queue: suspend OutboxStore.() -> Unit = { enqueueBookingDelete(deleteEntry()) }) = runTest {
         val bare = CannedEngine(cannedBookingRules - function)
         val s = OutboxStore(bare, MemoryOutboxFile(), Dispatchers.Unconfined)
         sink.docs["organizations/o1/bookings/b1"] = storedBooking("fp1")
-        s.enqueueBookingDelete(deleteEntry())
+        s.queue()
         val r = OutboxReplayer(s, FirestoreWriter(bare, sink, PendingWrites(), waitMillis = 1_000), bare, backgroundScope) { 42L }
         assertEquals(ReplayReport(0, 0, 0), r.replay("u1"))
         assertTrue(sink.committed.isEmpty())
