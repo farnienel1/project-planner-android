@@ -3,8 +3,11 @@ package us.projectplanner.android.ui.report
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.text.TextPaint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
@@ -150,7 +153,9 @@ class WeeklyReportPdfTest {
             assertEquals(28f to 40f, name.x to name.baseline)
             val room = 814f - 28f - w - 8 - 16
             assertTrue("$w: ${name.width} is wider than $room", name.width <= room)
-            assertTrue("$w: ${name.size} is smaller than it has to be", name.width * (name.size + 0.5f) / name.size > room * 0.99f)
+            // Measured at the next size up, not worked out: a phone may round each letter's width.
+            val nextUp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = name.size + 0.5f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+            assertTrue("$w: ${name.size} is smaller than it has to be", nextUp.measureText(long) > room)
             assertEquals("what stands under it stays where it is", 56f, drawn.texts.single { it.text == "WEEKLY REPORT" }.baseline)
             for (line in drawn.texts.takeWhile { !it.text.startsWith("Generated") }) assertTrue("$w: ${line.text}", line.x + line.width <= 28f + room)
         }
