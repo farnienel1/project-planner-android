@@ -47,8 +47,10 @@ must_refuse() {
   local got
   got=$(knock "$1" 443 "${3:-}")
   echo "  $2 ($1:443): $got"
+  # By its number the lock itself answers "Connection refused"; a phone without a network says "unreachable", which proves nothing.
   case "$got" in
-    refused*) ;;
+    refused*[Cc]onnection\ refused*) ;;
+    refused*) [ "${4:-}" = name ] || fail "Whether the lock keeps the phone from $2 could not be checked: it did not say \"Connection refused\"." ;;
     open) fail "The phone reached $2: the lock does not hold." ;;
     *) fail "Whether the phone reaches $2 could not be checked." ;;
   esac
@@ -104,14 +106,14 @@ case "${1:-}" in
     echo "What the phone reaches (a bare connection, nothing sent):"
     must_reach_emulators
     for name in projectplanner.us firestore.googleapis.com; do
-      must_refuse "$name" "$name by its name"
+      must_refuse "$name" "$name by its name" "" name
       # By its number too: without a name service every name fails, lock or no lock.
       number=$(getent ahostsv4 "$name" | awk 'NR == 1 { print $1 }')
       [ -n "$number" ] || fail "This computer could not look up $name, so the check could not be made."
       must_refuse "$number" "$name by its number"
     done
     must_refuse 2001:4860:4860::8888 "Google over IPv6" -6
-    # Still up after the refusals: they were not a network that had gone in between.
+    # Still up after the refusals.
     must_reach_emulators
     echo "The lock holds: the emulators answer, nothing else does."
     ;;
