@@ -1,7 +1,16 @@
 package us.projectplanner.android.ui.components
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -11,8 +20,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -112,6 +123,33 @@ class PullToRefreshContentTest {
     /** iOS `SwitchOrganisationView` `.refreshable { await reloadMemberships() }`. */
     @Test fun pullingSwitchOrganisationReadsTheListAgain() = pull("switchOrganisation.page") {
         SwitchOrganisationContent(SwitchOrganisationUi(rows = emptyList()), onChoose = {}, onRefresh = { pulls++ })
+    }
+
+    /**
+     * TalkBack scrolls a screen at a time and lets go of nothing. Fails without [PPRefreshBox]'s own connection: the pull stayed, with
+     * its indicator over the title, and the next scroll down moved nothing.
+     */
+    @Test fun aScreenReaderScrollingPastTheTopLeavesNoPullBehind() {
+        rule.setContent {
+            PPRefreshBox(refresh, "page") {
+                Column(Modifier.fillMaxSize().testTag("list").verticalScroll(rememberScrollState())) { repeat(80) { Text("Row $it", Modifier.height(40.dp)) } }
+            }
+        }
+        fun list() = rule.onNodeWithTag("list").fetchSemanticsNode()
+        fun at() = list().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        fun scroll(by: Float) = rule.onNodeWithTag("list").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+        val screen = list().size.height.toFloat()
+        scroll(300f)
+        scroll(-screen)
+        assertEquals(0f, at(), 0f)
+        scroll(screen)
+        assertEquals("the whole screen further down", screen, at(), 2f)
+        assertEquals("and nothing was refreshed", 0, pulls)
+        // A finger still pulls, after such a scroll too.
+        scroll(-screen)
+        rule.onNodeWithTag("list").performTouchInput { swipeDown(startY = top + 10f, endY = bottom, durationMillis = 600) }
+        rule.waitForIdle()
+        assertEquals(1, pulls)
     }
 
     /** A page given no refresh has no pull (the pages iOS gives no `.refreshable`). */

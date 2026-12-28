@@ -16,7 +16,8 @@ import kotlin.math.pow
  * picture, so it doesn't matter how a colour came about: a job's Tasks page had three white buttons on a pale page, and
  * every other test of it passed.
  *
- * Left out: what is turned off (it may be faint), what is partly out of sight, what lies behind the tab bar, and what reaches above
+ * Left out: what is turned off (it may be faint), what a long list keeps after it has left the screen (it still says where it last
+ * stood, and the walk of 28 December called a hundred such words hard to read), what is partly out of sight, what lies behind the tab bar, and what reaches above
  * [from] in the picture: a page's words pass behind the phone's own bar on their way up. And words over a see-through part of a
  * window's own picture: what shows behind them is not in it.
  *
@@ -28,7 +29,7 @@ internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (Sem
     return nodes.mapNotNull { node ->
         val words = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
             .ifBlank { node.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty() }
-        if (words.isBlank() || node.andAbove().any { SemanticsProperties.Disabled in it.config }) return@mapNotNull null
+        if (words.isBlank() || !node.layoutInfo.isPlaced || node.andAbove().any { SemanticsProperties.Disabled in it.config }) return@mapNotNull null
         if (bar != null && node.boundsInRoot.overlaps(bar.boundsInRoot) && node.andAbove().none { it.id == bar.id }) return@mapNotNull null
         val lines = node.linesInRoot() ?: return@mapNotNull null
         val at = lines.translate(shift(node))
@@ -42,7 +43,7 @@ internal fun hardToRead(picture: Bitmap, nodes: List<SemanticsNode>, shift: (Sem
 
 /** The words that stand above [from], under the phone's own bar, though nothing on the page was scrolled to bring them there. */
 internal fun wordsUnderThePhonesBar(nodes: List<SemanticsNode>, from: Float, shift: (SemanticsNode) -> Offset): List<String> = nodes.filter { node ->
-    val lines = node.linesInRoot()
+    val lines = if (node.layoutInfo.isPlaced) node.linesInRoot() else null
     node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.isNotBlank() } && lines != null && lines.translate(shift(node)).top < from &&
         node.andAbove().none { (it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: 0f) > 0f }
 }.map { node -> node.config[SemanticsProperties.Text].joinToString(" ") { it.text }.take(60) }.distinct()
