@@ -384,7 +384,8 @@ abstract class WalkRig {
             val second = faint(ofScreen = true, onPicture = { measuredIn = it }) {}.orEmpty()
             val both = second.filter { two -> first.any(two::isAlso) }
             both.forEach { remark("hard to read: $it") }
-            measuredIn?.takeIf { both.isNotEmpty() }?.let { keepBoxed(it, both) }
+            // A picture that could not be kept (a full phone) is no fault of the page.
+            measuredIn?.takeIf { both.isNotEmpty() }?.let { runCatching { keepBoxed(it, both) } }
         }
         badlyNamed(onTop(rule.onAllNodes(aControl()).fetchSemanticsNodes(atLeastOneRootRequired = false))).forEach { remark(it.take(240)) }
     }

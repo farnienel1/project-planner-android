@@ -44,9 +44,14 @@ knock() {
   esac
 }
 must_refuse() {
-  local got
-  got=$(knock "$1" 443 "${3:-}")
-  echo "  $2 ($1:443): $got"
+  local got try
+  for try in 1 2 3 4 5; do
+    got=$(knock "$1" 443 "${3:-}")
+    echo "  $2 ($1:443): $got"
+    # A network that has just come back finds its way out a moment later.
+    [[ "${4:-}" != name && "$got" == refused*unreachable* ]] || break
+    sleep 3
+  done
   # By its number the lock itself answers "Connection refused"; a phone without a network says "unreachable", which proves nothing.
   case "$got" in
     refused*[Cc]onnection\ refused*) ;;
