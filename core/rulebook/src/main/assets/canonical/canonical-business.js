@@ -27144,8 +27144,8 @@ Replace the booking anyway?`,
   // lib/canonical/rulebookStamp.ts
   function rulebookStamp() {
     return {
-      version: true ? "1.202.0" : "",
-      sha256: true ? "257600fa54acde78d26df93c1da234b427a0ad8258d90753061721c12a44a67c" : ""
+      version: true ? "1.203.1" : "",
+      sha256: true ? "b7d18697e2974fa79c679ca3b58d9ead68c9e4a597d2314e117799a0ebe76da3" : ""
     };
   }
   function rulebookVersionLabel(version) {
@@ -41518,7 +41518,8 @@ Replace the booking anyway?`,
         days: daysValue,
         source: "signed",
         bookingId: String(signed.bookingId ?? ""),
-        time: String(signed.details || "Timesheet")
+        time: String(signed.details || "Timesheet"),
+        ...overtime ? { breakdownName: String(signed.projectName ?? "").replace(/ \(Overtime\)$/, "") } : {}
       });
       const slice = {
         isOvertime: overtime,
@@ -52789,8 +52790,8 @@ Add: ${secondBookingTimeLabel(request)}?`
             row4.days
           );
         } else {
-          const projectName = row4.jobName || "Unknown";
           const jobNumber = row4.jobNumber || "N/A";
+          const projectName = (row4.breakdownName ?? row4.jobName) || "Unknown";
           const matched = mergedWorks.find((project) => project.jobNumber === row4.jobNumber && (project.siteName || project.jobNumber) === projectName);
           addProjectRow(matched?.id || `timesheet|${projectName}|${jobNumber}`, matched?.siteName || projectName, matched?.jobNumber || jobNumber, row4.personId, row4.bookingPersonId, row4.hours, row4.days);
         }

@@ -2,6 +2,8 @@ package us.projectplanner.android.ui.schedulewizard
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -193,6 +195,9 @@ class WizardHoursSheet(
     )
     private var done = false
 
+    /** The sheet's figures and its ear for [asked], until it closes ([finish]). A save on its way is [scope]'s, and goes on. */
+    private val whileOpen = CoroutineScope(scope.coroutineContext + Job(scope.coroutineContext[Job]))
+
     val ui: StateFlow<BookingEditorUi> = combine(load, inputs) { l, i -> l to i }
         .mapLatest { (l, i) ->
             when (l) {
@@ -209,12 +214,12 @@ class WizardHoursSheet(
             }
         }
         .startedAgain(asked) { it.rulesUnavailable }
-        .stateIn(scope, SharingStarted.Eagerly, base)
+        .stateIn(whileOpen, SharingStarted.Eagerly, base)
 
     init {
-        scope.launch {
+        whileOpen.launch {
             open()
-            asked?.collect { if (load.value == Load.Failed && !done) open() }
+            asked?.collect { if (load.value == Load.Failed) open() }
         }
     }
 
@@ -477,10 +482,14 @@ class WizardHoursSheet(
     private fun finish(choice: ScheduleHoursChoice?) {
         if (done) return
         done = true
+        whileOpen.cancel()
         onDone(choice)
     }
 
     fun cancel() = finish(null)
+
+    /** Save was tapped and has no answer yet: known at once, [ui] only once its figures are worked out again. */
+    val saving: Boolean get() = inputs.value.busy
 
     fun toggleField(field: TimeField) = inputs.update { it.copy(openField = if (it.openField == field) null else field) }
 

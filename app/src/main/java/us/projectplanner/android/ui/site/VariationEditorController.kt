@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -171,11 +172,14 @@ sealed interface VariationEditorError {
 /**
  * The alert over the page: [error] of a status, of a variation that did not open to edit, or of a save whose form was closed.
  * [About.SAVED]: it did go through, and [error] is what to know of it ([VariationSave.Saved.copyNote]); [About.TRADE]: so did it,
- * and only the trade typed on it did not.
+ * and only the trade typed on it did not. [of]: the variation whose files did not all arrive, which its closed form no longer names.
  */
-data class VariationAlert(val about: About, val error: VariationEditorError) {
+data class VariationAlert(val about: About, val error: VariationEditorError, val of: VariationNamed? = null) {
     enum class About { STATUS, EDIT, SAVE, SAVED, TRADE }
 }
+
+/** Which variation: its number and its job's name, as its form had them. */
+data class VariationNamed(val number: String, val jobName: String)
 
 /** iOS `VariationUndoNotice`: five seconds at the foot of the form. */
 sealed interface VariationToast {
@@ -1170,7 +1174,7 @@ class VariationEditorController(
     /** Save pressed on form [form] saves nothing, and says why; a line that is not added is named until none is left (web `saveStopped`). */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun stopSave(form: Int, error: VariationEditorError) {
-        if (sheet != form) return show(VariationAlert.About.SAVE, error)
+        if (sheet != form || !scope.isActive) return show(VariationAlert.About.SAVE, error)
         _editor.update { it?.copy(busy = false, error = error) }
         if (error !is VariationEditorError.OpenLine) return
         naming = scope.launch {
@@ -1230,11 +1234,15 @@ class VariationEditorController(
             val error = error(result) ?: sent?.error
             // As iOS, a save whose files did not all arrive is not "saved".
             Feedback.saved(FeedbackOutcomes.variation(if (sent?.error != null) VariationSave.Failed("") else result))
+            // Said once the form that named it has closed, when another variation may be open.
+            val which = VariationNamed(form.voNumber, ui.jobName.ifBlank { page.jobStoredName.orEmpty() })
+                .takeIf { error is VariationEditorError.SavedWithoutFiles && it.number.isNotBlank() && it.jobName.isNotBlank() }
             when {
-                sheet != mine -> error?.let { show(VariationAlert.About.SAVE, it) }
+                // Also when somebody's changed access took the page with the form still open: a form that is gone says nothing.
+                sheet != mine || !scope.isActive -> error?.let { show(VariationAlert.About.SAVE, it, which) }
                 error == null -> close()
                 sent == null || saved == null -> _editor.update { it?.copy(busy = false, error = error) }
-                else -> savedWithoutFiles(saved, form, sent, error)
+                else -> savedWithoutFiles(saved, form, sent, error, which)
             }
             // Saved by an earlier press and removed by somebody since: the next press adds what was typed as a variation of its own.
             if (sheet == mine && base == null && (result as? VariationSave.Refused)?.removed == true) {
@@ -1251,12 +1259,14 @@ class VariationEditorController(
     /**
      * The form stays open on the variation it saved as [form], with the files that are not on it still waiting (iOS
      * `persistedVariation`). The next save is counted from [form], not from what is stored by now: a line somebody else added
-     * meanwhile is not on the form, and must not go for that.
+     * meanwhile is not on the form, and must not go for that. Closed, or its page gone, while the variation is read again, the
+     * form can say nothing: [error] is said over the page, or over the app, for [which] variation.
      */
-    private suspend fun savedWithoutFiles(id: String, form: VariationFormInput, sent: EvidenceSent, error: VariationEditorError) {
+    private suspend fun savedWithoutFiles(id: String, form: VariationFormInput, sent: EvidenceSent, error: VariationEditorError, which: VariationNamed?) {
         val mine = sheet
-        val now = saving.open(session, id) as? VariationOpened.Ready
-        if (sheet != mine) return
+        // To its end also when somebody's changed access takes the page.
+        val now = withContext(NonCancellable) { saving.open(session, id) } as? VariationOpened.Ready
+        if (sheet != mine || !scope.isActive) return show(VariationAlert.About.SAVE, error, which)
         val gone = queued.filter { it.id in sent.linked || it.id in sent.dropped }
         queued = queued - gone.toSet()
         sender.forget(scope, gone)
@@ -1307,8 +1317,8 @@ class VariationEditorController(
     }
 
     /** After the one on screen: a save can have two things to say (its files, its log, a typed trade). */
-    private fun show(about: VariationAlert.About, error: VariationEditorError) {
-        val alert = VariationAlert(about, error)
+    private fun show(about: VariationAlert.About, error: VariationEditorError, of: VariationNamed? = null) {
+        val alert = VariationAlert(about, error, of)
         if (_alert.value == null) _alert.value = alert else if (alert != _alert.value && alert !in alertsWaiting) alertsWaiting += alert
     }
 

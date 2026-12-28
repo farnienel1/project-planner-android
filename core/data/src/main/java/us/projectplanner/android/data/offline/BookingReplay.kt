@@ -117,9 +117,9 @@ internal class BookingReplay(
 
     /**
      * A queued create or edit. [late] hears a write Firestore held past its wait (see [FirestoreWriter.update]). [handOver]
-     * runs right before a create is given to Firestore ([OutboxStore.handedOver]).
+     * hears true right before Firestore gets it ([OutboxStore.handedOver]), and false when an edit is not with it after all.
      */
-    suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit, handOver: suspend () -> Unit): ReplayOutcome {
+    suspend fun save(entry: OutboxEntry, payload: BookingSavePayload, late: (Throwable?) -> Unit, handOver: suspend (Boolean) -> Unit): ReplayOutcome {
         val path = bookingPath(entry, payload.collection, payload.documentId)
         // An edit carrying a date-like field as an instant has the create's P51 hazard (a number in `date` drops the
         // booking out of every `date >=` listener): it waits like a create, nothing written (known issue #49).
@@ -131,8 +131,8 @@ internal class BookingReplay(
             unsendableCreate(path, document)?.let { return it }
             createdAlready(entry, payload, path)?.let { return it }
         }
+        handOver(true)
         val result = if (document != null) {
-            handOver()
             writer.createDocument(
                 path = path,
                 document = document,
@@ -151,9 +151,20 @@ internal class BookingReplay(
                 onSettledAfterTimeout = late,
             )
         }
+        if (!payload.isCreate && !withFirestore(entry, result)) handOver(false)
         // The edit reached the server now; one Firestore holds is told when the server confirms it ([confirmed]).
         if (result == WriteResult.Saved) confirmed(entry, payload)
         return saveOutcome(entry, payload, path, result)
+    }
+
+    /**
+     * Whether Firestore has, or had, the edit after [result]. Not one the server failed: it holds the booking as it was before
+     * it. One that was not given to it now still is with it when an earlier pass was cut off after doing so.
+     */
+    private fun withFirestore(entry: OutboxEntry, result: WriteResult): Boolean = when (result) {
+        WriteResult.Saved, WriteResult.NothingToWrite, WriteResult.PendingSync -> true
+        WriteResult.RulesUnavailable, WriteResult.NotAllowed -> entry.handedOver
+        is WriteResult.Refused, is WriteResult.Failed -> false
     }
 
     /**

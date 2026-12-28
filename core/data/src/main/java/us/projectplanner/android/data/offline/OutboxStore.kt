@@ -333,8 +333,8 @@ class OutboxStore(
      * says so (`offlineReplaceReplayDecision` with `newBookingDeleted` → `dropLocal`); deleting a booking whose create
      * is still queued sends nothing (`offlineDeleteReplayDecision` with `createdOffline` → `dropLocal`; the create and
      * every edit queued after it go); every queued edit is replaced by the delete, which keeps the oldest edit's
-     * baseline fingerprint. A create that was handed to Firestore ([OutboxEntry.handedOver]) is not "still queued" to the
-     * rule: Firestore may send it yet, so its delete waits as a stored booking's does ([BookingDeletePayload.taken]).
+     * baseline fingerprint ([baselineOf]). A create that was handed to Firestore ([OutboxEntry.handedOver]) is not "still
+     * queued" to the rule: Firestore may send it yet, so its delete waits as a stored booking's does ([BookingDeletePayload.taken]).
      */
     suspend fun enqueueBookingDelete(entry: OutboxEntry): BookingEnqueueResult {
         val payload = decode<BookingDeletePayload>(entry) ?: return BookingEnqueueResult.Unreadable
@@ -388,8 +388,7 @@ class OutboxStore(
                         return if (kept(list.filterNot { it.id in savedIds })) BookingEnqueueResult.DroppedLocal else BookingEnqueueResult.NotKept
                     }
                 } else {
-                    // The delete keeps the copy last synced as its baseline: the OLDEST edit's (RULEBOOK §2).
-                    fingerprint = payloads.firstOrNull { !it.isCreate }?.baselineFingerprint ?: fingerprint
+                    fingerprint = baselineOf(queuedSaves) ?: fingerprint
                     if (payloads.any { it.isCreate }) taken = queuedSaves
                 }
                 list.removeAll { it.id in savedIds }
@@ -444,11 +443,10 @@ class OutboxStore(
                 }
                 if (queued.isEmpty()) return@map row
                 taken += queued.map { it.id }
-                val payloads = queued.map { bookingSave(it)!! }
                 val first = queued.first()
                 val later = queued.drop(1)
                 if (queued.any { isUnsentCreate(it) }) row.copy(createdOffline = true, taken = first, alsoTaken = later)
-                else row.copy(fingerprint = payloads.firstOrNull { !it.isCreate }?.baselineFingerprint ?: row.fingerprint, taken = first, alsoTaken = later)
+                else row.copy(fingerprint = baselineOf(queued) ?: row.fingerprint, taken = first, alsoTaken = later)
             }
             val next = list.filterNot { it.id in taken } + entry.copy(payload = encode(payload.copy(replaced = rows)))
             if (!kept(next)) return BookingEnqueueResult.NotKept
@@ -476,6 +474,14 @@ class OutboxStore(
 
     /** A queued new booking nothing of which ever left the phone. */
     private fun isUnsentCreate(entry: OutboxEntry) = !entry.handedOver && bookingSave(entry)?.isCreate == true
+
+    /**
+     * The fingerprint a delete or Replace of the booking keeps: of the copy before its OLDEST queued edit (RULEBOOK §2), so
+     * the copy last synced, or as last given to Firestore when that is newer: a create or edit handed to it
+     * ([OutboxEntry.handedOver]) will have landed. Null when there is no other edit: the booking as the person saw it.
+     */
+    private fun baselineOf(saves: List<OutboxEntry>): String? =
+        saves.firstOrNull { !it.handedOver && bookingSave(it)?.isCreate == false }?.let { bookingSave(it)!!.baselineFingerprint }
 
     private fun deletePayload(entry: OutboxEntry): BookingDeletePayload? =
         if (entry.operation == OutboxOperation.BOOKING_DELETE) decode<BookingDeletePayload>(entry) else null
@@ -578,12 +584,13 @@ class OutboxStore(
     }
 
     /**
-     * The new booking [id] is about to be given to Firestore, whose own queue is kept when the app is closed: from here on
-     * it may be sent whatever this queue says. A full phone does not hold it back: the mark is then only in memory.
+     * The booking's create or edit [id] is about to be given to Firestore, whose own queue is kept when the app is closed: from
+     * here on it may be sent whatever this queue says. [with] false: it is not with Firestore after all. A full phone does not
+     * hold it back: the mark is then only in memory.
      */
-    suspend fun handedOver(id: String) = lock.withLock {
+    suspend fun handedOver(id: String, with: Boolean) = lock.withLock {
         loadLocked()
-        settle(state.value.map { if (it.id == id) it.copy(handedOver = true) else it })
+        settle(state.value.map { if (it.id == id) it.copy(handedOver = with) else it })
     }
 
     /** What [takeOutLeave] found. */

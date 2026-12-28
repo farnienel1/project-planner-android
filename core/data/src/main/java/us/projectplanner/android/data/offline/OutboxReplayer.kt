@@ -592,7 +592,7 @@ class OutboxReplayer(
 
     private suspend fun send(entry: OutboxEntry): ReplayOutcome = when (entry.operation) {
         OutboxOperation.PARTIAL_UPDATE -> decoded<PartialUpdatePayload>(entry) { sendPartial(entry, it) }
-        OutboxOperation.BOOKING_SAVE -> decoded<BookingSavePayload>(entry) { bookings.save(entry, it, late(entry, it.isCreate) { bookings.confirmed(entry, it) }) { store.handedOver(entry.id) } }
+        OutboxOperation.BOOKING_SAVE -> decoded<BookingSavePayload>(entry) { bookings.save(entry, it, late(entry, it.isCreate) { bookings.confirmed(entry, it) }) { store.handedOver(entry.id, it) } }
         OutboxOperation.BOOKING_DELETE -> decoded<BookingDeletePayload>(entry) { bookings.delete(entry, it) }
         OutboxOperation.BOOKING_REPLACE -> decoded<BookingReplacePayload>(entry) { bookings.replace(entry, it) }
         OutboxOperation.LEAVE_CREATE -> decoded<DocumentCreatePayload>(entry) {
@@ -803,9 +803,11 @@ class OutboxReplayer(
     }
 
     /** The server failed a write Firestore had held (it had left the queue as Pending sync). */
-    private suspend fun lateFailure(entry: OutboxEntry, error: Throwable, isCreate: Boolean) {
+    private suspend fun lateFailure(sent: OutboxEntry, error: Throwable, isCreate: Boolean) {
         // Signed out (or another account) since it was sent: nothing is reported to, or queued for, the next account.
-        if (entry.userId.trim() != latestUid) return
+        if (sent.userId.trim() != latestUid) return
+        // Answered now: nothing of a booking's edit is with Firestore any more.
+        val entry = if (isBookingSave(sent) && !isCreate) sent.copy(handedOver = false) else sent
         val outcome = try {
             val written = writer.outcomeOf(error, isCreate)
             // A booking save is read as its immediate answer is (BookingReplay): a final refusal is

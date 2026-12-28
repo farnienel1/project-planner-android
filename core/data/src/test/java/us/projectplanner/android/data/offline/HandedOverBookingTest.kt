@@ -166,6 +166,73 @@ class HandedOverBookingTest {
         assertFalse(path in sink.docs)
     }
 
+    // MARK: - An edit the app had given to Firestore when Android closed it
+
+    private fun edit(id: String = "e1", baseline: String = "fp-n1", slot: String = "AM") =
+        saveEntry(savePayload(documentId = "n1", set = mapOf("timeSlot" to slot), baseline = baseline), id = id)
+
+    /** The app opened again after it was closed right as [edit] was given to Firestore. */
+    private suspend fun TestScope.openedAgainAfterAnEdit(): OutboxStore {
+        val file = MemoryOutboxFile()
+        val store = storeOf(file)
+        store.enqueueBookingSave(edit())
+        var asClosed = ""
+        sink.answerAtOnce = null
+        sink.onUpdate = { asClosed = file.text.orEmpty() }
+        replayer(store).replay("u1")
+        assertEquals(listOf(path), sink.written.map { it.first })
+        sink.onUpdate = null
+        sink.answerAtOnce = Result.success(Unit)
+        sink.written.clear()
+        sink.docs[path] = storedBooking("fp-n1")
+        return storeOf(MemoryOutboxFile(asClosed)).also { it.load() }
+    }
+
+    /** Fails without the mark: it was compared with the copy before the edit, and kept as changed by somebody else. */
+    @Test fun deletedAfterItsEditWasHandedOverItIsComparedWithTheEditedCopy() = runTest {
+        val store = openedAgainAfterAnEdit()
+        store.enqueueBookingDelete(delete(fingerprint = "fp-edited"))
+        assertEquals("fp-edited", store.entries.value.single().deletePayload().fingerprint)
+        val r = replayer(store, sendsItLater("fp-edited"))
+        assertEquals(ReplayReport(1, 0, 0), r.replay("u1"))
+        assertFalse(path in sink.docs)
+        assertTrue(r.refused.value.isEmpty() && results.records.value.isEmpty())
+    }
+
+    /** The same for a Replace. */
+    @Test fun replacedAfterItsEditWasHandedOverItIsComparedWithTheEditedCopy() = runTest {
+        val store = openedAgainAfterAnEdit()
+        store.enqueueBookingReplace(replaceEntry(newId = "new1", replaced = listOf(ReplacedBookingPayload("bookings", "n1", "fp-edited")), id = "r1"))
+        assertEquals("fp-edited", store.entries.value.single().replacePayload().replaced.single().fingerprint)
+        assertEquals(ReplayReport(1, 0, 0), replayer(store, sendsItLater("fp-edited")).replay("u1"))
+        assertFalse(path in sink.docs)
+        assertTrue("organizations/o1/bookings/new1" in sink.docs)
+    }
+
+    /** A second edit never left the phone: the delete is compared with the copy before that one, as Firestore sends it. */
+    @Test fun aLaterEditThatNeverLeftThePhoneIsNotWhatItIsComparedWith() = runTest {
+        val store = openedAgainAfterAnEdit()
+        store.enqueueBookingSave(edit("e2", baseline = "fp-edited", slot = "PM"))
+        assertEquals("it does not join the one handed over", listOf("e1", "e2"), store.ids())
+        store.enqueueBookingDelete(delete(fingerprint = "fp-twice"))
+        assertEquals("fp-edited", store.entries.value.single().deletePayload().fingerprint)
+    }
+
+    /** Fails when the mark stays: the server holds the copy before the edit, and the delete is compared with that. */
+    @Test fun anEditTheServerFailedIsNotWithFirestoreAnyMore() = runTest {
+        val store = storeOf(MemoryOutboxFile())
+        store.enqueueBookingSave(edit())
+        sink.docs[path] = storedBooking("fp-n1")
+        sink.answerAtOnce = Result.failure(Refusal("unavailable"))
+        assertEquals(ReplayReport(0, 1, 0), replayer(store).replay("u1"))
+        assertEquals(listOf("e1" to false), store.entries.value.map { it.id to it.handedOver })
+        sink.answerAtOnce = Result.success(Unit)
+        store.enqueueBookingDelete(delete(fingerprint = "fp-edited"))
+        assertEquals("fp-n1", store.entries.value.single().deletePayload().fingerprint)
+        assertEquals(ReplayReport(1, 0, 0), replayer(store).replay("u1"))
+        assertFalse(path in sink.docs)
+    }
+
     // MARK: - Several at once
 
     private fun deleteOf(id: String) = deleteEntry(documentId = id, fingerprint = "fp-$id", id = "d-$id")

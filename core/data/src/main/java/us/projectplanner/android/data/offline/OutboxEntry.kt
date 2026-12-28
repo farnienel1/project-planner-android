@@ -15,9 +15,10 @@ import kotlinx.serialization.json.JsonObject
  * @property payload the operation's data ([PartialUpdatePayload] for [OutboxOperation.PARTIAL_UPDATE]).
  * @property attemptCount failed replays so far; at [OutboxReplayer.MAX_ATTEMPTS] it waits for Retry or Discard.
  * @property handedOver saved before anything is sent: a leave request a pass has started to send ([OutboxStore.claim]), or a
- *   new booking about to be given to Firestore ([OutboxStore.handedOver]). The server may hold it, or Firestore may still
- *   send it from its own queue, although this phone never heard back (the app was closed in between). While false, nothing
- *   of it ever left the phone. False for every other operation, whose replay reads the server first.
+ *   booking's create or edit about to be given to Firestore ([OutboxStore.handedOver]). The server may hold it, or Firestore
+ *   may still send it from its own queue, although this phone never heard back (the app was closed in between). While false,
+ *   nothing of it ever left the phone, or, for an edit, the server failed it. False for every other operation, whose replay
+ *   reads the server first.
  * @property keptSinceMs when the app put it aside because its person was signed out without choosing to (RULEBOOK §2
  *   "Signed out by the app", 1.190.0, point 46); null once `waitingChangesPlan` sends it again.
  * @property kept it was put aside like that at least once: it is sent only when `keptChangeDecision` says it still may be.

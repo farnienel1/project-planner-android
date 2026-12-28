@@ -70,8 +70,11 @@ class WorksListViewModelTest {
         override suspend fun start() = Unit
         /** While set, `myWorksPicksAfterToggle` waits for it. */
         var holdToggles: CompletableDeferred<Unit>? = null
+        /** While set, `myWorksPicksWriteFields` waits for it. */
+        var holdFields: CompletableDeferred<Unit>? = null
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
             if (function == "myWorksPicksAfterToggle") holdToggles?.await()
+            if (function == "myWorksPicksWriteFields") holdFields?.await()
             return answer(function, args)
         }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
@@ -222,6 +225,70 @@ class WorksListViewModelTest {
         assertFalse(h.model.sheet.value!!.saving)
     }
 
+    /** Known issue #1870: Save tapped once "Couldn't load the rules" already stood saved the list without that tick. */
+    @Test fun saveAsksAgainForATickThatHadNoAnswer() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        h.engine.silent += "myWorksPicksAfterToggle"
+        h.model.togglePick("j2", picked = true)
+        assertNull("the message stands", h.model.sheet.value!!.shown)
+        // A search or a chip does not bring the rows back without the tick.
+        h.model.pickerSearch("")
+        assertNull(h.model.sheet.value!!.shown)
+        assertEquals(listOf(FeedbackEvent.ACTION_REFUSED), played { h.model.savePicker() })
+        assertTrue("not without the tick", h.sink.sets.isEmpty())
+        assertNull(h.model.sheet.value!!.shown)
+        assertFalse(h.model.sheet.value!!.saving)
+
+        // The rules are back: one tap.
+        h.engine.silent.clear()
+        h.model.savePicker()
+        assertEquals(listOf("j1", "j2"), h.sink.sets.single().first["projects"])
+        assertNull(h.model.sheet.value)
+    }
+
+    /** Try again under the message asks for the tick too, and shows its row ticked. */
+    @Test fun tryAgainAsksForATickThatHadNoAnswer() = runTest(UnconfinedTestDispatcher()) {
+        val retries = ReadRetries()
+        val h = harness(retries = retries)
+        h.model.openPicker()
+        h.engine.silent += "myWorksPicksAfterToggle"
+        h.model.togglePick("j2", picked = true)
+        retries.askAndWait()
+        assertNull("still no answer", h.model.sheet.value!!.shown)
+        h.engine.silent.clear()
+        retries.askAndWait()
+        assertEquals(listOf("j1", "j2"), h.model.sheet.value!!.shown!!.map { it.id })
+        assertTrue(h.model.sheet.value!!.isPicked("j2"))
+    }
+
+    /** Only a tick holds Save back: a search the rulebook has no answer to changes nothing in the list. */
+    @Test fun aSearchWithoutAnAnswerDoesNotHoldSaveBack() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        h.model.togglePick("j2", picked = true)
+        h.engine.silent += "worksListSearch"
+        h.model.pickerSearch("acme")
+        assertNull(h.model.sheet.value!!.shown)
+        h.model.savePicker()
+        assertEquals(listOf("j1", "j2"), h.sink.sets.single().first["projects"])
+        assertNull(h.model.sheet.value)
+    }
+
+    /** The list was saved on another device and the ticks could not be laid over it: Save asks again, and never puts the older list back. */
+    @Test fun ticksThatCouldNotBeLaidOverANewerListAreAskedForBySave() = runTest(UnconfinedTestDispatcher()) {
+        val changed = MutableStateFlow<WorksListState>(list)
+        val h = harness(list = changed)
+        h.model.openPicker()
+        h.model.togglePick("j2", picked = true)
+        h.engine.silent += "myWorksPicksAfterToggle"
+        changed.value = list.copy(picker = list.picker!!.copy(storedIds = listOf("j9")))
+        assertNull(h.model.sheet.value!!.shown)
+        h.engine.silent.clear()
+        h.model.savePicker()
+        assertEquals(listOf("j9", "j2"), h.sink.sets.single().first["projects"])
+    }
+
     /** iOS `catch { errorMessage = … }`: nothing could be handed over, so the sheet stays with the ticks and says why. */
     @Test fun aSaveNobodyTookKeepsTheSheetOpenWithItsTicks() = runTest(UnconfinedTestDispatcher()) {
         val h = harness()
@@ -304,7 +371,7 @@ class WorksListViewModelTest {
         assertEquals("acme", h.ready.query)
     }
 
-    /** The saved list changes while a Save is closing the sheet: the check that was running must not open it again. */
+    /** The saved list changes while a Save is closing the sheet: Save waits for its ticks on that list, and nothing opens the sheet again. */
     @Test fun aSaveDuringTheCheckOfAChangedListLeavesTheSheetClosed() = runTest(UnconfinedTestDispatcher()) {
         val changed = MutableStateFlow<WorksListState>(list)
         val h = harness(list = changed)
@@ -315,9 +382,75 @@ class WorksListViewModelTest {
         // The list was saved on another device: the ticks are replayed on it, and the rulebook has not answered yet.
         changed.value = list.copy(picker = list.picker!!.copy(storedIds = listOf("j9")))
         h.model.savePicker()
-        assertNull(h.model.sheet.value)
+        assertTrue("never the older list", h.sink.sets.isEmpty())
         answer.complete(Unit)
+        assertEquals(listOf("j9", "j2"), h.sink.sets.single().first["projects"])
         assertNull(h.model.sheet.value)
+    }
+
+    /** Cancel and ⚙ again while the rulebook still thinks about a tick, or lays one over a changed list: the new sheet starts without it. */
+    @Test fun aTickOfACancelledSheetIsNotInTheNextOne() = runTest(UnconfinedTestDispatcher()) {
+        for (listChanged in listOf(false, true)) for (answered in listOf(true, false)) {
+            val stored = MutableStateFlow<WorksListState>(list)
+            val h = harness(list = stored)
+            h.model.openPicker()
+            val answer = CompletableDeferred<Unit>()
+            if (listChanged) h.model.togglePick("j2", picked = true)
+            h.engine.holdToggles = answer
+            if (listChanged) stored.value = list.copy(picker = list.picker!!.copy(storedIds = listOf("j9"))) else h.model.togglePick("j2", picked = true)
+            h.model.closePicker()
+            h.model.openPicker()
+            if (!answered) h.engine.silent += "myWorksPicksAfterToggle"
+            answer.complete(Unit)
+            val open = h.model.sheet.value!!
+            val case = "list changed: $listChanged, answered: $answered"
+            assertEquals(case, listOf(if (listChanged) "j9" else "j1"), open.ids)
+            assertEquals(case, emptyList<Pair<String, Boolean>>(), open.toggles + open.waiting)
+            assertEquals(case, listOf("j1", "j2"), open.shown?.map { it.id })
+        }
+    }
+
+    /** Save, Cancel while the rulebook is slow, ⚙ again, another tick and Save: the first save ends without closing the second sheet, whose list is saved too. */
+    @Test fun aSaveOfACancelledSheetDoesNotCloseTheNextOne() = runTest(UnconfinedTestDispatcher()) {
+        for (firstIsHandedOver in listOf(true, false)) {
+            val h = harness()
+            h.model.openPicker()
+            h.model.togglePick("j2", picked = true)
+            val first = CompletableDeferred<Unit>()
+            h.engine.holdFields = first
+            h.model.savePicker()
+            h.model.closePicker()
+            h.model.openPicker()
+            val tick = CompletableDeferred<Unit>()
+            h.engine.holdToggles = tick
+            h.model.togglePick("j3", picked = true)
+            h.model.savePicker()
+            if (!firstIsHandedOver) h.engine.silent += "myWorksPicksWriteFields"
+            first.complete(Unit)
+            val open = h.model.sheet.value!!
+            assertTrue("first handed over: $firstIsHandedOver", open.saving)
+            assertNull(open.error)
+            h.engine.silent.clear()
+            tick.complete(Unit)
+            assertEquals(listOf("j1", "j3"), h.sink.sets.last().first["projects"])
+            assertNull(h.model.sheet.value)
+        }
+    }
+
+    /** The tick got its answer from Save, but nothing took the list: only the red line stays, the rows are back. */
+    @Test fun theRowsAreBackWhenOnlyTheSaveFailed() = runTest(UnconfinedTestDispatcher()) {
+        val h = harness()
+        h.model.openPicker()
+        h.engine.silent += "myWorksPicksAfterToggle"
+        h.model.togglePick("j2", picked = true)
+        assertNull(h.model.sheet.value!!.shown)
+        h.engine.silent.clear()
+        h.engine.silent += "myWorksPicksWriteFields"
+        h.model.savePicker()
+        val open = h.model.sheet.value!!
+        assertEquals(OwnSave.RulesUnavailable, open.error)
+        assertEquals(listOf("j1", "j2"), open.shown?.map { it.id })
+        assertTrue(open.isPicked("j2"))
     }
 
     /** The jobs could not be read: Retry asks for them again, "Loading projects..." shows meanwhile, then the jobs. */

@@ -158,7 +158,8 @@ jobs:
           retention-days: 14
 
   # The one check a merge waits for. It is red unless every part succeeded, every part's results are here, no test ran
-  # twice and every test class in app/src/androidTest ran: a part that is missing or skipped is never a pass.
+  # twice and every test class in app/src/androidTest ran: a part that is missing or skipped is never a pass, and nor is a
+  # skipped test, but for the few in MAY_SKIP (scripts/check-app-test-parts.py), each with its reason.
   app-ui-tests:
     needs: screen-tests
     if: always()
