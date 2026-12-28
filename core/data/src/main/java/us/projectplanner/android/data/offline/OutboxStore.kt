@@ -215,7 +215,9 @@ class OutboxStore(
         val id = lock.withLock {
             if (!isLoaded()) return EnqueueResult.NotKept to null
             val list = state.value
-            val joinIndex = list.indexOfFirst { it.id !in claimed && joins(it, entry) }
+            // Not when one waiting behind that writes the same: sent after it, that would be written over the newest value.
+            val joinIndex = list.indexOfLast { it.id !in claimed && joins(it, entry) }
+                .takeIf { at -> list.drop(at + 1).none { writesTheSame(it, entry) } } ?: -1
             val next = if (joinIndex >= 0) {
                 list.toMutableList().also { it[joinIndex] = joined(it[joinIndex], entry) }
             } else list + entry
@@ -293,30 +295,17 @@ class OutboxStore(
         lock.withLock {
             if (!isLoaded()) return BookingEnqueueResult.NotKept
             val list = state.value.toMutableList()
-            val replaceIndex = list.indexOfFirst { queued ->
-                queued.id !in claimed && sameAccount(queued, entry) &&
-                    replacePayload(queued)?.booking?.let { sameBooking(it.collection, it.documentId, later) } == true
+            // Only the last change of this booking can take it in: one sent after that would be written over it.
+            val lastIndex = list.indexOfLast { queued ->
+                sameAccount(queued, entry) &&
+                    (bookingSave(queued) ?: replacePayload(queued)?.booking)?.let { sameBooking(it.collection, it.documentId, later) } == true
             }
-            if (replaceIndex >= 0) {
-                val replace = replacePayload(list[replaceIndex])!!
-                val merged = joinedSave(replace.booking, later)
-                if (merged != null) {
-                    list[replaceIndex] = list[replaceIndex].copy(payload = encode(replace.copy(booking = merged)))
-                    if (!kept(list)) return BookingEnqueueResult.NotKept
-                    changeCount.value++
-                    return BookingEnqueueResult.Queued
-                }
-            }
-            val saveIndex = list.indexOfFirst { queued ->
-                queued.id !in claimed && queued.attemptCount < OutboxReplayer.MAX_ATTEMPTS && !queued.kept && sameAccount(queued, entry) &&
-                    bookingSave(queued)?.let { sameBooking(it.collection, it.documentId, later) } == true
-            }
-            val merged = if (saveIndex >= 0) joinedSave(bookingSave(list[saveIndex])!!, later) else null
-            if (merged != null) {
-                list[saveIndex] = list[saveIndex].copy(payload = encode(merged))
-            } else {
-                list.add(entry)
-            }
+            val last = list.getOrNull(lastIndex)?.takeIf { it.id !in claimed }
+            val replace = last?.let(::replacePayload)
+            val save = last?.takeIf { it.attemptCount < OutboxReplayer.MAX_ATTEMPTS && !it.kept }?.let(::bookingSave)
+            val joined = replace?.let { joinedSave(it.booking, later) }?.let { encode(replace.copy(booking = it)) }
+                ?: save?.let { joinedSave(it, later) }?.let { encode(it) }
+            if (joined != null) list[lastIndex] = last!!.copy(payload = joined) else list.add(entry)
             if (!kept(list)) return BookingEnqueueResult.NotKept
             changeCount.value++
         }
@@ -732,6 +721,16 @@ class OutboxStore(
         val first = a.set.keys + a.remove
         val second = b.set.keys + b.remove
         return first.none { x -> second.any { y -> x != y && (x.startsWith("$y.") || y.startsWith("$x.")) } }
+    }
+
+    /** Whether both change the same field of one document, or one inside the other's, or one of them writes it whole. */
+    private fun writesTheSame(queued: OutboxEntry, later: OutboxEntry): Boolean {
+        val a = partial(queued) ?: return false
+        val b = partial(later) ?: return false
+        if (queued.userId != later.userId || a.documentPath != b.documentPath) return false
+        if (a.replacesDocument || b.replacesDocument) return true
+        val second = b.set.keys + b.remove
+        return (a.set.keys + a.remove).any { x -> second.any { y -> x == y || x.startsWith("$y.") || y.startsWith("$x.") } }
     }
 
     /** What the phone had before both changes: the first one's values, and the later one's of the fields only it changes. Null: not known of one. */

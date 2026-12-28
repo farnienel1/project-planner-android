@@ -77,6 +77,41 @@ class OutboxStoreTest {
         assertEquals(listOf("a", "b"), s.entries.value.map { it.id })
     }
 
+    /** Fails when a change joins the first that fits: the one between them is sent after it, and its older value stays. */
+    @Test fun aChangeJoinsOnlyTheLastOneOfItsDocument() = runTest {
+        val s = store()
+        s.enqueue(partialEntry(id = "a", set = mapOf("firstName" to "Ann")))
+        s.claim("a")
+        s.enqueue(partialEntry(id = "b", set = mapOf("firstName" to "Anna")))
+        s.release("a")
+        s.enqueue(partialEntry(id = "c", set = mapOf("firstName" to "Annie")))
+        assertEquals(listOf("a" to "Ann", "b" to "Annie"), s.entries.value.map { it.id to (it.partial().set["firstName"] as JsonPrimitive).content })
+    }
+
+    /** One in between that changes something else is no reason to wait: the first takes it in, with what the phone had before both. */
+    @Test fun aChangeOfSomethingElseInBetweenDoesNotKeepTwoApart() = runTest {
+        val s = store()
+        s.enqueue(partialEntry(id = "a", set = mapOf("leaveNotices" to "off"), actionId = "notifications.own_toggles"))
+        s.enqueue(partialEntry(id = "b", set = mapOf("phone" to "1")))
+        s.enqueue(partialEntry(id = "c", set = mapOf("leaveNotices" to "on"), actionId = "notifications.own_toggles"))
+        assertEquals(listOf("a", "b"), s.entries.value.map { it.id })
+        assertEquals(JsonPrimitive("on"), s.entries.value.first().partial().set["leaveNotices"])
+        // The same field through another action, or in another company's name, is one to wait behind.
+        s.enqueue(partialEntry(id = "d", set = mapOf("leaveNotices" to "x")))
+        s.enqueue(partialEntry(id = "e", set = mapOf("leaveNotices" to "off"), actionId = "notifications.own_toggles"))
+        assertEquals("d went into b, and e waits behind it", listOf("a", "b", "e"), s.entries.value.map { it.id })
+    }
+
+    /** The same with one in between that it cannot join: it waits behind it. */
+    @Test fun aChangeIsNotPutBeforeOneItCannotJoin() = runTest {
+        val s = store()
+        s.enqueue(partialEntry(id = "a", set = mapOf("notifications" to "x")))
+        s.enqueue(partialEntry(id = "b", set = mapOf("notifications.email" to "y")))
+        s.enqueue(partialEntry(id = "c", set = mapOf("notifications" to "z")))
+        assertEquals(listOf("a", "b", "c"), s.entries.value.map { it.id })
+        assertEquals(JsonPrimitive("x"), s.entries.value.first().partial().set["notifications"])
+    }
+
     @Test fun aChangeStoppedAtTheTryLimitIsNotJoined() = runTest {
         val s = store()
         s.enqueue(partialEntry(id = "a", attempts = OutboxReplayer.MAX_ATTEMPTS))
