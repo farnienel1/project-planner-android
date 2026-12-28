@@ -215,11 +215,9 @@ class OutboxStore(
         val id = lock.withLock {
             if (!isLoaded()) return EnqueueResult.NotKept to null
             val list = state.value
-            // Only the last change of this document can take it in: one sent after that would be written over it.
-            val lastIndex = partial(entry)?.documentPath.let { document ->
-                list.indexOfLast { it.userId == entry.userId && document != null && partial(it)?.documentPath == document }
-            }
-            val joinIndex = if (lastIndex >= 0 && list[lastIndex].id !in claimed && joins(list[lastIndex], entry)) lastIndex else -1
+            // Not when one waiting behind that writes the same: sent after it, that would be written over the newest value.
+            val joinIndex = list.indexOfLast { it.id !in claimed && joins(it, entry) }
+                .takeIf { at -> list.drop(at + 1).none { writesTheSame(it, entry) } } ?: -1
             val next = if (joinIndex >= 0) {
                 list.toMutableList().also { it[joinIndex] = joined(it[joinIndex], entry) }
             } else list + entry
@@ -758,6 +756,16 @@ class OutboxStore(
         val first = a.set.keys + a.remove
         val second = b.set.keys + b.remove
         return first.none { x -> second.any { y -> x != y && (x.startsWith("$y.") || y.startsWith("$x.")) } }
+    }
+
+    /** Whether both change the same field of one document, or one inside the other's, or one of them writes it whole. */
+    private fun writesTheSame(queued: OutboxEntry, later: OutboxEntry): Boolean {
+        val a = partial(queued) ?: return false
+        val b = partial(later) ?: return false
+        if (queued.userId != later.userId || a.documentPath != b.documentPath) return false
+        if (a.replacesDocument || b.replacesDocument) return true
+        val second = b.set.keys + b.remove
+        return (a.set.keys + a.remove).any { x -> second.any { y -> x == y || x.startsWith("$y.") || y.startsWith("$x.") } }
     }
 
     /** What the phone had before both changes: the first one's values, and the later one's of the fields only it changes. Null: not known of one. */

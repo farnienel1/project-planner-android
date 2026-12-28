@@ -54,6 +54,21 @@ must_refuse() {
   esac
 }
 
+# The phone reaches every emulator, so its network is up and a refusal elsewhere is the lock's. A phone that has only just
+# started can lose its network for a moment ("Network is unreachable", the walk of 28 Dec 2026): asked again for half a minute.
+must_reach_emulators() {
+  local port got try
+  for port in $ports; do
+    for try in 1 2 3 4 5 6 7 8 9 10; do
+      got=$(knock "$host" "$port" "")
+      echo "  the emulator $host:$port: $got"
+      [ "$got" = open ] && continue 2
+      sleep 3
+    done
+    fail "The phone does not reach the emulator on $port, so \"refused\" elsewhere would prove nothing."
+  done
+}
+
 case "${1:-}" in
   shut)
     timeout 60 adb root || true
@@ -87,11 +102,7 @@ case "${1:-}" in
     phone "iptables -w -S walk_lock; ip6tables -w -S walk_lock" | sed 's/^/  /'
 
     echo "What the phone reaches (a bare connection, nothing sent):"
-    for port in $ports; do
-      got=$(knock "$host" "$port" "")
-      echo "  the emulator $host:$port: $got"
-      [ "$got" = open ] || fail "The phone does not reach the emulator on $port, so \"refused\" elsewhere would prove nothing."
-    done
+    must_reach_emulators
     for name in projectplanner.us firestore.googleapis.com; do
       must_refuse "$name" "$name by its name"
       # By its number too: without a name service every name fails, lock or no lock.
@@ -100,6 +111,8 @@ case "${1:-}" in
       must_refuse "$number" "$name by its number"
     done
     must_refuse 2001:4860:4860::8888 "Google over IPv6" -6
+    # Still up after the refusals: they were not a network that had gone in between.
+    must_reach_emulators
     echo "The lock holds: the emulators answer, nothing else does."
     ;;
   still)

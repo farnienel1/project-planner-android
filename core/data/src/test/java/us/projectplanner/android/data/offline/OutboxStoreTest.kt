@@ -88,6 +88,20 @@ class OutboxStoreTest {
         assertEquals(listOf("a" to "Ann", "b" to "Annie"), s.entries.value.map { it.id to (it.partial().set["firstName"] as JsonPrimitive).content })
     }
 
+    /** One in between that changes something else is no reason to wait: the first takes it in, with what the phone had before both. */
+    @Test fun aChangeOfSomethingElseInBetweenDoesNotKeepTwoApart() = runTest {
+        val s = store()
+        s.enqueue(partialEntry(id = "a", set = mapOf("leaveNotices" to "off"), actionId = "notifications.own_toggles"))
+        s.enqueue(partialEntry(id = "b", set = mapOf("phone" to "1")))
+        s.enqueue(partialEntry(id = "c", set = mapOf("leaveNotices" to "on"), actionId = "notifications.own_toggles"))
+        assertEquals(listOf("a", "b"), s.entries.value.map { it.id })
+        assertEquals(JsonPrimitive("on"), s.entries.value.first().partial().set["leaveNotices"])
+        // The same field through another action, or in another company's name, is one to wait behind.
+        s.enqueue(partialEntry(id = "d", set = mapOf("leaveNotices" to "x")))
+        s.enqueue(partialEntry(id = "e", set = mapOf("leaveNotices" to "off"), actionId = "notifications.own_toggles"))
+        assertEquals("d went into b, and e waits behind it", listOf("a", "b", "e"), s.entries.value.map { it.id })
+    }
+
     /** The same with one in between that it cannot join: it waits behind it. */
     @Test fun aChangeIsNotPutBeforeOneItCannotJoin() = runTest {
         val s = store()
