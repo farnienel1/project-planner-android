@@ -128,6 +128,11 @@ class WeeklyReportPdfTest {
         assertTrue("the heading's other words are where they are without a logo", drawn.texts == drawn(report(listOf(leave))).texts)
     }
 
+    @Test fun aCompanyWithoutANameHasTheReportsOwnThere() {
+        val name = drawn(report(listOf(leave), organization = " ")).texts.single { it.text == "Weekly report" }
+        assertEquals(28f to 40f, name.x to name.baseline)
+    }
+
     /** A long company name is printed whole and clear of the logo, also of the widest one the rulebook draws (150). */
     @Test fun aLongCompanyNameIsWholeAndClearOfTheWidestLogo() {
         val long = "The Very Long Company Name of Raccord Mechanical and Electrical Contractors ".repeat(3).trim()

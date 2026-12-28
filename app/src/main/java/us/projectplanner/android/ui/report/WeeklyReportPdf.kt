@@ -146,7 +146,8 @@ object WeeklyReportPdf {
             // The words end well before the logo, however wide it is.
             val room = if (brand == null) WIDTH else WIDTH - brand.row.width - BRAND_GAP
             // A long company name or period line takes a second line, and the band grows with it.
-            val name = laid(report.organizationName, paint(16f, true, WHITE), room)
+            // A company without a name: as the website and the iPhone say it.
+            val name = laid(report.organizationName.ifBlank { "Weekly report" }, paint(16f, true, WHITE), room)
             val period = laid(
                 "${word(WeeklyReportWords.PeriodLabel)}: ${report.periodText}    ${word(WeeklyReportWords.InvoicingPeriodLabel)}: ${report.invoicingPeriodLabel}",
                 paint(8f, false, WHITE), room,
