@@ -64,5 +64,5 @@ private class OnlyAFingerPulls : NestedScrollConnection {
     private fun aFinger() = down || letGoAt?.let { SystemClock.uptimeMillis() - it < 300 } == true
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        if (source != NestedScrollSource.UserInput || aFinger()) Offset.Zero else available
+        if (source != NestedScrollSource.UserInput || aFinger() || available.y <= 0f) Offset.Zero else Offset(0f, available.y)
 }

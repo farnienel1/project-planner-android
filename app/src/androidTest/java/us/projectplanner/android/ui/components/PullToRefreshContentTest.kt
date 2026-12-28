@@ -152,6 +152,14 @@ class PullToRefreshContentTest {
         assertEquals(1, pulls)
     }
 
+    /** A quick pull is a pull too: its last movements come after the finger has gone. */
+    @Test fun aQuickPullRefreshes() {
+        rule.setContent { WorksListContent(WorksKind.Projects, WorksUi.Loading, onChoose = {}, refresh = refresh) }
+        rule.onNodeWithTag("projects.list").performTouchInput { swipeDown(startY = top + 10f, endY = bottom, durationMillis = 80) }
+        rule.waitForIdle()
+        assertEquals(1, pulls)
+    }
+
     /** A page given no refresh has no pull (the pages iOS gives no `.refreshable`). */
     @Test fun aPageWithoutRefreshHasNoPull() {
         rule.setContent { WorksListContent(WorksKind.Projects, WorksUi.Loading, onChoose = {}) }
