@@ -2,6 +2,7 @@ package us.projectplanner.android.data.write
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -632,16 +633,22 @@ class FirestoreWriter(
      * token registration after an offline sign-out of the same account: its queued removal must land before the
      * registration reads the stored list, or the removal would land after it and take the token away again.
      */
-    suspend fun awaitPendingWrites(limitMillis: Long): Boolean {
-        val done = CompletableDeferred<Throwable?>()
+    suspend fun awaitPendingWrites(limitMillis: Long): Boolean = withTimeoutOrNull(limitMillis) { pendingWritesLanded().await() } ?: false
+
+    /**
+     * Asks Firestore the question of [awaitPendingWrites] and returns at once: the answer completes with true once every
+     * write handed to Firestore before this call has reached the server, with false on an error.
+     */
+    fun pendingWritesLanded(): Deferred<Boolean> {
+        val landed = CompletableDeferred<Boolean>()
         try {
-            sink.waitForPendingWrites { error -> done.complete(error) }
+            sink.waitForPendingWrites { error -> landed.complete(error == null) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return false
+            landed.complete(false)
         }
-        return withTimeoutOrNull(limitMillis) { done.await() == null } ?: false
+        return landed
     }
 
     /**

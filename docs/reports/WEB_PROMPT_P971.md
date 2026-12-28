@@ -31,7 +31,10 @@ Wanted:
    delete's `apply` (final); a Replace's `apply` with every replaced booking on the server or tombstoned (final); a Replace's `apply` with one on the
    server and one missing without a tombstone (not final until landed); `createOnly` with one missing without a tombstone (the same);
    `alreadyApplied` and `refusePermission` (final).
-5. An iPhone hand-off for the two bullets above, with an edit of such a booking: it waits behind the create as an edit, never inside it.
+5. The fingerprint a queued delete or Replace keeps is that of the booking as last synced, or as last given to Firestore when that is
+   newer (added 28 Dec 2026): an edit cut off in the same way is with Firestore too, and a delete compared with the copy before it is
+   refused as changed elsewhere. An edit the server answered with an error was not kept: the copy before it counts again.
+6. An iPhone hand-off for the two bullets above, with an edit of such a booking: it waits behind the create as an edit, never inside it.
 
 | Factor | What changes |
 |---|---|
