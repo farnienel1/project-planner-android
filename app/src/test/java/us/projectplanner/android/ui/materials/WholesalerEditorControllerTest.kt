@@ -307,6 +307,30 @@ class WholesalerEditorControllerTest {
         assertEquals("w2", c.ui().editingId)
     }
 
+    /** Bea's email cleared: Save is refused for her, everything stays on the sheet and her row says why until she is changed. */
+    @Test fun aContactSaveWouldLeaveOutIsMarkedAndNothingIsLost() = runTest(UnconfinedTestDispatcher()) {
+        val editing = FakeEditing().apply { answers += WholesalerSave.Incomplete(CONTACT_REQUIRED, "C2"); answers += WholesalerSave.Saved }
+        val c = controller(editing)
+        c.openEdit(bolt)
+        c.change(c.ui().input.copy(trade = "Electrical"))
+        c.changeContact(c.ui().input.contacts[1].copy(email = ""))
+        val typed = c.ui().input
+        fun marked() = c.ui().input.contacts.map { c.ui().refusedWords(it) }
+        assertEquals("nothing before Save is pressed", listOf(null, null), marked())
+        c.save()
+        assertEquals(WholesalerAlert.Incomplete(CONTACT_REQUIRED), c.alert.value)
+        assertEquals(typed, c.ui().input)
+        assertFalse(c.ui().busy)
+        assertEquals(listOf(null, CONTACT_REQUIRED), marked())
+        c.dismissAlert()
+        c.makePrimary("C2")
+        assertEquals("still lacks it", listOf(null, CONTACT_REQUIRED), marked())
+        c.changeContact(c.ui().input.contacts[1].copy(email = "bea@bolt.test"))
+        assertEquals(listOf(null, null), marked())
+        c.save()
+        assertEquals("the second Save closes the sheet", null, c.editor.value)
+    }
+
     @Test fun saveFollowsTheRulebooksFormCheck() = runTest(UnconfinedTestDispatcher()) {
         val c = controller(FakeEditing())
         c.openEdit(bolt)
@@ -375,6 +399,22 @@ class WholesalerEditorControllerTest {
         assertTrue(sent.name.isNotBlank())
         assertEquals("it names the firm, as its sheet has closed", WholesalerAlert.SaveFailed("Missing or insufficient permissions.", sent.name), c.alert.value)
         assertNull(c.editor.value)
+    }
+
+    /** A contact refused once the sheet has closed: over the page the firm is named, as for every other late refusal. */
+    @Test fun aContactRefusedAfterTheSheetWasClosedNamesTheFirm() = runTest(UnconfinedTestDispatcher()) {
+        val refused = WholesalerSave.Incomplete(CONTACT_REQUIRED, "C2")
+        for (waits in listOf(false, true)) {
+            val slow = CompletableDeferred<WholesalerSave>()
+            val editing = FakeEditing().apply { if (waits) answers += WholesalerSave.WaitingForServer(ServerConfirmation { slow.await() }) else hold = slow }
+            val c = controller(editing)
+            c.openEdit(bolt)
+            c.save()
+            c.cancel()
+            slow.complete(refused)
+            assertEquals("waits: $waits", WholesalerAlert.SaveFailed(CONTACT_REQUIRED, "Bolt Trade"), c.alert.value)
+            assertNull(c.editor.value)
+        }
     }
 
     /** Known issue #1341: Save or Delete, then Back, and only then the answer. The alert of a page left before its OK is said too. */

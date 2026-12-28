@@ -64,6 +64,7 @@ import us.projectplanner.android.ui.components.ServerWaitNote
 import us.projectplanner.android.ui.components.namedAlertTitle
 import us.projectplanner.android.ui.components.spokenHint
 import us.projectplanner.android.ui.components.spokenFor
+import us.projectplanner.android.ui.components.spokenWhenItAppears
 import us.projectplanner.android.ui.theme.PPColor
 import us.projectplanner.android.ui.theme.PPFamily
 
@@ -96,7 +97,7 @@ internal fun WholesalerEditAction(onEdit: () -> Unit) =
  * is a name and a contact with name and email, or while a save is on its way), "WHOLESALER DETAILS" (Name, Trade /
  * category, Address · optional, Account number · optional), "STAFF / CONTACTS · N" with each contact's Name, Email,
  * Mobile · WhatsApp (optional), the PRIMARY tag or "Make primary" and "…" › Remove (more than one contact), "Add
- * contact", and on Edit "Delete Wholesaler". Offline, the rulebook's words sit under the bar and Save and Delete are
+ * contact", and on Edit "Delete Wholesaler". A contact Save was refused for says why in its row. Offline, the rulebook's words sit under the bar and Save and Delete are
  * greyed out. Cancel works while a save is on its way, as on iOS, and waits only for a delete.
  */
 @Composable
@@ -151,7 +152,7 @@ internal fun WholesalerEditorContent(
                         Text(needContact, fontSize = 13.sp, color = PPInk.Ink2, modifier = Modifier.padding(4.dp).testTag("wholesalerEditor.needContact"))
                     }
                     input.contacts.forEach { contact ->
-                        ContactEditRow(contact, canRemove = input.contacts.size > 1, onContact = onContact, onMakePrimary = onMakePrimary, onRemove = onRemoveContact)
+                        ContactEditRow(contact, ui.refusedWords(contact), canRemove = input.contacts.size > 1, onContact = onContact, onMakePrimary = onMakePrimary, onRemove = onRemoveContact)
                     }
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onAddContact).padding(vertical = 6.dp).testTag("wholesalerEditor.addContact"),
@@ -221,10 +222,11 @@ private fun EditorTextField(value: String, placeholder: String, tag: String, key
     )
 }
 
-/** iOS `contactEditRow`: the initial, Name, Email, Mobile · WhatsApp (optional), PRIMARY or "Make primary", and "…" › Remove. */
+/** iOS `contactEditRow`: the initial, Name, Email, Mobile · WhatsApp (optional), why Save was [refused] for it, PRIMARY or "Make primary", and "…" › Remove. */
 @Composable
 private fun ContactEditRow(
     contact: WholesalerContactInput,
+    refused: String?,
     canRemove: Boolean,
     onContact: (WholesalerContactInput) -> Unit,
     onMakePrimary: (String) -> Unit,
@@ -246,6 +248,9 @@ private fun ContactEditRow(
             EditorTextField(contact.name, stringResource(R.string.wholesaler_contact_name), "$tag.name") { onContact(contact.copy(name = it)) }
             EditorTextField(contact.email, stringResource(R.string.wholesaler_contact_email), "$tag.email", KeyboardType.Email) { onContact(contact.copy(email = it)) }
             EditorTextField(contact.phone, stringResource(R.string.wholesaler_contact_mobile), "$tag.mobile", KeyboardType.Phone) { onContact(contact.copy(phone = it)) }
+            if (refused != null) {
+                Text(refused, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = PPInk.RedText, modifier = Modifier.spokenWhenItAppears().testTag("$tag.refused"))
+            }
             if (contact.isPrimary) {
                 Text(
                     stringResource(R.string.wholesaler_primary_note), fontSize = 11.sp, fontWeight = FontWeight.Black, color = PPInk.GreenText,

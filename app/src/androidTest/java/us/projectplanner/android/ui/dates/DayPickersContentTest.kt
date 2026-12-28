@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -166,6 +167,9 @@ class DayPickersContentTest {
                 )
             }
         }
+        // The month comes from the rulebook, off the main thread, and is lower than the space kept for it: what stands under the
+        // calendar moves up as it arrives, and a tap in that moment missed the button.
+        rule.waitUntil(20_000) { rule.onAllNodesWithTag("dateOverview.calendar.loading").fetchSemanticsNodes().isEmpty() }
         rule.onNodeWithTag("dailyOverview.bookLabour").performScrollTo().performClick()
         rule.runOnIdle { assertEquals("the Unbooked labour card's button", listOf("2026-12-08"), booked) }
         rule.onNodeWithTag("dailyOverview.leaveCover.bookLabour").performScrollTo().performClick()

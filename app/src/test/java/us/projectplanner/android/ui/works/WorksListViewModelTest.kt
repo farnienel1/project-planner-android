@@ -70,8 +70,11 @@ class WorksListViewModelTest {
         override suspend fun start() = Unit
         /** While set, `myWorksPicksAfterToggle` waits for it. */
         var holdToggles: CompletableDeferred<Unit>? = null
+        /** While set, `myWorksPicksWriteFields` waits for it. */
+        var holdFields: CompletableDeferred<Unit>? = null
         override suspend fun call(function: String, args: JsonArray, memo: Boolean): RuleAnswer {
             if (function == "myWorksPicksAfterToggle") holdToggles?.await()
+            if (function == "myWorksPicksWriteFields") holdFields?.await()
             return answer(function, args)
         }
         override suspend fun batch(calls: List<RuleCall>): List<RuleAnswer> = calls.map { answer(it.function, it.args) }
@@ -404,6 +407,33 @@ class WorksListViewModelTest {
             assertEquals(case, listOf(if (listChanged) "j9" else "j1"), open.ids)
             assertEquals(case, emptyList<Pair<String, Boolean>>(), open.toggles + open.waiting)
             assertEquals(case, listOf("j1", "j2"), open.shown?.map { it.id })
+        }
+    }
+
+    /** Save, Cancel while the rulebook is slow, ⚙ again, another tick and Save: the first save ends without closing the second sheet, whose list is saved too. */
+    @Test fun aSaveOfACancelledSheetDoesNotCloseTheNextOne() = runTest(UnconfinedTestDispatcher()) {
+        for (firstIsHandedOver in listOf(true, false)) {
+            val h = harness()
+            h.model.openPicker()
+            h.model.togglePick("j2", picked = true)
+            val first = CompletableDeferred<Unit>()
+            h.engine.holdFields = first
+            h.model.savePicker()
+            h.model.closePicker()
+            h.model.openPicker()
+            val tick = CompletableDeferred<Unit>()
+            h.engine.holdToggles = tick
+            h.model.togglePick("j3", picked = true)
+            h.model.savePicker()
+            if (!firstIsHandedOver) h.engine.silent += "myWorksPicksWriteFields"
+            first.complete(Unit)
+            val open = h.model.sheet.value!!
+            assertTrue("first handed over: $firstIsHandedOver", open.saving)
+            assertNull(open.error)
+            h.engine.silent.clear()
+            tick.complete(Unit)
+            assertEquals(listOf("j1", "j3"), h.sink.sets.last().first["projects"])
+            assertNull(h.model.sheet.value)
         }
     }
 
