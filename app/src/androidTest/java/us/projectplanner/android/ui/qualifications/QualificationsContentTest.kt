@@ -63,6 +63,7 @@ import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.pressBack
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
 
@@ -451,7 +452,7 @@ class QualificationsContentTest {
     @Test fun theListIsFilteredFromTheBar() {
         val typed = mutableListOf<String>()
         var shown by mutableStateOf(form(gold))
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             MyQualificationsContent(listed(shown), onBack = {}, filter = shown.filter, actions = object : QualificationsFormActions {
                 override fun filter(text: String) { typed += text; shown = form().copy(filter = text) }
             })
@@ -484,7 +485,7 @@ class QualificationsContentTest {
     /** iOS `@State`: left with the phone's Back, the page opens unfiltered next time. */
     @Test fun thePhonesBackEndsTheFilter() {
         var applied = ""
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             PageHost(
                 selectTab = {},
                 tabs = {
@@ -511,7 +512,7 @@ class QualificationsContentTest {
     @Test fun aRotationKeepsTheFilter() {
         var applied = ""
         val restore = StateRestorationTester(rule)
-        restore.setContent { FilteredPage { applied = it } }
+        restore.setContentWithoutKeyboard { FilteredPage { applied = it } }
         typeFilter("gold")
         restore.emulateSavedInstanceStateRestore()
         rule.waitForIdle()

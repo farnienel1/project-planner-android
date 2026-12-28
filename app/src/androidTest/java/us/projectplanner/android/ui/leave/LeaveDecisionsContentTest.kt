@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +38,8 @@ import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -49,6 +52,8 @@ class LeaveDecisionsContentTest {
     private val noLeave = LeaveListUi("", "", emptyList())
 
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val days = (1..31).map { d ->
         val key = "2026-12-%02d".format(d)
@@ -220,7 +225,7 @@ class LeaveDecisionsContentTest {
         // The clock is turned by hand: a box for typing in a dialog never comes to rest in the local screen tests.
         rule.mainClock.autoAdvance = false
         fun settle() = rule.mainClock.advanceTimeBy(500)
-        rule.setContent { LeaveDecisionDialogs(controller) }
+        rule.setContentWithoutKeyboard { LeaveDecisionDialogs(controller) }
         settle()
         rule.onNodeWithTag("leave.reason").performTextInput("Busy week")
         settle()

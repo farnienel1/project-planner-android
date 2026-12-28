@@ -50,6 +50,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.files.AttachmentPicker
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** Add variation, Edit and the status control (parity A52; iOS `VariationEditorSheet`, `VariationDetailView.statusControl`). */
@@ -229,7 +230,7 @@ class VariationEditorContentTest {
 
     @Test fun theNumberIsTypedOverOrGoesBackToTheNextOne() {
         var ui by mutableStateOf(empty)
-        rule.setContent { VariationEditorContent(ui, actions) }
+        rule.setContentWithoutKeyboard { VariationEditorContent(ui, actions) }
         rule.onNodeWithTag("variationEditor.number").performClick()
         rule.onNodeWithTag("variationEditor.number.next").assertDoesNotExist()
         rule.onNodeWithTag("variationEditor.number.field").performTextReplacement("EX-9")

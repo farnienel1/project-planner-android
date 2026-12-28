@@ -33,6 +33,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +61,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.stillAfter
 import us.projectplanner.android.ui.assertTextsNotCut
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -67,6 +69,8 @@ import us.projectplanner.android.ui.textOf
 @RunWith(AndroidJUnit4::class)
 class OwnEntriesContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val signAgain = "You have already signed. Changing price work or expenses means signing again."
     private val lateConfirm = "Your line manager has signed this timesheet. They approve this separately."

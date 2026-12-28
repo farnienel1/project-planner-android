@@ -42,6 +42,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.compose.ui.unit.dp
+import org.junit.Before
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.assertLiftedTile
@@ -60,12 +61,15 @@ import us.projectplanner.android.data.SiteJob
 import us.projectplanner.android.rulebook.SiteAuditFieldCounter
 import us.projectplanner.android.rulebook.SiteAuditListStats
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** A new site audit's pages (parity A53; iOS `SiteAuditCreateFlowView`): what the owner taps, step by step. */
 @RunWith(AndroidJUnit4::class)
 class SiteAuditCreateContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val job = SiteAuditDraftJob("p1", "projects", "J-1", "High Street")
     private val item = SiteAuditDraftItem("i1", "i1.photo", "door.jpg", takenAtMs = 1_796_000_000_000, place = 0, title = "Door", comments = "Sticks", assignee = "Pat Paye")

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +28,7 @@ import us.projectplanner.android.ui.OnPhone
 import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 
 /**
  * The materials Send list (WhatsApp part) and the WhatsApp message page (parity A49), drawn from fixed states. The
@@ -36,6 +38,8 @@ import us.projectplanner.android.ui.components.PageState
 @RunWith(AndroidJUnit4::class)
 class MaterialsWhatsAppContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val list = SendListUi(
         jobNumber = "P-104", siteName = "Acme House", siteAddress = "1 High Street, Leeds",

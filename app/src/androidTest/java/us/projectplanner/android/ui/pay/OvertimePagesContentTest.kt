@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +37,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertWordsOnlyRow
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.offline.WithSignal
 
@@ -43,6 +45,8 @@ import us.projectplanner.android.ui.offline.WithSignal
 @RunWith(AndroidJUnit4::class)
 class OvertimePagesContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val people = listOf(PersonRow("ann", "Ann Paye", true), PersonRow("bob", "Bob Self", false), PersonRow("cat", "Cat Unknown"))
 

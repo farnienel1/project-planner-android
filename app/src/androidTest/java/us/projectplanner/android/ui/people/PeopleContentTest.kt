@@ -37,6 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasAnyDescendant
+import org.junit.Before
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.rulebook.DeleteUserQuestion
@@ -51,13 +52,17 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
 @RunWith(AndroidJUnit4::class)
 class PeopleContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val ollie = PersonRowUi("ollie", "Ollie Op", "OO", "", "", RosterSegment.Active, "Electrician", "07000 000000")
     private val gus = PersonRowUi("gus", "Gus Ghost", "GG", "", "No app login", RosterSegment.Active, null, null)
@@ -940,7 +945,7 @@ class PeopleContentTest {
     @Test fun pendingOffersOnlyWhatAnInvitationHolds() {
         val find = PeopleFindState().apply { open("operatives", searches = true); filterField("dayRate"); filterText("150") }
         val sheet = operativeSheet.copy(pendingFields = operativeSheet.fields.take(3))
-        rule.setContent { RosterContent(operatives(PeopleFindUi(sheet = sheet)), "operatives", {}, find::showSegment, {}, find = find) }
+        rule.setContentWithoutKeyboard { RosterContent(operatives(PeopleFindUi(sheet = sheet)), "operatives", {}, find::showSegment, {}, find = find) }
         rule.onNodeWithTag("operatives.filter").performClick()
         rule.onNodeWithTag("operativeFilterOptions.row.dayRate").performScrollTo().assertIsSelected()
         rule.onNodeWithTag("operativeFilterOptions.filterBy").performScrollTo().assertTextEquals("150")

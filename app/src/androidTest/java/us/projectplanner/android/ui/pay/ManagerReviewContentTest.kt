@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,10 +86,12 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Navigator
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.Routes
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -98,6 +101,8 @@ import us.projectplanner.android.ui.showUnderEachCondition
 @RunWith(AndroidJUnit4::class)
 class ManagerReviewContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val who = SheetReviewer(reviewer = true, subjectSelfSigned = false)
     private val request = ManagerSheetRequest(
@@ -751,7 +756,7 @@ class ManagerReviewContentTest {
             canReview = false, lateExtras = listOf(tolls, wall), lateExtrasNote = "Approve or decline each one — only what you approve is paid.", signOff = ManagerSignOff.None,
             totals = managed.totals!!.copy(latePending = 1),
         )
-        rule.setContent { Page(sheet(late, managerSigned = true)) { _, key -> closed(key) } }
+        rule.setContentWithoutKeyboard { Page(sheet(late, managerSigned = true)) { _, key -> closed(key) } }
         onSheet("pay.manager.latePending").assertTextEquals("1 added after sign-off waiting for a decision (not in the total)")
         words("pay.manager.total", "Approved total")
         onSheet("pay.manager.late.note").assertTextEquals("Approve or decline each one — only what you approve is paid.")
@@ -810,7 +815,7 @@ class ManagerReviewContentTest {
             wait = ManagerWait("Loading bookings…", false), lines = emptyList(), totals = null, notices = emptyList(), lateExtras = listOf(tolls.copy(reviewable = false)),
         ), managerSigned = true)
         var state by mutableStateOf<PageState<SheetDetail>>(PageState.Ready(late))
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             SheetContent(state, onBack = {}, manager = ManagerReviewActions(editing = "late:l1", onSave = { _, key, action -> saves += key to action }))
         }
         rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("5")
@@ -1006,7 +1011,7 @@ class ManagerReviewContentTest {
         val asked = mutableListOf<ManagerSheetRequest>()
         val late = managed.copy(lateExtras = listOf(tolls))
         var state by mutableStateOf(sheet(late))
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             SheetContent(PageState.Ready(state), onBack = {}, manager = ManagerReviewActions(editing = "late:l1", onSave = { request, _, _ -> asked += request }))
         }
         rule.onNodeWithTag("pay.review.amountEdit.amount").performTextReplacement("5")

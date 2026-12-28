@@ -102,6 +102,7 @@ import us.projectplanner.android.ui.assertIsNamedRadioButton
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -1215,7 +1216,7 @@ class OrgSettingsContentTest {
     @Test fun aScheduleItemIsAddedThroughThePopUp() {
         var state by mutableStateOf(OrgEditState(mayEdit = true))
         var added = 0
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             OrgSettingsEditContent(
                 OrgSection.Schedule, settings.copy(edit = leaveBase), state,
                 OrgEditActions(newItem = { state = state.copy(newItem = it) }, addItem = { added++ }), onBack = {},

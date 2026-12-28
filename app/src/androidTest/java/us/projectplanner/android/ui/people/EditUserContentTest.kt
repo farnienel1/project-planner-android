@@ -120,6 +120,7 @@ import us.projectplanner.android.ui.textOf
 import kotlin.math.abs
 import us.projectplanner.android.rulebook.SuperAdminQuestion
 import us.projectplanner.android.rulebook.VisitingManagerAccess
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 
 /**
  * Edit user, the line managers picker and Change user type (parity A56, A60) for fixed states: what shows, what is
@@ -1179,7 +1180,7 @@ class EditUserContentTest {
             override fun giveAppAccess() { calls += "send" }
             override fun closeAppAccess() { calls += "close" }
         }
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             val shown = AccountActionsUi(appAccess = appAccess, form = AppAccessForm(typed, "Enter an email address."))
             EditUserContent(PageState.Ready(ui()), NoEditUserActions, onCancel = {}, account = shown, accountActions = account)
         }
