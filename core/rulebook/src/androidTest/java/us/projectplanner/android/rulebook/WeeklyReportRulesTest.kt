@@ -92,6 +92,29 @@ class WeeklyReportRulesTest {
         assertEquals("7 – 13 December 2026", label("2026-12-07", "2026-12-13"))
     }
 
+    /** 1.203.0: overtime on a signed timesheet stands in the table of its own job, never in a second one named "Leaky Tap (Overtime)". */
+    @Test fun signedOvertimeStandsInItsJobsOwnTable() = runTest {
+        val document = Json.parseToJsonElement("""{"name":"Raccord","countryCode":"GB"}""").jsonObject
+        val organization = engine.weeklyReportOrganization(document, 1797757200000L)!! // 20 Dec 2026, 09:00 in London
+        fun line(id: String, job: String, overtime: Boolean, hours: Int, amount: Int) =
+            """{"id":"$id","bookingId":"b1","date":"2026-12-08","jobNumber":"J-1","projectName":"$job","locationKind":"project","details":"","paidHours":$hours,
+                "days":${hours / 8.0},"amount":$amount,"isOvertime":$overtime,"otMultiplier":${if (overtime) "1.5" else "null"},"decision":"approved"}"""
+        val input = Json.parseToJsonElement(
+            """{"organizationName":"Raccord","startDayKey":"2026-12-07","endDayKey":"2026-12-13","userIdAliases":{},"warningDecisions":null,"unreadNotice":null,
+                "viewer":{"id":"ada","role":"admin"},"bookings":[],"managerSiteBookings":[],"subcontractorBookings":[],"subcontractors":[],"operatives":[],"smallWorks":[],
+                "holidays":[],"timesheetSheets":[],"payRateHistory":[],"bankHolidayDayKeys":[],"formerPeople":[],
+                "users":[{"id":"kit","email":"kit@x.test","firstName":"Kit","surname":"Lee","role":"operative","isActive":true,"employmentType":"self_employed","dayRate":200}],
+                "projects":[{"id":"p1","siteName":"Leaky Tap","jobNumber":"J-1"}],
+                "timesheetWeeks":[{"userId":"kit","personName":"Kit Lee","weekStart":"2026-12-07","weekEnd":"2026-12-13","override":{"approvedAt":"2026-12-14",
+                  "approvedByUserId":"ada","approvedByName":"Ada","selfSigned":false,"priceWork":[],"expenses":[],
+                  "lines":[${line("b1", "Leaky Tap", false, 8, 200)},${line("b1-ot", "Leaky Tap (Overtime)", true, 2, 75)}]}}]}""",
+        ).jsonObject
+        val figures = engine.weeklyReportFigures(JsonObject(input + ("organization" to organization)))!!
+        val tables = engine.weeklyReportSections(figures)!!.filter { it.key == "project" }
+        assertEquals(listOf("Project Breakdown \u2014 Leaky Tap"), tables.map { it.title })
+        assertEquals(listOf("Leaky Tap", "J-1", "Kit Lee", "General", "Operative", "11h", "1.38"), tables.single().rows.first())
+    }
+
     /**
      * Each field of each section against the contract's raw JSON, read here without [WeeklyReportSection.of], so a field
      * the wrapper misnames or drops (`note`, `tones`, `weights`, `totalRows`) fails (review of #354).
