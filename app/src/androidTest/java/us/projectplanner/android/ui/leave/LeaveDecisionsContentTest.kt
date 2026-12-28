@@ -39,6 +39,7 @@ import us.projectplanner.android.data.LeaveDayColours
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -224,7 +225,7 @@ class LeaveDecisionsContentTest {
         // The clock is turned by hand: a box for typing in a dialog never comes to rest in the local screen tests.
         rule.mainClock.autoAdvance = false
         fun settle() = rule.mainClock.advanceTimeBy(500)
-        rule.setContent { LeaveDecisionDialogs(controller) }
+        rule.setContentWithoutKeyboard { LeaveDecisionDialogs(controller) }
         settle()
         rule.onNodeWithTag("leave.reason").performTextInput("Busy week")
         settle()

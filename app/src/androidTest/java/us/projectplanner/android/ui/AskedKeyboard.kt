@@ -5,7 +5,9 @@ import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.awaitCancellation
@@ -36,6 +38,10 @@ class AskedKeyboard {
  * keyboard opens over [content] or what opens from it, while typing works as before. (Seen on GitHub, 28 Dec 2026: the
  * keyboard was still sliding in, the sheet moved, and the tap on a row went beside it.)
  */
+fun ComposeContentTestRule.setContentWithoutKeyboard(content: @Composable () -> Unit) = setContent { WithoutKeyboard(content) }
+
+fun StateRestorationTester.setContentWithoutKeyboard(content: @Composable () -> Unit) = setContent { WithoutKeyboard(content) }
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun NoKeyboardOver(content: @Composable () -> Unit) = InterceptPlatformTextInput({ _, _ -> awaitCancellation() }, content)
+private fun WithoutKeyboard(content: @Composable () -> Unit) = InterceptPlatformTextInput({ _, _ -> awaitCancellation() }, content)

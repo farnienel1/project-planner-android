@@ -43,7 +43,6 @@ import us.projectplanner.android.data.ProfilePay
 import us.projectplanner.android.rulebook.DeleteUserQuestion
 import us.projectplanner.android.rulebook.PeopleFilterField
 import us.projectplanner.android.rulebook.PeopleFilterSheet
-import us.projectplanner.android.ui.NoKeyboardOver
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertStandsOutInDark
 import us.projectplanner.android.ui.assertTextMatchesIosLimit
@@ -55,6 +54,7 @@ import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -945,7 +945,7 @@ class PeopleContentTest {
     @Test fun pendingOffersOnlyWhatAnInvitationHolds() {
         val find = PeopleFindState().apply { open("operatives", searches = true); filterField("dayRate"); filterText("150") }
         val sheet = operativeSheet.copy(pendingFields = operativeSheet.fields.take(3))
-        rule.setContent { NoKeyboardOver { RosterContent(operatives(PeopleFindUi(sheet = sheet)), "operatives", {}, find::showSegment, {}, find = find) } }
+        rule.setContentWithoutKeyboard { RosterContent(operatives(PeopleFindUi(sheet = sheet)), "operatives", {}, find::showSegment, {}, find = find) }
         rule.onNodeWithTag("operatives.filter").performClick()
         rule.onNodeWithTag("operativeFilterOptions.row.dayRate").performScrollTo().assertIsSelected()
         rule.onNodeWithTag("operativeFilterOptions.filterBy").performScrollTo().assertTextEquals("150")

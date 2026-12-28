@@ -58,6 +58,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** The variation Tracker page (A52, iOS `VariationTrackerView`): the rows, ↑ ↓, drag, Change number, Reopen and Unlock order. */
@@ -453,7 +454,7 @@ class VariationTrackerContentTest {
     }
 
     @Test fun theNumberIsTypedOverAndSaved() {
-        rule.setContent(number(NumberChangeUi(movable.rows[1], typed = "VO-002")))
+        rule.setContentWithoutKeyboard(number(NumberChangeUi(movable.rows[1], typed = "VO-002")))
         rule.onNodeWithTag("variationNumberChange.title").assertTextEquals("Change number")
         rule.onNodeWithTag("variationNumberChange.field").performTextReplacement("9")
         assertEquals("9", typed)

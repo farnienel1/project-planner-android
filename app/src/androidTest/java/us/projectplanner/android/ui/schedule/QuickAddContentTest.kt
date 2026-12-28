@@ -36,6 +36,7 @@ import us.projectplanner.android.ui.booking.BreakdownRow
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.schedulewizard.WizardConflictRow
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -130,7 +131,7 @@ class QuickAddContentTest {
             onSave = { saved++ },
             onCancel = { cancelled++ },
         )
-        rule.setContent { QuickAddContent(ui, actions) }
+        rule.setContentWithoutKeyboard { QuickAddContent(ui, actions) }
         rule.onNodeWithText("Quick Add").assertIsDisplayed()
         rule.onNodeWithText("Wednesday 16 Dec").assertIsDisplayed()
         rule.onNodeWithText("SLOT").assertIsDisplayed()
