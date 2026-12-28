@@ -472,7 +472,7 @@ class OutboxReplayer(
     }
 
     private suspend fun leaveUnsent(entry: OutboxEntry) {
-        store.removeAndRestore(entry.id, settled = true)
+        store.removeAndRestore(entry.id, settled = true, withEdits = false)
         tell { followUps.settled(entry, confirmed = false) }
     }
 
@@ -832,6 +832,7 @@ class OutboxReplayer(
         when (outcome) {
             is ReplayOutcome.Refused -> {
                 store.removeAndRestore(entry.id, settled = true)
+                store.dropEditsOf(entry)
                 refuse(entry, outcome.message)
                 tell { followUps.settled(entry, confirmed = false) }
                 // Outside a pass: the person is told now, as after a pass.

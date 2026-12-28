@@ -259,17 +259,16 @@ class OutboxStore(
      * [settled]: a pass has its answer for it, so it goes also while the file cannot be written ([settle]). Without that (the
      * person's own Discard) such a file throws, and it stays: gone from the list, it would come back after a restart. A delete
      * the person discards gives back the create it had taken; one that has its answer does not (the server has the booking).
-     * The edits waiting behind a new booking ([enqueueBookingSave]) go with it: they change a booking that will not be there.
+     *
+     * [withEdits]: the edits waiting behind a new booking ([enqueueBookingSave]), a Replace's too, go with it: they change a
+     * booking that will not be there. Not for one that only went to "Not synced": the server may hold it.
      */
-    suspend fun removeAndRestore(id: String, settled: Boolean = false) = lock.withLock {
+    suspend fun removeAndRestore(id: String, settled: Boolean = false, withEdits: Boolean = true) = lock.withLock {
         loadLocked()
         // Taken for sent while Firestore held it, and refused since.
         sent.remove(id)
         val entry = state.value.firstOrNull { it.id == id } ?: return@withLock
-        val new = bookingSave(entry)?.takeIf { it.isCreate }
-        val others = state.value.filterNot { other ->
-            other.id == id || new != null && other.id !in claimed && sameAccount(other, entry) && bookingSave(other)?.let { sameBooking(it.collection, it.documentId, new) } == true
-        }
+        val others = state.value.filterNot { it.id == id }.let { if (withEdits) withoutEditsOf(entry, it) else it }
         val left = restoreTaken(others, entry, undone = !settled)
         if (settled) settle(left) else save(left)
     }
@@ -285,8 +284,22 @@ class OutboxStore(
         if (entry.operation != OutboxOperation.BOOKING_DELETE && entry.operation != OutboxOperation.BOOKING_REPLACE) {
             return@withLock false
         }
-        save(restoreTaken(state.value.filterNot { it.id == id }, entry, undone = true))
+        save(restoreTaken(withoutEditsOf(entry, state.value.filterNot { it.id == id }), entry, undone = true))
         true
+    }
+
+    /** [removeAndRestore]'s edits of a new booking that had left the queue (Firestore was holding it) and was refused then. */
+    suspend fun dropEditsOf(entry: OutboxEntry) = lock.withLock {
+        loadLocked()
+        settle(withoutEditsOf(entry, state.value))
+    }
+
+    private fun withoutEditsOf(entry: OutboxEntry, list: List<OutboxEntry>): List<OutboxEntry> {
+        val new = bookingSave(entry)?.takeIf { it.isCreate } ?: replacePayload(entry)?.booking ?: return list
+        return list.filterNot { other ->
+            other.id !in claimed && sameAccount(other, entry) &&
+                bookingSave(other)?.let { !it.isCreate && sameBooking(it.collection, it.documentId, new) } == true
+        }
     }
 
     /**

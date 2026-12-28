@@ -271,6 +271,41 @@ class HandedOverBookingTest {
         assertTrue(store.ids().isEmpty())
     }
 
+    /** The same when the refusal came after the wait: the booking had left the queue by then. */
+    @Test fun theEditBehindABookingRefusedLateGoesWithIt() = runTest {
+        val store = storeOf(MemoryOutboxFile())
+        store.enqueueBookingSave(createEntry())
+        sink.answerAtOnce = null
+        replayer(store).replay("u1")
+        assertTrue("Firestore holds it", store.ids().isEmpty())
+        store.enqueueBookingSave(edit())
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "other"), id = "x1"))
+        sink.finish!!(Refusal("permission-denied"))
+        testScheduler.runCurrent()
+        assertEquals("another booking's stays", listOf("x1"), store.ids())
+        assertEquals(listOf("create"), results.records.value.map { it.kind })
+    }
+
+    /** An edit made while the Replace was being sent waits behind it, and changes nothing once the Replace is undone. */
+    @Test fun theEditBehindAReplaceThatIsUndoneGoesWithIt() = runTest {
+        val store = storeOf(MemoryOutboxFile())
+        store.enqueueBookingReplace(replaceEntry(newId = "n1", id = "r1"))
+        store.claim("r1")
+        store.enqueueBookingSave(edit())
+        store.release("r1")
+        assertEquals(listOf("r1", "e1"), store.ids())
+        assertTrue(store.undo("r1"))
+        assertTrue(store.ids().isEmpty())
+    }
+
+    /** Fails when they always go: a booking that went to "Not synced" may be on the server, and its edit is asked about by itself. */
+    @Test fun theEditBehindOneThatIsOnlyLeftUnsentStays() = runTest {
+        val store = openedAgain()
+        store.enqueueBookingSave(edit())
+        store.removeAndRestore("c1", settled = true, withEdits = false)
+        assertEquals(listOf("e1"), store.ids())
+    }
+
     @Test fun theEditBehindADiscardedBookingGoesWithItAndNoOtherBookings() = runTest {
         val store = openedAgain()
         store.enqueueBookingSave(edit())
