@@ -259,21 +259,24 @@ class HandedOverBookingTest {
         assertTrue(sink.written.isEmpty())
     }
 
-    /** Fails when they stay: the edit of a booking that never came would be refused as deleted on another device. */
-    @Test fun theEditsBehindABookingThatIsRefusedOrDiscardedGoWithIt() = runTest {
-        suspend fun withAnEditBehindIt() = openedAgain().also { it.enqueueBookingSave(edit()) }
-        val refused = withAnEditBehindIt()
-        assertEquals(listOf("c1", "e1"), refused.ids())
+    /** Fails when it stays: the edit of a booking that never came would be refused as deleted on another device. */
+    @Test fun theEditBehindARefusedBookingGoesWithIt() = runTest {
+        val store = openedAgain()
+        store.enqueueBookingSave(edit())
+        assertEquals(listOf("c1", "e1"), store.ids())
         sink.answerAtOnce = Result.failure(Refusal("permission-denied"))
-        val r = replayer(refused)
+        val r = replayer(store)
         assertEquals("one booking, one message", ReplayReport(0, 0, 1), r.replay("u1"))
         assertEquals(listOf("create"), results.records.value.map { it.kind })
-        assertTrue(refused.ids().isEmpty())
-        sink.answerAtOnce = Result.success(Unit)
-        val discarded = withAnEditBehindIt()
-        discarded.enqueueBookingSave(saveEntry(savePayload(documentId = "other"), id = "x1"))
-        replayer(discarded).discard("c1")
-        assertEquals("another booking's stays", listOf("x1"), discarded.ids())
+        assertTrue(store.ids().isEmpty())
+    }
+
+    @Test fun theEditBehindADiscardedBookingGoesWithItAndNoOtherBookings() = runTest {
+        val store = openedAgain()
+        store.enqueueBookingSave(edit())
+        store.enqueueBookingSave(saveEntry(savePayload(documentId = "other"), id = "x1"))
+        replayer(store).discard("c1")
+        assertEquals(listOf("x1"), store.ids())
     }
 
     // MARK: - Several at once
