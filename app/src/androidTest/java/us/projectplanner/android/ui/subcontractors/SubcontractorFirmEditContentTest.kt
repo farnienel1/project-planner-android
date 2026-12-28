@@ -60,11 +60,15 @@ import us.projectplanner.android.ui.showUnderEachCondition
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import org.junit.Assert.assertNotEquals
+import us.projectplanner.android.ui.keepKeyboardDown
+import org.junit.Before
 
 /** The sub contractor list's search, trades and "+", a firm's Edit, Add and rows, and the two sheets (parity A46). Words as iOS `SubcontractorsView`. */
 @RunWith(AndroidJUnit4::class)
 class SubcontractorFirmEditContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private fun obj(text: String) = Json.parseToJsonElement(text).jsonObject
     private val bolt = FirmUi("f1", "Bolt Ltd", "Electrical", null, "1 High Street", listOf(FirmPersonUi("c1", "Al Ash", "Fixer", null)))

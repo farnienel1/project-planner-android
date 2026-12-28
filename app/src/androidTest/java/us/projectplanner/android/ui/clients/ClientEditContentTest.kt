@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +42,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.works.WorkRow
@@ -53,6 +55,8 @@ import us.projectplanner.android.ui.works.WorksKind
 @RunWith(AndroidJUnit4::class)
 class ClientEditContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val offline = "Connect to the internet to change this"
     private val row = JsonObject(mapOf("id" to JsonPrimitive("c1"), "name" to JsonPrimitive("Acme Homes")))

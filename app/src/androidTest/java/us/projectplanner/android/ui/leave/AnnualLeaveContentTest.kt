@@ -38,6 +38,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,6 +53,7 @@ import us.projectplanner.android.ui.assertTextsMatchIosLimit
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -60,6 +62,8 @@ import us.projectplanner.android.ui.theme.PPFont
 @RunWith(AndroidJUnit4::class)
 class AnnualLeaveContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val days = (1..31).map { d ->
         val key = "2026-12-%02d".format(d)

@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -85,6 +86,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.components.PageRefresh
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.Navigator
 import us.projectplanner.android.ui.nav.PageHost
@@ -98,6 +100,8 @@ import us.projectplanner.android.ui.showUnderEachCondition
 @RunWith(AndroidJUnit4::class)
 class ManagerReviewContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val who = SheetReviewer(reviewer = true, subjectSelfSigned = false)
     private val request = ManagerSheetRequest(

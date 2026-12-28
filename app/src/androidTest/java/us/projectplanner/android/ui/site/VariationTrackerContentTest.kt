@@ -37,6 +37,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,12 +57,15 @@ import us.projectplanner.android.ui.assertTextMatchesIosLimit
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** The variation Tracker page (A52, iOS `VariationTrackerView`): the rows, ↑ ↓, drag, Change number, Reopen and Unlock order. */
 @RunWith(AndroidJUnit4::class)
 class VariationTrackerContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val pinnedText = "VO-001 is submitted and locked. Submitted and closed variations keep their numbers. They cannot be moved. To move it, reopen it: change its status back to Open."
     private val lockedMessage = "The order is locked. Unlock it in the tracker to move or renumber variations."

@@ -81,13 +81,17 @@ import us.projectplanner.android.data.ToolboxRemindOutcome
 import us.projectplanner.android.ui.components.PageState
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import org.junit.Before
 import us.projectplanner.android.ui.assertFamilyTile
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.theme.PPFamily
 
 @RunWith(AndroidJUnit4::class)
 class HealthSafetyContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val page = HealthSafetyPage(
         job = SiteJob("p1", "projects", "P1", "High Street"),

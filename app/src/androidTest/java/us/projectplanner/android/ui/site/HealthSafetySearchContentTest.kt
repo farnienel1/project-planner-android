@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.input.ImeAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +35,7 @@ import us.projectplanner.android.rulebook.HealthSafetySearchWords
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -43,6 +45,8 @@ import us.projectplanner.android.ui.showUnderEachCondition
 @RunWith(AndroidJUnit4::class)
 class HealthSafetySearchContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val roof = HsRamsView("R1", "Roof RAMS", "Roofing", "1", "live", null, null, "roof.pdf", null, active = true)
     private val weld = HsRamsView("R2", "Hot works", "Plumbing", "1", "live", null, null, "weld.pdf", null, active = true)

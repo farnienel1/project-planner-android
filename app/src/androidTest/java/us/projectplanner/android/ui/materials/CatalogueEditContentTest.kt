@@ -30,6 +30,8 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.showUnderEachCondition
 import org.junit.Assert.assertTrue
+import us.projectplanner.android.ui.keepKeyboardDown
+import org.junit.Before
 
 /**
  * The catalogue editor's screens (parity A50): the admin's buttons, the item's Edit and Remove, the editor sheet and its
@@ -39,6 +41,8 @@ import org.junit.Assert.assertTrue
 @RunWith(AndroidJUnit4::class)
 class CatalogueEditContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val offline = "Connect to the internet to change this"
     private val cable = CatalogueItemInput(name = "Twin & Earth 2.5mm", category = "Electrical", brand = "Prysmian", productCode = "TE25", orderUnit = "Drum", contentAmount = "50", contentMeasure = "m")

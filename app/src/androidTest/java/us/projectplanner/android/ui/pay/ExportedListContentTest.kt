@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,12 +41,15 @@ import us.projectplanner.android.data.offline.ActionGate
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** User timesheets' Exported tab (A66): search, sort, payment run, and each pay run's versions with their PDFs. */
 @RunWith(AndroidJUnit4::class)
 class ExportedListContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private fun row(id: String, first: String, last: String, start: String, end: String, at: Double, versions: List<ExportedVersion> = emptyList()) = SheetRow(
         "timesheet_$id", "timesheet_$id", id, "$first $last", start, end, "exported", if (versions.isEmpty()) "" else "REV 1",

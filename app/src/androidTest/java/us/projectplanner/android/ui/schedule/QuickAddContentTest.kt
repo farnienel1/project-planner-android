@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,6 +34,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.booking.Breakdown
 import us.projectplanner.android.ui.booking.BreakdownRow
 import us.projectplanner.android.ui.components.LocalAskAgain
+import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.schedulewizard.WizardConflictRow
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
@@ -46,6 +48,8 @@ import us.projectplanner.android.ui.textOf
 @RunWith(AndroidJUnit4::class)
 class QuickAddContentTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before fun noKeyboard() = rule.keepKeyboardDown()
 
     private val custom = QuickAddChip("CUSTOM", QuickAddController.CUSTOM, null, enabled = true)
 

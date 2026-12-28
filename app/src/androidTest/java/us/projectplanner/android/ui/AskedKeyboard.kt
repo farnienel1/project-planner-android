@@ -30,3 +30,12 @@ class AskedKeyboard {
         assertEquals("$tag starts a sentence with a capital", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, asked and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
     }
 }
+
+/**
+ * [keepKeyboardDown] for a box in a sheet or a dialog: that is a window of its own, which the flag doesn't reach. No
+ * keyboard opens over [content] or what opens from it, while typing works as before. (Seen on GitHub, 28 Dec 2026: the
+ * keyboard was still sliding in, the sheet moved, and the tap on a row went beside it.)
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun NoKeyboardOver(content: @Composable () -> Unit) = InterceptPlatformTextInput({ _, _ -> awaitCancellation() }, content)
