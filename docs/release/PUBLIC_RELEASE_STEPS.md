@@ -93,6 +93,7 @@ If it says **App rejected**: don't send it again. Send me Google's words.
 
 **Stop, this needs your yes:** it goes with your yes to the public release.
 
+- **28 Dec: the iPhone is to go out as version 1.1**, build 29 (its own pull request, not merged that day). Look again on the day. Before that:
 - **The iPhone app says 1.0** [Certain]: `MARKETING_VERSION = 1.0` and `CURRENT_PROJECT_VERSION = 1`, in all six places of `Project Planner.xcodeproj/project.pbxproj` (`project-planner-ios` at cd9b924, 23 Dec). I can't see what the App Store itself shows.
 - **The rule** ([RELEASE_GUIDE.md](RELEASE_GUIDE.md), "Version numbers", Q115): the name takes the iPhone's version at public launch. The number goes up by one before every later upload and is never used twice.
 
@@ -101,11 +102,11 @@ Two lines change, both in `app/build.gradle.kts`:
 | Line | Now | For the public release |
 |---|---|---|
 | 71 | `versionCode = 1` | `versionCode = 2` |
-| 73 | `versionName = "0.1.0"` | `versionName = "1.0"` |
+| 73 | `versionName = "0.1.0"` | the iPhone's version that day: `versionName = "1.1"` if it went out as 1.1 (planned 28 Dec) |
 
 - The 2 is right if one test build has gone up. After two it is 3, and so on. If none has, line 71 stays 1.
 - The same pull request puts right the two lines under "Version numbers" in RELEASE_GUIDE.md that name today's values, and the note above line 71 of `app/build.gradle.kts`.
-- People see it at the foot of the sign-in page, **Settings** and **More**: "v1.0". No test has the old number written in it.
+- People see it at the foot of the sign-in page, **Settings** and **More**: "v1.1". No test has the old number written in it.
 
 ## Google's pages used here (all read 25 Dec 2026)
 
