@@ -182,8 +182,13 @@ class BookingReplayTest {
         assertTrue(results.records.value.isEmpty())
     }
 
-    @Test fun withoutARulebookAnswerNothingIsWrittenOrCounted() = runTest {
-        val bare = CannedEngine(cannedBookingRules - "offlineDeleteReplayDecision")
+    @Test fun withoutARulebookAnswerNothingIsWrittenOrCounted() = nothingWithout("offlineDeleteReplayDecision")
+
+    /** Whether the look is final is the rulebook's too: no answer writes nothing, also when the booking may be deleted. */
+    @Test fun withoutAnAnswerOnWhetherTheLookIsFinalNothingIsWrittenOrCounted() = nothingWithout("offlineLookIsFinal")
+
+    private fun nothingWithout(function: String) = runTest {
+        val bare = CannedEngine(cannedBookingRules - function)
         val s = OutboxStore(bare, MemoryOutboxFile(), Dispatchers.Unconfined)
         sink.docs["organizations/o1/bookings/b1"] = storedBooking("fp1")
         s.enqueueBookingDelete(deleteEntry())

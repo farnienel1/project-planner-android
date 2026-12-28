@@ -106,6 +106,17 @@ internal val cannedBookingRules: Map<String, (JsonArray) -> JsonElement> = canne
             },
         )
     },
+    // web offlineReplace.ts 1.203.3, in its order.
+    "offlineLookIsFinal" to { a ->
+        val o = a[0].jsonObject
+        JsonPrimitive(
+            o["ownWritesLanded"].flag() == true || when (o["decision"].text()) {
+                "dropLocal", "alreadyApplied", "refusePermission" -> true
+                "alreadyGone", "createOnly", "apply" -> o["missingWithoutTombstone"].flag() == false
+                else -> false
+            },
+        )
+    },
     "offlineReplaceReplayDecision" to { a ->
         val o = a[0].jsonObject
         val queued = o["queued"]!!.jsonObject

@@ -48,6 +48,11 @@ object WeeklyReportPdf {
     private const val BRAND_GAP = 16f
     private const val TILE_CORNER = 6f
 
+    /** The company name in the heading, made smaller in these steps until it fits (web `buildWeeklyReportPdf`, iOS `PDFFittedText.font`). */
+    private const val NAME_SIZE = 16f
+    private const val NAME_STEP = 0.5f
+    private const val NAME_SMALLEST = 4f
+
     /** Lines of one row drawn together; a longer row goes on below, on the next page if it must. */
     private const val LINES_TOGETHER = 40
 
@@ -145,20 +150,21 @@ object WeeklyReportPdf {
             fun word(name: WeeklyReportWords) = report.words.getValue(name)
             // The words end well before the logo, however wide it is.
             val room = if (brand == null) WIDTH else WIDTH - brand.row.width - BRAND_GAP
-            // A long company name or period line takes a second line, and the band grows with it.
-            // A company without a name: as the website and the iPhone say it.
-            val name = laid(report.organizationName.ifBlank { "Weekly report" }, paint(16f, true, WHITE), room)
+            // RULEBOOK §29.1 (1.203.2): the company name on one line, smaller until it fits. A company without a name: as the
+            // website and the iPhone say it.
+            val name = report.organizationName.ifBlank { "Weekly report" }
+            val namePaint = paint(NAME_SIZE, true, WHITE)
+            while (namePaint.textSize > NAME_SMALLEST && namePaint.measureText(name) > room) namePaint.textSize -= NAME_STEP
             val period = laid(
                 "${word(WeeklyReportWords.PeriodLabel)}: ${report.periodText}    ${word(WeeklyReportWords.InvoicingPeriodLabel)}: ${report.invoicingPeriodLabel}",
                 paint(8f, false, WHITE), room,
             )
-            val nameMore = 18f * (name.second.size - 1).coerceAtLeast(0)
-            val band = BANNER + nameMore + LINE * (period.second.size - 1).coerceAtLeast(0)
+            val band = BANNER + LINE * (period.second.size - 1).coerceAtLeast(0)
             rect(0f, 0f, PAGE_W.toFloat(), band, NAVY)
             text(word(WeeklyReportWords.Brand), MARGIN, 22f, paint(8f, true, BRAND))
-            name.second.forEachIndexed { i, line -> text(line, MARGIN, 40f + 18 * i, name.first) }
-            text(word(WeeklyReportWords.Title), MARGIN, 56f + nameMore, paint(9f, true, HEADING))
-            period.second.forEachIndexed { i, line -> text(line, MARGIN, 70f + nameMore + LINE * i, period.first) }
+            text(name, MARGIN, 40f, namePaint)
+            text(word(WeeklyReportWords.Title), MARGIN, 56f, paint(9f, true, HEADING))
+            period.second.forEachIndexed { i, line -> text(line, MARGIN, 70f + LINE * i, period.first) }
             brand?.let { brand(it, band) }
             text("${word(WeeklyReportWords.GeneratedLabel)} ${report.generatedText}", MARGIN, band + 18, paint(8f, false, INK))
             y = band + 26

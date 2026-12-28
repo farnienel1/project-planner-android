@@ -52,6 +52,7 @@ import us.projectplanner.android.rulebook.normalizeDocumentId
 import us.projectplanner.android.rulebook.offlineBookingRefusedReason
 import us.projectplanner.android.rulebook.offlineDeleteRefusalDecision
 import us.projectplanner.android.rulebook.offlineDeleteReplayDecision
+import us.projectplanner.android.rulebook.offlineLookIsFinal
 import us.projectplanner.android.rulebook.offlineReplaceOrganizationReadDecision
 import us.projectplanner.android.rulebook.offlineReplaceRefusalDecision
 import us.projectplanner.android.rulebook.offlineReplaceReplayDecision
@@ -346,8 +347,8 @@ internal class BookingReplay(
 
     /**
      * What [look] comes to on the server. It is told whether every write this phone had given to Firestore had landed before
-     * it began, and answers null when one of those could still change what it saw: a booking that is not there (its own create
-     * may be on its way) or is not as it was (its own edit may be). Then they are waited for, and it looks once more. The wait
+     * it began, and answers null when one of those could still change what it saw (`offlineLookIsFinal`, RULEBOOK §2): a booking
+     * that is not there, or is not as it was, may be waiting for this phone's own. Then they are waited for, and it looks once more. The wait
      * is at most one a pass; not landed by then, the change is tried again at the next pass and no try is counted.
      */
     private suspend fun lookedUp(look: suspend (landed: Boolean) -> ReplayOutcome?): ReplayOutcome {
@@ -380,27 +381,25 @@ internal class BookingReplay(
         // Who is asking, read once before the transaction (iOS reads `JobAccessContext` as it stands).
         val access = context?.current(entry.organizationId, entry.userId)?.bookingAccess()
         var live: JsonObject? = null
-        var tombstoneThere = false
         val result = writer.transaction(entry.userId, SyncWriteTrigger.OFFLINE_REPLAY) {
             val liveNow = read(path)
             val tombstoned = read(tombstoneAt) != null
             live = liveNow
-            tombstoneThere = tombstoned
             val mayDelete = mayDelete(access, payload.collection, payload.documentId, liveNow, payload.timeZone)
             val decision = engine.offlineDeleteReplayDecision(queued, liveNow, tombstoned, mayDelete = mayDelete, timeZone = payload.timeZone)
                 ?: noAnswer()
+            // Nothing is written on a look that may be too early ([lookedUp]).
+            val final = engine.offlineLookIsFinal(decision, missingWithoutTombstone = liveNow == null && !tombstoned, ownWritesLanded = landed) ?: noAnswer()
+            if (!final) return@transaction null
             if (decision == OfflineDeleteDecision.APPLY) {
                 delete(path)
                 create(tombstoneAt, tombstoneFields, withMetadata = false, serverTimeFields = listOf(TOMBSTONE_DELETED_AT))
             }
             decision
         }
-        if (!landed && result is TransactionResult.Committed) {
-            val missing = result.value == OfflineDeleteDecision.ALREADY_GONE && !tombstoneThere
-            if (missing || result.value == OfflineDeleteDecision.REFUSE_CHANGED) return null
-        }
         return when (result) {
             is TransactionResult.Committed -> when (result.value) {
+                null -> null
                 OfflineDeleteDecision.APPLY -> {
                     // Deleted now, by this phone: the booker and the job's managers are told. Already gone: nobody.
                     live?.let { told(entry, payload.collection, payload.documentId, it, payload.timeZone) }
@@ -541,12 +540,11 @@ internal class BookingReplay(
                     mayCreate = null,
                     timeZone = newBooking.timeZone,
                 ) ?: noAnswer()
-                val creates = decision.decision == OfflineReplaceDecision.APPLY || decision.decision == OfflineReplaceDecision.CREATE_ONLY
                 // Nothing is written on a look that may be too early ([lookedUp]).
-                if (!landed && (decision.decision == OfflineReplaceDecision.REFUSE_CHANGED || creates && rows.any { it.live == null && !it.tombstoned })) {
-                    return@transaction null
-                }
-                if (creates) {
+                val missing = rows.any { it.live == null && !it.tombstoned }
+                val final = engine.offlineLookIsFinal(decision.decision, missingWithoutTombstone = missing, ownWritesLanded = landed) ?: noAnswer()
+                if (!final) return@transaction null
+                if (decision.decision == OfflineReplaceDecision.APPLY || decision.decision == OfflineReplaceDecision.CREATE_ONLY) {
                     // A whole new document (never a merge, RULEBOOK 1.20.2) as the create builder gave it (RULEBOOK §1
                     // "Create documents"), each in its own builder's collection (CreateDocumentFields.BUILDER_COLLECTIONS).
                     when {

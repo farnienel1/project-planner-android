@@ -128,21 +128,31 @@ class WeeklyReportPdfTest {
         assertTrue("the heading's other words are where they are without a logo", drawn.texts == drawn(report(listOf(leave))).texts)
     }
 
+    /** Without a logo the name has the whole line. */
+    @Test fun aNameThatOnlyFitsWithoutALogoIsSmallerBesideOne() {
+        val name = "Raccord Mechanical and Electrical Contractors of Greater Manchester and Lancashire Ltd"
+        fun size(brand: WeeklyReportBrand?) = drawn(report(listOf(leave), organization = name), brand).texts.single { it.text == name }.size
+        assertEquals(16f, size(null))
+        assertTrue(size(brand(150f)) < 16f)
+    }
+
     @Test fun aCompanyWithoutANameHasTheReportsOwnThere() {
         val name = drawn(report(listOf(leave), organization = " ")).texts.single { it.text == "Weekly report" }
         assertEquals(28f to 40f, name.x to name.baseline)
     }
 
-    /** A long company name is printed whole and clear of the logo, also of the widest one the rulebook draws (150). */
-    @Test fun aLongCompanyNameIsWholeAndClearOfTheWidestLogo() {
+    /** RULEBOOK §29.1: a long company name is made smaller until it fits on its line, clear of the widest logo the rulebook draws (150). */
+    @Test fun aLongCompanyNameIsWholeOnOneLineAndClearOfTheWidestLogo() {
         val long = "The Very Long Company Name of Raccord Mechanical and Electrical Contractors ".repeat(3).trim()
         for (w in listOf(44f, 150f)) {
             val drawn = drawn(report(listOf(leave), organization = long), brand(w))
-            assertTrue(long in drawn.words())
-            val heading = drawn.texts.takeWhile { !it.text.startsWith("Generated") }
-            assertTrue("the name takes several lines", heading.size > 5)
-            for (line in heading) assertTrue("$w: ${line.text} ends at ${line.x + line.width}", line.x + line.width <= 814f - w - 8 - 14)
-            assertTrue("…" !in drawn.words())
+            val name = drawn.texts.single { it.text == long }
+            assertEquals(28f to 40f, name.x to name.baseline)
+            val room = 814f - 28f - w - 8 - 16
+            assertTrue("$w: ${name.width} is wider than $room", name.width <= room)
+            assertTrue("$w: ${name.size} is smaller than it has to be", name.width * (name.size + 0.5f) / name.size > room * 0.99f)
+            assertEquals("what stands under it stays where it is", 56f, drawn.texts.single { it.text == "WEEKLY REPORT" }.baseline)
+            for (line in drawn.texts.takeWhile { !it.text.startsWith("Generated") }) assertTrue("$w: ${line.text}", line.x + line.width <= 28f + room)
         }
     }
 
