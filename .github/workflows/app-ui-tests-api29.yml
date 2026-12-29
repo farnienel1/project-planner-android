@@ -115,7 +115,7 @@ jobs:
           echo "screen-tests-api29: $RESULT"
           test "$RESULT" = success
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: app-ui-test-reports-*
           path: parts
