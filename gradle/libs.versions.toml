@@ -20,7 +20,7 @@ androidxTestExtJunit = "1.3.0"
 espresso = "3.7.0"
 # Picture tests only (docs/PICTURE_TESTS.md): Android's own drawing code on a computer, with no phone. The two move
 # together: "i7" is the build of the Android 16 file that Robolectric 4.17 reads.
-robolectric = "4.17"
+robolectric = "4.18.1"
 robolectricAndroid16 = "16-robolectric-13921718-i7"
 firebaseBom = "35.3.0"
 googleServices = "4.6.0"
