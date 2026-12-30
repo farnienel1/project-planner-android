@@ -66,6 +66,7 @@ import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.offline.assertStandsOver
 import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -129,7 +130,7 @@ class ToolboxIssueContentTest {
     }
 
     private fun show(page: ToolboxIssuePage = issuePage, sending: Boolean = false) =
-        rule.setContent { ToolboxIssueContent(form, pageFor(form, page), sending, actions) }
+        rule.setContentWithoutKeyboard { ToolboxIssueContent(form, pageFor(form, page), sending, actions) }
 
     private fun reach(tag: String, page: String = "toolboxIssue.page"): SemanticsNodeInteraction {
         rule.onNodeWithTag(page).performScrollToNode(hasTestTag(tag))
@@ -217,7 +218,7 @@ class ToolboxIssueContentTest {
         val many = (1..150).map { ToolboxPerson("P$it", "Person $it", "Glazier", live = it == 150) }
         // Somebody given twice does not stop the app.
         val page = issuePage.copy(people = people.copy(groups = listOf(ToolboxPeopleGroup("Glazier", many + many.first())), eligibleUserIds = many.map { it.userId }))
-        rule.setContent { ToolboxIssueContent(form, PageState.Ready(page), false, actions) }
+        rule.setContentWithoutKeyboard { ToolboxIssueContent(form, PageState.Ready(page), false, actions) }
         fun assertOnlySomeAreDrawn() {
             val row = Regex("toolboxIssue\\.person\\.P[0-9]+")
             val drawn = rule.onAllNodes(SemanticsMatcher("a person's row") { node -> node.config.getOrNull(SemanticsProperties.TestTag)?.let(row::matches) == true }).fetchSemanticsNodes().size

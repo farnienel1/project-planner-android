@@ -179,7 +179,7 @@ class QualificationsContentTest {
     @Test fun theAddFormSavesOnceTheNameMayBe() {
         val actions = EntryRecorder()
         var ui by mutableStateOf(LibraryEntryUi())
-        rule.setContent { LibraryEntryContent(ui, actions) }
+        rule.setContentWithoutKeyboard { LibraryEntryContent(ui, actions) }
         for (words in listOf("Add Qualification", "Qualification Details", "Qualification Name", "Expiration dates and certificates are set when someone assigns this qualification on My Qualifications.")) {
             rule.onNodeWithText(words).assertIsDisplayed()
         }
@@ -694,7 +694,7 @@ class QualificationsContentTest {
         var ui by mutableStateOf(QualificationPickerUi(library(), emptySet(), ""))
         // The box keeps what is typed, as the page's own model does: left empty, the phone's keyboard clears it again.
         val search = { text: String -> calls += "search $text"; ui = ui.copy(query = text) }
-        rule.setContent { QualificationPickerContent(ui, onSearch = search, onChip = { calls += "chip $it" }, onToggle = { calls += "toggle $it" }, onDone = { calls += "done" }) }
+        rule.setContentWithoutKeyboard { QualificationPickerContent(ui, onSearch = search, onChip = { calls += "chip $it" }, onToggle = { calls += "toggle $it" }, onDone = { calls += "done" }) }
         rule.onNodeWithTag("qualificationPicker.row.Q1").assertIsNotSelected().performClick()
         ui = ui.copy(picked = setOf("Q1"))
         rule.onNodeWithTag("qualificationPicker.row.Q1").assertIsSelected()

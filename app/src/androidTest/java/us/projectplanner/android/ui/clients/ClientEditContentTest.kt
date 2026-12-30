@@ -43,6 +43,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.data.NotRead
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.works.WorkRow
@@ -139,7 +140,7 @@ class ClientEditContentTest {
     @Test fun aNewClientIsTypedAndCreated() {
         var ui by mutableStateOf(ClientEditorUi("NEW", null, ClientInput()))
         var saves = 0
-        rule.setContent { ClientEditorContent(ui, onSave = { saves++ }, onChange = { ui = ui.copy(input = it) }) }
+        rule.setContentWithoutKeyboard { ClientEditorContent(ui, onSave = { saves++ }, onChange = { ui = ui.copy(input = it) }) }
         rule.onNodeWithText("New Client").assertIsDisplayed()
         rule.onNodeWithTag("clientEditor.save").assertIsNotEnabled()
         rule.onNodeWithTag("clientEditor.name").performTextInput("Bolt Retail")
@@ -186,7 +187,7 @@ class ClientEditContentTest {
         val deleting = Deleting()
         val c = controller(deleting)
         var closed = 0
-        rule.setContent { ClientDetailPage(PageState.Ready(ClientDetailUi(acme, emptyList())), c, PageGate.Open, onBack = { closed++ }, onJob = {}) }
+        rule.setContentWithoutKeyboard { ClientDetailPage(PageState.Ready(ClientDetailUi(acme, emptyList())), c, PageGate.Open, onBack = { closed++ }, onJob = {}) }
         rule.onNodeWithTag("clientDetails.edit").performClick()
         rule.onNodeWithTag("clientEditor.name").performTextReplacement("Somebody Else")
         scrollTo("clientEditor.delete")
@@ -373,7 +374,7 @@ class ClientEditContentTest {
     @Test fun aJobTypeIsTypedAndAdded() {
         var ui by mutableStateOf(JobTypesEditUi(adding = ""))
         var created = 0
-        rule.setContent { AddJobTypeContent(ui, onType = { ui = ui.copy(adding = it) }, onCreate = { created++ }) }
+        rule.setContentWithoutKeyboard { AddJobTypeContent(ui, onType = { ui = ui.copy(adding = it) }, onCreate = { created++ }) }
         rule.onNodeWithTag("addJobType.create").assertIsNotEnabled()
         rule.onNodeWithTag("addJobType.name").performTextInput("Roofing")
         rule.onNodeWithTag("addJobType.create").assertIsEnabled().performClick()

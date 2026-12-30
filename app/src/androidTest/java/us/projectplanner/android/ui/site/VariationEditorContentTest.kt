@@ -355,7 +355,7 @@ class VariationEditorContentTest {
         val typing = object : VariationEditorActions by actions {
             override fun setOperatives(text: String) { ui = ui.copy(labourComposer = ui.labourComposer.copy(operatives = text)) }
         }
-        rule.setContent { VariationEditorContent(ui, typing) }
+        rule.setContentWithoutKeyboard { VariationEditorContent(ui, typing) }
         reach("variationEditor.labour.operatives").performTextReplacement("")
         assertEquals("", ui.labourComposer.operatives)
         reach("variationEditor.labour.commit").assertIsNotEnabled()
@@ -490,7 +490,7 @@ class VariationEditorContentTest {
 
     @Test fun allTradesAreSearchedAndAnotherIsTyped() {
         val picked = mutableListOf<String>()
-        rule.setContent { VariationTradesContent(listOf("Electrician", "Plumber"), onChoose = { picked += it }, onAdd = { picked += "+$it" }, onClose = {}) }
+        rule.setContentWithoutKeyboard { VariationTradesContent(listOf("Electrician", "Plumber"), onChoose = { picked += it }, onAdd = { picked += "+$it" }, onClose = {}) }
         rule.onNodeWithTag("variationTrades.search").performTextInput("plu")
         rule.onNodeWithText("Electrician").assertDoesNotExist()
         rule.onNodeWithTag("variationTrades.row.0").performClick()

@@ -59,6 +59,7 @@ import us.projectplanner.android.ui.pay.claims.ClaimFormCheck
 import us.projectplanner.android.ui.pay.claims.ClaimFormUi
 import us.projectplanner.android.ui.pay.claims.ClaimWords
 import us.projectplanner.android.ui.assertStandsOutInDark
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.stillAfter
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.keepKeyboardDown
@@ -366,7 +367,7 @@ class OwnEntriesContentTest {
 
     @Test fun priceWorkIsFilledInWithWhatTheRulebookOffers() {
         val fake = FakeForm(form(ClaimFormCheck(null, jobNumbers = listOf("J-1", "J-12"), managers = listOf("Pat Manager"))))
-        rule.setContent { Form(fake, "priceWork", "Add Price Work") }
+        rule.setContentWithoutKeyboard { Form(fake, "priceWork", "Add Price Work") }
         rule.onNodeWithText("Job number (required)").assertIsDisplayed()
         scrollTo("pay.claims.form.jobNumber.suggestion.1")
         rule.onNodeWithTag("pay.claims.form.jobNumber.suggestion.1").performClick()
@@ -418,7 +419,7 @@ class OwnEntriesContentTest {
     @Test fun whatIsMissingShowsUnderItsFieldOnceStarted() {
         val missing = ClaimFormCheck("Enter an amount.", ClaimFieldErrors(amount = "Enter an amount.", evidence = "Add at least one receipt."))
         val fake = FakeForm(form(missing))
-        rule.setContent { Form(fake, "expense", "Add Expense") }
+        rule.setContentWithoutKeyboard { Form(fake, "expense", "Add Expense") }
         rule.onNodeWithTag("pay.claims.form.amount.error").assertDoesNotExist()
         // The page's own title has the same tag.
         rule.onNode(hasTestTag("pay.claims.form.title") and hasSetTextAction()).performTextInput("Parking")

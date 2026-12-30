@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.settings.UnsavedLeaveGuard
 import us.projectplanner.android.ui.hideKeyboard
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.pressBack
 
 /**
@@ -146,7 +147,7 @@ class PageHostDraftsTest {
      * question, and Back returns to the draft page with its typed text still there.
      */
     @Test fun aPushOverADraftOpensOnTopAndBackReturnsToIt() {
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             PageHost(
                 selectTab = { tabs += it },
                 tabs = {

@@ -38,6 +38,7 @@ import us.projectplanner.android.ui.scrollIntoReach
 import us.projectplanner.android.ui.PhoneCondition
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -58,7 +59,7 @@ class PasswordResetContentTest {
 
     private fun show(ui: ResetUi, email: String = "sam@example.com", largeFont: Boolean = false): Calls {
         val calls = Calls()
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             val content = @Composable {
                 PasswordResetContent(ui, email, onEmailChange = { calls.typed += it }, onSend = { calls.sends++ }, onClose = { calls.closes++ })
             }
@@ -100,7 +101,7 @@ class PasswordResetContentTest {
     @Test fun theEmailTypedHereGoesBackToTheSignInPage() {
         var signInEmail = "sam@example.co"
         val sent = mutableListOf<String>()
-        rule.setContent { PasswordResetPage(ResetUi(), signInEmail, onEmail = { signInEmail = it }, onSend = { sent += it }, onClose = {}) }
+        rule.setContentWithoutKeyboard { PasswordResetPage(ResetUi(), signInEmail, onEmail = { signInEmail = it }, onSend = { sent += it }, onClose = {}) }
         rule.onNodeWithTag("passwordReset.emailAddress").performTextReplacement("sam@example.com")
         rule.onNodeWithTag("passwordReset.sendResetLink").performClick()
         assertEquals("sam@example.com", signInEmail)

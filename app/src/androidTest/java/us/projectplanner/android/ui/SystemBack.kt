@@ -47,6 +47,8 @@ fun AndroidComposeTestRule<*, *>.hideKeyboard() {
  * No on-screen keyboard in this test: the window asks for none (`FLAG_ALT_FOCUSABLE_IM`), while typing works as before.
  * For a page that makes room for the keyboard (`imePadding`): it slides in and out while the test goes on, so a tap could
  * land beside its button (seen on GitHub, 24 Dec 2026). `SignInContentTest` and `KeyboardRoomTest` check the page with one.
+ * Not enough where something is typed: one still opened half a second later on GitHub (30 Dec 2026), and the tap was lost. Such a
+ * test opens its page with [setContentWithoutKeyboard].
  */
 fun AndroidComposeTestRule<*, *>.keepKeyboardDown() {
     runOnUiThread { activity.window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM) }

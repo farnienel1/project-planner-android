@@ -42,6 +42,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** User timesheets' Exported tab (A66): search, sort, payment run, and each pay run's versions with their PDFs. */
@@ -66,7 +67,7 @@ class ExportedListContentTest {
     private val users = UserTimesheets("2026-12-08", true, emptyList(), emptyList(), listOf(ollie, ann), runs)
     private val options = ExportOptions(ActionGate.Enabled, null, null)
 
-    private fun show(users: UserTimesheets = this.users, onDownload: (SheetRow) -> Unit = {}) = rule.setContent {
+    private fun show(users: UserTimesheets = this.users, onDownload: (SheetRow) -> Unit = {}) = rule.setContentWithoutKeyboard {
         UserTimesheetsContent(
             PageState.Ready(users), UserTimesheetsTab.Exported, "Europe/London", onTab = {}, onBack = {}, onOpen = {},
             export = TimesheetExportActions(options = options, onDownload = onDownload),

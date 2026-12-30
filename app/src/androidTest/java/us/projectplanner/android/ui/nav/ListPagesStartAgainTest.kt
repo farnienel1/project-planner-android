@@ -30,6 +30,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.ui.hideKeyboard
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.pressBack
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 
 /**
  * Known issue #815 on screen: a list with a search and an open sheet, closed and opened again. Real pages, a real view model
@@ -89,7 +90,7 @@ class ListPagesStartAgainTest {
     }
 
     @Test fun leftByBackItOpensAsNew() {
-        rule.setContent { Host() }
+        rule.setContentWithoutKeyboard { Host() }
         rule.onNodeWithTag("open").performClick()
         typeAndOpenTheSheet()
         rule.pressBack()
@@ -98,7 +99,7 @@ class ListPagesStartAgainTest {
     }
 
     @Test fun aPageOverItKeepsWhatWasTyped() {
-        rule.setContent { Host() }
+        rule.setContentWithoutKeyboard { Host() }
         rule.onNodeWithTag("open").performClick()
         typeAndOpenTheSheet()
         rule.runOnUiThread { nav.open(Routes.WHOLESALER, "id" to "w1") }
@@ -110,7 +111,7 @@ class ListPagesStartAgainTest {
 
     /** A notification tap closes the page with its sheet open; one that opens the same page does both in one step. */
     @Test fun aNotificationTapThatClosesItLeavesNothingOpenOnIt() {
-        rule.setContent { Host() }
+        rule.setContentWithoutKeyboard { Host() }
         rule.onNodeWithTag("open").performClick()
         typeAndOpenTheSheet()
         rule.runOnUiThread { nav.openPush(Page(Routes.WHOLESALERS)) }

@@ -37,6 +37,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.people.SuperAdminChoosing
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /** Delete my account (A22) for fixed states: iOS `DeleteMyAccountView`'s fields, messages and button. */
@@ -55,7 +56,7 @@ class DeleteMyAccountContentTest {
     @Test fun theConsequencesFieldsAndButton() {
         val typed = mutableListOf<String>()
         var pressed = 0
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             DeleteMyAccountContent(ready, blocked = null, onBack = {}, actions = DeleteAccountActions(onConfirmation = { typed += it }, onDelete = { pressed++ }))
         }
         rule.onNodeWithText(text(R.string.delete_account_title)).assertIsDisplayed()
@@ -248,7 +249,7 @@ class DeleteMyAccountContentTest {
     @Test fun theOnlyMemberTypesTheCompanyName() {
         val names = mutableListOf<Pair<String, String>>()
         val form = DeleteAccountForm().withStart(DeletionStart.WithCompany("Deleting your account also deletes the organisation.", CompanyToDelete("o1", "Acme Build")))
-        rule.setContent { DeleteMyAccountContent(form, blocked = null, onBack = {}, actions = DeleteAccountActions(onCompanyName = { id, t -> names += id to t })) }
+        rule.setContentWithoutKeyboard { DeleteMyAccountContent(form, blocked = null, onBack = {}, actions = DeleteAccountActions(onCompanyName = { id, t -> names += id to t })) }
         scrollTo("deleteMyAccount.deleteWithCompany")
         rule.onNodeWithTag("deleteMyAccount.deleteWithCompany").assertIsDisplayed()
         scrollTo("deleteMyAccount.companyName.o1")

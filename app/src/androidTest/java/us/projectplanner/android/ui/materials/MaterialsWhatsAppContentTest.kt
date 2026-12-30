@@ -29,6 +29,7 @@ import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 
 /**
  * The materials Send list (WhatsApp part) and the WhatsApp message page (parity A49), drawn from fixed states. The
@@ -128,7 +129,7 @@ class MaterialsWhatsAppContentTest {
     private var opens = 0
     private var retries = 0
 
-    private fun showWhatsApp(ui: WhatsAppUi) = rule.setContent {
+    private fun showWhatsApp(ui: WhatsAppUi) = rule.setContentWithoutKeyboard {
         MaterialsWhatsAppContent(
             ui, onBack = {}, onType = { types += it }, onRecipient = { picked += it }, onPhone = { phones += it },
             onRetry = { retries++ }, onCopy = { copies += it }, onOpen = { opens++ },

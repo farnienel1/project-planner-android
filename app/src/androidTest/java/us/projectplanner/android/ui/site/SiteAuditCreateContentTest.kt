@@ -47,6 +47,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertFamilyTile
 import us.projectplanner.android.ui.assertLiftedTile
 import us.projectplanner.android.ui.components.PPNavyBackdropKey
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.theme.PPFamily
 import us.projectplanner.android.data.PERSONAL_AUDIT
 import us.projectplanner.android.data.SiteAuditDraft
@@ -117,7 +118,7 @@ class SiteAuditCreateContentTest {
 
     private fun show(ui: SiteAuditCreateUi, sending: SiteAuditSendState? = null, send: SiteAuditSendActions = SiteAuditSendActions(), pickers: SiteAuditPickers = SiteAuditPickers(), report: SiteAuditReportUi = SiteAuditReportUi(), initials: String = ""): Recorder {
         val r = Recorder(ui)
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             SiteAuditCreateContent(r.ui, r, onClose = { r.asked += "closed" }, projects = jobs, smallWorks = PageState.Ready(SiteAuditJobChoice(allowed = true)), pickers = pickers, sending = sending, send = send, report = report, initials = initials)
         }
         return r

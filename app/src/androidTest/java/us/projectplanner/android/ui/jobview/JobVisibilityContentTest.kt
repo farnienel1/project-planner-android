@@ -31,6 +31,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 
 @RunWith(AndroidJUnit4::class)
@@ -85,7 +86,7 @@ class JobVisibilityContentTest {
 
     /** iOS `showSearch` / `filteredUsers`: by name or email, in the chosen segment; closing it shows everybody again. */
     @Test fun searchNarrowsTheListAndClosingItEmptiesTheField() {
-        rule.setContent { JobVisibilityContent(PageState.Ready(page), onBack = {}) }
+        rule.setContentWithoutKeyboard { JobVisibilityContent(PageState.Ready(page), onBack = {}) }
         rule.onNodeWithTag("projectVisibilitySettings.searchUser").assertDoesNotExist()
         // On or off for TalkBack, never a chosen tab, which it could not press again to close.
         rule.onNodeWithTag("projectVisibilitySettings.button").performScrollTo().assertIsOff().performClick().assertIsOn()
