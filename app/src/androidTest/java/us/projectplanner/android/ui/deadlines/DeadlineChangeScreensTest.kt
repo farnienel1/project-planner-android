@@ -53,6 +53,7 @@ import us.projectplanner.android.ui.dates.WithOrgCalendar
 import us.projectplanner.android.ui.dates.assertCalendarFits
 import us.projectplanner.android.ui.dates.waitForDayGrid
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.stillAfter
 import us.projectplanner.android.ui.tapOnceStillAfter
@@ -110,7 +111,7 @@ class DeadlineChangeScreensTest {
 
     @Test fun searchGroupingAndTabsAskTheRulebookAgain() {
         val asked = mutableListOf<DeadlineListChoices>()
-        rule.setContent { DeadlinesContent(DeadlineSample.ready(DeadlineSample.list(oneGroup)), {}, { asked += it }, {}) }
+        rule.setContentWithoutKeyboard { DeadlinesContent(DeadlineSample.ready(DeadlineSample.list(oneGroup)), {}, { asked += it }, {}) }
         rule.onNodeWithTag("deadlines.search").performTextReplacement("roof")
         rule.onNodeWithTag("deadlines.tab.overdue").performClick()
         rule.onNodeWithTag("deadlines.grouping").performClick()
@@ -282,7 +283,7 @@ class DeadlineChangeScreensTest {
 
     @Test fun theFormSaysWhatItWaitsForAndSaves() {
         var ui by mutableStateOf(DeadlineSample.form(hold = DeadlineSave.Refused("Choose a due date.")))
-        rule.setContent { DeadlineFormContent(ui, onClose = { events += "close" }, onChange = { ui = ui.copy(fields = it) }, onStart = { events += "start $it" }, onRefresh = {}, onSave = { events += "save" }) }
+        rule.setContentWithoutKeyboard { DeadlineFormContent(ui, onClose = { events += "close" }, onChange = { ui = ui.copy(fields = it) }, onStart = { events += "start $it" }, onRefresh = {}, onSave = { events += "save" }) }
         rule.onNodeWithTag("deadlineForm.title").assertTextEquals("New deadline")
         rule.onNodeWithTag("deadlineForm.save.hold").assertTextEquals("Choose a due date.")
         rule.onNodeWithTag("deadlineForm.save").assertIsNotEnabled()
@@ -543,7 +544,7 @@ class DeadlineChangeScreensTest {
     /** Known issue #601: what was typed was kept over somebody else's change. The form says so, and Save saves it. */
     @Test fun aFormKeptOverSomebodyElsesChangeSaysSoAndSaves() {
         var ui by mutableStateOf(DeadlineSample.form(edit = true).copy(said = kept))
-        rule.setContent { DeadlineFormContent(ui, onClose = { events += "close" }, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = { events += "refresh" }, onSave = { events += "save" }) }
+        rule.setContentWithoutKeyboard { DeadlineFormContent(ui, onClose = { events += "close" }, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = { events += "refresh" }, onSave = { events += "save" }) }
         rule.onNodeWithTag("deadlineForm.said").assertTextEquals(kept)
         rule.onNodeWithTag("deadlineForm.save.hold").assertDoesNotExist()
         rule.onNodeWithTag("deadlineForm.save.refresh").assertDoesNotExist()
@@ -589,7 +590,7 @@ class DeadlineChangeScreensTest {
     /** The people on this job first, ticked and cleared in one tap, then everybody else: only they are searched (iOS `whoSection`). */
     @Test fun thePeopleOnThisJobStandFirst() {
         var ui by mutableStateOf(DeadlineSample.form())
-        rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
+        rule.setContentWithoutKeyboard { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
         val body = rule.onNodeWithTag("deadlineForm.page")
         body.performScrollToNode(hasTestTag("deadlineForm.live"))
         rule.onNodeWithTag("deadlineForm.live").assertTextEquals("Select all live users").performClick()
@@ -625,7 +626,7 @@ class DeadlineChangeScreensTest {
     /** Two people of one name are told apart by the line under it, and either is found by it. */
     @Test fun twoPeopleOfOneNameAreToldApart() {
         var ui by mutableStateOf(DeadlineSample.form())
-        rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
+        rule.setContentWithoutKeyboard { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
         // Each row is drawn as it comes into sight, so the page goes to it first.
         fun show(tag: String) = rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag(tag))
         show("deadlineForm.person.u-al")
