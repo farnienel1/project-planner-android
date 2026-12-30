@@ -12,8 +12,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import us.projectplanner.android.data.WeeklyReport
-import us.projectplanner.android.rulebook.WeeklyReportSheetRow
 import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.WeeklyReportWorkbookSheet
 import java.io.File
 
 /** A Weekly report's files hold everyone's pay: none stays on the phone longer than an hour, or past a sign-out. */
@@ -32,7 +32,7 @@ class WeeklyReportFilesTest {
         file("weekly-report-old", now - hour - 1_000)
         file("weekly-report-fresh", now - hour + 60_000)
         val report = WeeklyReport(
-            "2026-11-16", "2026-11-22", "Raccord", "", "", "", emptyList(), listOf(WeeklyReportSheetRow(listOf("PROJECT PLANNER"), false)),
+            "2026-11-16", "2026-11-22", "Raccord", "", "", "", emptyList(), listOf(WeeklyReportWorkbookSheet("Weekly Report", listOf(20.0), emptyList())), "0.00",
             WeeklyReportWords.entries.associateWith { it.name }, "WeeklyReport-20261116.pdf", "WeeklyReport-20261116.xlsx",
         )
         val excel = CacheWeeklyReportFiles({ now }) { folder }.make(report).excel as ReportFile.Made

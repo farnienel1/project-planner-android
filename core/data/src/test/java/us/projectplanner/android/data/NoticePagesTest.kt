@@ -25,10 +25,14 @@ class NoticePagesTest {
     private val rules: Map<String, (JsonArray) -> JsonElement> = mapOf(
         "dayKeyInOrganizationZone" to { a -> JsonPrimitive(a[0].jsonPrimitive.content.take(10)) },
         "parseInvoicing" to { _ -> json("""{"paymentRunMode":"recurring_timeframe"}""") },
-        // Oldest first, as the rule: a week of the setting before and two half months of the one after it hold 1 December.
-        "payRunsOverlapping" to { a ->
-            val day = a[0].jsonObject.getValue("range").jsonObject.getValue("startDayKey").jsonPrimitive.content
-            JsonArray(listOf("2026-11-30" to "2026-12-06", "2026-12-01" to "2026-12-15").filter { day in it.first..it.second }.map { json("""{"startDayKey":"${it.first}","endDayKey":"${it.second}"}""") })
+        // As the rule (§4.5, 1.204.0) after half months were made weeks on 1 December: a stored run keeps its days, and the first week
+        // begins on the 1st, the first day no half month holds. No answer for a day no calendar has.
+        "paymentRunHoldingDay" to { a ->
+            val input = a[0].jsonObject
+            val day = input.getValue("dayKey").jsonPrimitive.content
+            val theirs = input.getValue("storedRuns").jsonArray.map { it.jsonObject }.map { it.getValue("startDayKey").jsonPrimitive.content to it.getValue("endDayKey").jsonPrimitive.content }
+            (theirs + listOf("2026-11-16" to "2026-11-30", "2026-12-01" to "2026-12-06", "2026-12-07" to "2026-12-13", "2026-12-14" to "2026-12-20")).firstOrNull { day in it.first..it.second }
+                ?.let { json("""{"startDayKey":"${it.first}","endDayKey":"${it.second}"}""") } ?: JsonNull
         },
         "userTimesheetSubjects" to { a ->
             assertEquals("asked for this viewer", known!!.timesheets, a[0])
@@ -109,11 +113,12 @@ class NoticePagesTest {
         whole = false
         assertNull("the phone's own copy may miss that day's own sheet", pages().sheet(elsewhere, "sam", null, "2026-12-09"))
         whole = true
-        // None stored: the whole run (one day opened before), of the two that hold 1 December the one that begins on it. Not known from the phone's own copy: the list stays.
+        // None stored: the one run that holds the day (1.204.0), whole. Not known from the phone's own copy: the list stays.
         filed = emptyList()
-        val half = NoticeSheet("timesheet_sam_2026-12-01", "sam", "2026-12-01", "2026-12-15")
-        for (day in listOf("2026-12-09", "2026-12-01", "2026-12-03")) assertEquals(day, half, pages().sheet(elsewhere, "sam", null, day))
-        assertEquals("the week that begins on it", "2026-12-06", pages().sheet(elsewhere, "sam", null, "2026-11-30")?.endDayKey)
+        val first = NoticeSheet("timesheet_sam_2026-12-01", "sam", "2026-12-01", "2026-12-06")
+        for (day in listOf("2026-12-01", "2026-12-03")) assertEquals(day, first, pages().sheet(elsewhere, "sam", null, day))
+        assertEquals("2026-12-07" to "2026-12-13", pages().sheet(elsewhere, "sam", null, "2026-12-09")?.let { it.startDayKey to it.endDayKey })
+        assertEquals("the half month that ended on it, not the week", "2026-11-16" to "2026-11-30", pages().sheet(elsewhere, "sam", null, "2026-11-30")?.let { it.startDayKey to it.endDayKey })
         assertNull("a day no calendar has", pages().sheet(elsewhere, "sam", null, "week 51"))
         assertEquals(NoticeSheet("timesheet_sam_2026-12-14", "sam", "2026-12-14", "2026-12-20"), pages().sheet(elsewhere, "sam", null, "2026-12-14"))
         whole = false
@@ -148,7 +153,7 @@ class NoticePagesTest {
     @Test fun somebodyNotInTheCompanyOrNoRulebookLeavesTheList() = runTest {
         assertNull(pages().sheet(lists, "gone", monday, null))
         assertNull(pages(rules - "dayKeyInOrganizationZone").sheet(lists, "sam", monday, null))
-        assertNull(pages(rules - "payRunsOverlapping").sheet(lists, "sam", null, "2026-12-09"))
+        assertNull(pages(rules - "paymentRunHoldingDay").sheet(lists, "sam", null, "2026-12-09"))
         known = null
         assertNull(pages().sheet(lists, "sam", monday, null))
     }

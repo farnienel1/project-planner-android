@@ -77,7 +77,7 @@ class CacheWeeklyReportFiles(
             }
         }
         ReportFiles(
-            excel = written(report.excelName, XlsxParts.MIME_TYPE, WeeklyReportWords.ExcelFailed) { XlsxParts.writeZip(WeeklyReportWorkbook.entries(report.sheetRows), it) },
+            excel = written(report.excelName, XlsxParts.MIME_TYPE, WeeklyReportWords.ExcelFailed) { XlsxParts.writeZip(WeeklyReportWorkbook.entries(report.workbook, report.moneyFormat), it) },
             pdf = written(report.pdfName, PDF, WeeklyReportWords.PdfFailed) { it.write(WeeklyReportPdf.draw(report, logo).bytes) },
         )
     }

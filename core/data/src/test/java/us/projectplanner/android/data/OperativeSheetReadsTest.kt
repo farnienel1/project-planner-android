@@ -129,7 +129,8 @@ class OperativeSheetReadsTest {
         cannedWorkDocuments,
         "parseJobDocument" to { a -> JsonObject(mapOf("id" to a[0]) + a[1].jsonObject) },
         "parseInvoicing" to { json("{}") },
-        "activePaymentRunSummary" to { json("""{"start":"2026-12-07","end":"2026-12-13","label":"7 – 13 Dec"}""") },
+        "activePaymentRunSummary" to { json("""{"start":"2026-12-07","end":"2026-12-13","payDate":"2026-12-18","label":"7 – 13 Dec"}""") },
+        "paymentRunHoldingDay" to { json("""{"startDayKey":"2026-12-07","endDayKey":"2026-12-13"}""") },
         "resolveOrganizationCurrency" to { JsonPrimitive("GBP") },
         "rosterPeople" to { a -> obj("people" to a[0], "userIdAliases" to json("{}")) },
         "timesheetSelfSigned" to { JsonPrimitive(false) },
@@ -1629,7 +1630,10 @@ class OperativeSheetReadsTest {
         },
         // The last six pay runs, whose bookings are checked for changes, start on 23 November.
         "TIMESHEET_CHANGE_SCAN_RUNS" to { JsonPrimitive(6) },
-        "timesheetPaymentRunPeriodsFromWindow" to { runs("2026-12-07" to "2026-12-13", "2026-11-23" to "2026-11-29")(empty) },
+        "selectableTimesheetPaymentRunPeriods" to { a ->
+            val stored = a[0].jsonObject.getValue("observedPeriods").jsonArray
+            if (stored.isEmpty()) runs("2026-12-07" to "2026-12-13", "2026-11-23" to "2026-11-29")(empty) else stored
+        },
         "parsePayrunSnapshotSheet" to { a -> obj("documentId" to a[0], "userId" to (a[1].jsonObject["userId"] ?: JsonNull)) },
         // A sheet's `moved` stands for what its bookings did since, `late` for its late extras: those are on the sheet itself.
         "payrunSnapshotBookingChanges" to { a ->
@@ -1735,12 +1739,15 @@ class OperativeSheetReadsTest {
     }
 
     /**
-     * RULEBOOK §4.5 (1.201.0): after the payment run setting changed, a stored sheet begins on the first day of the organisation's run
-     * now, and one sheet cannot be both. The stored run is listed and the card is the listed run that holds today. Fails without the
-     * fix: the card was the organisation's run and opened the stored sheet of the other days, which stood under it once more.
+     * RULEBOOK §4.5 (1.201.0, 1.204.0): after the payment run setting changed, a stored sheet keeps its days, so the organisation's run
+     * may not be this person's. The stored run is listed and the card is the listed run that holds today. Fails without the fix:
+     * the card was the organisation's run, some of whose days stood on the stored sheet under it once more.
      */
     @Test fun theCardIsTheListedRunOfTodayWhenAStoredSheetTookTheFirstDayOfThisRun() = switchOffAndOn { on ->
-        val now = "activePaymentRunSummary" to { _: JsonArray -> json("""{"start":"2026-12-01","end":"2026-12-15","label":"1 – 15 Dec"}""") }
+        val now = mapOf<String, (JsonArray) -> JsonElement>(
+            "activePaymentRunSummary" to { json("""{"start":"2026-12-01","end":"2026-12-15","label":"1 – 15 Dec"}""") },
+            "paymentRunHoldingDay" to { json("""{"startDayKey":"2026-12-01","endDayKey":"2026-12-15"}""") },
+        )
         val periodText = "paymentRunPeriodText" to { a: JsonArray -> JsonPrimitive(a.joinToString(" to ") { it.jsonPrimitive.content }) }
         fun sam(sheets: List<StoredDocument>, vararg given: Pair<String, String>, rules: Map<String, (JsonArray) -> JsonElement> = emptyMap()) =
             pages("sam", Rules("sam", on, data = stored + ("settings" to sheets)), on, listed + now + periodText + ("selectableTimesheetPaymentRunPeriods" to runs(*given)) + rules)
@@ -1757,6 +1764,10 @@ class OperativeSheetReadsTest {
         assertEquals(listOf("2026-12-01", "2026-12-31", "timesheet_sam_2026-12-01"), listOf(longer.run.startDayKey, longer.run.endDayKey, longer.currentDocumentId))
         assertEquals("2026-12-01–2026-12-31 timesheet_sam_2026-12-01 unsigned", longer.current?.line())
         assertEquals(listOf("2026-11-16–2026-11-30 timesheet_sam_2026-11-16 unsigned"), longer.past.map { it.line() })
+        // None of the stored sheets begins on the organisation's first day (1.204.0): a week that ends inside its run is enough.
+        val week = mine(sam(listOf(sheet("sam", "2026-11-30", "2026-12-06", "awaiting")), "2026-12-07" to "2026-12-15", "2026-11-30" to "2026-12-06", "2026-11-16" to "2026-11-29")).value
+        assertEquals(listOf("2026-12-07", "2026-12-15", "timesheet_sam_2026-12-07"), listOf(week.run.startDayKey, week.run.endDayKey, week.currentDocumentId))
+        assertEquals(listOf("2026-11-30–2026-12-06 timesheet_sam_2026-11-30 awaiting", "2026-11-16–2026-11-29 timesheet_sam_2026-11-16 unsigned"), week.past.map { it.line() })
         // A run nobody can show them (PAYE on all of it) is no card: the organisation's own stays.
         val paye = "showsMyTimesheets" to { a: JsonArray -> JsonPrimitive(a[1].jsonObject.text("startDayKey") != "2026-12-06") }
         val hidden = mine(sam(listOf(sheet("sam", "2026-12-01", "2026-12-05")), "2026-12-06" to "2026-12-15", "2026-12-01" to "2026-12-05", rules = mapOf(paye))).value
@@ -1764,6 +1775,42 @@ class OperativeSheetReadsTest {
         // The present run is listed: as before.
         val listedNow = mine(sam(emptyList(), "2026-12-01" to "2026-12-15", "2026-11-16" to "2026-11-30")).value
         assertEquals(listOf("1 – 15 Dec", "timesheet_sam_2026-12-01"), listOf(listedNow.run.label, listedNow.currentDocumentId))
+    }
+
+    /**
+     * RULEBOOK §4.5 (1.204.0): the run now begins on the first day no ended run holds, which the summary of the setting does not know. It
+     * is named in the summary's words where the two are one run, else by `paymentRunLabel`, with the pay day where both end
+     * together. Fails without the fix: the card was the whole half month, whose first days are on a week that was sent.
+     */
+    @Test fun theRunNowBeginsWhereTheLastOneEnded() = switchOffAndOn { on ->
+        suspend fun run(start: String, end: String): PayRun {
+            val answers = listed + mapOf<String, (JsonArray) -> JsonElement>(
+                "activePaymentRunSummary" to { json("""{"start":"2026-12-01","end":"2026-12-15","payDate":"2026-12-18","label":"1 – 15 Dec (Pay 18 Dec)"}""") },
+                "paymentRunHoldingDay" to { a ->
+                    assertEquals("today's, for the organisation", listOf(JsonPrimitive("2026-12-08"), empty), listOf(a[0].jsonObject["dayKey"], a[0].jsonObject["storedRuns"]))
+                    json("""{"startDayKey":"$start","endDayKey":"$end"}""")
+                },
+                "paymentRunLabel" to { a -> JsonPrimitive("${a[0].jsonObject.text("startDayKey")} ${a[0].jsonObject.text("endDayKey")} ${(a.getOrNull(1) as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content ?: "-"}") },
+                "selectableTimesheetPaymentRunPeriods" to runs(start to end),
+            )
+            return mine(pages("sam", Rules("sam", on, data = stored), on, answers)).value.run
+        }
+        assertEquals(PayRun("2026-12-07", "2026-12-15", "2026-12-07 2026-12-15 2026-12-18"), run("2026-12-07", "2026-12-15"))
+        assertEquals("its pay day is not the setting's", PayRun("2026-12-07", "2026-12-08", "2026-12-07 2026-12-08 -"), run("2026-12-07", "2026-12-08"))
+        assertEquals("1 – 15 Dec (Pay 18 Dec)", run("2026-12-01", "2026-12-15").label)
+    }
+
+    /**
+     * RULEBOOK §4.5 (1.204.0; web `currentUnsure`): once the payment runs were changed, only the stored sheets say which run is theirs. While
+     * those are not read the card names none, and the page that exports it says nothing about it. Never changed: the setting says it.
+     */
+    @Test fun whichRunIsTheirsIsNotSaidWhileTheirSheetsAreNotRead() = switchOffAndOn { on ->
+        val changed = "parseInvoicing" to { _: JsonArray -> json("""{"paymentRunHistory":[{"recordedAtDayKey":"2026-12-01"}]}""") }
+        fun sam(refused: Set<String>, vararg more: Pair<String, (JsonArray) -> JsonElement>) = pages("sam", Rules("sam", on, refused = refused, data = stored), on, listed + mapOf(*more))
+        val unread = mine(sam(setOf("settings"), changed))
+        assertEquals(listOf(true, true), listOf(unread.unread != null, unread.value.runUnsure))
+        assertEquals("never changed", false, mine(sam(setOf("settings"))).value.runUnsure)
+        assertEquals("read", listOf(null, false), mine(sam(emptySet(), changed)).let { listOf(it.unread, it.value.runUnsure) })
     }
 
     /**

@@ -165,11 +165,14 @@ class TimesheetListRulesTest {
         assertNull("the clock times need the working day, which cannot be passed", lines[0]["timeRange"])
     }
 
+    private suspend fun recent(invoicing: JsonObject) = engine.selectableTimesheetPaymentRunPeriods(invoicing, emptyList(), "2026-12-08", zone, lookback = 2)
+        ?.map { it.word("startDayKey") to it.word("endDayKey") }
+
     @Test fun theRecentPayRunsAreThisOneAndTheOnesBefore() = runTest {
         val invoicing = engine.parseInvoicing(json("""{"paymentRunMode":"recurring_timeframe","recurringRunStartDay":"monday","recurringRunEndDay":"sunday"}"""))!!
         assertEquals(
             listOf("2026-12-07" to "2026-12-13", "2026-11-30" to "2026-12-06", "2026-11-23" to "2026-11-29"),
-            engine.timesheetPaymentRunPeriodsFromWindow(invoicing, "2026-12-08", 2, zone),
+            recent(invoicing),
         )
     }
 
@@ -178,7 +181,7 @@ class TimesheetListRulesTest {
         val invoicing = engine.parseInvoicing(json("""{"paymentRunMode":"recurring_timeframe","recurringRunStartDay":"monday","recurringRunEndDay":"friday"}"""))!!
         assertEquals(
             listOf("2026-12-07" to "2026-12-11", "2026-11-30" to "2026-12-04", "2026-11-23" to "2026-11-27"),
-            engine.timesheetPaymentRunPeriodsFromWindow(invoicing, "2026-12-08", 2, zone),
+            recent(invoicing),
         )
     }
 

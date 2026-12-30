@@ -106,6 +106,8 @@ import us.projectplanner.android.rulebook.lineManagerIds
 import us.projectplanner.android.rulebook.parseFormerPeople
 import us.projectplanner.android.rulebook.parseJobs
 import us.projectplanner.android.rulebook.selectableTimesheetPaymentRunPeriods
+import us.projectplanner.android.rulebook.paymentRunHoldingDay
+import us.projectplanner.android.rulebook.paymentRunLabel
 import us.projectplanner.android.rulebook.paymentRunPeriodTexts
 import us.projectplanner.android.rulebook.timesheetDecisionsApply
 import us.projectplanner.android.rulebook.timesheetDocumentIds
@@ -169,7 +171,6 @@ import us.projectplanner.android.rulebook.timesheetStoredDayKeys
 import us.projectplanner.android.rulebook.userTimesheetQueue
 import us.projectplanner.android.rulebook.parsePayRateHistoryDocuments
 import us.projectplanner.android.rulebook.rateHistoryQueryPlan
-import us.projectplanner.android.rulebook.timesheetPaymentRunPeriodsFromWindow
 
 /** A pay page's data: waiting, no rules ("Couldn't load the rules — try again"), or ready. */
 sealed interface PayLoad<out T> {
@@ -179,7 +180,7 @@ sealed interface PayLoad<out T> {
     data class Ready<T>(val value: T, val offline: Boolean, val unread: NotRead? = null) : PayLoad<T>
 }
 
-/** The pay run containing the organisation's today (`activePaymentRunSummary` over `parseInvoicing`). */
+/** The pay run that holds the organisation's today (`paymentRunHoldingDay` over `parseInvoicing`), named as `activePaymentRunSummary` does. */
 data class PayRun(val startDayKey: String, val endDayKey: String, val label: String)
 
 /**
@@ -309,6 +310,11 @@ data class MyTimesheets(
     val ownPay: OwnPayWait? = null,
     /** Nothing to sign in this pay run (`showsMyTimesheets`: on PAYE all of it) and no sheet of it: opened from an old notification. */
     val noneThisRun: Boolean = false,
+    /**
+     * Which run is theirs today is not known: the payment runs were ever changed, and their stored sheets, one of which may hold
+     * some of [run]'s days, are not read (RULEBOOK §4.5, 1.204.0; web `currentUnsure`). The card names no run and opens none.
+     */
+    val runUnsure: Boolean = false,
 )
 
 /**
@@ -754,6 +760,9 @@ class PayData(
         /** The same of [operatives]. */
         val operativesFailed: Boolean? = null,
     ) {
+        /** The payment runs were changed at least once, so somebody's stored sheet may be of a run of an earlier setting. */
+        val runsChanged: Boolean get() = !(invoicing["paymentRunHistory"] as? JsonArray).isNullOrEmpty()
+
         fun user(id: String): JsonObject? = users.firstOrNull { it.text("id") == id }
         fun member(id: String): JsonObject? = members.firstOrNull { it.text("id") == id }
     }
@@ -797,10 +806,14 @@ class PayData(
         val organization = orgDoc.items.firstOrNull() ?: JsonObject(emptyMap())
         val invoicing = engine.parseInvoicing(organization["invoicing"] as? JsonObject) ?: return unavailable
         val summary = engine.activePaymentRunSummary(invoicing, nowIso, zone) ?: return unavailable
+        // RULEBOOK §4.5 (1.204.0): a timesheet's current run is the one that holds today, which begins on the first day no ended run
+        // holds after the payment runs were changed. The summary knows the present setting only: its words where they are one run.
+        val holding = engine.paymentRunHoldingDay(today, invoicing, zone) ?: return unavailable
         val run = PayRun(
-            summary.text("start") ?: return unavailable,
-            summary.text("end") ?: return unavailable,
-            summary.text("label") ?: return unavailable,
+            holding.startDayKey, holding.endDayKey,
+            (if (summary.text("start") == holding.startDayKey && summary.text("end") == holding.endDayKey) summary.text("label")
+            else engine.paymentRunLabel(holding.startDayKey, holding.endDayKey, summary.text("payDate").takeIf { summary.text("end") == holding.endDayKey }))
+                ?: return unavailable,
         )
         val currency = if (organizationLoaded) engine.resolveOrganizationCurrency(organization) ?: return unavailable else null
         val role = engine.taskViewerRole(session.userDocument) ?: return unavailable
@@ -1183,10 +1196,7 @@ class PayData(
         val seesEvery = engine.seesEveryUserTimesheet(b.role) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val ids = (idSets.flatten() + subjectRows.mapNotNull { it.text("id") }).distinct()
         // Whoever sees every timesheet also reads the recent pay runs whole, and who has left (web: the same people).
-        val recent = if (!seesEvery) emptyList() else {
-            val earlier = TeamTimesheetReads.earlierRuns(engine) ?: return@then flowOf(PayLoad.RulesUnavailable)
-            engine.timesheetPaymentRunPeriodsFromWindow(b.invoicing, b.today, earlier, zone) ?: return@then flowOf(PayLoad.RulesUnavailable)
-        }
+        val recent = if (!seesEvery) emptyList() else TeamTimesheetReads.recentRuns(engine, b, zone) ?: return@then flowOf(PayLoad.RulesUnavailable)
         val read = combine(listener.listen(orgId, TeamTimesheetReads.queries(ids, recent.map { it.first })), if (seesEvery) formerPeople() else flowOf(null)) { rows, former -> rows to former }
             .distinctUntilChanged()
             .settled({ listOf(it.first) }) { rows, offline -> PayLoad.Ready(rows, offline) }
@@ -1471,7 +1481,7 @@ class PayData(
                 pay == PayRead.RulesUnavailable || sheets == PayLoad.RulesUnavailable || read == PayLoad.RulesUnavailable -> PayLoad.RulesUnavailable
                 pay !is PayRead.Known -> {
                     kept.clear()
-                    PayLoad.Ready(MyTimesheets(b.run, current, emptyList(), emptyList(), ownPay = OwnPayWait(pay is PayRead.Failed, payLoading, (pay as? PayRead.Failed)?.offline == true)), b.offline)
+                    PayLoad.Ready(MyTimesheets(b.run, current, emptyList(), emptyList(), runUnsure = b.runsChanged, ownPay = OwnPayWait(pay is PayRead.Failed, payLoading, (pay as? PayRead.Failed)?.offline == true)), b.offline)
                 }
                 sheets is PayLoad.Ready -> {
                     // Until the bookings answer again, or fail, the last ones say which sheets changed: only of a sheet that is
@@ -1483,7 +1493,7 @@ class PayData(
                     val (last, checked) = kept.bookings to kept.checked
                     val live = { sheet: Sheet -> last?.takeIf { checked[sheet.documentId] == sheet.data } }
                     buildMine(sheets.value, b, current, selfSigned, pay.profile, live, sheets.offline || pay.offline || held?.offline == true)
-                        .let { if (it is PayLoad.Ready) it.copy(unread = sheets.unread) else it }
+                        .let { if (it is PayLoad.Ready) it.copy(it.value.copy(runUnsure = sheets.unread != null && b.runsChanged), unread = sheets.unread) else it }
                         .also { kept.page = it as? PayLoad.Ready; kept.profile = pay.profile }
                 }
                 else -> { if (kept.profile != pay.profile) kept.page = null; PayLoad.Loading }
@@ -1652,7 +1662,8 @@ class PayData(
      * nobody opened yet can be opened, checked and signed. One without a sheet is listed as an empty one and opens under
      * the id the sheet will have, unless they were PAYE on every day of it: they have no timesheet for that run
      * (`showsMyTimesheets`, RULEBOOK §8, 1.11.0). [profile]: their private pay, which holds the pay type. The card on top is
-     * the organisation's run now, or the listed one that holds today when a stored sheet took that run's first day (1.201.0).
+     * the organisation's run now, or the listed one that holds today when a stored sheet of an earlier setting holds some of
+     * that run's days (1.204.0).
      */
     private suspend fun buildMine(
         held: OwnSheets, b: Base, current: String, selfSigned: Boolean, profile: JsonObject?, live: (Sheet) -> SheetBookings?, offline: Boolean,
@@ -1681,10 +1692,9 @@ class PayData(
                 ?.let { sheet -> stored.firstOrNull { it.documentId == sheet.documentId } ?: storedRow(sheet, selfSigned) ?: return unavailable }
             ownRow(same?.documentId ?: ids.getValue(start), start, end, same?.bucket ?: empty, same?.revisionLabel ?: original).copy(change = same?.change)
         }
-        // RULEBOOK §4.5 (1.201.0): a stored sheet of another run took the first day of this one, which are one sheet. The stored run is
-        // listed, and the current one is the listed run that holds today (web `TimesheetsHub.openRun`).
-        val replaced = now !in listed && listed.any { it.first == now.first }
-        val open = if (replaced) listed.firstOrNull { (it in covered || it in others) && b.today in it.first..it.second } ?: now else now
+        // RULEBOOK §4.5 (1.204.0): the runs of the person's stored sheets keep their days, so the organisation's run may not be on their
+        // list as it is. Then the current one is the listed run that holds today (web `TimesheetsHub.openRun`, iOS `openPayRun`).
+        val open = if (now !in listed) listed.firstOrNull { (it in covered || it in others) && b.today in it.first..it.second } ?: now else now
         val run = if (open == now) b.run else PayRun(open.first, open.second, engine.paymentRunPeriodTexts(listOf(open))?.single() ?: return unavailable)
         val todays = if (open == now) current else engine.timesheetDocumentId(session.uid, open.first, zone) ?: return unavailable
         // This pay run's sheet as web and iOS open it: the one under the login they use now (its latest version, a revision once the

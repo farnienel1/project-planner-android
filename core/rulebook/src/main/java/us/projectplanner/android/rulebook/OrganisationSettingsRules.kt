@@ -153,6 +153,12 @@ suspend fun RulebookEngine.parseInvoicing(raw: JsonObject?): JsonObject? =
 suspend fun RulebookEngine.activePaymentRunSummary(invoicing: JsonObject?, nowIso: String, timeZone: String): JsonObject? =
     answer("activePaymentRunSummary", invoicing ?: JsonNull, JsonPrimitive(nowIso), JsonPrimitive(timeZone)) as? JsonObject
 
+/** `paymentRunLabel({ startDayKey, endDayKey }, payDate)`: "Mon 9 Feb – Sun 15 Feb · paid Fri 20 Feb", as [activePaymentRunSummary]'s label. */
+suspend fun RulebookEngine.paymentRunLabel(startDayKey: String, endDayKey: String, payDate: String?): String? {
+    val period = JsonObject(mapOf("startDayKey" to JsonPrimitive(startDayKey), "endDayKey" to JsonPrimitive(endDayKey)))
+    return (answer("paymentRunLabel", period, payDate?.let(::JsonPrimitive) ?: JsonNull) as? JsonPrimitive)?.takeIf { it.isString }?.content
+}
+
 /** One payment run as the Weekly report lists it: "Period 1", "1st – 15th of each month". */
 data class PaymentRunRow(val label: String, val text: String)
 

@@ -19,9 +19,9 @@ import kotlinx.serialization.json.intOrNull
  *
  * The reads and inputs that come before the figures are the script's too (1.150.0, P542; web weeklyReportTimesheets.ts
  * and weeklyReportSections.ts): `weeklyReportTimesheetReads` (whose sheets to read, under which ids), `reportReadsCheck`
- * (no report from an incomplete read), `weeklyReportTimesheetInputs` (each person's signed or worked-out timesheet) and
- * `weeklyReportSheetRows` (the Excel rows). Drawing the PDF and writing the workbook stay in each app (web
- * docs/CANONICAL_ARCHITECTURE.md, 1.143.0): Android draws them from these sections and rows.
+ * (no report from an incomplete read), `weeklyReportTimesheetInputs` (each person's signed or worked-out timesheet) and,
+ * since 1.205.0, `weeklyReportWorkbookSheets` (the Excel file's sheets; web weeklyReportWorkbook.ts). Drawing the PDF and
+ * writing the workbook stay in each app: Android draws them from these sections and sheets.
  *
  * iOS twin: none at iOS main cd9b924 (rulebook 1.138.1). iOS builds its report in Swift (`WeeklyReportView.buildExportSections`,
  * `WeeklyReportExportBuilder`).
@@ -32,6 +32,8 @@ private fun args(vararg values: JsonElement) = JsonArray(values.toList())
 private fun JsonElement?.textOf(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private fun JsonElement?.boolOf(): Boolean? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+
+private fun JsonElement?.numberOf(): Double? = (this as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
 
 /** One section of the report (`weeklyReportSections`), drawn as given, in the order given. */
 data class WeeklyReportSection(
@@ -95,15 +97,7 @@ suspend fun RulebookEngine.weeklyReportFigures(input: JsonObject): JsonObject? =
 
 /** `weeklyReportSections(figures)`: the report's sections, in order. */
 suspend fun RulebookEngine.weeklyReportSections(figures: JsonObject): List<WeeklyReportSection>? =
-    weeklyReportSectionsJson(figures)?.let(::weeklyReportSectionsOf)
-
-/** `weeklyReportSections(figures)` as it came back, for `weeklyReportSheetRows`; [weeklyReportSectionsOf] reads it. */
-suspend fun RulebookEngine.weeklyReportSectionsJson(figures: JsonObject): JsonArray? =
-    call("weeklyReportSections", args(figures)).valueOrNull() as? JsonArray
-
-/** The sections of [weeklyReportSectionsJson], or null when one is not a section. */
-fun weeklyReportSectionsOf(sections: JsonArray): List<WeeklyReportSection>? =
-    sections.map { WeeklyReportSection.of(it) ?: return null }
+    (call("weeklyReportSections", args(figures)).valueOrNull() as? JsonArray)?.map { WeeklyReportSection.of(it) ?: return null }
 
 /** `weeklyReportPeriodText({ startDayKey, endDayKey })`: "1 – 15 December 2026". */
 suspend fun RulebookEngine.weeklyReportPeriodText(startDayKey: String, endDayKey: String): String? =
@@ -159,17 +153,36 @@ data class DayKeyRange(val startDayKey: String, val endDayKey: String)
 suspend fun RulebookEngine.payRunsOverlapping(
     range: DayKeyRange, invoicing: JsonObject, timeZone: String, storedRuns: List<DayKeyRange> = emptyList(),
 ): List<DayKeyRange>? {
-    fun days(run: DayKeyRange) = JsonObject(mapOf("startDayKey" to JsonPrimitive(run.startDayKey), "endDayKey" to JsonPrimitive(run.endDayKey)))
     val input = JsonObject(mapOf(
-        "range" to days(range),
+        "range" to runJson(range),
         "invoicing" to invoicing,
         "timeZone" to JsonPrimitive(timeZone),
-        "storedRuns" to JsonArray(storedRuns.map(::days)),
+        "storedRuns" to runsJson(storedRuns),
     ))
     return (call("payRunsOverlapping", args(input)).valueOrNull() as? JsonArray)?.map { value ->
-        val run = value as? JsonObject ?: return null
-        DayKeyRange(run["startDayKey"].textOf() ?: return null, run["endDayKey"].textOf() ?: return null)
+        dayKeyRangeOf(value) ?: return null
     }
+}
+
+/**
+ * `paymentRunHoldingDay({ dayKey, invoicing, timeZone, storedRuns })` (1.204.0, §4.5): the pay run a timesheet of [dayKey] is
+ * on, the current one for today. After the payment runs were changed it begins on the first day no ended run holds, which
+ * the setting alone does not know. [storedRuns]: the runs of one person's stored sheets, for that person's run. iOS:
+ * `CanonicalBusinessEngine.paymentRunHoldingDay`.
+ */
+suspend fun RulebookEngine.paymentRunHoldingDay(
+    dayKey: String, invoicing: JsonObject, timeZone: String, storedRuns: List<DayKeyRange> = emptyList(),
+): DayKeyRange? = dayKeyRangeOf(
+    call("paymentRunHoldingDay", args(JsonObject(mapOf(
+        "dayKey" to JsonPrimitive(dayKey), "invoicing" to invoicing, "timeZone" to JsonPrimitive(timeZone), "storedRuns" to runsJson(storedRuns),
+    )))).valueOrNull(),
+)
+
+private fun runJson(run: DayKeyRange) = JsonObject(mapOf("startDayKey" to JsonPrimitive(run.startDayKey), "endDayKey" to JsonPrimitive(run.endDayKey)))
+private fun runsJson(runs: List<DayKeyRange>) = JsonArray(runs.map(::runJson))
+
+private fun dayKeyRangeOf(value: JsonElement?): DayKeyRange? = (value as? JsonObject)?.let { run ->
+    DayKeyRange(run["startDayKey"].textOf() ?: return null, run["endDayKey"].textOf() ?: return null)
 }
 
 /** One person's timesheet read (`weeklyReportTimesheetReads`): the ids their sheets are kept under, and how many to read. */
@@ -279,35 +292,68 @@ suspend fun RulebookEngine.reportPayFailedMessage(): String? {
     return (call("reportPayCheck", args(input)).valueOrNull() as? JsonObject)?.get("message").textOf()
 }
 
-/** One row of the Excel sheet (`weeklyReportSheetRows`): its cells in order, and whether it is bold. */
-data class WeeklyReportSheetRow(val cells: List<String>, val bold: Boolean)
+/** One sheet of the Excel file (`weeklyReportWorkbookSheets`): its name, its columns' [widths] in characters and its rows. */
+data class WeeklyReportWorkbookSheet(val name: String, val widths: List<Double>, val rows: List<WeeklyReportWorkbookRow>)
+
+/** One row of a sheet: how it is drawn, and its cells in order (none: an empty row). */
+data class WeeklyReportWorkbookRow(val style: WeeklyReportWorkbookStyle, val cells: List<WeeklyReportWorkbookCell>)
+
+/** How a row is drawn. [Heading]: a table's title; [Columns]: its column names; [Check]: what a person's timesheet says. */
+enum class WeeklyReportWorkbookStyle(internal val word: String) {
+    Brand("brand"), Title("title"), Meta("meta"), Heading("heading"), Columns("columns"), Row("row"), Total("total"),
+    Check("check"), GrandTotal("grandTotal"), Empty("empty"), Note("note"), Blank("blank"),
+}
+
+/** One cell of the Excel file: words, or a number Excel can add up. */
+sealed interface WeeklyReportWorkbookCell {
+    /** [tone]: with the numbers on the right, or a timesheet line that agrees with the report or not. [wrap]: too long for its row. */
+    data class Text(val text: String, val tone: Tone? = null, val wrap: Boolean = false) : WeeklyReportWorkbookCell
+
+    data class Number(val value: Double, val format: Format) : WeeklyReportWorkbookCell
+
+    enum class Tone(internal val word: String) { Right("right"), Good("good"), Warn("warn") }
+    enum class Format(internal val word: String) { Money("money"), Hours("hours"), Days("days") }
+}
 
 /**
- * `weeklyReportSheetRows({ organizationName, periodText, invoicingPeriodLabel, generatedText, sections })`: the whole
- * sheet, the heading rows included. [sections] are the answer of [weeklyReportSectionsJson], as it came back.
+ * `weeklyReportWorkbookSheets({ figures, periodText, generatedText })` (1.205.0, §7): the whole Excel file, every order, total
+ * and word in it. [figures] is what [weeklyReportSections] gets. Null also when something in it is not known here: a cell
+ * is never left out. iOS: `CanonicalBusinessEngine.weeklyReportWorkbookSheets`.
  */
-suspend fun RulebookEngine.weeklyReportSheetRows(
-    organizationName: String,
-    periodText: String,
-    invoicingPeriodLabel: String,
-    generatedText: String,
-    sections: JsonArray,
-): List<WeeklyReportSheetRow>? {
-    val input = JsonObject(mapOf(
-        "organizationName" to JsonPrimitive(organizationName),
-        "periodText" to JsonPrimitive(periodText),
-        "invoicingPeriodLabel" to JsonPrimitive(invoicingPeriodLabel),
-        "generatedText" to JsonPrimitive(generatedText),
-        "sections" to sections,
-    ))
-    return (call("weeklyReportSheetRows", args(input)).valueOrNull() as? JsonArray)?.map { value ->
-        val row = value as? JsonObject ?: return null
-        WeeklyReportSheetRow(
-            cells = (row["cells"] as? JsonArray)?.map { it.textOf() ?: return null } ?: return null,
-            bold = row["bold"].boolOf() ?: return null,
-        )
-    }
+suspend fun RulebookEngine.weeklyReportWorkbookSheets(figures: JsonObject, periodText: String, generatedText: String): List<WeeklyReportWorkbookSheet>? {
+    val input = JsonObject(mapOf("figures" to figures, "periodText" to JsonPrimitive(periodText), "generatedText" to JsonPrimitive(generatedText)))
+    return (call("weeklyReportWorkbookSheets", args(input)).valueOrNull() as? JsonArray)?.let(::weeklyReportWorkbookSheetsOf)
 }
+
+/** The sheets in the rule's own answer; null when one has a style, tone, format or value this app does not know. */
+fun weeklyReportWorkbookSheetsOf(answer: JsonArray): List<WeeklyReportWorkbookSheet>? = answer.map { value ->
+    val sheet = value as? JsonObject ?: return null
+    WeeklyReportWorkbookSheet(
+        name = sheet["name"].textOf() ?: return null,
+        widths = (sheet["widths"] as? JsonArray)?.map { it.numberOf() ?: return null } ?: return null,
+        rows = (sheet["rows"] as? JsonArray)?.map { row ->
+            val style = (row as? JsonObject)?.get("style").textOf()
+            WeeklyReportWorkbookRow(
+                WeeklyReportWorkbookStyle.entries.firstOrNull { it.word == style } ?: return null,
+                ((row as JsonObject)["cells"] as? JsonArray)?.map { workbookCellOf(it) ?: return null } ?: return null,
+            )
+        } ?: return null,
+    )
+}
+
+private fun workbookCellOf(value: JsonElement): WeeklyReportWorkbookCell? {
+    val cell = value as? JsonObject ?: return value.textOf()?.let { WeeklyReportWorkbookCell.Text(it) }
+    if ("value" in cell) {
+        val format = cell["format"].textOf()
+        return WeeklyReportWorkbookCell.Number(cell["value"].numberOf() ?: return null, WeeklyReportWorkbookCell.Format.entries.firstOrNull { it.word == format } ?: return null)
+    }
+    val tone = cell["tone"]?.let { word -> WeeklyReportWorkbookCell.Tone.entries.firstOrNull { it.word == word.textOf() } ?: return null }
+    return WeeklyReportWorkbookCell.Text(cell["text"].textOf() ?: return null, tone, wrap = cell["wrap"].boolOf() == true)
+}
+
+/** `weeklyReportWorkbookMoneyFormat(currencyCode)`: Excel's number format of a money cell, `"£"#,##0.00`. */
+suspend fun RulebookEngine.weeklyReportWorkbookMoneyFormat(currencyCode: String): String? =
+    call("weeklyReportWorkbookMoneyFormat", args(JsonPrimitive(currencyCode))).valueOrNull().textOf()
 
 /** `weeklyReportPersonName(user, operative)`: how the report names someone (its own fallback words included). */
 suspend fun RulebookEngine.weeklyReportPersonName(user: JsonObject?, operative: JsonObject?): String? =

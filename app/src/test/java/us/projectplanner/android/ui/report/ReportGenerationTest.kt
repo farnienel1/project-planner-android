@@ -18,7 +18,7 @@ import us.projectplanner.android.data.WeeklyReportResult
 class ReportGenerationTest {
     private val week = ReportRange("2026-11-16", "2026-11-22", "16–22 Nov 2026")
     private val next = ReportRange("2026-11-23", "2026-11-29", "23–29 Nov 2026")
-    private val report = WeeklyReport("2026-11-16", "2026-11-22", "Raccord", "", "", "", emptyList(), emptyList(), emptyMap(), "a.pdf", "a.xlsx")
+    private val report = WeeklyReport("2026-11-16", "2026-11-22", "Raccord", "", "", "", emptyList(), emptyList(), "", emptyMap(), "a.pdf", "a.xlsx")
     private val files = ReportFiles(ReportFile.Failed("excel failed"), ReportFile.Failed("pdf failed"))
 
     private val asked = mutableListOf<Pair<String, String>>()

@@ -26,6 +26,7 @@ import org.junit.Test
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportTimesheetRead
 import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.text
 
 /**
  * Generate Report's inputs and refusals. What goes into each rule is compared key by key with web's
@@ -55,12 +56,15 @@ class WeeklyReportGeneratorTest {
             report.sections.map { it.rows },
         )
         assertEquals("£900.00", report.sections.single { it.key == "paySummary" }.rows.last().last())
-        assertEquals(51, report.sheetRows.size)
+        assertEquals(listOf("Weekly Report" to 53, "Warnings" to 18), report.workbook.map { it.name to it.rows.size })
+        assertEquals("money in the company's own currency", "GBP #,##0.00", report.moneyFormat)
         assertEquals("excel failed", report.words[WeeklyReportWords.ExcelFailed])
-        // The Excel rows are asked for with the very sections the PDF draws.
-        val sheet = world.engine.input("weeklyReportSheetRows")
-        assertEquals(world.sections, sheet["sections"])
-        assertEquals(setOf("organizationName", "periodText", "invoicingPeriodLabel", "generatedText", "sections"), sheet.keys)
+        // The Excel file is asked for with the very figures the PDF's sections are made of.
+        val excel = world.engine.input("weeklyReportWorkbookSheets")
+        assertEquals(setOf("figures", "periodText", "generatedText"), excel.keys)
+        assertEquals(world.engine.input("weeklyReportSections"), excel["figures"])
+        assertEquals(world.figures, excel["figures"])
+        assertEquals(listOf("16 – 22 November 2026", "23 Nov 2026 at 09:05"), listOf(excel.text("periodText"), excel.text("generatedText")))
     }
 
     @Test fun theFiguresAreAskedWithEverythingWebPasses() = runTest {
@@ -113,7 +117,7 @@ class WeeklyReportGeneratorTest {
         world.engine.answers["weeklyReportFigures"] = { JsonObject(world.figures + ("invoicingPeriodLabel" to JsonPrimitive("16 – 30 November 2026"))) }
         val report = (world.generate() as WeeklyReportResult.Ready).report
         assertEquals("16 – 30 November 2026", report.invoicingPeriodLabel)
-        assertEquals(JsonPrimitive("16 – 30 November 2026"), world.engine.input("weeklyReportSheetRows")["invoicingPeriodLabel"])
+        assertEquals("16 – 30 November 2026", world.engine.input("weeklyReportWorkbookSheets").getValue("figures").jsonObject.text("invoicingPeriodLabel"))
         val figures = world.engine.input("weeklyReportFigures")
         assertEquals(JsonPrimitive("2026-11-22"), figures["endDayKey"])
         assertEquals(before, figures.getValue("organization").jsonObject.getValue("invoicing").jsonObject["paymentRunHistory"])
@@ -735,7 +739,7 @@ class WeeklyReportGeneratorTest {
         for (function in listOf(
             "weeklyReportOrganization", "payRunsOverlapping", "rosterMembersForOrganization", "parseUserDocument", "rosterPeople", "timesheetSelfSigned", "weeklyReportTimesheetReads",
             "reportReadsCheck", "resolvedWarningKeys", "securitySwitchOn", "payKeptInCompanyProfile", "personPayProfile", "overlayPayProfile", "organizationPayPerson", "parsePayRateHistoryDocuments",
-            "parseFormerPersonDocument", "weeklyReportGenerateCheck", "weeklyReportSheetRows", "weeklyReportGeneratedLabel", "weeklyReportFileName",
+            "parseFormerPersonDocument", "weeklyReportGenerateCheck", "weeklyReportWorkbookSheets", "weeklyReportWorkbookMoneyFormat", "weeklyReportGeneratedLabel", "weeklyReportFileName",
             "WEEKLY_REPORT_PDF_FAILED_MESSAGE", "recordDatesOffCalendar", "employmentTypeChangeUnread",
         )) {
             val broken = ReportWorld()
