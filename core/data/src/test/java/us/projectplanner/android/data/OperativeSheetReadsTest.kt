@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -1816,19 +1817,36 @@ class OperativeSheetReadsTest {
     /**
      * As above, with some of their sheets on this phone: they are listed, and the one that holds today may be missing. Fails
      * without the fix: any sheet at all counted as every sheet read, so the run was named and opened, and its days signed twice.
+     * Never longer than the iPhone waits (`longestWaitForSheets`): nobody without a signal is kept from their timesheet.
      */
     @Test fun whichRunIsTheirsIsNotSaidFromTheSheetsThisPhoneKeeps() = switchOffAndOn { on ->
         val changed = listed + ("parseInvoicing" to { _: JsonArray -> json("""{"paymentRunHistory":[{"recordedAtDayKey":"2026-12-01"}]}""") })
         val kept = stored + ("settings" to listOf(sheet("sam", "2026-11-23", "2026-11-29", "exported")))
-        suspend fun card(pages: Pages, until: (MyTimesheets) -> Boolean = { true }) = mine(pages, until).let { listOf(it.unread, it.value.runUnread, it.value.past.isNotEmpty()) }
+        fun card(load: PayLoad<MyTimesheets>?) = (load as PayLoad.Ready).let { listOf(it.unread, it.value.runUnsure, it.value.past.isNotEmpty()) }
+        fun shown(reads: Rules, rules: Map<String, (JsonArray) -> JsonElement>): () -> PayLoad<MyTimesheets>? {
+            var last: PayLoad<MyTimesheets>? = null
+            val pages = pages("sam", reads, on, rules)
+            backgroundScope.launch { pages.pay.myTimesheets.collect { last = it } }
+            return { last }
+        }
         val reads = Rules("sam", on, data = kept).apply { fromPhone.value = setOf("settings") }
-        val pages = pages("sam", reads, on, changed)
-        assertEquals("no answer yet", listOf(null, NotRead.WAITING, true), card(pages))
-        assertEquals("never changed", listOf(null, null, true), card(pages("sam", reads, on, listed)))
+        val page = shown(reads, changed)
+        val never = shown(reads, listed)
+        val failed = shown(Rules("sam", on, data = kept).apply { failing.value = setOf("settings") }, changed)
+        advanceTimeBy(9_000)
+        assertEquals("no answer yet", listOf(null, true, true), card(page()))
+        assertEquals("never changed", listOf(null, false, true), card(never()))
+        assertEquals("not read", listOf(null, true, true), card(failed()))
         reads.fromPhone.value = emptySet()
-        assertEquals("the server's", listOf(null, null, true), card(pages) { !it.runUnsure })
-        val failed = Rules("sam", on, data = kept).apply { failing.value = setOf("settings") }
-        assertEquals("not read", listOf(null, NotRead.FAILED, true), card(pages("sam", failed, on, changed)))
+        runCurrent()
+        assertEquals("the server's", listOf(null, false, true), card(page()))
+        // Read again, as when the list of people changes: what the server gave is on this phone.
+        reads.fromPhone.value = setOf("settings")
+        reads.people.value = reads.people.value.toList() + StoredDocument("new", json("""{"email":"new@example.test"}"""))
+        runCurrent()
+        assertEquals("read again", listOf(null, false, true), card(page()))
+        advanceTimeBy(2_000)
+        assertEquals("ten seconds without an answer", listOf(null, false, true), card(failed()))
     }
 
     /**

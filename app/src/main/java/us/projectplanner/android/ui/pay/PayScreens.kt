@@ -150,7 +150,6 @@ import us.projectplanner.android.ui.components.NavyPill
 import us.projectplanner.android.ui.components.NavyStat
 import us.projectplanner.android.ui.components.NavyStats
 import us.projectplanner.android.ui.components.NotReadCard
-import us.projectplanner.android.ui.components.notReadLine
 import us.projectplanner.android.ui.components.OvertimeTile
 import us.projectplanner.android.ui.components.PPCard
 import us.projectplanner.android.ui.components.PPInk
@@ -699,8 +698,8 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                 // Not while their sheets could not be read: there may be one of this run.
                 if (mine.noneThisRun && unread == null) FollowsEmploymentType("pay.mine.disabled")
                 else HubCard(
-                    // RULEBOOK §4.5: not said, and not opened, while nobody knows which run is theirs. Why stands here, or in the list's own card below.
-                    stringResource(R.string.pay_current_pay_run_period), mine.runUnread.let { why -> if (why == null) mine.run.label else if (unread == null) notReadLine(why) else null }, stringResource(R.string.pay_current_period_detail),
+                    // RULEBOOK §4.5: not said, and not opened, while nobody knows which run is theirs (iOS and web: "Loading…").
+                    stringResource(R.string.pay_current_pay_run_period), if (mine.runUnsure) stringResource(R.string.loading) else mine.run.label, stringResource(R.string.pay_current_period_detail),
                     Icons.Rounded.CalendarMonth, PPFamily.Plan, "pay.mine.current", mine.current.takeUnless { mine.runUnsure },
                     onOpen = if (mine.runUnsure) null else ({ onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) }),
                 )

@@ -293,6 +293,9 @@ private const val SITE_BOOKINGS = "managerSiteBookings"
 /** The drawings on a stored sheet, which say nothing about its bookings ([PayData.otherSheets]). */
 private val DRAWN_SIGNATURES = setOf("operativeSignatureImageBase64", "managerSignatureImageBase64")
 
+/** The longest the current run waits for the person's stored sheets ([MyTimesheets.runUnsure]), as on the iPhone (`longestWaitForSheets`). */
+internal const val RUN_WAIT_MS = 10_000L
+
 /** My Timesheets (iOS `MyTimesheetsHubView`): the current run's sheet id, and the person's pay runs. */
 data class MyTimesheets(
     val run: PayRun,
@@ -311,14 +314,12 @@ data class MyTimesheets(
     /** Nothing to sign in this pay run (`showsMyTimesheets`: on PAYE all of it) and no sheet of it: opened from an old notification. */
     val noneThisRun: Boolean = false,
     /**
-     * Why nobody can say which run is theirs today: the payment runs were ever changed, and the server has not given all their
+     * Which run is theirs today is not known yet: the payment runs were ever changed, and the server has not given all their
      * stored sheets, one of which may hold some of [run]'s days, however many this phone keeps (RULEBOOK §4.5, 1.204.0; web
-     * `currentUnsure`). The card names no run and opens none. Null: it is [run].
+     * `currentUnsure`, iOS `currentRunAwaitsSheets`). The card names no run and opens none, for [RUN_WAIT_MS] at most.
      */
-    val runUnread: NotRead? = null,
-) {
-    val runUnsure: Boolean get() = runUnread != null
-}
+    val runUnsure: Boolean = false,
+)
 
 /**
  * A price work or expense entry on a sheet (`parseTimesheetEntries`). [decision] is the rulebook's
@@ -1446,6 +1447,9 @@ class PayData(
 
         /** The signed sheets as they were when [bookings] answered, by document id. */
         @Volatile var checked: Map<String, JsonObject> = emptyMap()
+
+        /** The server has given all their sheets on this visit: read again, this phone has them ([MyTimesheets.runUnsure]). */
+        @Volatile var allRead = false
         var profile: JsonObject? = null
 
         fun clear() { page = null; bookings = null }
@@ -1453,10 +1457,12 @@ class PayData(
 
     private fun mineKept(): Flow<PayLoad<MyTimesheets>> {
         val kept = KeptMine()
-        return myTimesheets(kept).map { load ->
+        val pages = myTimesheets(kept).map { load ->
             if (load == PayLoad.RulesUnavailable) kept.clear()
             if (load == PayLoad.Loading) kept.page ?: load else load
-        }.distinctUntilChanged()
+        }
+        val waited = flow { emit(false); delay(RUN_WAIT_MS); emit(true) }
+        return combine(pages, waited) { load, over -> if (over && load is PayLoad.Ready && load.value.runUnsure) load.copy(load.value.copy(runUnsure = false)) else load }.distinctUntilChanged()
     }
 
     private fun myTimesheets(kept: KeptMine): Flow<PayLoad<MyTimesheets>> = base.then { b ->
@@ -1472,7 +1478,8 @@ class PayData(
             .settled({ listOf(it) }) { rows, offline ->
                 val theirs = sheetsOfPerson(rows.documents, own)?.let { ownSheets(it, b, selfSigned) } ?: return@settled PayLoad.RulesUnavailable
                 span.value = theirs.span
-                PayLoad.Ready(theirs.copy(notAll = rows.missingNotRead()), offline, unread = rows.notRead())
+                if (rows.missingNotRead() == null) kept.allRead = true
+                PayLoad.Ready(theirs, offline, unread = rows.notRead())
             }
             .onStart { emit(PayLoad.Loading) }
         val bookings = span.flatMapLatest { days ->
@@ -1484,7 +1491,7 @@ class PayData(
                 pay == PayRead.RulesUnavailable || sheets == PayLoad.RulesUnavailable || read == PayLoad.RulesUnavailable -> PayLoad.RulesUnavailable
                 pay !is PayRead.Known -> {
                     kept.clear()
-                    PayLoad.Ready(MyTimesheets(b.run, current, emptyList(), emptyList(), runUnread = NotRead.WAITING.takeIf { b.runsChanged }, ownPay = OwnPayWait(pay is PayRead.Failed, payLoading, (pay as? PayRead.Failed)?.offline == true)), b.offline)
+                    PayLoad.Ready(MyTimesheets(b.run, current, emptyList(), emptyList(), runUnsure = b.runsChanged && !kept.allRead, ownPay = OwnPayWait(pay is PayRead.Failed, payLoading, (pay as? PayRead.Failed)?.offline == true)), b.offline)
                 }
                 sheets is PayLoad.Ready -> {
                     // Until the bookings answer again, or fail, the last ones say which sheets changed: only of a sheet that is
@@ -1496,7 +1503,7 @@ class PayData(
                     val (last, checked) = kept.bookings to kept.checked
                     val live = { sheet: Sheet -> last?.takeIf { checked[sheet.documentId] == sheet.data } }
                     buildMine(sheets.value, b, current, selfSigned, pay.profile, live, sheets.offline || pay.offline || held?.offline == true)
-                        .let { if (it is PayLoad.Ready) it.copy(it.value.copy(runUnread = sheets.value.notAll?.takeIf { b.runsChanged }), unread = sheets.unread) else it }
+                        .let { if (it is PayLoad.Ready) it.copy(it.value.copy(runUnsure = b.runsChanged && !kept.allRead), unread = sheets.unread) else it }
                         .also { kept.page = it as? PayLoad.Ready; kept.profile = pay.profile }
                 }
                 else -> { if (kept.profile != pay.profile) kept.page = null; PayLoad.Loading }
@@ -1595,8 +1602,6 @@ class PayData(
     private data class OwnSheets(
         val documents: List<StoredDocument>, val all: List<Sheet>, val own: List<Sheet>, val opens: Map<Pair<String, String>, String>,
         val sheets: List<Sheet>, val rows: List<SheetRow>, val signed: List<Sheet>, val scanFrom: String?, val span: Pair<String, String>?,
-        /** Why some of them may be missing, however many are here ([PlannedRows.missingNotRead]). Null: the server gave them all. */
-        val notAll: NotRead? = null,
     ) {
         fun opening(row: SheetRow) = opens[row.startDayKey to row.endDayKey]?.let { row.copy(documentId = it) } ?: row
     }
