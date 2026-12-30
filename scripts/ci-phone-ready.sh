@@ -69,11 +69,7 @@ case "$mode" in
     began=$SECONDS
     before=""
     since=$SECONDS
-    until [ -n "$before" ] && [ $((SECONDS - since)) -ge "$quiet_seconds" ]; do
-      if out_of_time; then
-        echo "::warning::The phone had not settled within ${wait_seconds}s; the tests start all the same. Last seen: ${before:-no answer}"
-        exit 0
-      fi
+    while true; do
       # Nothing at all while System UI is not running. An IPv6 way out counts down the seconds it still holds.
       now="$(timeout "$call_seconds" adb shell '
         ui=$(pidof com.android.systemui) || exit 1
@@ -83,6 +79,13 @@ case "$mode" in
       if [ "$now" != "$before" ]; then
         before="$now"
         since=$SECONDS
+      # Only a look that finds everything as it was can end the wait, never the time by itself.
+      elif [ -n "$before" ] && [ $((SECONDS - since)) -ge "$quiet_seconds" ]; then
+        break
+      fi
+      if out_of_time; then
+        echo "::warning::The phone had not settled within ${wait_seconds}s; the tests start all the same. Last seen: ${before:-no answer}"
+        exit 0
       fi
       sleep "${SETTLED_LOOK_SECONDS:-3}"
     done
