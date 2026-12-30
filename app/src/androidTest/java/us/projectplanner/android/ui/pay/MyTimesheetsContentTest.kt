@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
@@ -108,6 +110,24 @@ class MyTimesheetsContentTest {
         rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(noneThisRun = true), unread = NotRead.FAILED), {}) { _, _, _ -> } }
         to("pay.mine.current").assertIsDisplayed()
         rule.onNodeWithText("Timesheets follow employment type").assertDoesNotExist()
+    }
+
+    /**
+     * RULEBOOK §4.5 (1.204.0; web `currentUnsure`): the payment runs were changed and their sheets could not be read, so nobody knows which run is
+     * theirs. Fails without the fix: the card named the organisation's run and opened it, a second timesheet for days already sent.
+     */
+    @Test fun aRunNobodyKnowsIsNotNamedAndNotOpened() {
+        var unread by mutableStateOf<NotRead?>(NotRead.FAILED)
+        rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(runUnsure = true), unread = unread), {}) { doc, _, _ -> opened += doc } }
+        // With none of their sheets on this phone, and with some of them, listed below.
+        for (why in listOf(NotRead.FAILED, null)) {
+            unread = why
+            to("pay.mine.current").assertIsDisplayed().assertHasNoClickAction()
+            rule.onNodeWithTag("pay.mine.current.status", useUnmergedTree = true).assertTextEquals("Loading…")
+        }
+        rule.onAllNodesWithText(mine.run.label, substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText(PayFormat.compactRun(mine.run.startDayKey, mine.run.endDayKey), substring = true).assertCountEquals(0)
+        assertEquals(emptyList<String>(), opened)
     }
 
     /**

@@ -38,7 +38,7 @@ SCHEDULING
 • Book operatives, managers and sub contractors onto projects and small works
 • Full day, morning, afternoon or your own hours, with overtime
 • Told before you save if somebody is already booked or on leave
-• See who is where today, and who has no work booked, on Daily Overview
+• See who is where today, and who has no work booked, on Daily overview
 • See your own week in My Schedule, and share it to your calendar
 
 WARNINGS
@@ -100,7 +100,7 @@ Needs Android 10 or later.
 | `feature-1024x500.png` | The name Project Planner beside three rising bars and a tick |
 | `1-home.png` | Home page with today's active projects, tasks due, people on site and warnings |
 | `2-my-schedule.png` | My Schedule with one person's bookings for the week |
-| `3-daily-overview.png` | Daily Overview showing who is booked on each job today |
+| `3-daily-overview.png` | Daily overview showing who is booked on each job today |
 | `4-job.png` | One project with its details and the pages that belong to it |
 | `5-timesheet.png` | A timesheet with the job, hours and pay for each day |
 | `6-warnings.png` | Warnings about double bookings, leave clashes and unbooked people |
@@ -129,7 +129,7 @@ Checked on 25 Dec 2026 against Google's help pages. "Ready" means there is nothi
 **Sign-in details, any other instructions:**
 
 ```text
-Project Planner is used inside companies. A company makes its people's accounts on our website, so the app has no sign-up. Tap Sign In and use the email and password given here. No code or second step is needed. If customer terms appear, tick the boxes and continue. If the app offers to lock itself with a fingerprint, tap Not now. The account is a manager in a test company with made-up people and jobs. Nothing is sold in the app.
+Project Planner is used inside companies. A company makes its people's accounts on our website, so the app has no sign-up. Tap Sign In and use the email and password given here. No code or second step is needed. If customer terms appear, tick the boxes and continue. If the app offers to lock itself with a fingerprint, tap Not now. The account is an admin in a sample company with made-up people and jobs. Nothing is sold in the app.
 ```
 
 Google checks through this account, so until the app is public: keep the password the same, keep the account, and **keep the test
@@ -159,7 +159,7 @@ here, stop and send me its words. Choose the kind of app that is a tool for work
 | Violence, blood, fear, sex, nudity, gambling, strong language | **No** | None is shown |
 | Does it mention drugs, alcohol or violence at all? | **Yes, if it asks about a mention.** No, if it asks whether the app shows, sells or encourages them | Two of the toolbox talks teach safety: "Drugs & Alcohol" and "Violence, Aggression & Respect for People" |
 | Can people share words, photos or files with other people? | **Yes** | People in one company see each other's tasks, notes, photos and files. Google says this must be declared |
-| With whom? | Only people in the same company, who were invited | Nobody can join by themselves |
+| With whom? | Only people in the same company, who were invited, unless somebody sends a thing out themselves: an order to a wholesaler, a PDF, a share link | Nobody can join by themselves |
 | Can people report something? | **Yes, a file**: press and hold it, **Report a problem with this file** | It goes to the company's admins |
 | Can people block somebody? Is it checked before others see it? | **No** to both | An admin can take away somebody's access instead |
 | Does it show a person's place to other people? | **No** | The app never reads where the phone is. The map shows the jobs. A photo is sent without the place it was taken |

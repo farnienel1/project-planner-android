@@ -54,7 +54,7 @@ class TimesheetExportPage(
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun ownSheetNotice(): Flow<String?> = pay.myTimesheets
-        .map { load -> (load as? PayLoad.Ready)?.value?.let { it.currentDocumentId to it.run } }
+        .map { load -> (load as? PayLoad.Ready)?.value?.takeUnless { it.runUnsure }?.let { it.currentDocumentId to it.run } }
         .distinctUntilChanged()
         .flatMapLatest { current ->
             if (current == null) flowOf(null)

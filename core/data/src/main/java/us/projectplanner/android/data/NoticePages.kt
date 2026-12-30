@@ -13,7 +13,7 @@ import us.projectplanner.android.rulebook.dayKeyInOrganizationZone
 import us.projectplanner.android.rulebook.overtimeNotificationRange
 import us.projectplanner.android.rulebook.parseInvoicing
 import us.projectplanner.android.rulebook.parseOvertimeRequests
-import us.projectplanner.android.rulebook.payRunsOverlapping
+import us.projectplanner.android.rulebook.paymentRunHoldingDay
 import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetDocumentId
 import us.projectplanner.android.rulebook.userTimesheetSubjects
@@ -67,7 +67,7 @@ class NoticePages internal constructor(
      * (`userTimesheetSubjects`). Which pay run the first day of a notice means, their stored sheet of that day says (1.201.0
      * §8, web `useStoredSheetOfLink`): it may be one of an earlier payment run setting, so it opens with its own last day, in
      * its latest version, also when it is filed under another id ([olderSheet]). Only without one the pay run around that day
-     * opens (`payRunsOverlapping`), with their stored sheet of its first day. Null: the
+     * opens (`paymentRunHoldingDay`), with their stored sheet of its first day. Null: the
      * list stays, because they may not open that person's sheets (a former line manager's old notice, known issue #745), the
      * sheets could not be read or the rulebook gave no answer.
      */
@@ -79,7 +79,7 @@ class NoticePages internal constructor(
         fun listed(day: String) = rows.firstOrNull { it.startDayKey == day }?.let { NoticeSheet(it.documentId, it.personId, it.startDayKey, it.endDayKey) }
         listed(start)?.let { return it }
         val person = engine.userTimesheetSubjects(b.timesheets)?.firstOrNull { it.equals(personId, ignoreCase = true) }
-            ?: return listed((runAround(start, b) ?: return null).startDayKey)
+            ?: return listed((runAround(start, b, emptyList()) ?: return null).startDayKey)
         val theirs = filed(person) ?: return null
         suspend fun stored(day: String): Answered<NoticeSheet>? {
             val todays = engine.timesheetDocumentId(person, day, timeZone) ?: return null
@@ -89,19 +89,21 @@ class NoticePages internal constructor(
         (stored(start) ?: return null).value?.let { return it }
         // The phone's own copy may miss it: never another run's sheet, or an empty one, in place of one that is stored.
         if (!theirs.whole) return null
-        val period = runAround(start, b) ?: return null
+        // The runs of their stored sheets keep their days (§4.5, 1.204.0), so of theirs the run that holds the day may be one of those.
+        val period = runAround(start, b, theirs.sheets.map { DayKeyRange(it.start, it.end) }.distinct()) ?: return null
         if (period.startDayKey != start) (listed(period.startDayKey) ?: (stored(period.startDayKey) ?: return null).value)?.let { return it }
         return NoticeSheet(engine.timesheetDocumentId(person, period.startDayKey, timeZone) ?: return null, person, period.startDayKey, period.endDayKey)
     }
 
-    /** The pay run [day] is in. Null without an answer (also for a day no calendar has) or without the organisation's settings. */
-    private suspend fun runAround(day: String, b: Known): DayKeyRange? {
-        if (day == b.run.startDayKey) return DayKeyRange(day, b.run.endDayKey)
+    /**
+     * The pay run that holds [day], for somebody with sheets of the runs [stored]. Null without an answer (also for a day no
+     * calendar has) or without the organisation's settings.
+     */
+    private suspend fun runAround(day: String, b: Known, stored: List<DayKeyRange>): DayKeyRange? {
+        if (day == b.run.startDayKey && (stored.isEmpty() || !b.organizationLoaded)) return DayKeyRange(day, b.run.endDayKey)
         if (!b.organizationLoaded) return null
         val invoicing = engine.parseInvoicing(b.organization["invoicing"] as? JsonObject) ?: return null
-        // Around a change of the settings two runs can hold one day: the one that begins on it, as a notice names a first day, else the later setting's.
-        val runs = engine.payRunsOverlapping(DayKeyRange(day, day), invoicing, timeZone) ?: return null
-        return runs.firstOrNull { it.startDayKey == day } ?: runs.lastOrNull()
+        return engine.paymentRunHoldingDay(day, invoicing, timeZone, stored)
     }
 
     /**

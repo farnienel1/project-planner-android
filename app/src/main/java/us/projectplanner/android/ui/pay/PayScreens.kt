@@ -677,7 +677,7 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
         header = {
             if (ready != null) {
                 // iOS `myTimesheetsNavyHeader` (InvoicingView.swift:2643–2661).
-                NavyPageTitle(PayFormat.compactRun(ready.run.startDayKey, ready.run.endDayKey), "pay.mine", Modifier.padding(top = 16.dp), eyebrow = stringResource(R.string.pay_current_pay_run_period))
+                NavyPageTitle(if (ready.runUnsure) stringResource(R.string.pay_count_unknown) else PayFormat.compactRun(ready.run.startDayKey, ready.run.endDayKey), "pay.mine", Modifier.padding(top = 16.dp), eyebrow = stringResource(R.string.pay_current_pay_run_period))
                 val dash = stringResource(R.string.pay_count_unknown).takeIf { ready.ownPay != null || unread != null }
                 NavyStats(
                     listOf(
@@ -698,9 +698,11 @@ internal fun MyTimesheetsContent(state: PageState<MyTimesheets>, onBack: () -> U
                 // Not while their sheets could not be read: there may be one of this run.
                 if (mine.noneThisRun && unread == null) FollowsEmploymentType("pay.mine.disabled")
                 else HubCard(
-                    stringResource(R.string.pay_current_pay_run_period), mine.run.label, stringResource(R.string.pay_current_period_detail),
-                    Icons.Rounded.CalendarMonth, PPFamily.Plan, "pay.mine.current", mine.current,
-                ) { onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) }
+                    // RULEBOOK §4.5: not said, and not opened, while nobody knows which run is theirs (iOS and web: "Loading…").
+                    stringResource(R.string.pay_current_pay_run_period), if (mine.runUnsure) stringResource(R.string.loading) else mine.run.label, stringResource(R.string.pay_current_period_detail),
+                    Icons.Rounded.CalendarMonth, PPFamily.Plan, "pay.mine.current", mine.current.takeUnless { mine.runUnsure },
+                    onOpen = if (mine.runUnsure) null else ({ onOpen(mine.currentDocumentId, mine.run.startDayKey, mine.run.endDayKey) }),
+                )
             }
             // Without the stored sheets every earlier run would read as one with no sheet yet.
             if (unread != null) {
@@ -742,9 +744,9 @@ private fun LazyListScope.items(count: Int, content: @Composable (Int) -> Unit) 
     repeat(count) { i -> item { content(i) } }
 }
 
-/** iOS `hubCard` (`InvoicingView.swift:2679`): this pay run in plan, pending in trade, past in system, at 38; [sheet] is the stored one, if any. */
+/** iOS `hubCard` (`InvoicingView.swift:2679`): this pay run in plan, pending in trade, past in system, at 38; [sheet] is the stored one, if any. No [onOpen]: it opens nothing. */
 @Composable
-private fun HubCard(title: String, status: String, detail: String, icon: ImageVector, family: PPFamily, tag: String, sheet: SheetRow?, onOpen: () -> Unit) {
+private fun HubCard(title: String, status: String?, detail: String, icon: ImageVector, family: PPFamily, tag: String, sheet: SheetRow?, onOpen: (() -> Unit)?) {
     Box {
         PPCard(radius = 20.dp, tag = tag, onClick = onOpen) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -754,13 +756,15 @@ private fun HubCard(title: String, status: String, detail: String, icon: ImageVe
                     Text(title, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
                     // "REV 1" goes under the status when there is no room beside it: at the largest text a word is never split.
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        Text(status, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.status"))
+                        if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink2, modifier = Modifier.testTag("$tag.status"))
                         RevisionBadge(sheet?.revisionLabel.orEmpty(), "$tag.rev", start = 0.dp)
                     }
                     Text(detail, style = MaterialTheme.typography.bodySmall, color = PPInk.Ink2)
                 }
-                Spacer(Modifier.width(8.dp))
-                IosRowChevron()
+                if (onOpen != null) {
+                    Spacer(Modifier.width(8.dp))
+                    IosRowChevron()
+                }
             }
         }
         // The card's own margins ([PPCard]).

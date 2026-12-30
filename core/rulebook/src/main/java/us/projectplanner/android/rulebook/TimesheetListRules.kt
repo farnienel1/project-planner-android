@@ -68,10 +68,11 @@ suspend fun RulebookEngine.timesheetRevisionDue(chain: JsonArray, change: JsonEl
 /**
  * `selectableTimesheetPaymentRunPeriods({ current, historicalWindows, observedPeriods, referenceDayKey, timeZone })`:
  * `[{ startDayKey, endDayKey, source }]`, newest first. [invoicing] is `parseInvoicing`'s answer (its window and its
- * `paymentRunHistory`); [observed] the runs of the sheets on the list. The look-back is the rule's own.
+ * `paymentRunHistory`); [observed] the runs of the sheets on the list. [lookback]: how many runs before the present one; the
+ * rule's own number without it.
  */
 suspend fun RulebookEngine.selectableTimesheetPaymentRunPeriods(
-    invoicing: JsonObject, observed: List<Pair<String, String>>, referenceDayKey: String, timeZone: String,
+    invoicing: JsonObject, observed: List<Pair<String, String>>, referenceDayKey: String, timeZone: String, lookback: Int? = null,
 ): List<JsonObject>? {
     val input = JsonObject(mapOf(
         "current" to JsonObject(mapOf(
@@ -86,7 +87,7 @@ suspend fun RulebookEngine.selectableTimesheetPaymentRunPeriods(
         }),
         "referenceDayKey" to JsonPrimitive(referenceDayKey),
         "timeZone" to JsonPrimitive(timeZone),
-    ))
+    ) + (lookback?.let { mapOf("lookbackCount" to JsonPrimitive(it)) }.orEmpty()))
     return (answerOf("selectableTimesheetPaymentRunPeriods", input) as? JsonArray)?.map { it as? JsonObject ?: return null }
 }
 
@@ -163,29 +164,6 @@ suspend fun RulebookEngine.leaveSlotClockRanges(lines: List<Pair<String, String>
 /** How many pay runs the lists look at, the current one included (web `RECENT_PAY_RUN_COUNT`; iOS writes its own six). */
 suspend fun RulebookEngine.timesheetChangeScanRuns(): Int? =
     (constant("TIMESHEET_CHANGE_SCAN_RUNS").valueOrNull() as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-
-/**
- * `timesheetPaymentRunPeriodsFromWindow({ …window, referenceDayKey, lookbackCount, timeZone })`: the pay run of
- * [referenceDayKey] and the [earlier] ones before it, newest first, as first and last day. [invoicing] is
- * `parseInvoicing`'s answer. iOS: `TimesheetPayrollPolicy.previousPayPeriods`.
- */
-suspend fun RulebookEngine.timesheetPaymentRunPeriodsFromWindow(
-    invoicing: JsonObject, referenceDayKey: String, earlier: Int, timeZone: String,
-): List<Pair<String, String>>? {
-    val input = JsonObject(mapOf(
-        "paymentRunMode" to (invoicing["paymentRunMode"] ?: JsonNull),
-        "ranges" to (invoicing["paymentRunDateRanges"] ?: JsonArray(emptyList())),
-        "recurringRunStartDay" to (invoicing["recurringRunStartDay"] ?: JsonNull),
-        "recurringRunEndDay" to (invoicing["recurringRunEndDay"] ?: JsonNull),
-        "referenceDayKey" to JsonPrimitive(referenceDayKey),
-        "lookbackCount" to JsonPrimitive(earlier),
-        "timeZone" to JsonPrimitive(timeZone),
-    ))
-    return (answerOf("timesheetPaymentRunPeriodsFromWindow", input) as? JsonArray)?.map { raw ->
-        val run = raw as? JsonObject ?: return null
-        (run.text("startDayKey") ?: return null) to (run.text("endDayKey") ?: return null)
-    }
-}
 
 /**
  * `formerPersonForId(personId, formerPeople)`: the deleted person's record a stored id names, or the rule's own null.

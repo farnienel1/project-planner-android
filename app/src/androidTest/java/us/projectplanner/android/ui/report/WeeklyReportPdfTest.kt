@@ -20,8 +20,8 @@ import us.projectplanner.android.data.WeeklyReport
 import us.projectplanner.android.rulebook.DocumentBrandBox
 import us.projectplanner.android.rulebook.DocumentBrandRow
 import us.projectplanner.android.rulebook.WeeklyReportSection
-import us.projectplanner.android.rulebook.WeeklyReportSheetRow
 import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.WeeklyReportWorkbookSheet
 import java.io.File
 
 /**
@@ -54,7 +54,7 @@ class WeeklyReportPdfTest {
 
     private fun report(sections: List<WeeklyReportSection>, organization: String = "Raccord") = WeeklyReport(
         startDayKey = "2026-11-16", endDayKey = "2026-11-22", organizationName = organization, periodText = "16 – 22 November 2026", invoicingPeriodLabel = "16 – 30 November 2026",
-        generatedText = "23 Nov 2026 at 09:05", sections = sections, sheetRows = listOf(WeeklyReportSheetRow(listOf("PROJECT PLANNER"), false)),
+        generatedText = "23 Nov 2026 at 09:05", sections = sections, workbook = listOf(WeeklyReportWorkbookSheet("Weekly Report", listOf(20.0), emptyList())), moneyFormat = "0.00",
         words = mapOf(
             WeeklyReportWords.Brand to "PROJECT PLANNER", WeeklyReportWords.Title to "WEEKLY REPORT", WeeklyReportWords.PeriodLabel to "Period",
             WeeklyReportWords.InvoicingPeriodLabel to "Invoicing period", WeeklyReportWords.GeneratedLabel to "Generated",

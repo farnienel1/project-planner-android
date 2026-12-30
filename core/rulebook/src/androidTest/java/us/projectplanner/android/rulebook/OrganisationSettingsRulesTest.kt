@@ -188,6 +188,12 @@ class OrganisationSettingsRulesTest {
         )
     }
 
+    /** A run that a change of the payment runs cut short has its own days, and no pay day (1.204.0, §4.5). */
+    @Test fun aRunsNameIsTheRulebooks() = runTest {
+        assertEquals("Tue 1 Dec – Tue 15 Dec · paid Sun 20 Dec", engine.paymentRunLabel("2026-12-01", "2026-12-15", "2026-12-20"))
+        assertEquals("Tue 1 Dec – Sun 6 Dec", engine.paymentRunLabel("2026-12-01", "2026-12-06", null))
+    }
+
     /** Two runs a month, the second one's days from [second]; each change is one of the rulebook's own cases. */
     private fun payRuns(second: String = """{"startDay":16,"endDay":31}""", dates: String = """["20","5"]""", mode: String = "date_ranges", dateMode: String = "specific_dates") = objOf(
         """{"paymentRunMode":"$mode","paymentDateMode":"$dateMode","recurringRunStartDay":"monday","recurringRunEndDay":"sunday","recurringPaymentDay":"friday",

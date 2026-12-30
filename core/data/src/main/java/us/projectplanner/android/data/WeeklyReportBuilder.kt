@@ -9,8 +9,8 @@ import us.projectplanner.android.rulebook.DayKeyRange
 import us.projectplanner.android.rulebook.RulebookEngine
 import us.projectplanner.android.rulebook.StoredDocument
 import us.projectplanner.android.rulebook.WeeklyReportSection
-import us.projectplanner.android.rulebook.WeeklyReportSheetRow
 import us.projectplanner.android.rulebook.WeeklyReportWords
+import us.projectplanner.android.rulebook.WeeklyReportWorkbookSheet
 import us.projectplanner.android.rulebook.employmentTypesNotChosen
 import us.projectplanner.android.rulebook.organizationPayPeople
 import us.projectplanner.android.rulebook.overlayPayProfiles
@@ -26,11 +26,11 @@ import us.projectplanner.android.rulebook.weeklyReportFigures
 import us.projectplanner.android.rulebook.weeklyReportFileName
 import us.projectplanner.android.rulebook.weeklyReportGenerateCheck
 import us.projectplanner.android.rulebook.weeklyReportGeneratedLabel
-import us.projectplanner.android.rulebook.weeklyReportSectionsJson
-import us.projectplanner.android.rulebook.weeklyReportSectionsOf
-import us.projectplanner.android.rulebook.weeklyReportSheetRows
+import us.projectplanner.android.rulebook.weeklyReportSections
 import us.projectplanner.android.rulebook.weeklyReportTimesheetInputs
 import us.projectplanner.android.rulebook.weeklyReportWords
+import us.projectplanner.android.rulebook.weeklyReportWorkbookMoneyFormat
+import us.projectplanner.android.rulebook.weeklyReportWorkbookSheets
 
 /** One finished Weekly report, for the PDF and the Excel file. Every word, figure and row is the rulebook's. */
 data class WeeklyReport(
@@ -43,8 +43,10 @@ data class WeeklyReport(
     /** `weeklyReportGeneratedLabel` ("23 Nov 2026 at 09:05"), in the organisation's zone. */
     val generatedText: String,
     val sections: List<WeeklyReportSection>,
-    /** `weeklyReportSheetRows`: the whole Excel sheet. */
-    val sheetRows: List<WeeklyReportSheetRow>,
+    /** `weeklyReportWorkbookSheets`: the whole Excel file. */
+    val workbook: List<WeeklyReportWorkbookSheet>,
+    /** `weeklyReportWorkbookMoneyFormat`: how Excel shows money in the company's currency. */
+    val moneyFormat: String,
     /** The files' heading words, and what to say when a file cannot be made. */
     val words: Map<WeeklyReportWords, String>,
     /** `weeklyReportFileName`. */
@@ -106,7 +108,7 @@ class WeeklyReportSources(
 /**
  * Lays the Weekly report's inputs out as web passes them (`lib/weekly-report/weeklyReportData.ts`,
  * `loadTimesheetFeed.ts`) and reads the answers back: `weeklyReportTimesheetInputs`, `weeklyReportFigures`,
- * `weeklyReportGenerateCheck`, `weeklyReportSections`, `weeklyReportSheetRows`. No figure, date, name or word is made
+ * `weeklyReportGenerateCheck`, `weeklyReportSections`, `weeklyReportWorkbookSheets`. No figure, date, name or word is made
  * here. The iPhone builds its sections in Swift (`WeeklyReportView.buildExportSections`), so it is not the reference for
  * the figures.
  */
@@ -236,15 +238,14 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
             "formerPeople" to rows(formerPeople),
             "unreadNotice" to (sources.unreadNotice?.let(::JsonPrimitive) ?: JsonNull),
         )))
-        val sectionsJson = figures?.let { engine.weeklyReportSectionsJson(it) }
-        val sections = sectionsJson?.let(::weeklyReportSectionsOf)
+        val sections = figures?.let { engine.weeklyReportSections(it) }
 
         // Everyone priced has their pay read: the generator goes on only once every pay profile was read whole.
         val priced = listOf("pricedUserIds", "pricedCatalogueOperativeIds").flatMap { (figures?.get(it) as? JsonArray).orEmpty() }
         val check = engine.weeklyReportGenerateCheck(checkInput(sources.viewer, payRead = true, buildFailed = sections == null, priced))
             ?: return WeeklyReportResult.RulesUnavailable
         if (!check.ready) return WeeklyReportResult.Stopped(check.message ?: words.getValue(WeeklyReportWords.GenerateFailed))
-        if (figures == null || sectionsJson == null || sections == null) return WeeklyReportResult.Stopped(words.getValue(WeeklyReportWords.BuildFailed))
+        if (figures == null || sections == null) return WeeklyReportResult.Stopped(words.getValue(WeeklyReportWords.BuildFailed))
 
         val unavailable = WeeklyReportResult.RulesUnavailable
         val name = figures.text("organizationName") ?: return unavailable
@@ -259,7 +260,8 @@ class WeeklyReportBuilder(private val engine: RulebookEngine, private val zone: 
             invoicingPeriodLabel = invoicingPeriod,
             generatedText = generated,
             sections = sections,
-            sheetRows = engine.weeklyReportSheetRows(name, period, invoicingPeriod, generated, sectionsJson) ?: return unavailable,
+            workbook = engine.weeklyReportWorkbookSheets(figures, period, generated) ?: return unavailable,
+            moneyFormat = engine.weeklyReportWorkbookMoneyFormat(figures.text("currencyCode") ?: return unavailable) ?: return unavailable,
             words = words,
             pdfName = engine.weeklyReportFileName(range.startDayKey, "pdf") ?: return unavailable,
             excelName = engine.weeklyReportFileName(range.startDayKey, "xlsx") ?: return unavailable,

@@ -195,9 +195,33 @@ class OrgSettingsContentTest {
     )
     private val withHistory = settings.copy(hours = settings.hours.copy(history = history))
 
+    private fun openTheHistory() {
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        rule.onNodeWithTag("orgSettings.hours.history.toggle").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+    }
+
+    /** RULEBOOK §4.3 (1.205.0; owner, 30 Dec 2026): a drop-down, closed when the screen opens. Fails without the fix: every row stood there. */
+    @Test fun theWorkingHoursHistoryOpensAndClosesOnATap() {
+        rule.setContent { OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(withHistory), onBack = {}, mayEdit = true) }
+        fun state(open: Boolean) {
+            rule.onNodeWithTag("orgSettings.hours.history.toggle").assertIsDisplayed().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, if (open) "Open" else "Closed"))
+            val row = rule.onNodeWithTag("orgSettings.hours.history.1970-01-01.inEffectToday", useUnmergedTree = true)
+            if (open) row.assertExists() else row.assertDoesNotExist()
+        }
+        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        rule.onNodeWithText("Working hours history").assertIsDisplayed()
+        state(open = false)
+        openTheHistory()
+        state(open = true)
+        rule.onNodeWithTag("orgSettings.hours.history.toggle").performClick()
+        state(open = false)
+    }
+
     @Test fun anAdminSeesTheWorkingHoursHistory() {
         rule.setContent { OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(withHistory), onBack = {}, mayEdit = true) }
-        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        openTheHistory()
         rule.onNodeWithText("Working hours history").assertIsDisplayed()
         rule.onNodeWithTag("orgSettings.hours.history.2027-01-04.scheduled", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("Scheduled")
         rule.onNodeWithTag("orgSettings.hours.history.2027-01-04.inEffectToday", useUnmergedTree = true).assertDoesNotExist()
@@ -211,7 +235,7 @@ class OrgSettingsContentTest {
     @Test fun theHistoryBadgesFitEveryPhone() = rule.showUnderEachCondition(content = {
         OrgSettingsPageContent(OrgSection.Hours, AccountLoad.Ready(withHistory), onBack = {}, mayEdit = true)
     }) { _ ->
-        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        openTheHistory()
         rule.onNodeWithTag("orgSettings.hours.history.2027-01-04.scheduled", useUnmergedTree = true).assertTextNotCut()
         rule.onNodeWithTag("orgSettings.hours.history.1970-01-01.inEffectToday", useUnmergedTree = true).assertTextNotCut()
     }
@@ -251,7 +275,7 @@ class OrgSettingsContentTest {
         val edit = OrgEditState(mayEdit = true)
         assertEquals(true, editable(OrgSection.Hours, admin, edit))
         rule.setContent { OrgSettingsEditContent(OrgSection.Hours, admin, edit, OrgEditActions(), onBack = {}) }
-        rule.onNodeWithTag("orgSettings.hours.page").performScrollToNode(hasTestTag("orgSettings.hours.history"))
+        openTheHistory()
         rule.onNodeWithTag("orgSettings.hours.history.1970-01-01.inEffectToday", useUnmergedTree = true).assertIsDisplayed()
     }
 

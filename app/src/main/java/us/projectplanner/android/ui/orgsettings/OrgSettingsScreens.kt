@@ -2,6 +2,7 @@ package us.projectplanner.android.ui.orgsettings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,10 +29,13 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import us.projectplanner.android.ui.components.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +50,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -826,23 +833,40 @@ internal fun LazyListScope.workingHoursHistory(card: HistoryCard, tag: String) {
 }
 
 /**
- * iOS `workingHoursHistoryCard`: the title, then per row the rulebook's dates with its "In effect today" (green) or
- * "Scheduled" (indigo; Android's violet token) badge and the three day lines. Display only: every text in a row is the
- * rulebook's (`payrollPolicyHistoryRows`).
+ * iOS `workingHoursHistoryCard`, a drop-down that is closed when the screen opens (RULEBOOK §4.3, 1.205.0; owner, 30 Dec
+ * 2026): the title, then per row the rulebook's dates with its "In effect today" (green) or "Scheduled" (indigo; Android's
+ * violet token) badge and the three day lines. Display only: every text in a row is the rulebook's
+ * (`payrollPolicyHistoryRows`). No answer from the rulebook is said at once, not behind a tap.
  */
 @Composable
 private fun WorkingHoursHistoryCard(card: HistoryCard, tag: String) {
+    var open by rememberSaveable { mutableStateOf(false) }
     PPCard(radius = 16.dp, tag = tag) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.org_hours_history), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink)
-            when (card) {
-                HistoryCard.Hidden -> Unit
-                HistoryCard.RulesUnavailable -> RulesUnavailableRow(tag, modifier = Modifier, style = MaterialTheme.typography.bodySmall)
-                is HistoryCard.Rows -> card.rows.forEach { row -> HistoryRow(row, "$tag.${row.effectiveFrom}") }
+        if (card is HistoryCard.Rows) {
+            val state = stringResource(if (open) R.string.org_hours_history_open else R.string.org_hours_history_closed)
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = state }.testTag("$tag.toggle")
+                    .heightIn(min = 48.dp).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HistoryTitle(Modifier.weight(1f))
+                Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = PPInk.Ink2)
+            }
+            if (open) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                card.rows.forEach { row -> HistoryRow(row, "$tag.${row.effectiveFrom}") }
+            }
+        } else {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                HistoryTitle()
+                RulesUnavailableRow(tag, modifier = Modifier, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
 }
+
+@Composable
+private fun HistoryTitle(modifier: Modifier = Modifier) =
+    Text(stringResource(R.string.org_hours_history), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = PPInk.Ink, modifier = modifier)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

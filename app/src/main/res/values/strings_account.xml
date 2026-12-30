@@ -207,6 +207,8 @@
     <string name="org_hours_scheduled">A change is scheduled from %1$s.</string>
     <!-- Working hours history card (A72, iOS OrganisationWorkingHoursView workingHoursHistoryCard). The row texts are the rulebook's (payrollPolicyHistoryRows). -->
     <string name="org_hours_history">Working hours history</string>
+    <string name="org_hours_history_open">Open</string>
+    <string name="org_hours_history_closed">Closed</string>
     <string name="org_hours_history_in_effect">In effect today</string>
     <string name="org_hours_history_scheduled">Scheduled</string>
     <string name="org_hours_history_weekday">Monday–Friday: %1$s · %2$s</string>

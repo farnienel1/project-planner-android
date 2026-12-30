@@ -23,7 +23,6 @@ import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetDaysEach
 import us.projectplanner.android.rulebook.timesheetEntryFingerprintMaps
 import us.projectplanner.android.rulebook.timesheetLoadedSheetsForList
-import us.projectplanner.android.rulebook.timesheetPaymentRunPeriodsFromWindow
 import us.projectplanner.android.rulebook.timesheetPayrollLinesEach
 import us.projectplanner.android.rulebook.timesheetRowFigureLines
 import us.projectplanner.android.rulebook.timesheetTotalsEach
@@ -161,10 +160,7 @@ internal class TeamTimesheetFacts(
     }
 
     /** The first day of the last six pay runs (`TIMESHEET_CHANGE_SCAN_RUNS`), whose sheets are checked for booking changes. */
-    suspend fun scanFrom(b: PayData.Base): String? {
-        val earlier = TeamTimesheetReads.earlierRuns(engine) ?: return null
-        return engine.timesheetPaymentRunPeriodsFromWindow(b.invoicing, b.today, earlier, zone)?.minOfOrNull { it.first }
-    }
+    suspend fun scanFrom(b: PayData.Base): String? = TeamTimesheetReads.recentRuns(engine, b, zone)?.minOfOrNull { it.first }
 
     /** The booking change of each of [sheets] that has one, by document id. [scanFrom] is [scanFrom]'s answer. */
     suspend fun changes(b: PayData.Base, live: TeamBookings.Ready, sheets: List<TeamSheet>, scanFrom: String): Map<String, JsonObject>? {

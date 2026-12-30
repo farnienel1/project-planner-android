@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -301,21 +302,33 @@ class WeeklyReportRulesTest {
         assertTrue(calls.any { it.textOrNull("expected") != null } && calls.any { it.textOrNull("expected") == null })
     }
 
-    @Test fun theExcelRowsAreTheContractsRows() = runTest {
-        val calls = ruleCalls("weeklyReportSheetRows")
-        assertTrue(calls.isNotEmpty())
+    @Test fun theExcelSheetsAreTheContractsSheets() = runTest {
+        val calls = ruleCalls("weeklyReportWorkbookSheets")
+        assertTrue(calls.size >= 3)
         for (c in calls) {
             val input = c.getValue("input").jsonObject
-            val want = c.getValue("expected").jsonArray.map { it.jsonObject }.map { row ->
-                WeeklyReportSheetRow(row.getValue("cells").jsonArray.map { it.jsonPrimitive.content }, row.getValue("bold").jsonPrimitive.content.toBoolean())
-            }
-            assertTrue(want.size > 7)
-            val answer = engine.weeklyReportSheetRows(
-                input.text("organizationName"), input.text("periodText"), input.text("invoicingPeriodLabel"),
-                input.text("generatedText"), input.getValue("sections").jsonArray,
-            )
-            assertEquals(c.text("name"), want, answer)
+            val answer = engine.weeklyReportWorkbookSheets(input.getValue("figures").jsonObject, input.text("periodText"), input.text("generatedText"))!!
+            assertEquals(c.text("name"), weeklyReportWorkbookSheetsOf(c.getValue("expected").jsonArray), answer)
+            assertEquals(c.text("name"), listOf("Weekly Report", "Warnings"), answer.map { it.name })
         }
+        val formats = ruleCalls("weeklyReportWorkbookMoneyFormat")
+        assertTrue(formats.size >= 3)
+        for (c in formats) assertEquals(c.text("name"), c.text("expected"), engine.weeklyReportWorkbookMoneyFormat(c.getValue("input").jsonPrimitive.content))
+    }
+
+    /** RULEBOOK §4.5 (1.204.0): one day, one run, also around a change of the payment runs and for somebody whose sheet took other days. */
+    @Test fun theRunThatHoldsADayIsTheContractsRun() = runTest {
+        val calls = ruleCalls("paymentRunHoldingDay")
+        assertTrue(calls.size >= 8)
+        fun range(value: JsonObject) = DayKeyRange(value.text("startDayKey"), value.text("endDayKey"))
+        for (c in calls) {
+            val input = c.getValue("input").jsonObject
+            val stored = (input["storedRuns"] as? JsonArray).orEmpty().map { range(it.jsonObject) }
+            val answer = engine.paymentRunHoldingDay(input.text("dayKey"), input.getValue("invoicing").jsonObject, input.text("timeZone"), stored)
+            assertEquals(c.text("name"), range(c.getValue("expected").jsonObject), answer)
+        }
+        val any = calls.first().getValue("input").jsonObject
+        assertNull("a day no calendar has", engine.paymentRunHoldingDay("week 51", any.getValue("invoicing").jsonObject, any.text("timeZone")))
     }
 
     @Test fun thePayRunsAreTheContractsPayRuns() = runTest {

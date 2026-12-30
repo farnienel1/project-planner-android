@@ -45,8 +45,7 @@ class TeamTimesheetFactsTest {
     private val rules: Map<String, (JsonArray) -> JsonElement> = figureDateAnswers + mapOf<String, (JsonArray) -> JsonElement>(
         *otherCompanyAnswers,
         "TIMESHEET_CHANGE_SCAN_RUNS" to { JsonPrimitive(2) },
-        "timesheetPaymentRunPeriodsFromWindow" to { a ->
-            assertEquals("the run before the current one", 1, a[0].jsonObject.getValue("lookbackCount").jsonPrimitive.content.toInt())
+        "selectableTimesheetPaymentRunPeriods" to {
             Json.parseToJsonElement("""[{"startDayKey":"2026-12-07","endDayKey":"2026-12-13"},{"startDayKey":"2026-11-30","endDayKey":"2026-12-06"}]""")
         },
         "dayKeyInOrganizationZone" to { a -> s(a[0].jsonPrimitive.content.take(10)) },

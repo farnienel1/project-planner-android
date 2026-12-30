@@ -2,6 +2,8 @@ package us.projectplanner.android.data
 
 import us.projectplanner.android.rulebook.PlannedQuery
 import us.projectplanner.android.rulebook.RulebookEngine
+import us.projectplanner.android.rulebook.selectableTimesheetPaymentRunPeriods
+import us.projectplanner.android.rulebook.text
 import us.projectplanner.android.rulebook.timesheetChangeScanRuns
 
 /**
@@ -11,10 +13,16 @@ import us.projectplanner.android.rulebook.timesheetChangeScanRuns
  */
 internal object TeamTimesheetReads {
     /**
-     * How many pay runs before the current one are read by their first day: the rulebook's `TIMESHEET_CHANGE_SCAN_RUNS`,
-     * which counts the current one (web `RECENT_PAY_RUN_COUNT`, iOS `recentPayRuns`). Null: no rulebook answer.
+     * The current pay run and the ones before it, newest first, whose sheets are read by their first day and checked for
+     * booking changes: the rulebook's `TIMESHEET_CHANGE_SCAN_RUNS` in all, from its list of the organisation's runs, so each
+     * payment run setting has its own time (1.204.0, §4.5; web and iOS `recentPayRuns`). Null: no rulebook answer.
      */
-    suspend fun earlierRuns(engine: RulebookEngine): Int? = engine.timesheetChangeScanRuns()?.minus(1)?.takeIf { it >= 0 }
+    suspend fun recentRuns(engine: RulebookEngine, base: PayData.Base, timeZone: String): List<Pair<String, String>>? {
+        val count = engine.timesheetChangeScanRuns()?.takeIf { it > 0 } ?: return null
+        val listed = engine.selectableTimesheetPaymentRunPeriods(base.invoicing, emptyList(), base.today, timeZone, lookback = count + 1) ?: return null
+        val runs = listed.map { (it.text("startDayKey") ?: return null) to (it.text("endDayKey") ?: return null) }
+        return (runs + (base.run.startDayKey to base.run.endDayKey)).distinct().sortedByDescending { it.first }.take(count)
+    }
 
     private const val COLLECTION = "settings"
     private const val CHUNK = 10
