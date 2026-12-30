@@ -1448,8 +1448,11 @@ class PayData(
         /** The signed sheets as they were when [bookings] answered, by document id. */
         @Volatile var checked: Map<String, JsonObject> = emptyMap()
 
-        /** The server has given all their sheets on this visit: read again, this phone has them ([MyTimesheets.runUnsure]). */
-        @Volatile var allRead = false
+        /**
+         * The server has given all their sheets once, or [RUN_WAIT_MS] went by without them: from then on the run is said from
+         * what the phone has ([MyTimesheets.runUnsure]), so nobody waits again on the way back from a timesheet.
+         */
+        @Volatile var runSettled = false
         var profile: JsonObject? = null
 
         fun clear() { page = null; bookings = null }
@@ -1461,8 +1464,14 @@ class PayData(
             if (load == PayLoad.RulesUnavailable) kept.clear()
             if (load == PayLoad.Loading) kept.page ?: load else load
         }
-        val waited = flow { emit(false); delay(RUN_WAIT_MS); emit(true) }
-        return combine(pages, waited) { load, over -> if (over && load is PayLoad.Ready && load.value.runUnsure) load.copy(load.value.copy(runUnsure = false)) else load }.distinctUntilChanged()
+        val waited = flow {
+            emit(Unit)
+            if (kept.runSettled) return@flow
+            delay(RUN_WAIT_MS)
+            kept.runSettled = true
+            emit(Unit)
+        }
+        return combine(pages, waited) { load, _ -> if (kept.runSettled && load is PayLoad.Ready && load.value.runUnsure) load.copy(load.value.copy(runUnsure = false)) else load }.distinctUntilChanged()
     }
 
     private fun myTimesheets(kept: KeptMine): Flow<PayLoad<MyTimesheets>> = base.then { b ->
@@ -1478,7 +1487,7 @@ class PayData(
             .settled({ listOf(it) }) { rows, offline ->
                 val theirs = sheetsOfPerson(rows.documents, own)?.let { ownSheets(it, b, selfSigned) } ?: return@settled PayLoad.RulesUnavailable
                 span.value = theirs.span
-                if (rows.missingNotRead() == null) kept.allRead = true
+                if (rows.missingNotRead() == null) kept.runSettled = true
                 PayLoad.Ready(theirs, offline, unread = rows.notRead())
             }
             .onStart { emit(PayLoad.Loading) }
@@ -1491,7 +1500,7 @@ class PayData(
                 pay == PayRead.RulesUnavailable || sheets == PayLoad.RulesUnavailable || read == PayLoad.RulesUnavailable -> PayLoad.RulesUnavailable
                 pay !is PayRead.Known -> {
                     kept.clear()
-                    PayLoad.Ready(MyTimesheets(b.run, current, emptyList(), emptyList(), runUnsure = b.runsChanged && !kept.allRead, ownPay = OwnPayWait(pay is PayRead.Failed, payLoading, (pay as? PayRead.Failed)?.offline == true)), b.offline)
+                    PayLoad.Ready(MyTimesheets(b.run, current, emptyList(), emptyList(), runUnsure = b.runsChanged && !kept.runSettled, ownPay = OwnPayWait(pay is PayRead.Failed, payLoading, (pay as? PayRead.Failed)?.offline == true)), b.offline)
                 }
                 sheets is PayLoad.Ready -> {
                     // Until the bookings answer again, or fail, the last ones say which sheets changed: only of a sheet that is
@@ -1503,7 +1512,7 @@ class PayData(
                     val (last, checked) = kept.bookings to kept.checked
                     val live = { sheet: Sheet -> last?.takeIf { checked[sheet.documentId] == sheet.data } }
                     buildMine(sheets.value, b, current, selfSigned, pay.profile, live, sheets.offline || pay.offline || held?.offline == true)
-                        .let { if (it is PayLoad.Ready) it.copy(it.value.copy(runUnsure = b.runsChanged && !kept.allRead), unread = sheets.unread) else it }
+                        .let { if (it is PayLoad.Ready) it.copy(it.value.copy(runUnsure = b.runsChanged && !kept.runSettled), unread = sheets.unread) else it }
                         .also { kept.page = it as? PayLoad.Ready; kept.profile = pay.profile }
                 }
                 else -> { if (kept.profile != pay.profile) kept.page = null; PayLoad.Loading }

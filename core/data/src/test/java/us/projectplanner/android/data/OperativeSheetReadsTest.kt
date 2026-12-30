@@ -1823,16 +1823,17 @@ class OperativeSheetReadsTest {
         val changed = listed + ("parseInvoicing" to { _: JsonArray -> json("""{"paymentRunHistory":[{"recordedAtDayKey":"2026-12-01"}]}""") })
         val kept = stored + ("settings" to listOf(sheet("sam", "2026-11-23", "2026-11-29", "exported")))
         fun card(load: PayLoad<MyTimesheets>?) = (load as PayLoad.Ready).let { listOf(it.unread, it.value.runUnsure, it.value.past.isNotEmpty()) }
-        fun shown(reads: Rules, rules: Map<String, (JsonArray) -> JsonElement>): () -> PayLoad<MyTimesheets>? {
+        val open = mutableListOf<Job>()
+        fun shown(pages: Pages): () -> PayLoad<MyTimesheets>? {
             var last: PayLoad<MyTimesheets>? = null
-            val pages = pages("sam", reads, on, rules)
-            backgroundScope.launch { pages.pay.myTimesheets.collect { last = it } }
+            open += backgroundScope.launch { pages.pay.myTimesheets.collect { last = it } }
             return { last }
         }
         val reads = Rules("sam", on, data = kept).apply { fromPhone.value = setOf("settings") }
-        val page = shown(reads, changed)
-        val never = shown(reads, listed)
-        val failed = shown(Rules("sam", on, data = kept).apply { failing.value = setOf("settings") }, changed)
+        val page = shown(pages("sam", reads, on, changed))
+        val never = shown(pages("sam", reads, on, listed))
+        val refused = pages("sam", Rules("sam", on, data = kept).apply { failing.value = setOf("settings") }, on, changed)
+        val failed = shown(refused)
         advanceTimeBy(9_000)
         assertEquals("no answer yet", listOf(null, true, true), card(page()))
         assertEquals("never changed", listOf(null, false, true), card(never()))
@@ -1847,6 +1848,12 @@ class OperativeSheetReadsTest {
         assertEquals("read again", listOf(null, false, true), card(page()))
         advanceTimeBy(2_000)
         assertEquals("ten seconds without an answer", listOf(null, false, true), card(failed()))
+        // A minute on an open timesheet: the list is not read meanwhile, and nobody waits again on the way back.
+        open.forEach { it.cancel() }
+        advanceTimeBy(60_000)
+        val back = shown(refused)
+        advanceTimeBy(1_000)
+        assertEquals("back from a timesheet", listOf(null, false, true), card(back()))
     }
 
     /**
