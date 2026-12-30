@@ -93,7 +93,8 @@ class TimesheetListRulesTest {
 
     /**
      * My Timesheets lists a run nobody opened (iOS `selectablePayPeriods(settings:)`): 120 back. A schedule the organisation used
-     * before lists the runs of its own time (1.201.0): half months until 5 October, whole weeks from the one that holds it.
+     * before lists the runs of its own time (1.201.0): half months that ended before 5 October, the day it was changed. Then weeks,
+     * and each day is on one run (1.204.0): of the week from 28 September only the days the half month before did not have.
      */
     @Test fun runsWithNoSheetAreGivenForThisScheduleAndTheOneBefore() = runTest {
         val weekly = """"paymentRunMode":"recurring_timeframe","recurringRunStartDay":"monday","recurringRunEndDay":"sunday""""
@@ -105,9 +106,13 @@ class TimesheetListRulesTest {
         val before = runs(""","paymentRunHistory":[{"paymentRunMode":"date_ranges","paymentRunDateRanges":[{"startDay":1,"endDay":15},{"startDay":16,"endDay":31}],"recordedAtDayKey":"2026-10-05"}]""")
         val weeks = before.takeWhile { it in alone }
         assertEquals("this schedule's weeks", alone.take(weeks.size), weeks)
-        assertEquals("the week that holds what is left of September", "2026-09-28" to "2026-10-04", weeks.last())
-        assertEquals("the schedule before", listOf("2026-09-16" to "2026-09-30", "2026-09-01" to "2026-09-15", "2026-08-16" to "2026-08-31"), before.drop(weeks.size).take(3))
+        assertEquals("the first whole week", "2026-10-05" to "2026-10-11", weeks.last())
+        assertEquals(
+            "the week cut short, then the schedule before",
+            listOf("2026-10-01" to "2026-10-04", "2026-09-16" to "2026-09-30", "2026-09-01" to "2026-09-15", "2026-08-16" to "2026-08-31"), before.drop(weeks.size).take(4),
+        )
         assertTrue("no week of the time before this schedule", before.drop(weeks.size).none { it in alone })
+        assertTrue("no day on two runs", before.zipWithNext().all { (later, earlier) -> earlier.second < later.first })
     }
 
     private suspend fun step(sheet: String, more: String = ""): JsonObject = engine.timesheetNextStep(
