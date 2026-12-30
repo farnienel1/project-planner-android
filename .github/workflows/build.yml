@@ -65,6 +65,9 @@ jobs:
         run: |
           bash scripts/test-check-text-cursor.sh
           bash scripts/check-text-cursor.sh
+      - name: The wait for a test phone that is still starting up
+        # scripts/ci-phone-ready.sh settled, used before the screen tests and the whole-app walk, against a pretended phone.
+        run: bash scripts/test-ci-phone-ready.sh
       - name: Docs row files
         # PRs put their checklist / known-issue rows in docs/rows/<branch>.md instead of editing the two big tables
         # (docs/rows/README.md). The self-test first proves the script replaces, inserts and refuses bad files; --check
