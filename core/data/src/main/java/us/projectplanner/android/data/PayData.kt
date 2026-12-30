@@ -311,11 +311,14 @@ data class MyTimesheets(
     /** Nothing to sign in this pay run (`showsMyTimesheets`: on PAYE all of it) and no sheet of it: opened from an old notification. */
     val noneThisRun: Boolean = false,
     /**
-     * Which run is theirs today is not known: the payment runs were ever changed, and their stored sheets, one of which may hold
-     * some of [run]'s days, are not read (RULEBOOK §4.5, 1.204.0; web `currentUnsure`). The card names no run and opens none.
+     * Why nobody can say which run is theirs today: the payment runs were ever changed, and the server has not given all their
+     * stored sheets, one of which may hold some of [run]'s days, however many this phone keeps (RULEBOOK §4.5, 1.204.0; web
+     * `currentUnsure`). The card names no run and opens none. Null: it is [run].
      */
-    val runUnsure: Boolean = false,
-)
+    val runUnread: NotRead? = null,
+) {
+    val runUnsure: Boolean get() = runUnread != null
+}
 
 /**
  * A price work or expense entry on a sheet (`parseTimesheetEntries`). [decision] is the rulebook's
@@ -1469,7 +1472,7 @@ class PayData(
             .settled({ listOf(it) }) { rows, offline ->
                 val theirs = sheetsOfPerson(rows.documents, own)?.let { ownSheets(it, b, selfSigned) } ?: return@settled PayLoad.RulesUnavailable
                 span.value = theirs.span
-                PayLoad.Ready(theirs, offline, unread = rows.notRead())
+                PayLoad.Ready(theirs.copy(notAll = rows.missingNotRead()), offline, unread = rows.notRead())
             }
             .onStart { emit(PayLoad.Loading) }
         val bookings = span.flatMapLatest { days ->
@@ -1481,7 +1484,7 @@ class PayData(
                 pay == PayRead.RulesUnavailable || sheets == PayLoad.RulesUnavailable || read == PayLoad.RulesUnavailable -> PayLoad.RulesUnavailable
                 pay !is PayRead.Known -> {
                     kept.clear()
-                    PayLoad.Ready(MyTimesheets(b.run, current, emptyList(), emptyList(), runUnsure = b.runsChanged, ownPay = OwnPayWait(pay is PayRead.Failed, payLoading, (pay as? PayRead.Failed)?.offline == true)), b.offline)
+                    PayLoad.Ready(MyTimesheets(b.run, current, emptyList(), emptyList(), runUnread = NotRead.WAITING.takeIf { b.runsChanged }, ownPay = OwnPayWait(pay is PayRead.Failed, payLoading, (pay as? PayRead.Failed)?.offline == true)), b.offline)
                 }
                 sheets is PayLoad.Ready -> {
                     // Until the bookings answer again, or fail, the last ones say which sheets changed: only of a sheet that is
@@ -1493,7 +1496,7 @@ class PayData(
                     val (last, checked) = kept.bookings to kept.checked
                     val live = { sheet: Sheet -> last?.takeIf { checked[sheet.documentId] == sheet.data } }
                     buildMine(sheets.value, b, current, selfSigned, pay.profile, live, sheets.offline || pay.offline || held?.offline == true)
-                        .let { if (it is PayLoad.Ready) it.copy(it.value.copy(runUnsure = sheets.unread != null && b.runsChanged), unread = sheets.unread) else it }
+                        .let { if (it is PayLoad.Ready) it.copy(it.value.copy(runUnread = sheets.value.notAll?.takeIf { b.runsChanged }), unread = sheets.unread) else it }
                         .also { kept.page = it as? PayLoad.Ready; kept.profile = pay.profile }
                 }
                 else -> { if (kept.profile != pay.profile) kept.page = null; PayLoad.Loading }
@@ -1592,6 +1595,8 @@ class PayData(
     private data class OwnSheets(
         val documents: List<StoredDocument>, val all: List<Sheet>, val own: List<Sheet>, val opens: Map<Pair<String, String>, String>,
         val sheets: List<Sheet>, val rows: List<SheetRow>, val signed: List<Sheet>, val scanFrom: String?, val span: Pair<String, String>?,
+        /** Why some of them may be missing, however many are here ([PlannedRows.missingNotRead]). Null: the server gave them all. */
+        val notAll: NotRead? = null,
     ) {
         fun opening(row: SheetRow) = opens[row.startDayKey to row.endDayKey]?.let { row.copy(documentId = it) } ?: row
     }

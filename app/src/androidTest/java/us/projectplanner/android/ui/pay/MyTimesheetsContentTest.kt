@@ -117,9 +117,14 @@ class MyTimesheetsContentTest {
      * theirs. Fails without the fix: the card named the organisation's run and opened it, a second timesheet for days already sent.
      */
     @Test fun aRunNobodyKnowsIsNotNamedAndNotOpened() {
-        rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(runUnsure = true), unread = NotRead.FAILED), {}) { doc, _, _ -> opened += doc } }
+        var unread by mutableStateOf<NotRead?>(NotRead.FAILED)
+        rule.setContent { MyTimesheetsContent(PageState.Ready(mine.copy(runUnread = NotRead.FAILED), unread = unread), {}) { doc, _, _ -> opened += doc } }
         to("pay.mine.current").assertIsDisplayed().assertHasNoClickAction()
         rule.onNodeWithTag("pay.mine.current.status", useUnmergedTree = true).assertDoesNotExist()
+        // The sheets this phone keeps are listed below: the card itself says why it opens nothing.
+        unread = null
+        to("pay.mine.current").assertHasNoClickAction()
+        rule.onNodeWithTag("pay.mine.current.status", useUnmergedTree = true).assertTextEquals("Could not load this list")
         rule.onAllNodesWithText(mine.run.label, substring = true).assertCountEquals(0)
         rule.onAllNodesWithText(PayFormat.compactRun(mine.run.startDayKey, mine.run.endDayKey), substring = true).assertCountEquals(0)
         assertEquals(emptyList<String>(), opened)

@@ -1814,6 +1814,24 @@ class OperativeSheetReadsTest {
     }
 
     /**
+     * As above, with some of their sheets on this phone: they are listed, and the one that holds today may be missing. Fails
+     * without the fix: any sheet at all counted as every sheet read, so the run was named and opened, and its days signed twice.
+     */
+    @Test fun whichRunIsTheirsIsNotSaidFromTheSheetsThisPhoneKeeps() = switchOffAndOn { on ->
+        val changed = listed + ("parseInvoicing" to { _: JsonArray -> json("""{"paymentRunHistory":[{"recordedAtDayKey":"2026-12-01"}]}""") })
+        val kept = stored + ("settings" to listOf(sheet("sam", "2026-11-23", "2026-11-29", "exported")))
+        suspend fun card(pages: Pages, until: (MyTimesheets) -> Boolean = { true }) = mine(pages, until).let { listOf(it.unread, it.value.runUnread, it.value.past.isNotEmpty()) }
+        val reads = Rules("sam", on, data = kept).apply { fromPhone.value = setOf("settings") }
+        val pages = pages("sam", reads, on, changed)
+        assertEquals("no answer yet", listOf(null, NotRead.WAITING, true), card(pages))
+        assertEquals("never changed", listOf(null, null, true), card(pages("sam", reads, on, listed)))
+        reads.fromPhone.value = emptySet()
+        assertEquals("the server's", listOf(null, null, true), card(pages) { !it.runUnsure })
+        val failed = Rules("sam", on, data = kept).apply { failing.value = setOf("settings") }
+        assertEquals("not read", listOf(null, NotRead.FAILED, true), card(pages("sam", failed, on, changed)))
+    }
+
+    /**
      * iOS fault 83 (`TimesheetSheetTarget`): a sheet an older build filed under another id is found by its first day, also from a
      * run that ends on another day: a past one and the one now. Fails without the fix: both opened empty, and signing there made
      * a second sheet.
