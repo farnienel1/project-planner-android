@@ -31,6 +31,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.ui.hideKeyboard
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.pressBack
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 
 /**
  * Known issue #817 on screen: save, close, open again. Real pages and a real view model store, each view model found as
@@ -78,7 +79,7 @@ class FormPagesOpenNewTest {
     private fun typed(): String = rule.onNodeWithTag("typed").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
     @Test fun savedAndOpenedAgainEachFormIsThereAndEmpty() {
-        rule.setContent { Host() }
+        rule.setContentWithoutKeyboard { Host() }
         for (route in forms) {
             rule.onNodeWithTag("open.$route").performClick()
             rule.onNodeWithTag("typed").performTextInput("first")
@@ -93,7 +94,7 @@ class FormPagesOpenNewTest {
     }
 
     @Test fun halfTypedAndLeftByBackItIsEmptyAgain() {
-        rule.setContent { Host() }
+        rule.setContentWithoutKeyboard { Host() }
         rule.onNodeWithTag("open.${Routes.JOB_CREATE}").performClick()
         rule.onNodeWithTag("typed").performTextInput("half")
         rule.hideKeyboard()
@@ -105,7 +106,7 @@ class FormPagesOpenNewTest {
     /** A page over it ("Manage job types…") and the phone being turned keep what was typed. */
     @Test fun aPageOverItAndATurnOfThePhoneKeepTheForm() {
         val restore = StateRestorationTester(rule)
-        restore.setContent { Host() }
+        restore.setContentWithoutKeyboard { Host() }
         rule.onNodeWithTag("open.${Routes.JOB_CREATE}").performClick()
         rule.onNodeWithTag("typed").performTextInput("kept")
         rule.hideKeyboard()

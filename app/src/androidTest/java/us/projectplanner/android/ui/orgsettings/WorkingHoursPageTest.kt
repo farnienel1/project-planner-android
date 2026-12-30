@@ -66,6 +66,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.TYPED_TEXT_NO_ANSWER_MS
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -153,7 +154,7 @@ class WorkingHoursPageTest {
     /** #742: times and lengths are picked from the list, not typed; one off the step stays as "(saved)" and heads its list. */
     @Test fun timesAndTheLunchLengthArePicked() {
         val content = page()
-        rule.setContent { content() }
+        rule.setContentWithoutKeyboard { content() }
         reach("dayStarts").assert(hasText("07:45 (saved)", substring = true)).performClick()
         rule.onNodeWithTag(tag("dayStarts.saved")).assertIsDisplayed()
         rule.onNodeWithTag(tag("dayStarts.08:00")).performScrollTo().performClick()
@@ -173,7 +174,7 @@ class WorkingHoursPageTest {
     /** TalkBack says the rate after the box's label, as it stands while it is typed. */
     @Test fun aRateIsSaidWithItsLabel() {
         val content = page()
-        rule.setContent { content() }
+        rule.setContentWithoutKeyboard { content() }
         reach("overtime").assertContentDescriptionEquals("Overtime multiplier, 1.5").performTextReplacement("1.75")
         reach("overtime").assertContentDescriptionEquals("Overtime multiplier, 1.75")
     }
@@ -183,7 +184,7 @@ class WorkingHoursPageTest {
         val field = "weekdayOutsideStandardMultiplier"
         var stored by mutableStateOf(policy)
         var draft by mutableStateOf<JsonObject?>(null)
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             OrgSettingsEditContent(
                 OrgSection.Hours, settings.copy(edit = base(stored)), OrgEditState(hoursPreview = preview, mayEdit = true, hours = draft),
                 // As the editor does: back to what it was opened with, there is no draft and the page has what is stored.
@@ -207,7 +208,7 @@ class WorkingHoursPageTest {
     @Test fun clearPutsTheTypedRateBackAtOnce() {
         val field = "weekdayOutsideStandardMultiplier"
         var draft by mutableStateOf<JsonObject?>(null)
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             OrgSettingsEditContent(
                 OrgSection.Hours, settings.copy(edit = base(policy)), OrgEditState(hoursPreview = preview, mayEdit = true, hours = draft),
                 OrgEditActions(hoursField = { _, value -> draft = JsonObject(policy + (field to value)) }, discard = { draft = null }), onBack = {},

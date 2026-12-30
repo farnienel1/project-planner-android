@@ -36,6 +36,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -81,7 +82,7 @@ class EditUserPayContentTest {
     }
 
     @Test fun whatIsTypedAndPickedIsHandedOver() {
-        rule.setContent { Rows(pay) }
+        rule.setContentWithoutKeyboard { Rows(pay) }
         rule.onNodeWithTag("editUser.firstName").assertTextContains("Olly").performTextReplacement("Ollie")
         rule.onNodeWithTag("editUser.surname").assertTextContains("Op").performTextReplacement("Opp")
         rule.onNodeWithTag("editUser.nameNote").assertTextEquals("The name Acme Build uses for them. Their other companies keep their own.")
@@ -110,7 +111,7 @@ class EditUserPayContentTest {
     }
 
     @Test fun aPersonWithNoMobileHasOptionalInTheField() {
-        rule.setContent { MobileRow("", enabled = true, actions, "editUser") }
+        rule.setContentWithoutKeyboard { MobileRow("", enabled = true, actions, "editUser") }
         rule.onNodeWithText("Mobile number").assertExists()
         rule.onNodeWithText("Optional").assertExists()
         rule.onNodeWithTag("editUser.mobile").performTextReplacement("1")
@@ -120,7 +121,7 @@ class EditUserPayContentTest {
 
     /** TalkBack says what stands in each field after its label. */
     @Test fun eachFieldIsSaidWithItsLabel() {
-        rule.setContent { Rows(pay) }
+        rule.setContentWithoutKeyboard { Rows(pay) }
         rule.onNodeWithTag("editUser.email").performScrollTo().assertContentDescriptionEquals("Email, olly@x.test")
         rule.onNodeWithTag("editUser.mobile").performScrollTo().assertContentDescriptionEquals("Mobile number, 07700 900100")
         val rate = rule.onNodeWithTag("editUser.dayRate.field").performScrollTo().assertContentDescriptionEquals("Day rate, 200.00")
@@ -160,7 +161,7 @@ class EditUserPayContentTest {
     @Test fun theFieldFollowsTheStoredRate() {
         var shown by mutableStateOf(pay)
         var saving by mutableStateOf(false)
-        rule.setContent { Rows(shown, enabled = !saving) }
+        rule.setContentWithoutKeyboard { Rows(shown, enabled = !saving) }
         rule.onNodeWithTag("editUser.dayRate.field").performScrollTo().performTextReplacement("2200")
         shown = pay.copy(rateText = "220")
         rule.waitForIdle()
@@ -180,7 +181,7 @@ class EditUserPayContentTest {
     @Test fun aBoxTypedBackKeepsTheNextKeyAndFollowsWhatIsStoredOnceItIsLeft() {
         val boxes = mapOf("firstName" to "Olly", "surname" to "Op", "email" to "olly@x.test", "mobile" to "07700 900100", "dayRate.field" to "200.00")
         var page by mutableStateOf(boxes)
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             Rows(
                 pay.copy(rateText = page.getValue("dayRate.field")),
                 NameEdit(page.getValue("firstName"), page.getValue("surname")), page.getValue("email"), page.getValue("mobile"),

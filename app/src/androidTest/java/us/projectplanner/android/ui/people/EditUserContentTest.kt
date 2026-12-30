@@ -339,7 +339,7 @@ class EditUserContentTest {
 
     @Test fun otherAsksForTheTradeName() {
         val actions = Recorder()
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             EditUserContent(PageState.Ready(ui(trade = TradePick("Other", ""), tradeLabel = "Other", tradeCustomShown = true)), actions, onCancel = {})
         }
         rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.tradeCustom"))
@@ -777,7 +777,7 @@ class EditUserContentTest {
         val actions = object : EditUserActions by NoEditUserActions {
             override fun setEmail(text: String) { typed = text }
         }
-        rule.setContent { EditUserContent(PageState.Ready(page), actions, onCancel = {}) }
+        rule.setContentWithoutKeyboard { EditUserContent(PageState.Ready(page), actions, onCancel = {}) }
         rule.onNodeWithTag("editUser.page").performScrollToNode(hasTestTag("editUser.detail.email"))
         rule.onNodeWithTag("editUser.email").assertTextContains("o1@x.test").performTextReplacement("olly@x.test")
         assertEquals("olly@x.test", typed)
@@ -1015,7 +1015,7 @@ class EditUserContentTest {
                 OwnEmailRequest.Sent("We sent a link to $typed.")
             },
         )
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             val ui by controller.ui.collectAsStateWithLifecycle()
             EditUserContent(ui, controller, onCancel = {})
         }

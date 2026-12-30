@@ -31,6 +31,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -48,6 +49,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import us.projectplanner.android.data.ClientInput
+import us.projectplanner.android.data.DeadlineSave
 import us.projectplanner.android.data.DeletionStart
 import us.projectplanner.android.ui.SmallPhoneSize
 import us.projectplanner.android.ui.assertTextNotCut
@@ -58,6 +60,8 @@ import us.projectplanner.android.ui.components.AboveTheKeyboard
 import us.projectplanner.android.ui.components.PPPage
 import us.projectplanner.android.ui.components.SaidUnderThePage
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.deadlines.DeadlineFormContent
+import us.projectplanner.android.ui.deadlines.DeadlineSample
 import us.projectplanner.android.ui.qualifications.LibraryUi
 import us.projectplanner.android.ui.qualifications.QualificationPickerContent
 import us.projectplanner.android.ui.qualifications.QualificationPickerUi
@@ -203,6 +207,32 @@ class KeyboardRoomTest {
             }
         }
         assertEquals(keyboardTop.value, bottomOf("form.save").value, 1f)
+    }
+
+    /** The deadline form holds Save at its foot and makes the room itself, inside the shell that makes it too: once, not twice. */
+    @Test fun aDeadlinesSaveStandsOnTheKeyboardAndItsBoxesAboveSave() {
+        openPage(navigation = THREE_BUTTONS) { DeadlineFormContent(DeadlineSample.form(), onClose = {}, onChange = {}, onStart = {}, onRefresh = {}, onSave = {}) }
+        // The 10 under the button, and 4 of its touch area (48 round a button of 40).
+        assertEquals((keyboardTop - 14.dp).value, bottomOf("deadlineForm.save").value, 1f)
+        theBoxesOfADeadlineComeAboveSave()
+    }
+
+    @Test fun aDeadlinesBoxesComeAboveSaveInTheLargestTextOnASmallPhone() {
+        showWithTheKeyboardUp(Modifier.size(SmallPhoneSize)) {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(2f)) {
+                DeadlineFormContent(DeadlineSample.form(hold = DeadlineSave.Refused("Choose a due date.")), onClose = {}, onChange = {}, onStart = {}, onRefresh = {}, onSave = {})
+            }
+        }
+        assertTrue("Save ends at ${bottomOf("deadlineForm.save")}, the keyboard starts at $keyboardTop", bottomOf("deadlineForm.save") <= keyboardTop + 1.dp)
+        theBoxesOfADeadlineComeAboveSave()
+    }
+
+    private fun theBoxesOfADeadlineComeAboveSave() = listOf("name", "detail", "searchPeople").forEach { name ->
+        val tag = "deadlineForm.$name"
+        rule.onNodeWithTag("deadlineForm.page").performScrollToNode(hasTestTag(tag))
+        rule.onNodeWithTag(tag).performScrollTo()
+        val (box, page) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot() to rule.onNodeWithTag("deadlineForm.page").getUnclippedBoundsInRoot()
+        assertTrue("$name stands at ${box.top}–${box.bottom}, the page at ${page.top}–${page.bottom}", box.top >= page.top - 1.dp && box.bottom <= page.bottom + 1.dp)
     }
 
     /** Settings' pages keep the tab bar, which goes under the keyboard: the page ends where the keyboard starts. */

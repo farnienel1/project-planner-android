@@ -219,7 +219,7 @@ class QuickAddContentTest {
     /** The sheet is worked out again after each letter and answers later: until then what was typed stays, and is what is kept. */
     @Test fun lettersTypedBeforeTheSheetAnswersAreKept() {
         val notes = mutableListOf<String>()
-        rule.setContent { QuickAddContent(weekday, QuickAddActions(onNotes = { notes += it })) }
+        rule.setContentWithoutKeyboard { QuickAddContent(weekday, QuickAddActions(onNotes = { notes += it })) }
         rule.onNodeWithTag("scheduleQuickAdd.notes").performScrollTo().performTextInput("Bring ")
         rule.onNodeWithTag("scheduleQuickAdd.notes").performTextInput("ladder")
         rule.waitForIdle()

@@ -107,7 +107,7 @@ fun OnPhone(fontScale: Float, dark: Boolean, size: DpSize?, content: @Composable
 /**
  * Shows [content] once and runs [check] under each [PhoneCondition] in turn (the page is composed afresh for each, so
  * every condition starts scrolled to the top). A failure names the condition. The app's mode goes back to its default
- * afterwards.
+ * afterwards. No keyboard opens where [check], or what comes after it, types ([setContentWithoutKeyboard]).
  */
 fun ComposeContentTestRule.showUnderEachCondition(
     conditions: List<PhoneCondition> = PhoneCondition.entries,
@@ -118,7 +118,7 @@ fun ComposeContentTestRule.showUnderEachCondition(
     PPAppearance.systemDark = false
     PPAppearance.choice = if (current.dark) ThemeChoice.Dark else ThemeChoice.Light
     try {
-        setContent { key(current) { OnPhone(current, content) } }
+        setContentWithoutKeyboard { key(current) { OnPhone(current, content) } }
         conditions.forEach { condition ->
             runOnIdle {
                 PPAppearance.choice = if (condition.dark) ThemeChoice.Dark else ThemeChoice.Light

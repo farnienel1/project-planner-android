@@ -792,7 +792,7 @@ class PeopleContentTest {
     /** The page's answer never moves here, as while the engine is still working: every letter stays in the box all the same. */
     @Test fun theOperativesSearchKeepsEachLetterAndClears() {
         val find = PeopleFindState().apply { open("operatives", searches = true) }
-        rule.setContent { RosterContent(operatives(PeopleFindUi(sheet = operativeSheet)), "operatives", {}, {}, {}, find = find) }
+        rule.setContentWithoutKeyboard { RosterContent(operatives(PeopleFindUi(sheet = operativeSheet)), "operatives", {}, {}, {}, find = find) }
         rule.onNodeWithTag("operatives.clearSearch").assertDoesNotExist()
         rule.onNodeWithText("Search operatives by name", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("operatives.searchOperativesByName").performTextInput("ol")

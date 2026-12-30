@@ -34,6 +34,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PPInk
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 
@@ -61,7 +62,7 @@ class EditUserLeaveContentTest {
     }
 
     @Test fun everyControlHandsOverWhatWasPicked() {
-        rule.setContent { Card(ui) }
+        rule.setContentWithoutKeyboard { Card(ui) }
         rule.onNodeWithTag("editUser.leaveDays").assertTextContains("25").performTextClearance()
         rule.onNodeWithTag("editUser.leaveDays").performTextInput("28")
         rule.onNodeWithTag("editUser.leaveStart").assertTextContains("Jan").performClick()
@@ -76,7 +77,7 @@ class EditUserLeaveContentTest {
 
     /** TalkBack says the days after the label, as they stand while they are typed; an empty box is its label alone. */
     @Test fun theDaysAreSaidWithTheirLabel() {
-        rule.setContent { Card(ui) }
+        rule.setContentWithoutKeyboard { Card(ui) }
         val days = rule.onNodeWithTag("editUser.leaveDays").assertContentDescriptionEquals("Days per year, 25")
         days.performTextReplacement("28")
         days.assertContentDescriptionEquals("Days per year, 28")
@@ -88,7 +89,7 @@ class EditUserLeaveContentTest {
     @Test fun afterASaveTheBoxFollowsTheStoredFigure() {
         var shown by mutableStateOf(ui)
         var saving by mutableStateOf(false)
-        rule.setContent { Card(shown, enabled = !saving) }
+        rule.setContentWithoutKeyboard { Card(shown, enabled = !saving) }
         rule.onNodeWithTag("editUser.leaveDays").performTextReplacement("28")
         shown = ui.copy(daysText = "28")
         rule.waitForIdle()
@@ -104,7 +105,7 @@ class EditUserLeaveContentTest {
     /** Known issue #1561: 25 stored, "25.5" typed, and the page says a key late that "25" is no change. Failed before: the box lost the ".". */
     @Test fun theDaysTypedBackKeepTheNextKey() {
         var shown by mutableStateOf(ui)
-        rule.setContent { Card(shown) }
+        rule.setContentWithoutKeyboard { Card(shown) }
         val days = rule.onNodeWithTag("editUser.leaveDays")
         days.performTextReplacement("2")
         shown = ui.copy(daysText = "2")

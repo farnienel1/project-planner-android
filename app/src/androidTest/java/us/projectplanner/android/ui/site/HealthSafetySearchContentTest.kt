@@ -36,6 +36,7 @@ import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 
 /**
@@ -73,7 +74,7 @@ class HealthSafetySearchContentTest {
 
     @Test fun typingFindsTheDocumentAndTheCrossBringsAllBack() {
         val opened = mutableListOf<String>()
-        rule.setContent { Searched("rams", answers = mapOf("weld" to PageState.Ready(listOf(weld))), onDocument = { opened += it }) }
+        rule.setContentWithoutKeyboard { Searched("rams", answers = mapOf("weld" to PageState.Ready(listOf(weld))), onDocument = { opened += it }) }
         rule.onNodeWithText("Search RAMS…", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.rams.search.clear", useUnmergedTree = true).assertDoesNotExist()
         reach("healthSafety.rams.R1").assertExists()
@@ -98,7 +99,7 @@ class HealthSafetySearchContentTest {
 
     /** iOS: no match has the words and no button; the list's own "Upload RAMS" stays where it was. */
     @Test fun noMatchSaysSoInTheRulebooksWords() {
-        rule.setContent { Searched("rams") }
+        rule.setContentWithoutKeyboard { Searched("rams") }
         rule.onNodeWithTag("healthSafety.rams.search").performTextInput("zzz")
         reach("healthSafety.rams.noMatch").assertIsDisplayed()
         rule.onNodeWithText("No matching RAMS").assertIsDisplayed()
@@ -108,7 +109,7 @@ class HealthSafetySearchContentTest {
     }
 
     @Test fun anOperativeSearchesTheOtherDocuments() {
-        rule.setContent { Searched("other", page.copy(operativeMode = true)) }
+        rule.setContentWithoutKeyboard { Searched("other", page.copy(operativeMode = true)) }
         rule.onNodeWithText("Search other documents…", useUnmergedTree = true).assertIsDisplayed()
         reach("healthSafety.other.O1").assertExists()
         reach("healthSafety.other.search").performTextInput("zzz")
@@ -118,14 +119,14 @@ class HealthSafetySearchContentTest {
 
     /** A job with no RAMS says that, whatever is typed (iOS asks the whole list first). */
     @Test fun aJobWithNoRamsSaysSoWhateverIsTyped() {
-        rule.setContent { Searched("rams", page.copy(rams = emptyList())) }
+        rule.setContentWithoutKeyboard { Searched("rams", page.copy(rams = emptyList())) }
         rule.onNodeWithTag("healthSafety.rams.search").performTextInput("roof")
         reach("healthSafety.rams.empty").assertExists()
         rule.onNodeWithTag("healthSafety.rams.noMatch").assertDoesNotExist()
     }
 
     @Test fun noAnswerFromTheRulesIsSaidAndTheBoxStays() {
-        rule.setContent { Searched("rams", answers = mapOf("roof" to PageState.RulesUnavailable)) }
+        rule.setContentWithoutKeyboard { Searched("rams", answers = mapOf("roof" to PageState.RulesUnavailable)) }
         rule.onNodeWithTag("healthSafety.rams.search").performTextInput("roof")
         reach("healthSafety.rams.search.rulesUnavailable").assertIsDisplayed()
         rule.onNodeWithTag("healthSafety.rams.R1").assertDoesNotExist()

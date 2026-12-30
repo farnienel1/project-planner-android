@@ -55,6 +55,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.LocalAskAgain
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.offline.WithSignal
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.theme.PPFont
@@ -608,7 +609,7 @@ class AnnualLeaveContentTest {
     private val listCalls = mutableListOf<String>()
     private val listActions = TeamListActions(onSearch = { listCalls += "search $it" }, onSort = { listCalls += "sort $it" }, onTrade = { listCalls += "trade $it" })
 
-    private fun showTeam(ui: LeaveUi) = rule.setContent { AnnualLeaveContent(ui, onPage = {}, onMonth = {}, teamList = listActions) }
+    private fun showTeam(ui: LeaveUi) = rule.setContentWithoutKeyboard { AnnualLeaveContent(ui, onPage = {}, onMonth = {}, teamList = listActions) }
 
     /** iOS `teamHero`'s third tile, and a dash while somebody's balance is not in. */
     @Test fun daysBookedShowsOnceEverybodysBalanceIsIn() {
@@ -662,7 +663,7 @@ class AnnualLeaveContentTest {
         var ui by mutableStateOf(ready(page = LeavePage.Team))
         val search = TeamListActions(onSearch = { ui = ui.copy(team = ui.team.copy(query = ui.team.query.copy(search = it))) })
         val tester = StateRestorationTester(rule)
-        tester.setContent { AnnualLeaveContent(ui, onPage = {}, onMonth = {}, teamList = search) }
+        tester.setContentWithoutKeyboard { AnnualLeaveContent(ui, onPage = {}, onMonth = {}, teamList = search) }
         scrollTo("leave.searchNameOrTrade")
         rule.onNodeWithTag("leave.searchNameOrTrade").performTextInput("ele")
         rule.onNodeWithTag("leave.searchNameOrTrade").assertTextContains("ele")

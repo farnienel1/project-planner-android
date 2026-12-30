@@ -49,6 +49,7 @@ import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.offline.WithSignal
 import us.projectplanner.android.ui.offline.assertStandsOver
 import us.projectplanner.android.ui.offline.assertTypingOutlastsTheSignal
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import java.io.File
 
@@ -161,7 +162,7 @@ class HealthSafetyUploadContentTest {
     }
 
     @Test fun aRamsIsPublishedWithItsTitleTradeAndFile() {
-        rule.setContent { Page() }
+        rule.setContentWithoutKeyboard { Page() }
         rule.onNodeWithText("PDF or photo, up to 10 MB").assertExists()
         reach("hsUpload.pick").performClick()
         rule.runOnIdle { form = form.copy(file = pdf) }
@@ -182,7 +183,7 @@ class HealthSafetyUploadContentTest {
 
     @Test fun anotherDocumentHasATypedTradeACategoryAndASwitch() {
         form = HsUploadForm(HsUploadKind.Other, "N1")
-        rule.setContent { Page() }
+        rule.setContentWithoutKeyboard { Page() }
         reach("hsUpload.name").performTextInput("COSHH")
         reach("hsUpload.trade").performTextInput("Electrical")
         reach("hsUpload.category").performClick()
@@ -195,7 +196,7 @@ class HealthSafetyUploadContentTest {
 
     @Test fun aTalkNeedsAllFourAndSaysSo() {
         form = HsUploadForm(HsUploadKind.Talk, "N1")
-        rule.setContent { Page() }
+        rule.setContentWithoutKeyboard { Page() }
         rule.onNodeWithText("PDF required — this is the file people will sign against").assertExists()
         reach("hsUpload.name").performTextInput("Site rules")
         reach("hsUpload.hint").assertTextEquals("Add the PDF, talk title, trade and a short description to enable Save.")

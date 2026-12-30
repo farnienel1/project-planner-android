@@ -56,6 +56,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertTextsNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.feedback.AndroidHaptics
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -617,7 +618,7 @@ class HealthSafetyContentTest {
 
     /** iOS `managerLibrary`: search, a chip a trade, the talks under their headings, each opening its page or issued from its row. */
     @Test fun managersReadAndIssueTalksFromTheLibrary() {
-        rule.setContent { Library() }
+        rule.setContentWithoutKeyboard { Library() }
         rule.onNodeWithTag("healthSafety.tab.library").assertIsDisplayed().assertIsSelected()
         rule.onNodeWithTag("healthSafety.tab.hub").assertIsNotSelected()
         rule.onNodeWithTag("healthSafety.library.count").assertTextEquals("2 talks")

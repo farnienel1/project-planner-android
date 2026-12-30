@@ -38,6 +38,7 @@ import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.assertWordsOnlyRow
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.offline.WithSignal
 
@@ -65,7 +66,7 @@ class OvertimePagesContentTest {
     /** iOS `OvertimeUsersListView`: a search by name and Everyone / PAYE / Self-employed; somebody whose pay is not known is only under Everyone. */
     @Test fun usersOvertimeIsSearchedAndFiltered() {
         val opened = mutableListOf<String>()
-        rule.setContent { OvertimePeopleContent(PageState.Ready(people), "Users' overtime", onBack = {}, onOpen = { opened += it }) }
+        rule.setContentWithoutKeyboard { OvertimePeopleContent(PageState.Ready(people), "Users' overtime", onBack = {}, onOpen = { opened += it }) }
         rule.onNodeWithTag("overtime.users.filter.0").assertIsSelected()
         assertListed("ann", "bob", "cat")
         rule.onNodeWithTag("pay.overtimePeople.row.ann.subtitle", useUnmergedTree = true).assertTextEquals("PAYE")

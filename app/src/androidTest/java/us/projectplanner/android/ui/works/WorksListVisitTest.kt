@@ -29,6 +29,7 @@ import us.projectplanner.android.ui.nav.MenuState
 import us.projectplanner.android.ui.nav.PageHost
 import us.projectplanner.android.ui.nav.Routes
 import us.projectplanner.android.ui.pressBack
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.tabVisits
 import us.projectplanner.android.ui.tabs.MainTab
 import us.projectplanner.android.ui.tabs.MainTabs
@@ -51,7 +52,7 @@ class WorksListVisitTest {
     }
     private var scrolledTo = -1
 
-    private fun show() = rule.setContent {
+    private fun show() = rule.setContentWithoutKeyboard {
         var tab by rememberSaveable { mutableStateOf(MainTab.Projects) }
         PageHost(
             selectTab = { name -> tab = MainTab.valueOf(name) },

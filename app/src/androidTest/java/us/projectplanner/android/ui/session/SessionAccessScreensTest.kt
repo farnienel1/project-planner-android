@@ -56,6 +56,7 @@ import us.projectplanner.android.ui.gates.AccountDeactivatedGate
 import us.projectplanner.android.ui.keepKeyboardDown
 import us.projectplanner.android.ui.nav.LocalNavigator
 import us.projectplanner.android.ui.nav.PageHost
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.tabs.MainTab
 
 /**
@@ -134,9 +135,9 @@ class SessionAccessScreensTest {
     private fun show() {
         val watch = SessionAccessWatch(Rules, listener, noReads) { _, _, _ -> gate(account.value) }
         val gates = AccessCount().count(watch.gates(SignedInUser("u1", null, emailVerified = true)) { gate(account.value) })
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             val ui by remember { gates }.collectAsState(initial = null)
-            val (gate, access) = ui ?: return@setContent
+            val (gate, access) = ui ?: return@setContentWithoutKeyboard
             if (gate is SessionGate.Open) App(gate.session, access)
             else {
                 ClearSessionViewModels()

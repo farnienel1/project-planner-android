@@ -70,6 +70,7 @@ import us.projectplanner.android.ui.deadlines.DeadlineTimelineUi
 import us.projectplanner.android.ui.deadlines.DeadlineDetailContent
 import us.projectplanner.android.ui.deadlines.DeadlinesUi
 import us.projectplanner.android.ui.keepKeyboardDown
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import us.projectplanner.android.ui.textOf
 import us.projectplanner.android.ui.site.HealthSafetyContent
@@ -232,7 +233,7 @@ class FileReportContentTest {
         val reports = FakeReports(label, form)
         var closed = 0
         val target = FileReportTarget("task_attachment", "t-late", "https://files.test/spec.pdf", "spec.pdf")
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             val scope = rememberCoroutineScope()
             val controller = remember { FileReportController(target, "org1", "u1", reports, scope) }
             LaunchedEffect(Unit) { controller.start() }
@@ -292,7 +293,7 @@ class FileReportContentTest {
         val target = FileReportTarget("task_attachment", "t-late", "https://files.test/spec.pdf", "spec.pdf")
         val session = Session("u1", null, "org1", "Test Org", "Europe/London", "operative", JsonObject(emptyMap()), JsonObject(emptyMap()))
         val restore = StateRestorationTester(rule)
-        restore.setContent { FileReportDialog(target, session, reports, onClose = {}) }
+        restore.setContentWithoutKeyboard { FileReportDialog(target, session, reports, onClose = {}) }
         rule.onNodeWithTag("fileReport.reason.wrong_file").performClick()
         rule.onNodeWithTag("fileReport.details").performTextInput("Not this job")
         restore.emulateSavedInstanceStateRestore()

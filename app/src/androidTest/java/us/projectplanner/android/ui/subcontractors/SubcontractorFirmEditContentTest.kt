@@ -56,6 +56,7 @@ import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.assertUsable
 import us.projectplanner.android.ui.components.PageState
 import us.projectplanner.android.ui.people.TradeInventory
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
@@ -90,7 +91,7 @@ class SubcontractorFirmEditContentTest {
         val trades = mutableListOf<String?>()
         var adds = 0
         var ui by mutableStateOf(SubcontractorsUi(listOf(acme, bolt), canManage = true, trades = listOf("Electrical", "Roofing"), allTrades = "All"))
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             SubcontractorsContent(PageState.Ready(ui), {}, {}, onSearch = { typed += it }, onTrade = { trades += it }, onAdd = { adds++ })
         }
         rule.onNodeWithTag("subcontractors.trade.All").assertIsSelected()
@@ -329,7 +330,7 @@ class SubcontractorFirmEditContentTest {
     @Test fun theOperativeSheet() {
         val forms = mutableListOf<SubcontractorContactForm>()
         val trades = mutableListOf<String>()
-        rule.setContent { OperativeEditorContent(typedTrade, FirmSaveState(), {}, {}, { forms += it }, { trades += it }, {}) }
+        rule.setContentWithoutKeyboard { OperativeEditorContent(typedTrade, FirmSaveState(), {}, {}, { forms += it }, { trades += it }, {}) }
         rule.onNodeWithTag("operativeEditor.save").assertIsNotEnabled()
         rule.onNodeWithText("Adding to this firm's roster").assertExists()
         rule.onNodeWithTag("operativeEditor.firstName").performTextInput("Dee")

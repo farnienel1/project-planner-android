@@ -18,6 +18,7 @@ on:
       - '*.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/app-ui-tests.yml'
+      - 'scripts/ci-phone-ready.sh'
   push:
     branches: [main]
   workflow_dispatch:
@@ -83,6 +84,7 @@ jobs:
           # interaction_jank_monitor is System UI's own timing of its animations. On 24 Dec 2026 it crashed System UI in a
           # test ("Invalid usage after release of Surface", FrameTracker), which failed with no page to look at. The app
           # doesn't use it. A phone that doesn't know the setting goes on as before.
+          # settled: on 30 Dec 2026 the phone was still starting up and restarted System UI under a running test.
           # Each test has five minutes, as in firebase-rules-tests.yml. On 27 Dec 2026 one test's `performScrollTo()` never ended (Compose's
           # own loop has no limit) and its part was cancelled after 40 minutes without saying which test it was. Now that test fails by name.
           script: |
@@ -90,6 +92,7 @@ jobs:
             adb logcat -c
             adb shell settings put global hide_error_dialogs 1
             adb shell device_config put interaction_jank_monitor enabled false || true
+            scripts/ci-phone-ready.sh settled
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true
             ./gradlew --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.numShards=$SHARDS -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }} -Pandroid.testInstrumentationRunnerArguments.timeout_msec=300000 || touch app/build/app-tests-failed
             adb shell "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; dumpsys activity activities | grep -E 'ResumedActivity'" || true

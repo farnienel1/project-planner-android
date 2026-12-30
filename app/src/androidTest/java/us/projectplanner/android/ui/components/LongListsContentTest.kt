@@ -59,6 +59,7 @@ import us.projectplanner.android.ui.people.Card
 import us.projectplanner.android.ui.people.PeopleCardLook
 import us.projectplanner.android.ui.people.SuperAdminChoosing
 import us.projectplanner.android.ui.people.SuperAdminDialogs
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.settings.SettingsCard
 import us.projectplanner.android.ui.settings.SettingsCardLook
 import us.projectplanner.android.ui.site.SiteAuditJobsContent
@@ -110,7 +111,7 @@ class LongListsContentTest {
             editingId = null, draft = TaskDraft(title = "Fit lights"), opened = TaskDraft(), jobLine = "", managers = listOf(PersonChoice("m1", "Max Field")), operatives = people + people.last(),
             priorities = emptyList(), statuses = emptyList(), limits = emptyMap(), copy = emptyMap(),
         ))
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             TaskPeopleContent(ui, onTogglePerson = { _, id -> ui = ui.copy(draft = ui.draft.copy(operativeIds = if (id in ui.draft.operativeIds) ui.draft.operativeIds - id else ui.draft.operativeIds + id)) }, onDone = {})
         }
         val rows = Regex("taskForm\\.operative\\.[0-9]+")
@@ -136,7 +137,7 @@ class LongListsContentTest {
     @Test fun aLongListOfPeopleLeftOutOfAWarning() {
         val people = numbers.map { ExcludablePerson("u$it", "Person $it", "p$it@example.test", setOf("u$it")) }
         var excluded by mutableStateOf(numbers.map { "gone$it" } + "gone001")
-        rule.setContent { ExcludedUsersPicker(excluded, AccountLoad.Ready(people + people.first()), enabled = true, onChange = { excluded = it }, onBack = {}) }
+        rule.setContentWithoutKeyboard { ExcludedUsersPicker(excluded, AccountLoad.Ready(people + people.first()), enabled = true, onChange = { excluded = it }, onBack = {}) }
         val page = "warningExcludedUsersPicker"
         assertOnlySomeAreDrawn(Regex("$page\\.removed\\.gone.*"))
         rule.onNodeWithTag("$page.search").performTextInput("person")
@@ -158,7 +159,7 @@ class LongListsContentTest {
         val live = numbers.map { DeadlinePerson("live$it", "Live $it", "On this job", isLive = true) }
         val extra = numbers.map { DeadlinePerson("x$it", "Person $it", "Bricklayer") }
         var ui by mutableStateOf(DeadlineSample.form().let { it.copy(people = live + live.first() + extra + extra.first(), fields = it.fields.copy(people = emptyList())) })
-        rule.setContent { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
+        rule.setContentWithoutKeyboard { DeadlineFormContent(ui, onClose = {}, onChange = { ui = ui.copy(fields = it) }, onStart = {}, onRefresh = {}, onSave = {}) }
         val rows = Regex("deadlineForm\\.person\\..*")
         scrollTo("deadlineForm.page", "deadlineForm.person.live150")
         rule.onNodeWithTag("deadlineForm.person.live150").performClick()

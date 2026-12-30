@@ -28,6 +28,7 @@ import org.junit.runner.RunWith
 import us.projectplanner.android.data.CatalogueItemInput
 import us.projectplanner.android.ui.assertTextNotCut
 import us.projectplanner.android.ui.components.PageState
+import us.projectplanner.android.ui.setContentWithoutKeyboard
 import us.projectplanner.android.ui.showUnderEachCondition
 import org.junit.Assert.assertTrue
 import us.projectplanner.android.ui.keepKeyboardDown
@@ -177,7 +178,7 @@ class CatalogueEditContentTest {
         val picked = mutableListOf<String>()
         val typed = mutableListOf<CatalogueItemInput>()
         var saves = 0
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             CatalogueEditorContent(
                 CatalogueEditorUi(null, CatalogueItemInput(), opened = null, units = units),
                 onCancel = {}, onSave = { saves++ }, onChange = { typed += it }, onUnit = { picked += it }, onMeasure = {}, onRetryUnits = {},

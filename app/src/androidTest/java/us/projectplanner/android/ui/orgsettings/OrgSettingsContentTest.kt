@@ -1097,7 +1097,7 @@ class OrgSettingsContentTest {
         assertEquals(false, editable(OrgSection.Leave, settings.copy(edit = leaveBase.copy(leave = null)), OrgEditState(mayEdit = true)))
         val drafts = mutableListOf<LeaveDefaultsDraft>()
         val months = mutableListOf<String>()
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             OrgSettingsEditContent(
                 OrgSection.Leave, admin, OrgEditState(mayEdit = true),
                 OrgEditActions(leave = { drafts += it }, leaveStart = { months += "start $it" }, leaveEnd = { months += "end $it" }), onBack = {},
@@ -1129,7 +1129,7 @@ class OrgSettingsContentTest {
     /** iOS `TextField("e.g. 25")` with "days" after it, and the usual limit in the empty "Most days carried over" box. */
     @Test fun theLeaveBoxesShowTheirExamplesAndDays() {
         var draft by mutableStateOf(leaveBase.leave!!.draft)
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             OrgSettingsEditContent(OrgSection.Leave, settings.copy(edit = leaveBase), OrgEditState(mayEdit = true, leave = draft), OrgEditActions(leave = { draft = it }), onBack = {})
         }
         scrollLeave("orgSettings.leave.days")
@@ -1151,7 +1151,7 @@ class OrgSettingsContentTest {
         var stored by mutableStateOf(opened)
         var draft by mutableStateOf<LeaveDefaultsDraft?>(null)
         val limits = mutableListOf<String>()
-        rule.setContent {
+        rule.setContentWithoutKeyboard {
             OrgSettingsEditContent(
                 OrgSection.Leave, settings.copy(edit = leaveBase.copy(leave = leaveBase.leave!!.copy(draft = stored))), OrgEditState(mayEdit = true, leave = draft),
                 // As the editor does: back to what it was opened with, there is no draft and the page has what is stored.

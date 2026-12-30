@@ -1,19 +1,29 @@
 #!/usr/bin/env bash
-# Used by .github/workflows/firebase-rules-tests.yml inside its emulator step, before the writer tests run. It only
-# waits and checks: it never changes a test, and it fails (exit 1, with a ::error:: line in the log) instead of letting
-# the tests start on a phone that is not ready, where they would be skipped or hang.
+# Used inside the emulator step of firebase-rules-tests.yml, release-smoke.yml, app-ui-tests.yml and whole-app-walk.yml
+# (.github/workflows), before the tests run. It only waits and checks: it never changes a test, and it fails (exit 1, with
+# a ::error:: line in the log) instead of letting the tests start on a phone that is not ready, where they would be
+# skipped or hang.
 #
 #   scripts/ci-phone-ready.sh boot
 #       Waits until adb sees the phone, sys.boot_completed is 1 and the package manager answers.
 #   scripts/ci-phone-ready.sh reach HOST PORT [PORT ...]
 #       Waits until the phone itself can open a TCP connection to HOST:PORT for each PORT (the Firebase emulators on
 #       the runner, which the phone reaches as 10.0.2.2). Checked from the phone, as the tests connect from there.
+#   scripts/ci-phone-ready.sh settled
+#       Waits until nothing of the phone's own has moved for SETTLED_QUIET_SECONDS (default 45): the same System UI
+#       process, no new "ANR in" line in its log, the same ways out to the network. A phone goes on starting up for a
+#       minute after sys.boot_completed. On 30 Dec 2026 it restarted System UI during a test, which sent the test's page
+#       to the back ("No compose hierarchies found"), and its Wi-Fi just before the walk's lock went on. A System UI that
+#       does not respond is stopped after some 36 seconds, hence 45. This mode alone never fails: when the time is up it
+#       says so and the tests start as before.
 #
-# Each waits at most READY_WAIT_SECONDS (default 180). Every adb shell call has its own limit (ADB_CALL_SECONDS,
+# Each waits at most READY_WAIT_SECONDS (default 180; settled 240). Every adb shell call has its own limit (ADB_CALL_SECONDS,
 # default 30), so a phone that stops answering counts as a failed try instead of hanging the wait.
 set -euo pipefail
 
-wait_seconds="${READY_WAIT_SECONDS:-180}"
+default_wait=180
+[ "${1:-}" = settled ] && default_wait=240
+wait_seconds="${READY_WAIT_SECONDS:-$default_wait}"
 call_seconds="${ADB_CALL_SECONDS:-30}"
 deadline=$((SECONDS + wait_seconds))
 
@@ -54,7 +64,35 @@ case "$mode" in
       echo "The phone reaches $host:$port (after $tries failed tries)."
     done
     ;;
+  settled)
+    quiet_seconds="${SETTLED_QUIET_SECONDS:-45}"
+    began=$SECONDS
+    before=""
+    since=$SECONDS
+    while true; do
+      # Nothing at all while System UI is not running. An IPv6 way out counts down the seconds it still holds.
+      now="$(timeout "$call_seconds" adb shell '
+        ui=$(pidof com.android.systemui) || exit 1
+        echo "System UI $ui, not responding so far: $(logcat -d -b system -s ActivityManager:E | grep -c "ANR in")"
+        { ip route show table all; ip -6 route show table all; } 2>/dev/null | grep "^default" | sed "s/ expires [0-9]*sec//"
+      ' 2>/dev/null | tr -d '\r')" || now=""
+      if [ "$now" != "$before" ]; then
+        before="$now"
+        since=$SECONDS
+      # Only a look that finds everything as it was can end the wait, never the time by itself.
+      elif [ -n "$before" ] && [ $((SECONDS - since)) -ge "$quiet_seconds" ]; then
+        break
+      fi
+      if out_of_time; then
+        echo "::warning::The phone had not settled within ${wait_seconds}s; the tests start all the same. Last seen: ${before:-no answer}"
+        exit 0
+      fi
+      sleep "${SETTLED_LOOK_SECONDS:-3}"
+    done
+    echo "The phone has settled: nothing moved for ${quiet_seconds}s (waited $((SECONDS - began))s)."
+    echo "$before"
+    ;;
   *)
-    fail "usage: $0 boot | reach HOST PORT [PORT ...]"
+    fail "usage: $0 boot | reach HOST PORT [PORT ...] | settled"
     ;;
 esac
