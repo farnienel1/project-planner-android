@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
@@ -467,7 +468,7 @@ fun ManageUsersScreen(
         refresh = PageRefresh(refreshing) { refresher.refresh() },
         onAdd = onAdd?.takeIf { canAdd }, addEnabled = online, onEditPerson = onEditPerson, offlineMessage = offlineMessage,
         rowDelete = deleteActions?.binding(rowDelete, online),
-        rowReset = resetActions?.let { RowResetBinding(rowReset, online, onSend = { row -> it.send(row.id, row.email, row.name) }, onSignUp = { row -> it.resendSignUp(row.id, row.email, row.name) }, onShown = it::saidShown) },
+        rowReset = resetActions?.let { RowResetBinding(rowReset, online, onKey = { row -> it.ask(row.id, row.email, row.name) }, onYes = it::answerYes, onNo = it::dontAsk, onSignUp = { row -> it.resendSignUp(row.id, row.email, row.name) }, onShown = it::saidShown) },
         find = viewModel.find,
     )
 }
@@ -490,15 +491,34 @@ internal data class RowDeleteBinding(
 internal data class RowResetBinding(
     val ui: RowResetUi,
     val online: Boolean,
-    val onSend: (PersonRowUi) -> Unit,
+    /** The key was touched: the question comes, nothing goes. */
+    val onKey: (PersonRowUi) -> Unit,
+    val onYes: () -> Unit,
+    val onNo: () -> Unit,
     val onSignUp: (PersonRowUi) -> Unit,
     val onShown: () -> Unit,
 )
 
-/** iOS `ManageUserRowView`'s "Email" alert: what came of the password reset or the sign-up email. */
+/** iOS `ManageUserRowView`'s two alerts: "Send a password reset email?" before the key's email goes, and "Email", what came of it or of the sign-up email. */
 @Composable
 private fun RowResetDialog(binding: RowResetBinding) {
     if (LocalAppLockCovering.current) return
+    binding.ui.asking?.let { ask ->
+        AlertDialog(
+            onDismissRequest = binding.onNo,
+            // iOS `.alert`: a tap beside it does nothing, so a double tap on the key does not close it again.
+            properties = DialogProperties(dismissOnClickOutside = false),
+            title = { Text(stringResource(R.string.manage_users_reset_ask_title)) },
+            text = {
+                val whom = if (ask.name.isEmpty()) stringResource(R.string.manage_users_reset_ask_address, ask.email) else stringResource(R.string.manage_users_reset_ask, ask.name, ask.email)
+                Text(whom, modifier = Modifier.testTag("manageUsers.resetAsk"))
+            },
+            confirmButton = {
+                TextButton(onClick = binding.onYes, enabled = binding.online, modifier = Modifier.testTag("manageUsers.resetAskYes")) { Text(stringResource(R.string.manage_users_reset_ask_yes)) }
+            },
+            dismissButton = { TextButton(onClick = binding.onNo, modifier = Modifier.testTag("manageUsers.resetAskNo")) { Text(stringResource(R.string.change_type_cancel)) } },
+        )
+    }
     val message = binding.ui.said ?: return
     AlertDialog(
         onDismissRequest = binding.onShown,
@@ -513,7 +533,7 @@ private fun RowResetDialog(binding: RowResetBinding) {
 /** iOS `keyActionButton`: a purple key, for somebody who has set a password. */
 @Composable
 private fun ResetKey(row: PersonRowUi, binding: RowResetBinding, tag: String) =
-    RowEmailButton(row, binding, stringResource(R.string.manage_users_reset_label), Icons.Rounded.Key, PPInk.Violet, PPInk.VioletText, PPInk.VioletTint, "$tag.row.${row.id}.reset") { binding.onSend(row) }
+    RowEmailButton(row, binding, stringResource(R.string.manage_users_reset_label), Icons.Rounded.Key, PPInk.Violet, PPInk.VioletText, PPInk.VioletTint, "$tag.row.${row.id}.reset") { binding.onKey(row) }
 
 /** iOS `signUpActionButton`: a blue envelope, for a manager or an operative who has not. */
 @Composable
@@ -522,10 +542,10 @@ private fun SignUpEnvelope(row: PersonRowUi, binding: RowResetBinding, tag: Stri
 
 /** Both of them: a 30-point chip, a wheel while its email is on its way; off offline or while one is sent. */
 @Composable
-private fun RowEmailButton(row: PersonRowUi, binding: RowResetBinding, label: String, icon: ImageVector, wheel: Color, ink: Color, tint: Color, tag: String, onSend: () -> Unit) {
+private fun RowEmailButton(row: PersonRowUi, binding: RowResetBinding, label: String, icon: ImageVector, wheel: Color, ink: Color, tint: Color, tag: String, onTap: () -> Unit) {
     val enabled = binding.online && binding.ui.sending == null
     Box(
-        Modifier.size(48.dp).clip(RoundedCornerShape(9.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onSend)
+        Modifier.size(48.dp).clip(RoundedCornerShape(9.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onTap)
             .semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
     ) {

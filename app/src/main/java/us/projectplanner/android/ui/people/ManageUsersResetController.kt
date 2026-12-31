@@ -17,6 +17,9 @@ import us.projectplanner.android.data.SignUpEmailResult
 import us.projectplanner.android.data.SignUpPerson
 import us.projectplanner.android.ui.feedback.Feedback
 
+/** The person the key's question names. [email] as it is sent to; [name] empty: the question has the address alone. */
+data class RowResetAsk(val id: String, val email: String, val name: String)
+
 /** The two emails a row of Manage users can send: the purple key and the blue envelope (iOS `ManageUserRowView`). Display only. */
 data class RowResetUi(
     /** Whose rows have the key (`PeopleData.passwordResettable`). */
@@ -27,6 +30,8 @@ data class RowResetUi(
     val said: String? = null,
     /** Whose rows have the envelope (`PeopleData.signUpResendable`): nobody who has the key. */
     val signUpOffered: Set<String> = emptySet(),
+    /** "Send a password reset email?": the key was touched, and nothing goes until the answer. */
+    val asking: RowResetAsk? = null,
 )
 
 /** The words of both, as the iPhone's. */
@@ -60,10 +65,31 @@ class ManageUsersResetController(
     private val late: (person: String, why: String, passwordReset: Boolean) -> Unit = { _, _, _ -> },
 ) {
     private val state = MutableStateFlow(RowResetUi())
-    val ui: StateFlow<RowResetUi> = combine(offered, signUpOffered, state) { ids, pending, now -> now.copy(offered = ids, signUpOffered = pending) }
+    val ui: StateFlow<RowResetUi> = combine(offered, signUpOffered, state) { ids, pending, now ->
+        // The key went (a colleague deleted or changed them): its question goes with it, as the iPhone's goes with its row.
+        val asking = now.asking?.takeIf { it.id in ids }
+        if (asking !== now.asking) state.update { if (it.asking === now.asking) it.copy(asking = null) else it }
+        now.copy(offered = ids, signUpOffered = pending, asking = asking)
+    }
         .stateIn(scope, sharing, RowResetUi())
 
-    fun send(id: String, email: String, name: String) = once(id, email, name, passwordReset = true, { it.offered }) { address ->
+    /** The key: one touch only asks, as the iPhone's and the website's (owner, 31 Dec 2026). Never for an email that could not go. */
+    fun ask(id: String, email: String, name: String) {
+        val address = email.trim()
+        if (mayGo(id, address) { it.offered }) state.update { it.copy(asking = RowResetAsk(id, address, name.trim().takeIf { n -> n != address }.orEmpty())) }
+    }
+
+    /** "Send email": without a signal the question stays. */
+    fun answerYes() {
+        val asked = state.value.asking?.takeIf { online.value } ?: return
+        dontAsk()
+        send(asked.id, asked.email, asked.name.ifEmpty { asked.email })
+    }
+
+    /** "Cancel", or the page has closed: nothing goes. */
+    fun dontAsk() = state.update { it.copy(asking = null) }
+
+    private fun send(id: String, email: String, name: String) = once(id, email, name, passwordReset = true, { it.offered }) { address ->
         when (val result = reset(id)) {
             AuthResult.Done -> Answer(true, words.sent(address))
             AuthResult.Offline -> Answer(false, words.offline())
@@ -94,7 +120,7 @@ class ManageUsersResetController(
      */
     private fun once(id: String, email: String, name: String, passwordReset: Boolean, offered: (RowResetUi) -> Set<String>, work: suspend (String) -> Answer) {
         val address = email.trim()
-        if (address.isEmpty() || !online.value || state.value.sending != null || id !in offered(ui.value)) return
+        if (!mayGo(id, address, offered)) return
         state.value = RowResetUi(sending = id)
         scope.launch {
             val (sent, said) = try {
@@ -112,6 +138,9 @@ class ManageUsersResetController(
             state.value = RowResetUi(said = said)
         }
     }
+
+    private fun mayGo(id: String, address: String, offered: (RowResetUi) -> Set<String>) =
+        address.isNotEmpty() && online.value && state.value.sending == null && id in offered(ui.value)
 
     fun saidShown() = state.update { it.copy(said = null) }
 }
