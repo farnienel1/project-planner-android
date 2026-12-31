@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import us.projectplanner.android.R
@@ -505,6 +506,8 @@ private fun RowResetDialog(binding: RowResetBinding) {
     binding.ui.asking?.let { ask ->
         AlertDialog(
             onDismissRequest = binding.onNo,
+            // iOS `.alert`: a tap beside it does nothing, so a double tap on the key does not close it again.
+            properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text(stringResource(R.string.manage_users_reset_ask_title)) },
             text = {
                 val whom = if (ask.name.isEmpty()) stringResource(R.string.manage_users_reset_ask_address, ask.email) else stringResource(R.string.manage_users_reset_ask, ask.name, ask.email)

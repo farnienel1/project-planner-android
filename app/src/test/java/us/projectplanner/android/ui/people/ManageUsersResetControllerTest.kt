@@ -91,6 +91,28 @@ class ManageUsersResetControllerTest {
         assertNull(controller.ui.value.asking)
     }
 
+    /** The key goes while its question is up (a colleague deleted them): the question goes too, and does not come back by itself. */
+    @Test
+    fun theQuestionGoesWithItsKey() = runTest {
+        val offered = MutableStateFlow(setOf("o1", "o2"))
+        val controller = ManageUsersResetController(backgroundScope, offered, { asked += it; AuthResult.Done }, flowOf(emptySet()), { _, _ -> error("not the envelope") }, MutableStateFlow(true), Words, SharingStarted.Eagerly)
+        runCurrent()
+        controller.ask("o1", "o1@x.test", "Ollie")
+        runCurrent()
+        offered.value = setOf("o1")
+        runCurrent()
+        assertEquals("somebody else's key", "o1", controller.ui.value.asking?.id)
+        offered.value = setOf("o2")
+        runCurrent()
+        assertNull(controller.ui.value.asking)
+        offered.value = setOf("o1", "o2")
+        runCurrent()
+        assertNull("never by itself", controller.ui.value.asking)
+        controller.answerYes()
+        runCurrent()
+        assertEquals(emptyList<String>(), asked)
+    }
+
     @Test
     fun theEmailGoesAndTheAlertSaysSo() = runTest {
         val controller = start { AuthResult.Done }
@@ -202,6 +224,20 @@ class ManageUsersResetControllerTest {
                 scope.cancel()
             }
         }
+    }
+
+    /** Somebody without a name: a reset that fails after the page is closed is told with their address. */
+    @Test
+    fun aLateFailureOfSomebodyWithoutANameSaysTheirAddress() = runTest {
+        val late = mutableListOf<String>()
+        val controller = ManageUsersResetController(
+            backgroundScope, flowOf(setOf("o1")), { AuthResult.Failed("500") }, flowOf(emptySet()), { _, _ -> error("not the envelope") }, MutableStateFlow(true), Words, SharingStarted.Eagerly,
+            pageOpen = { false }, late = { person, _, _ -> late += person },
+        )
+        runCurrent()
+        controller.touchAndSend("o1", "o1@x.test", "o1@x.test")
+        runCurrent()
+        assertEquals(listOf("o1@x.test"), late)
     }
 
     @Test

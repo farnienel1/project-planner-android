@@ -65,7 +65,12 @@ class ManageUsersResetController(
     private val late: (person: String, why: String, passwordReset: Boolean) -> Unit = { _, _, _ -> },
 ) {
     private val state = MutableStateFlow(RowResetUi())
-    val ui: StateFlow<RowResetUi> = combine(offered, signUpOffered, state) { ids, pending, now -> now.copy(offered = ids, signUpOffered = pending) }
+    val ui: StateFlow<RowResetUi> = combine(offered, signUpOffered, state) { ids, pending, now ->
+        // The key went (a colleague deleted or changed them): its question goes with it, as the iPhone's goes with its row.
+        val asking = now.asking?.takeIf { it.id in ids }
+        if (asking !== now.asking) state.update { if (it.asking === now.asking) it.copy(asking = null) else it }
+        now.copy(offered = ids, signUpOffered = pending, asking = asking)
+    }
         .stateIn(scope, sharing, RowResetUi())
 
     /** The key: one touch only asks, as the iPhone's and the website's (owner, 31 Dec 2026). Never for an email that could not go. */
@@ -78,7 +83,7 @@ class ManageUsersResetController(
     fun answerYes() {
         val asked = state.value.asking?.takeIf { online.value } ?: return
         dontAsk()
-        send(asked.id, asked.email, asked.name)
+        send(asked.id, asked.email, asked.name.ifEmpty { asked.email })
     }
 
     /** "Cancel", or the page has closed: nothing goes. */
