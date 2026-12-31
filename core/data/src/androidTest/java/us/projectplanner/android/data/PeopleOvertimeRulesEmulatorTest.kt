@@ -275,6 +275,58 @@ class PeopleOvertimeRulesEmulatorTest {
         }
     }
 
+    /**
+     * What a first try leaves when the person themselves was not saved, as another app's can: the open [invitation], and the
+     * company's claim on [email] naming [user], an account that is not there. The rules refuse a look at it.
+     */
+    private suspend fun App.halfSaved(user: String, email: String, level: String, lineManager: String, invitation: String) {
+        assertEquals(AddUserResult.Created(null, null, null), adder(user, invitation).invite(session, addContext(), newInvite(email, level, listOf(lineManager)), nameConfirmed = true))
+        rig().remove("users", user)
+        rig().remove("organizations/${session.organizationId}/payProfiles", user)
+        found("the list without them", org.wholeRoster) { live -> (live as? Live.Rows)?.takeIf { rows -> rows.items.none { it.text("id") == user } } }
+        assertTrue((reader.serverOnly("users/$user") as DocumentRead.Failed).refused)
+        assertEquals(user, stored("organizations/${session.organizationId}/userEmails/$email")!!.text("userId"))
+        assertEquals(email, rig().stored(who.db, "invitations/$invitation")!!.text("email"))
+        told.clear()
+    }
+
+    /** Tried again after a half-saved first try, by each person who may add them: the person is added whole, under the id the claim names. */
+    @Test fun aSecondTryAddsWhoAHalfSavedFirstOneLeftOut() = runBlocking<Unit> {
+        rig()
+        val tries = listOf(admin, sam).flatMap { who -> listOf("operative", "manager", "admin").map { who to it } } + (mia to "operative")
+        for ((who, level) in tries) signedIn(who) {
+            val user = id("again")
+            val email = "$user@example.test"
+            val lineManager = if (who === mia) mia.uid else max.uid
+            halfSaved(user, email, level, lineManager, id("invitation"))
+            val invitation = id("invitation")
+            val result = adder(invitation).invite(session, addContext(), newInvite(email, level, listOf(lineManager)), nameConfirmed = true)
+            assertEquals("$level by ${who.key}", AddUserResult.Created(null, null, null), result)
+            assertEquals(email, stored("users/$user")!!.text("email"))
+            assertEquals(level, stored("users/$user")!!.text("role"))
+            assertEquals("180", stored(engine.payProfilePath(session.organizationId, user)!!)!!["dayRate"].toString().removeSuffix(".0"))
+            assertEquals(user, stored("organizations/${session.organizationId}/userEmails/$email")!!.text("userId"))
+            assertEquals(who.uid, rig().stored(who.db, "invitations/$invitation")!!.text("invitedBy"))
+            assertEquals(Triple(session.organizationId, email, invitation), emails.last())
+        }
+    }
+
+    /** The same leftovers do not stop an admin giving a ghost that email. */
+    @Test fun aGhostGetsTheEmailAHalfSavedFirstTryLeft() = runBlocking<Unit> {
+        rig()
+        for (who in listOf(admin, sam)) signedIn(who) {
+            val ghost = newGhost("gusagain")
+            val gone = id("again")
+            val email = "$gone@example.test"
+            halfSaved(gone, email, "operative", max.uid, id("invitation"))
+            val invitation = id("invitation")
+            val given = adder(invitation).giveAppAccess(session, ghostDocument(ghost), email)
+            assertEquals(who.key, AppAccessResult.Given(email, null, UnsentInvite(session.organizationId, email, invitation, session.uid)), given)
+            assertEquals(email, stored("users/$ghost")!!.text("email"))
+            assertEquals(ghost, stored("organizations/${session.organizationId}/userEmails/$email")!!.text("userId"))
+        }
+    }
+
     /** A manager without Operatives is refused by the app, and by the rules when the app is told otherwise. */
     @Test fun aPlainManagerAddsNobody() = runBlocking<Unit> {
         rig()
