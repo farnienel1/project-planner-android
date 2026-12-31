@@ -412,11 +412,12 @@ class ManageUsersViewModel @Inject constructor(
 
     fun showSegment(next: RosterSegment) = find.showSegment(next)
 
-    /** iOS `ManageUsersView`: `selectedTab` (Admins), `rosterSegment` (Active), the search and the delete question are the view's own. */
+    /** iOS `ManageUsersView`: `selectedTab` (Admins), `rosterSegment` (Active), the search and the two questions, before a delete and a password reset email, are the view's own. */
     override fun startAgain() {
         find.showList(RoleTab.Admins.kind)
         find.startAgain()
         rowDelete.value?.close()
+        rowReset.value?.dontAsk()
     }
 }
 

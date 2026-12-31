@@ -185,22 +185,45 @@ class PeopleContentTest {
         }
     }
 
-    /** iOS `keyActionButton`: the key only where it is offered, its own tap and not the row's; off offline or while one is sent. */
-    @Test fun aRowsKeySendsTheResetEmailAndSaysWhatCameOfIt() {
-        val sent = mutableListOf<String>()
+    /**
+     * iOS `keyActionButton`: the key only where it is offered, its own tap and not the row's; off offline or while one is sent.
+     * One tap only asks (owner, 31 Dec 2026), in the iPhone's and the website's words.
+     */
+    @Test fun aRowsKeyAsksThenSendsTheResetEmailAndSaysWhatCameOfIt() {
+        val touched = mutableListOf<String>()
+        var sent = 0
         var reset by mutableStateOf(RowResetUi(offered = setOf("ollie")))
         var online by mutableStateOf(true)
         val rows = listOf(ollie.copy(email = "ollie@x.test", passwordSet = true), gus)
         rule.showUnderEachCondition(content = {
             ManageUsersContent(
                 PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, { opened += it },
-                rowReset = RowResetBinding(reset, online, { row -> sent += "${row.id} ${row.email}" }, { error("not the envelope") }) { reset = reset.copy(said = null) },
+                rowReset = RowResetBinding(
+                    reset, online,
+                    onKey = { row -> touched += "${row.id} ${row.email}"; reset = reset.copy(asking = RowResetAsk(row.id, row.email, row.name)) },
+                    onYes = { sent++; reset = reset.copy(asking = null) }, onNo = { reset = reset.copy(asking = null) }, onSignUp = { error("not the envelope") },
+                ) { reset = reset.copy(said = null) },
             )
         }) { _ ->
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))
             rule.onNodeWithTag("manageUsers.row.ollie.reset").assertUsable().performClick()
+            rule.onNodeWithText("Send a password reset email?").assertIsDisplayed()
+            rule.onNodeWithTag("manageUsers.resetAsk").assertTextEquals("To ${rows[0].name} (ollie@x.test).")
+            for (tag in listOf("manageUsers.resetAsk", "manageUsers.resetAskYes", "manageUsers.resetAskNo")) rule.assertTextsNotCut(tag)
+            rule.onNodeWithTag("manageUsers.resetAskNo").assertUsable().performClick()
+            rule.onNodeWithTag("manageUsers.resetAsk").assertDoesNotExist()
         }
-        assertEquals(List(PhoneCondition.entries.size) { "ollie ollie@x.test" }, sent)
+        assertEquals(List(PhoneCondition.entries.size) { "ollie ollie@x.test" }, touched)
+        assertEquals("Cancel sends nothing", 0, sent)
+        rule.onNodeWithTag("manageUsers.row.ollie.reset").performClick()
+        online = false
+        rule.onNodeWithTag("manageUsers.resetAskYes").assertIsNotEnabled()
+        online = true
+        rule.onNodeWithTag("manageUsers.resetAskYes").assertTextEquals("Send email").performClick()
+        assertEquals(1, sent)
+        reset = reset.copy(asking = RowResetAsk("ollie", "ollie@x.test", ""))
+        rule.onNodeWithTag("manageUsers.resetAsk").assertTextEquals("To ollie@x.test.")
+        reset = reset.copy(asking = null)
         assertEquals("the tap is the key's, not the row's", emptyList<String>(), opened)
         rule.onNodeWithTag("manageUsers.row.gus.reset").assertDoesNotExist()
         reset = reset.copy(sending = "ollie")
@@ -222,7 +245,7 @@ class PeopleContentTest {
         rule.showUnderEachCondition(content = {
             ManageUsersContent(
                 PageState.Ready(manage(admin = false, rows = rows)), {}, {}, {}, { opened += it },
-                rowReset = RowResetBinding(emails, online, { error("not the key") }, { row -> sent += "${row.id} ${row.email}" }) { emails = emails.copy(said = null) },
+                rowReset = RowResetBinding(emails, online, { error("not the key") }, {}, {}, { row -> sent += "${row.id} ${row.email}" }) { emails = emails.copy(said = null) },
             )
         }) { _ ->
             rule.onNodeWithTag("manageUsers.page").performScrollToNode(hasTestTag("manageUsers.row.ollie"))

@@ -205,6 +205,11 @@
     <string name="manage_users_delete">Delete</string>
     <string name="manage_users_reset_title">Email</string>
     <string name="manage_users_reset_label">Send password reset email</string>
+    <!-- iOS ManageUserRowView .alert, and the website's question (31 Dec 2026): the key never sends at one touch. -->
+    <string name="manage_users_reset_ask_title">Send a password reset email?</string>
+    <string name="manage_users_reset_ask">To %1$s (%2$s).</string>
+    <string name="manage_users_reset_ask_address">To %1$s.</string>
+    <string name="manage_users_reset_ask_yes">Send email</string>
     <string name="manage_users_reset_sent">Password reset email sent to %1$s.</string>
     <!-- iOS sendSignUpEmail, without its emoji. -->
     <string name="manage_users_sign_up_label">Resend sign-up email with verification code</string>

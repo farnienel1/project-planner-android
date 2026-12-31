@@ -39,10 +39,62 @@ class ManageUsersResetControllerTest {
         backgroundScope, flowOf(setOf("o1", "o2")), { asked += it; answer() }, flowOf(setOf("p1")), { person, _ -> assertEquals("p1", person.id); signedUp += person.email; signUp() }, MutableStateFlow(online), Words, SharingStarted.Eagerly,
     ).also { runCurrent() }
 
+    /** The key, then "Send email" on its question. */
+    private fun ManageUsersResetController.touchAndSend(id: String, email: String, name: String) {
+        ask(id, email, name)
+        answerYes()
+    }
+
+    /** One touch sends nothing (owner, 31 Dec 2026): it asks, with the name and the address, and only "Send email" sends, once. */
+    @Test
+    fun theKeyAsksAndOnlySendEmailSends() = runTest {
+        val online = MutableStateFlow(true)
+        val controller = ManageUsersResetController(backgroundScope, flowOf(setOf("o1")), { asked += it; AuthResult.Done }, flowOf(emptySet()), { _, _ -> error("not the envelope") }, online, Words, SharingStarted.Eagerly)
+        runCurrent()
+        controller.answerYes()
+        controller.ask("o1", " o1@x.test ", " Ollie ")
+        runCurrent()
+        assertEquals(RowResetAsk("o1", "o1@x.test", "Ollie"), controller.ui.value.asking)
+        controller.dontAsk()
+        controller.answerYes()
+        runCurrent()
+        assertNull(controller.ui.value.asking)
+        assertEquals("nothing goes without a yes", emptyList<String>(), asked)
+
+        // Without a signal nothing goes and the question stays.
+        controller.ask("o1", "o1@x.test", "Ollie")
+        online.value = false
+        controller.answerYes()
+        runCurrent()
+        assertEquals(RowResetAsk("o1", "o1@x.test", "Ollie"), controller.ui.value.asking)
+        online.value = true
+        controller.answerYes()
+        controller.answerYes()
+        runCurrent()
+        assertEquals("a second tap sends nothing", listOf("o1"), asked)
+        assertEquals("sent to o1@x.test", controller.ui.value.said)
+        assertNull(controller.ui.value.asking)
+
+        // Nobody's name is their address twice.
+        for (name in listOf("", "o1@x.test")) {
+            controller.ask("o1", "o1@x.test", name)
+            runCurrent()
+            assertEquals(RowResetAsk("o1", "o1@x.test", ""), controller.ui.value.asking)
+        }
+        // No question for an email that could not go.
+        controller.dontAsk()
+        controller.ask("boss", "boss@x.test", "Bea Boss")
+        controller.ask("o1", " ", "Ollie")
+        online.value = false
+        controller.ask("o1", "o1@x.test", "Ollie")
+        runCurrent()
+        assertNull(controller.ui.value.asking)
+    }
+
     @Test
     fun theEmailGoesAndTheAlertSaysSo() = runTest {
         val controller = start { AuthResult.Done }
-        controller.send("o1", " o1@x.test ", "Ollie")
+        controller.touchAndSend("o1", " o1@x.test ", "Ollie")
         runCurrent()
         assertEquals(listOf("o1"), asked)
         assertEquals(RowResetUi(setOf("o1", "o2"), said = "sent to o1@x.test", signUpOffered = setOf("p1")), controller.ui.value)
@@ -55,15 +107,15 @@ class ManageUsersResetControllerTest {
     fun aRefusedEmailOrNoConnectionIsSaid() = runTest {
         var answer: AuthResult = AuthResult.Failed("too many")
         val controller = start { answer }
-        controller.send("o1", "o1@x.test", "Ollie")
+        controller.touchAndSend("o1", "o1@x.test", "Ollie")
         runCurrent()
         assertEquals("not sent: too many", controller.ui.value.said)
         answer = AuthResult.Failed("It may be on its way.", unconfirmed = true)
-        controller.send("o1", "o1@x.test", "Ollie")
+        controller.touchAndSend("o1", "o1@x.test", "Ollie")
         runCurrent()
         assertEquals("never after \"not sent\"", "It may be on its way.", controller.ui.value.said)
         answer = AuthResult.Offline
-        controller.send("o1", "o1@x.test", "Ollie")
+        controller.touchAndSend("o1", "o1@x.test", "Ollie")
         runCurrent()
         assertEquals("OFFLINE", controller.ui.value.said)
     }
@@ -88,7 +140,7 @@ class ManageUsersResetControllerTest {
         }
         assertEquals(List(6) { "p1@x.test" }, signedUp)
         controller.resendSignUp("o1", "o1@x.test", "Ollie")
-        controller.send("p1", "p1@x.test", "Pat Lee")
+        controller.touchAndSend("p1", "p1@x.test", "Pat Lee")
         runCurrent()
         assertEquals("never the other's email", 6 to 0, signedUp.size to asked.size)
     }
@@ -100,7 +152,7 @@ class ManageUsersResetControllerTest {
         val controller = start(signUp = { first.await() })
         controller.resendSignUp("p1", "p1@x.test", "Pat Lee")
         controller.resendSignUp("p1", "p1@x.test", "Pat Lee")
-        controller.send("o1", "o1@x.test", "Ollie")
+        controller.touchAndSend("o1", "o1@x.test", "Ollie")
         runCurrent()
         assertEquals("p1", controller.ui.value.sending)
         first.complete(SignUpEmailResult.Sent)
@@ -135,7 +187,7 @@ class ManageUsersResetControllerTest {
                     pageOpen = { open }, late = { person, said, reset -> late += Triple(person, said, reset) },
                 )
                 runCurrent()
-                if (passwordReset) controller.send("o1", "o1@x.test", "Ollie") else controller.resendSignUp("p1", "p1@x.test", "Pat Lee")
+                if (passwordReset) controller.touchAndSend("o1", "o1@x.test", "Ollie") else controller.resendSignUp("p1", "p1@x.test", "Pat Lee")
                 runCurrent()
                 open = case == "open" || case == "asked again over it"
                 if (case == "session over") scope.cancel()
@@ -156,8 +208,8 @@ class ManageUsersResetControllerTest {
     fun oneEmailAtATime() = runTest {
         val first = CompletableDeferred<AuthResult>()
         val controller = start { first.await() }
-        controller.send("o1", "o1@x.test", "Ollie")
-        controller.send("o2", "o2@x.test", "Olga")
+        controller.touchAndSend("o1", "o1@x.test", "Ollie")
+        controller.touchAndSend("o2", "o2@x.test", "Olga")
         runCurrent()
         assertEquals("o1", controller.ui.value.sending)
         first.complete(AuthResult.Done)
@@ -168,10 +220,10 @@ class ManageUsersResetControllerTest {
 
     @Test
     fun nothingGoesOfflineOrForSomebodyTheRulebookDoesNotOffer() = runTest {
-        start(online = false) { AuthResult.Done }.send("o1", "o1@x.test", "Ollie")
+        start(online = false) { AuthResult.Done }.touchAndSend("o1", "o1@x.test", "Ollie")
         val controller = start { AuthResult.Done }
-        controller.send("boss", "boss@x.test", "Bea Boss")
-        controller.send("o1", " ", "Ollie")
+        controller.touchAndSend("boss", "boss@x.test", "Bea Boss")
+        controller.touchAndSend("o1", " ", "Ollie")
         start(online = false).resendSignUp("p1", "p1@x.test", "Pat Lee")
         runCurrent()
         assertEquals(emptyList<String>(), asked + signedUp)
